@@ -1,41 +1,276 @@
-# Airflow Orchestration
+# Airflow: YAML-driven orchestration
 
-This directory contains all Airflow-related configuration and DAGs for orchestrating the data stack.
+Airflow here is **only an orchestrator**. It decides *when* and *in which order* work runs;
+the work itself runs in dedicated compute (Kubernetes pods, Docker containers) built from
+the processor images under [`processors/`](../processors) and [`cdc/`](../cdc).
 
-## Quick Start
+There is **one DAG file**. Every DAG is declared in YAML, one folder per domain, and the
+**operator factory** turns each YAML task into an Airflow operator.
 
-1. Navigate to the airflow directory:
-   ```bash
-   cd airflow
+```mermaid
+flowchart LR
+    subgraph repo["airflow/dags/"]
+        Y1["domains/kaggle/dataset_ingestion.yaml"]
+        Y2["domains/sales/orders.yaml"]
+        G["generate_dags.py<br/>(the only DAG file)"]
+        subgraph F["dag_factory/"]
+            C["config.py<br/>load + validate"]
+            O["operator_factory.py<br/>YAML task → operator"]
+            B["builder.py<br/>DAG + dependencies"]
+        end
+    end
+    Y1 & Y2 --> C --> B
+    O --> B
+    G --> B
+    B --> D1["DAG kaggle__dataset_ingestion"]
+    B --> D2["DAG sales__orders"]
+    D1 & D2 -->|kubernetes_pod / docker| K["Compute: pods and containers<br/>(Spark, DuckDB, Rust, CDC applier, ...)"]
+```
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Layout](#layout)
+- [Writing a pipeline](#writing-a-pipeline)
+- [Pipeline reference](#pipeline-reference)
+- [Operator types](#operator-types)
+- [Validation and errors](#validation-and-errors)
+- [Testing](#testing)
+- [Adding an operator type](#adding-an-operator-type)
+- [Services](#services)
+
+## Quick start
+
+```bash
+cd airflow
+docker compose up -d          # Airflow 2.7.3, CeleryExecutor, Postgres, Redis
+open http://localhost:8080    # user / password default to airflow / airflow (see .env)
+```
+
+Pods run in the cluster of `~/.kube/config` (mounted read-only into the containers);
+locally that is a [kind](https://kind.sigs.k8s.io/) cluster, see
+[DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) for setting it up.
+
+## Layout
+
+```
+airflow/
+├── dags/
+│   ├── generate_dags.py        # the only DAG file: builds every DAG from domains/
+│   ├── .airflowignore          # keeps the DAG processor out of dag_factory/ and domains/
+│   ├── dag_factory/
+│   │   ├── config.py           # finds, loads and validates YAML (no Airflow import)
+│   │   ├── operator_factory.py # registry of operator types: all operator logic lives here
+│   │   └── builder.py          # creates the DAG, its operators and their dependencies
+│   └── domains/
+│       └── <domain>/           # one folder per domain
+│           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
+│           └── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
+├── docker-compose.yml
+├── Dockerfile.processor        # image of the Kaggle downloader used by kaggle__dataset_ingestion
+└── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run
+```
+
+## Writing a pipeline
+
+Create `dags/domains/<domain>/<pipeline>.yaml`. Airflow picks it up at the next parse of
+`generate_dags.py` (about 30 s); nothing else changes.
+
+```yaml
+# dags/domains/sales/orders.yaml  →  DAG "sales__orders"
+description: Orders from the commerce database to silver
+schedule: "@hourly"
+params:
+  since: "2025-01-01"
+
+tasks:
+  - task_id: extract_orders
+    operator: kubernetes_pod
+    image: duckdb-bronze:latest
+    arguments: ["--job", "/jobs/sales/orders.yaml"]
+    secrets:
+      - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+
+  - task_id: curate_orders
+    operator: kubernetes_pod
+    image: duckdb-silver:latest
+    arguments: ["--job", "/jobs/sales/orders_silver.yaml"]
+    upstream: [extract_orders]
+
+  - task_id: publish
+    operator: trigger_dag
+    trigger_dag_id: finance__revenue
+    upstream: curate_orders
+```
+
+Shared settings go in `dags/domains/sales/_defaults.yaml`:
+
+```yaml
+start_date: 2025-01-01
+tags: [sales]
+default_args:
+  owner: sales-team
+  retries: 2
+  retry_delay: 5m
+```
+
+## Pipeline reference
+
+### DAG level
+
+Every key except `tasks` is passed to Airflow's `DAG(...)`, so any DAG argument works
+(`schedule`, `max_active_runs`, `dagrun_timeout`, `params`, `doc_md`, ...). The factory
+adds:
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| dag_id | `<domain>__<pipeline>` | from the folder and file names; not configurable, so it is unique |
+| `schedule` | `null` (manual) | Airflow alone would default to daily |
+| `catchup` | `false` | Airflow alone would backfill since `start_date` |
+| `start_date` | required | here, in `_defaults.yaml` or in `default_args`; a bare date is midnight UTC |
+| `tags` | `domain:<domain>` | plus the domain's and the pipeline's tags |
+| `doc_md` | "Generated from …" | shown in the DAG's details in the UI |
+| `default_args` | `{}` | merged key by key: pipeline over domain |
+
+Merge order: factory defaults → `_defaults.yaml` → pipeline file.
+
+### Task level
+
+| Key | Required | Meaning |
+|-----|----------|---------|
+| `task_id` | yes | unique in the DAG |
+| `operator` | yes | an operator type from the table below |
+| `upstream` | no | a task_id or a list: tasks that must finish first |
+| `downstream` | no | a task_id or a list: tasks that wait for this one |
+| anything else | | passed to the operator (`retries`, `pool`, `trigger_rule`, `image`, …) |
+
+Use `upstream`, `downstream` or both: they are merged into one set of edges, and cycles
+are rejected.
+
+### Value formats
+
+- **Durations** (`retry_delay`, `max_retry_delay`, `execution_timeout`, `sla`,
+  `dagrun_timeout`): seconds (`90`) or `"30s"`, `"5m"`, `"1h30m"`, `"2d"`.
+- **Dates** (`start_date`, `end_date`): `2025-01-01` or `2025-01-01T06:00:00`; UTC unless
+  an offset is given.
+- **Templates**: Jinja works in any templated field, e.g. `"{{ params.dataset_name }}"`,
+  `"{{ ds }}"`. Values from the trigger's JSON override `params`.
+
+## Operator types
+
+All operator logic lives in [`dag_factory/operator_factory.py`](dags/dag_factory/operator_factory.py).
+
+| `operator` | Airflow operator | Use it for |
+|------------|------------------|------------|
+| `kubernetes_pod` | `KubernetesPodOperator` | **the default for compute**: any processor image |
+| `docker` | `DockerOperator` | compute on a Docker daemon (workers need access to it) |
+| `trigger_dag` | `TriggerDagRunOperator` | starting a pipeline of another domain |
+| `bash` | `BashOperator` | light orchestration only (calling a service's CLI or API), never data processing |
+| `empty` | `EmptyOperator` | joining or fanning out branches |
+
+### `kubernetes_pod`
+
+Any `KubernetesPodOperator` argument (`image`, `cmds`, `arguments`, `env_vars`,
+`image_pull_policy`, `labels`, `node_selector`, `service_account_name`, …), plus these
+shortcuts the factory converts into Kubernetes objects:
+
+```yaml
+resources:                      # → container_resources
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {cpu: "1", memory: 1Gi}
+volumes:                        # → volumes + volume_mounts
+  - {name: data, host_path: /tmp/airflow-data, mount_path: /app/data}   # host_path_type: DirectoryOrCreate
+  - {name: jobs, pvc: jobs-claim, mount_path: /jobs, read_only: true}
+secrets:                        # Kubernetes secrets
+  - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
+  - {secret: lake-s3}                                               # every key → env vars
+  - {secret: certs, mount_path: /etc/certs}                         # mounted as files
+```
+
+`name` defaults to the task_id with dashes. **Which cluster** to use is not in the YAML:
+it comes from the `kubernetes_default` connection (`AIRFLOW_CONN_KUBERNETES_DEFAULT` in
+`docker-compose.yml`), so the same pipeline runs against kind locally and a cloud cluster
+in production.
+
+### `docker`
+
+Any `DockerOperator` argument (`image`, `command`, `environment`, `docker_url`,
+`network_mode`, `auto_remove`, …), plus:
+
+```yaml
+mounts:
+  - {source: /srv/lake, target: /lake, type: bind, read_only: false}
+```
+
+The compose setup does not mount the Docker socket into the workers; add
+`/var/run/docker.sock:/var/run/docker.sock` before using this type locally.
+
+## Validation and errors
+
+Definitions are validated when they are loaded, with the file and the task in every
+message: unknown operator types, duplicate task_ids, dependencies on unknown tasks,
+self-dependencies, cycles, bad durations or dates, missing `start_date`. Unknown operator
+arguments are rejected by Airflow itself when the DAG is built, so a typo such as
+`bash_comand` fails at parse time, never at run time.
+
+Because every DAG comes from one file, a broken YAML file is **logged and skipped**
+rather than breaking all domains: the scheduler log shows
+`Skipping pipeline <path>: <reason>` and that DAG does not appear. The tests (below) load
+every pipeline strictly, so run them before merging.
+
+## Testing
+
+From the repository root:
+
+```bash
+uv run pytest tests/dag_factory      # YAML validation; DAG-building tests skip without Airflow
+```
+
+To run all of them, use an environment with Airflow 2.7.3 (the image's version; its
+Python is 3.8, so the factory avoids newer syntax):
+
+```bash
+uv venv --python 3.8 .venv-airflow
+VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.7.3" \
+  apache-airflow-providers-cncf-kubernetes apache-airflow-providers-docker pytest \
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.7.3/constraints-3.8.txt
+AIRFLOW_HOME=$(mktemp -d) .venv-airflow/bin/python -m pytest tests/dag_factory
+```
+
+Or check against the real image:
+
+```bash
+docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.7.3 \
+  bash -c 'airflow db migrate >/dev/null && airflow dags list && airflow dags list-import-errors'
+```
+
+## Adding an operator type
+
+1. Write a builder in `operator_factory.py` and register it. Import Airflow and providers
+   **inside** the builder: the module must load without Airflow, and a DAG only imports
+   what it uses.
+
+   ```python
+   @OperatorFactory.register("spark_submit")
+   def _spark_submit(task_id, dag, **kwargs):
+       from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+       return SparkSubmitOperator(task_id=task_id, dag=dag, **kwargs)
    ```
 
-2. Start Airflow services:
-   ```bash
-   docker-compose up -d
-   ```
-
-3. Access Airflow UI:
-   - URL: http://localhost:8080
-   - Username: admin
-   - Password: admin
-
-## Directory Structure
-
-- `dags/` - Airflow DAGs for data processing workflows
-- `logs/` - Airflow execution logs
-- `plugins/` - Custom Airflow plugins
-- `config/` - Airflow configuration files
-- `docker-compose.yml` - Docker services definition
-- `.env` - Environment variables
+2. Convert only what YAML cannot express (Kubernetes or Docker objects); pass everything
+   else through, so Airflow keeps rejecting unknown arguments.
+3. Add a test in `tests/dag_factory/test_builder.py` and update the expected list in
+   `test_registry_lists_every_operator_type`, then document the type in the table above.
 
 ## Services
 
-- **airflow-webserver**: Web UI (port 8080)
-- **airflow-scheduler**: Task scheduler
-- **airflow-worker**: Celery worker for task execution
-- **postgres**: Metadata database
-- **redis**: Message broker for Celery
-
-## Data Access
-
-The main application's `data/` and `src/` directories are mounted to `/opt/airflow/data` and `/opt/airflow/src` respectively, allowing DAGs to access your datasets and code.
+| Service | Port | Role |
+|---------|------|------|
+| airflow-webserver | 8080 | UI and REST API |
+| airflow-scheduler | | schedules DAG runs, parses `generate_dags.py` |
+| airflow-worker | | Celery worker: starts the pods and containers, waits for them |
+| airflow-triggerer | | deferrable operators |
+| postgres | | Airflow metadata database |
+| redis | | Celery broker |

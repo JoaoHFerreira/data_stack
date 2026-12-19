@@ -1,0 +1,103 @@
+# AGENTS.md — airflow/
+
+Instructions for AI coding agents working in this folder. Human docs: [README.md](README.md)
+(reference) and [DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) (workflow).
+
+## Purpose
+
+Airflow is **only the orchestrator** of the data stack. All DAGs are generated from YAML by
+a single DAG file; all operator logic lives in one operator factory. Processing happens in
+container images (`processors/`, `cdc/`) started by `kubernetes_pod` (or `docker`) tasks.
+
+## Layout
+
+```
+airflow/
+├── AGENTS.md                      # this file
+├── README.md                      # reference: YAML format, operator types, testing
+├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
+├── docker-compose.yml             # Airflow 2.7.3 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
+├── Dockerfile.processor           # Kaggle downloader image used by kaggle__dataset_ingestion
+└── dags/
+    ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
+    ├── .airflowignore             # regexp: ^dag_factory, ^domains (never parsed as DAG files)
+    ├── dag_factory/
+    │   ├── __init__.py
+    │   ├── config.py              # discover/load/validate YAML → PipelineSpec; no Airflow import
+    │   ├── operator_factory.py    # OperatorFactory registry + one builder per operator type
+    │   └── builder.py             # build_dag(spec), build_all(dir, strict)
+    └── domains/
+        └── kaggle/
+            ├── _defaults.yaml     # domain defaults (start_date, tags, default_args)
+            └── dataset_ingestion.yaml  # DAG kaggle__dataset_ingestion
+```
+
+Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Airflow,
+`test_builder.py` needs Airflow and skips otherwise).
+
+## Commands
+
+```bash
+# from the repository root
+uv run pytest tests/dag_factory                      # config tests; builder tests skip
+
+# full suite against Airflow 2.7.3 / Python 3.8 (the image's versions)
+uv venv --python 3.8 .venv-airflow
+VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.7.3" \
+  apache-airflow-providers-cncf-kubernetes apache-airflow-providers-docker pytest \
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.7.3/constraints-3.8.txt
+AIRFLOW_HOME=$(mktemp -d) .venv-airflow/bin/python -m pytest tests/dag_factory
+
+# against the real image
+docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.7.3 \
+  bash -c 'airflow db migrate >/dev/null && airflow dags list && airflow dags list-import-errors'
+
+docker compose -f airflow/docker-compose.yml config -q  # compose syntax
+```
+
+## Invariants — do not break
+
+1. **One DAG file.** Never add another `.py` DAG under `dags/`. New pipelines are YAML in
+   `dags/domains/<domain>/<pipeline>.yaml`. The dag_id is always `<domain>__<pipeline>`.
+2. **Airflow does not process data.** No pandas/spark/duckdb/kaggle in Airflow, no heavy
+   `bash` tasks, no `PythonOperator` doing work. Compute = an image run by `kubernetes_pod`
+   or `docker`. Don't add processing libraries to `_PIP_ADDITIONAL_REQUIREMENTS`.
+3. **All operator logic in `operator_factory.py`.** `config.py` validates structure,
+   `builder.py` only assembles. A builder converts what YAML can't express and passes the
+   rest through untouched, so Airflow keeps rejecting unknown arguments.
+4. **`config.py` and `operator_factory.py` import without Airflow.** Airflow/provider
+   imports go inside builder functions or under `TYPE_CHECKING`.
+5. **Python 3.8 syntax** (the `apache/airflow:2.7.3` image): `from __future__ import
+   annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside
+   annotations, no `str.removeprefix`.
+6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
+   that context. `build_all` skips broken files (logged) unless `strict=True`.
+7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
+   from the `kubernetes_default` connection; credentials from Kubernetes secrets.
+
+## How to
+
+- **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
+  (`test_every_pipeline_in_the_repository_is_valid` loads it).
+- **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
+  least `start_date`, `tags` and `default_args.owner`.
+- **Add an operator type**: builder + `@OperatorFactory.register("name")` in
+  `operator_factory.py`; a test in `test_builder.py`; update
+  `test_registry_lists_every_operator_type`; document it in README.md's operator table.
+- **Add a value conversion** (a new duration/date key): `DURATION_KEYS` / `DATE_KEYS` in
+  `config.py`, plus a test.
+
+## Gotchas
+
+- PyYAML silently keeps the last of duplicate mapping keys; tasks are a **list** so
+  duplicate task_ids can be detected. Keep it a list.
+- `.airflowignore` uses regexp syntax and matches paths **without** a trailing slash
+  (`^dag_factory`, not `dag_factory/`).
+- The safe-mode heuristic only parses files containing both "airflow" and "dag":
+  `generate_dags.py` has them in its docstring; keep them.
+- The repository has a top-level `airflow/` folder without `__init__.py`. Without Airflow
+  installed, `import airflow` resolves to it as a namespace package, so tests use
+  `pytest.importorskip("airflow.models")`, not `importorskip("airflow")`.
+- Building a `KubernetesPodOperator` needs no cluster, but `build_pod_request_obj()` does
+  (it reads the connection): test the operator attributes instead.
+- `catchup` defaults to `false` and `schedule` to `null` in the factory, unlike Airflow.
