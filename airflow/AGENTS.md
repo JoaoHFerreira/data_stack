@@ -16,6 +16,7 @@ airflow/
 ├── AGENTS.md                      # this file
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
+├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
 ├── docker-compose.yml             # Airflow 2.7.3 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 ├── Dockerfile.processor           # Kaggle downloader image used by kaggle__dataset_ingestion
 └── dags/
@@ -36,6 +37,17 @@ Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Air
 `test_builder.py` needs Airflow and skips otherwise).
 
 ## Commands
+
+Targets from [docs/component-contract.md](../docs/component-contract.md):
+
+```bash
+make -C airflow lint              # ruff (py38 target for dags/ and tests/dag_factory) + compose syntax
+make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
+make -C airflow airflow-venv      # once: Airflow 2.7.3 on Python 3.8 in .venv-airflow (as in the image)
+make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.7.3; fails on import errors
+```
+
+The same, by hand:
 
 ```bash
 # from the repository root
@@ -73,7 +85,9 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
    that context. `build_all` skips broken files (logged) unless `strict=True`.
 7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
-   from the `kubernetes_default` connection; credentials from Kubernetes secrets.
+   from the `kubernetes_default` connection; the image registry from
+   `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`
+   in `env_from` for secrets that only exist in some environments, e.g. MinIO keys).
 
 ## How to
 

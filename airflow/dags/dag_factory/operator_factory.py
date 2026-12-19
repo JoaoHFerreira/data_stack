@@ -23,13 +23,19 @@ uses it) loads without Airflow, and a DAG only imports the providers it uses.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List
+import os
+from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
 if TYPE_CHECKING:
-    from airflow import DAG
     from airflow.models import BaseOperator
 
+    from airflow import DAG
+
 Builder = Callable[..., "BaseOperator"]
+
+# Registry prepended to images named without one ("duckdb-bronze:1.0"), so pipelines are
+# the same in every environment: empty locally (kind), the ECR/GHCR registry in the cloud.
+IMAGE_REGISTRY_ENV = "DAG_FACTORY_IMAGE_REGISTRY"
 
 
 class OperatorBuildError(ValueError):
@@ -37,7 +43,7 @@ class OperatorBuildError(ValueError):
 
 
 class OperatorFactory:
-    _builders: Dict[str, Builder] = {}
+    _builders: ClassVar[dict[str, Builder]] = {}
 
     @classmethod
     def register(cls, name: str) -> Callable[[Builder], Builder]:
@@ -50,11 +56,11 @@ class OperatorFactory:
         return decorator
 
     @classmethod
-    def available(cls) -> List[str]:
+    def available(cls) -> list[str]:
         return sorted(cls._builders)
 
     @classmethod
-    def create(cls, operator: str, task_id: str, dag: "DAG", arguments: Dict[str, Any]) -> "BaseOperator":
+    def create(cls, operator: str, task_id: str, dag: DAG, arguments: dict[str, Any]) -> BaseOperator:
         builder = cls._builders.get(operator)
         if builder is None:
             raise OperatorBuildError(
@@ -68,7 +74,15 @@ class OperatorFactory:
             raise OperatorBuildError(f"task {task_id!r} ({operator}): {exc}") from exc
 
 
-def _require(item: Dict[str, Any], key: str, where: str) -> Any:
+def qualify_image(image: Any) -> Any:
+    """Prefix ``image`` with $DAG_FACTORY_IMAGE_REGISTRY unless it already names a registry."""
+    registry = os.environ.get(IMAGE_REGISTRY_ENV, "").strip().rstrip("/")
+    if not registry or not isinstance(image, str) or "/" in image:
+        return image
+    return f"{registry}/{image}"
+
+
+def _require(item: dict[str, Any], key: str, where: str) -> Any:
     if not isinstance(item, dict) or key not in item:
         raise OperatorBuildError(f"{where} needs '{key}'")
     return item[key]
@@ -78,7 +92,7 @@ def _require(item: Dict[str, Any], key: str, where: str) -> Any:
 
 
 @OperatorFactory.register("empty")
-def _empty(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
+def _empty(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
     """A no-op task, for joining or fanning out branches."""
     from airflow.operators.empty import EmptyOperator
 
@@ -86,7 +100,7 @@ def _empty(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
 
 
 @OperatorFactory.register("trigger_dag")
-def _trigger_dag(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
+def _trigger_dag(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
     """Start another DAG, typically the next step in another domain.
 
     YAML: ``trigger_dag_id`` (required), ``conf``, ``wait_for_completion``, ...
@@ -97,7 +111,7 @@ def _trigger_dag(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
 
 
 @OperatorFactory.register("bash")
-def _bash(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
+def _bash(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
     """A shell command on the Airflow worker.
 
     For light orchestration only, such as calling the CLI or API of a compute service.
@@ -115,12 +129,13 @@ def _bash(task_id: str, dag: "DAG", **kwargs: Any) -> "BaseOperator":
 @OperatorFactory.register("kubernetes_pod")
 def _kubernetes_pod(
     task_id: str,
-    dag: "DAG",
-    resources: Dict[str, Any] = None,
-    volumes: List[Dict[str, Any]] = None,
-    secrets: List[Dict[str, Any]] = None,
+    dag: DAG,
+    resources: dict[str, Any] | None = None,
+    volumes: list[dict[str, Any]] | None = None,
+    secrets: list[dict[str, Any]] | None = None,
+    env_from: list[dict[str, Any]] | None = None,
     **kwargs: Any,
-) -> "BaseOperator":
+) -> BaseOperator:
     """Run a container image as a pod in Kubernetes.
 
     Which cluster to use (in-cluster or a kubeconfig, and the namespace) comes from the
@@ -142,12 +157,19 @@ def _kubernetes_pod(
           - {secret: kaggle, key: username, env: KAGGLE_USERNAME}  # one key as an env var
           - {secret: kaggle}                                       # every key as env vars
           - {secret: certs, mount_path: /etc/certs}                # mounted as files
+        env_from:                   # every key of a ConfigMap or Secret as env vars
+          - {config_map: lake-config}
+          - {secret: lake-s3-credentials, optional: true}          # absent in some envs
+
+    An image without a registry ("duckdb-bronze:1.0") gets $DAG_FACTORY_IMAGE_REGISTRY.
     """
     from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
     from airflow.providers.cncf.kubernetes.secret import Secret
     from kubernetes.client import models as k8s
 
     kwargs.setdefault("name", task_id.replace("_", "-"))
+    if "image" in kwargs:
+        kwargs["image"] = qualify_image(kwargs["image"])
 
     if resources is not None:
         kwargs["container_resources"] = k8s.V1ResourceRequirements(
@@ -197,11 +219,27 @@ def _kubernetes_pod(
                 built.append(Secret("env", None, secret_name))
         kwargs["secrets"] = built
 
+    if env_from:
+        sources = []
+        for index, item in enumerate(env_from):
+            where = f"env_from[{index}]"
+            optional = item.get("optional", False) if isinstance(item, dict) else False
+            if isinstance(item, dict) and "config_map" in item:
+                ref = {"config_map_ref": k8s.V1ConfigMapEnvSource(name=item["config_map"], optional=optional)}
+            elif isinstance(item, dict) and "secret" in item:
+                ref = {"secret_ref": k8s.V1SecretEnvSource(name=item["secret"], optional=optional)}
+            else:
+                raise OperatorBuildError(f"{where} needs 'config_map' or 'secret'")
+            sources.append(k8s.V1EnvFromSource(prefix=item.get("prefix"), **ref))
+        kwargs["env_from"] = sources
+
     return KubernetesPodOperator(task_id=task_id, dag=dag, **kwargs)
 
 
 @OperatorFactory.register("docker")
-def _docker(task_id: str, dag: "DAG", mounts: List[Dict[str, Any]] = None, **kwargs: Any) -> "BaseOperator":
+def _docker(
+    task_id: str, dag: DAG, mounts: list[dict[str, Any]] | None = None, **kwargs: Any
+) -> BaseOperator:
     """Run a container on a Docker daemon.
 
     The workers need to reach the daemon (``docker_url``, by default the local socket).
@@ -209,10 +247,14 @@ def _docker(task_id: str, dag: "DAG", mounts: List[Dict[str, Any]] = None, **kwa
 
         mounts:
           - {source: /host/data, target: /app/data, type: bind, read_only: false}
+
+    An image without a registry gets $DAG_FACTORY_IMAGE_REGISTRY, as for kubernetes_pod.
     """
     from airflow.providers.docker.operators.docker import DockerOperator
     from docker.types import Mount
 
+    if "image" in kwargs:
+        kwargs["image"] = qualify_image(kwargs["image"])
     if mounts:
         kwargs["mounts"] = [
             Mount(

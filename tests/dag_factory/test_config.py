@@ -3,7 +3,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from dag_factory.config import ConfigError, discover, load_pipeline, parse_duration
 
 from .conftest import DOMAINS_DIR
@@ -128,10 +127,12 @@ def test_operator_arguments_exclude_factory_keys_and_convert_values(domains):
         ("- {task_id: a, operator: empty, upstream: [ghost]}", "unknown task 'ghost'"),
         ("- {task_id: a, operator: empty, downstream: a}", "depends on itself"),
         (
-            "- {task_id: a, operator: empty, upstream: c}\n"
-            "- {task_id: b, operator: empty, upstream: a}\n"
-            "- {task_id: c, operator: empty, upstream: b}\n"
-            "- {task_id: d, operator: empty}",
+            (
+                "- {task_id: a, operator: empty, upstream: c}\n"
+                "- {task_id: b, operator: empty, upstream: a}\n"
+                "- {task_id: c, operator: empty, upstream: b}\n"
+                "- {task_id: d, operator: empty}"
+            ),
             "dependency cycle between tasks: a, b, c",
         ),
         ("- {task_id: a, operator: empty, upstream: {x: 1}}", "must be a task_id or a list"),
@@ -157,7 +158,10 @@ def test_invalid_tasks_are_rejected_with_the_file_name(domains, tasks, message):
         ("start_date: tomorrow\ntasks:\n  - {task_id: a, operator: empty}", "not an ISO date"),
         ("- a list", "mapping at the top level"),
         ("start_date: [unclosed", "invalid YAML"),
-        ("start_date: 2025-01-01\nparams: [a]\ntasks:\n  - {task_id: a, operator: empty}", "'params' must be"),
+        (
+            "start_date: 2025-01-01\nparams: [a]\ntasks:\n  - {task_id: a, operator: empty}",
+            "'params' must be",
+        ),
     ],
 )
 def test_invalid_pipelines_are_rejected(domains, text, message):

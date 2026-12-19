@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Iterator
 
 import yaml
 
@@ -36,7 +36,7 @@ DATE_KEYS = ("start_date", "end_date")
 
 # Applied when neither the domain nor the pipeline sets them, so that a new pipeline
 # never starts backfilling or running daily by accident.
-FACTORY_DEFAULTS: Dict[str, Any] = {"schedule": None, "catchup": False}
+FACTORY_DEFAULTS: dict[str, Any] = {"schedule": None, "catchup": False}
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
@@ -50,8 +50,8 @@ class ConfigError(ValueError):
 class TaskSpec:
     task_id: str
     operator: str
-    upstream: Tuple[str, ...]
-    arguments: Dict[str, Any]
+    upstream: tuple[str, ...]
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -59,8 +59,8 @@ class PipelineSpec:
     dag_id: str
     domain: str
     source: Path
-    dag_args: Dict[str, Any]
-    tasks: Tuple[TaskSpec, ...]
+    dag_args: dict[str, Any]
+    tasks: tuple[TaskSpec, ...]
 
 
 def discover(domains_dir: Path) -> Iterator[Path]:
@@ -106,8 +106,10 @@ def load_pipeline(path: Path) -> PipelineSpec:
 # --------------------------------------------------------------------------- DAG level
 
 
-def _merge_dag_args(domain_defaults: Dict[str, Any], pipeline: Dict[str, Any], domain: str, path: Path) -> Dict[str, Any]:
-    merged: Dict[str, Any] = dict(FACTORY_DEFAULTS)
+def _merge_dag_args(
+    domain_defaults: dict[str, Any], pipeline: dict[str, Any], domain: str, path: Path
+) -> dict[str, Any]:
+    merged: dict[str, Any] = dict(FACTORY_DEFAULTS)
     merged.update({k: v for k, v in domain_defaults.items() if k not in ("default_args", "tags")})
     merged.update({k: v for k, v in pipeline.items() if k not in ("default_args", "tags")})
 
@@ -119,7 +121,7 @@ def _merge_dag_args(domain_defaults: Dict[str, Any], pipeline: Dict[str, Any], d
         default_args.update(section)
     merged["default_args"] = _convert_values(default_args, "default_args")
 
-    tags: List[str] = [f"domain:{domain}"]
+    tags: list[str] = [f"domain:{domain}"]
     for layer in (domain_defaults, pipeline):
         section = layer.get("tags") or []
         if not isinstance(section, list):
@@ -138,8 +140,8 @@ def _merge_dag_args(domain_defaults: Dict[str, Any], pipeline: Dict[str, Any], d
 # -------------------------------------------------------------------------- task level
 
 
-def _parse_tasks(raw_tasks: List[Any]) -> Tuple[TaskSpec, ...]:
-    entries: Dict[str, Dict[str, Any]] = {}
+def _parse_tasks(raw_tasks: list[Any]) -> tuple[TaskSpec, ...]:
+    entries: dict[str, dict[str, Any]] = {}
     for index, raw in enumerate(raw_tasks):
         if not isinstance(raw, dict):
             raise ConfigError(f"tasks[{index}] must be a mapping")
@@ -157,7 +159,7 @@ def _parse_tasks(raw_tasks: List[Any]) -> Tuple[TaskSpec, ...]:
         entries[task_id] = raw
 
     # Normalise "downstream" into "upstream" so there is a single kind of edge.
-    upstream: Dict[str, List[str]] = {task_id: [] for task_id in entries}
+    upstream: dict[str, list[str]] = {task_id: [] for task_id in entries}
     for task_id, raw in entries.items():
         for key in ("upstream", "downstream"):
             for other in _as_list(raw.get(key), f"task {task_id!r}: '{key}'"):
@@ -183,7 +185,7 @@ def _parse_tasks(raw_tasks: List[Any]) -> Tuple[TaskSpec, ...]:
     )
 
 
-def _check_acyclic(upstream: Dict[str, List[str]]) -> None:
+def _check_acyclic(upstream: dict[str, list[str]]) -> None:
     remaining = {task_id: set(parents) for task_id, parents in upstream.items()}
     while remaining:
         ready = [task_id for task_id, parents in remaining.items() if not parents]
@@ -232,7 +234,7 @@ def parse_date(value: Any, where: str = "date") -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _convert_values(values: Dict[str, Any], where: str) -> Dict[str, Any]:
+def _convert_values(values: dict[str, Any], where: str) -> dict[str, Any]:
     converted = dict(values)
     for key in DURATION_KEYS:
         if converted.get(key) is not None:
@@ -243,7 +245,7 @@ def _convert_values(values: Dict[str, Any], where: str) -> Dict[str, Any]:
     return converted
 
 
-def _as_list(value: Any, where: str) -> List[str]:
+def _as_list(value: Any, where: str) -> list[str]:
     if value is None:
         return []
     if isinstance(value, str):
@@ -253,7 +255,7 @@ def _as_list(value: Any, where: str) -> List[str]:
     raise ConfigError(f"{where} must be a task_id or a list of task_ids")
 
 
-def _read_mapping(path: Path) -> Dict[str, Any]:
+def _read_mapping(path: Path) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
             content = yaml.safe_load(handle)

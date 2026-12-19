@@ -66,6 +66,7 @@ airflow/
 │       └── <domain>/           # one folder per domain
 │           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
 │           └── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
+├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
 ├── Dockerfile.processor        # image of the Kaggle downloader used by kaggle__dataset_ingestion
 └── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run
@@ -187,7 +188,14 @@ secrets:                        # Kubernetes secrets
   - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
   - {secret: lake-s3}                                               # every key → env vars
   - {secret: certs, mount_path: /etc/certs}                         # mounted as files
+env_from:                       # every key of a ConfigMap or Secret → env vars
+  - {config_map: lake-config}
+  - {secret: lake-s3-credentials, optional: true}   # optional: may be absent in an environment
 ```
+
+**Images** are written without a registry (`duckdb-bronze:1.0`); the factory prepends
+`$DAG_FACTORY_IMAGE_REGISTRY` (empty locally for kind, the ECR or GHCR registry in the
+cloud). An image that already names a registry (contains `/`) is left as is.
 
 `name` defaults to the task_id with dashes. **Which cluster** to use is not in the YAML:
 it comes from the `kubernetes_default` connection (`AIRFLOW_CONN_KUBERNETES_DEFAULT` in
@@ -222,7 +230,14 @@ every pipeline strictly, so run them before merging.
 
 ## Testing
 
-From the repository root:
+```bash
+make -C airflow test-unit          # YAML validation (+ DAG building with the Airflow venv)
+make -C airflow airflow-venv       # once: Airflow 2.7.3 / Python 3.8, as in the image
+make -C airflow test-integration   # parse the DAGs in apache/airflow:2.7.3
+make -C airflow lint
+```
+
+What those run, from the repository root:
 
 ```bash
 uv run pytest tests/dag_factory      # YAML validation; DAG-building tests skip without Airflow

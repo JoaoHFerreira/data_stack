@@ -7,13 +7,15 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("airflow.models", reason="Airflow is not installed")
-pytest.importorskip("airflow.providers.cncf.kubernetes", reason="the cncf.kubernetes provider is not installed")
+pytest.importorskip(
+    "airflow.providers.cncf.kubernetes", reason="the cncf.kubernetes provider is not installed"
+)
 
-from dag_factory.builder import build_all, build_dag  # noqa: E402
-from dag_factory.config import load_pipeline  # noqa: E402
-from dag_factory.operator_factory import OperatorBuildError, OperatorFactory  # noqa: E402
+from dag_factory.builder import build_all, build_dag
+from dag_factory.config import load_pipeline
+from dag_factory.operator_factory import OperatorBuildError, OperatorFactory
 
-from .conftest import DAGS_DIR, DOMAINS_DIR  # noqa: E402
+from .conftest import DAGS_DIR, DOMAINS_DIR
 
 
 def build(domains, tasks, extra=""):
@@ -122,8 +124,14 @@ def test_other_operator_types(domains):
     "task, message",
     [
         ("- {task_id: run, operator: bash, bash_comand: x}", "task 'run' (bash)"),
-        ("- {task_id: pod, operator: kubernetes_pod, image: x, volumes: [{name: v, mount_path: /v}]}", "volumes[0] needs 'host_path' or 'pvc'"),
-        ("- {task_id: pod, operator: kubernetes_pod, image: x, secrets: [{key: k}]}", "secrets[0] needs 'secret'"),
+        (
+            "- {task_id: pod, operator: kubernetes_pod, image: x, volumes: [{name: v, mount_path: /v}]}",
+            "volumes[0] needs 'host_path' or 'pvc'",
+        ),
+        (
+            "- {task_id: pod, operator: kubernetes_pod, image: x, secrets: [{key: k}]}",
+            "secrets[0] needs 'secret'",
+        ),
     ],
 )
 def test_bad_operator_arguments_name_the_task(domains, task, message):
@@ -153,3 +161,52 @@ def test_repository_pipelines_build_and_airflow_parses_only_the_generator():
     assert bag.import_errors == {}
     assert [Path(stat.file).name for stat in bag.dagbag_stats] == ["generate_dags.py"]
     assert "kaggle__dataset_ingestion" in bag.dags
+
+
+def test_kubernetes_pod_env_from(domains):
+    dag = build(
+        domains,
+        """
+        - task_id: run
+          operator: kubernetes_pod
+          image: x
+          env_from:
+            - {config_map: lake-config}
+            - {secret: lake-s3-credentials, optional: true, prefix: S3_}
+        """,
+    )
+    config_map, secret = dag.get_task("run").env_from
+
+    assert (config_map.config_map_ref.name, config_map.config_map_ref.optional) == ("lake-config", False)
+    assert (secret.secret_ref.name, secret.secret_ref.optional, secret.prefix) == (
+        "lake-s3-credentials",
+        True,
+        "S3_",
+    )
+
+
+def test_env_from_entries_need_a_source(domains):
+    with pytest.raises(OperatorBuildError, match=re.escape("env_from[0] needs 'config_map' or 'secret'")):
+        build(domains, "- {task_id: run, operator: kubernetes_pod, image: x, env_from: [{name: y}]}")
+
+
+@pytest.mark.parametrize(
+    "registry, image, expected",
+    [
+        ("", "duckdb-bronze:1.0", "duckdb-bronze:1.0"),
+        ("ghcr.io/org/data-stack/", "duckdb-bronze:1.0", "ghcr.io/org/data-stack/duckdb-bronze:1.0"),
+        ("ghcr.io/org/data-stack", "docker.io/library/python:3.12", "docker.io/library/python:3.12"),
+    ],
+)
+def test_images_without_registry_get_the_configured_one(domains, monkeypatch, registry, image, expected):
+    monkeypatch.setenv("DAG_FACTORY_IMAGE_REGISTRY", registry)
+    dag = build(
+        domains,
+        f"""
+        - {{task_id: pod, operator: kubernetes_pod, image: "{image}"}}
+        - {{task_id: container, operator: docker, image: "{image}"}}
+        """,
+    )
+
+    assert dag.get_task("pod").image == expected
+    assert dag.get_task("container").image == expected

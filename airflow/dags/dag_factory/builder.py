@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict
+from typing import TYPE_CHECKING
 
 from dag_factory.config import PipelineSpec, discover, load_pipeline
 from dag_factory.operator_factory import OperatorFactory
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-def build_dag(spec: PipelineSpec) -> "DAG":
+def build_dag(spec: PipelineSpec) -> DAG:
     """Create the DAG, one operator per task, then wire the dependencies."""
     from airflow import DAG
 
@@ -30,14 +30,14 @@ def build_dag(spec: PipelineSpec) -> "DAG":
     return dag
 
 
-def build_all(domains_dir: Path, strict: bool = False) -> Dict[str, "DAG"]:
+def build_all(domains_dir: Path, strict: bool = False) -> dict[str, DAG]:
     """Build every pipeline under ``domains_dir``.
 
     A broken file is logged and skipped so that it cannot take every other domain down
     with it (all DAGs come from one Airflow file). ``strict=True`` raises instead, which
     is what the tests and CI use to reject a bad definition before it is deployed.
     """
-    dags: Dict[str, "DAG"] = {}
+    dags: dict[str, DAG] = {}
     for path in discover(Path(domains_dir)):
         try:
             spec = load_pipeline(path)
