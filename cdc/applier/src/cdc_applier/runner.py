@@ -26,7 +26,7 @@ from confluent_kafka import OFFSET_BEGINNING, OFFSET_END, Consumer, KafkaError, 
 from cdc_applier import config as C
 from cdc_applier.batch import prepare
 from cdc_applier.changelog import ChangeLogWriter
-from cdc_applier.events import ChangeEvent, EventParser
+from cdc_applier.events import DERIVED_SUFFIX, ChangeEvent, EventParser
 from cdc_applier.sink import DeltaSink
 from cdc_applier.storage import delta_storage_options, normalize
 
@@ -67,6 +67,7 @@ class TableState:
         self.parser = EventParser(job.connector, table.primary_key)
         self.changelog = ChangeLogWriter(table.changelog_path, job.s3) if table.changelog_path else None
         self.applied: dict[int, int] = {}  # partition -> last applied offset (from Delta txn)
+        self.positions: dict[int, str] = self.sink.last_positions()  # partition -> last real position
         self.key_columns: tuple[str, ...] = tuple(table.primary_key)
         self.stats = TableStats(target=table.path)
 
@@ -264,6 +265,7 @@ class Applier:
                 )
             if not fresh:
                 continue
+            self._derive_positions(state, fresh)
             if not state.key_columns:
                 for event in fresh:
                     if event.key_values:
@@ -275,7 +277,7 @@ class Applier:
             for key in ("tombstones", "skipped_ops", "deduplicated"):
                 setattr(stats, key, getattr(stats, key) + prepared.stats[key])
             if prepared.table is not None:
-                result = state.sink.apply(prepared, offsets)
+                result = state.sink.apply(prepared, offsets, state.positions)
                 stats.inserted += result.inserted
                 stats.updated += result.updated
                 stats.deleted += result.deleted
@@ -306,6 +308,25 @@ class Applier:
             (time.monotonic() - started) * 1000,
             "; ".join(summary) or "nothing to apply",
         )
+
+    def _derive_positions(self, state: TableState, events: list[ChangeEvent]) -> None:
+        """Give incremental-snapshot rows the position of their place in the partition."""
+        for event in events:  # offset order within each partition
+            if event.position:
+                if event.position > state.positions.get(event.partition, ""):
+                    state.positions[event.partition] = event.position
+            elif event.op == "r":
+                last = state.positions.get(event.partition)
+                if last is None:
+                    log.warning(
+                        "%s[%d]@%d: snapshot row before any positioned event of the partition; "
+                        "it is only inserted if missing",
+                        event.topic,
+                        event.partition,
+                        event.offset,
+                    )
+                else:
+                    event.position = last.rstrip(DERIVED_SUFFIX) + DERIVED_SUFFIX
 
     # ------------------------------------------------------------------ maintenance
 

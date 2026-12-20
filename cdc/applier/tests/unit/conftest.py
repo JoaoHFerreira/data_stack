@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from cdc_applier.events import ChangeEvent, EventParser
 
 FIXTURES = Path(__file__).parent / "fixtures"

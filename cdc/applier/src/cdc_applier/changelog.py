@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Sequence
 
 import pyarrow as pa
+import pyarrow.fs as pafs
 import pyarrow.parquet as pq
 
 from cdc_applier.config import S3Config
@@ -68,6 +69,7 @@ class ChangeLogWriter:
         )
         relative = f"_ingest_date={ingested_at:%Y-%m-%d}/part-00000-{uuid.uuid4()}.parquet"
         directory = f"{self.root}/_ingest_date={ingested_at:%Y-%m-%d}"
-        self.fs.create_dir(directory, recursive=True)
+        if isinstance(self.fs, pafs.LocalFileSystem):  # object stores have no directories (no marker objects)
+            self.fs.create_dir(directory, recursive=True)
         pq.write_table(table, f"{self.root}/{relative}", filesystem=self.fs, compression="zstd")
         return relative

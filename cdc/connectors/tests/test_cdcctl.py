@@ -1,6 +1,7 @@
 """Connector config rendering (no Kafka Connect needed)."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -95,3 +96,12 @@ def test_unhealthy_detection():
 
 def test_cli_exit_code_2_on_bad_instance(tmp_path):
     assert cdcctl.main(["render", str(write(tmp_path, "TEMPLATE=nope\n"))]) == 2
+
+
+@pytest.mark.parametrize("template", ["postgres", "mysql"])
+def test_template_variables_are_documented(template):
+    """Every {{VAR}} used by a template has a documented line in its .defaults.env."""
+    templates = HERE.parent / "templates"
+    used = set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", (templates / f"{template}.json").read_text()))
+    documented = set(cdcctl.parse_env_file(templates / f"{template}.defaults.env"))
+    assert used - documented == set()

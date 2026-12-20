@@ -1,0 +1,121 @@
+# Runbook
+
+Procedures for operating the CDC pipeline. `cdcctl` is `python3 connectors/cdcctl.py`,
+with `CONNECT_URL` set (e.g. `http://localhost:18083`, or a port-forward to the Connect
+service on 8083). Every command exits 0 on success, 1 on failure and 2 on bad usage.
+
+## Add a source database
+
+1. DBA: run `connectors/sql/postgres_setup.sql` or `mysql_setup.sql`, adapted to the
+   database, schemas and tables. Check the server settings listed at the top of the file.
+2. Create `connectors/instances/<domain>/<source>.env` (copy an existing one; the
+   variables are documented in `connectors/templates/*.defaults.env`). For MySQL pick a
+   `SERVER_ID` that is unique in the replication topology.
+3. Put the password in the Connect worker's env (`CDC_PG_PASSWORD` / `CDC_MYSQL_PASSWORD`,
+   or a new `CDC_<NAME>` var referenced as `DB_PASSWORD=${env:CDC_<NAME>}`), then restart
+   the worker.
+4. `cdcctl validate <file>` → `cdcctl apply --wait 120 <file>` → `cdcctl check`.
+5. Write an applier job (`applier/examples/*.yaml`), validate it with `cdc-applier --job x.yaml --validate`,
+   and deploy it (a Deployment, or an Airflow `--once` task).
+
+## Add a table to an existing connector
+
+1. Postgres with a DBA-managed publication: `ALTER PUBLICATION <pub> ADD TABLE s.t;`
+2. Add it to `TABLE_INCLUDE_LIST` in the instance file and run `cdcctl apply <file>`.
+3. Snapshot only that table: `cdcctl signal-sql <file> --tables s.t` and run the
+   printed INSERT on the source.
+4. Add the table to the applier job and restart the applier.
+
+## Resnapshot a table (incremental, no locks)
+
+```bash
+cdcctl signal-sql connectors/instances/sales/commerce_pg.env --tables sales.orders
+cdcctl signal-sql ... --tables sales.orders --condition "updated_at > now() - interval '1 day'"
+```
+
+Run the printed SQL on the source database. Progress shows in the Connect log
+(`Incremental snapshot ...`). The applier applies the reads like upserts, and they
+never overwrite a newer change.
+
+## Full resnapshot of a connector
+
+```bash
+cdcctl stop cdc-sales-commerce_pg
+cdcctl reset-offsets cdc-sales-commerce_pg
+cdcctl resume cdc-sales-commerce_pg       # snapshot.mode=initial runs again
+```
+
+The rows are re-read. In hard mode, rows deleted while the connector was stopped stay
+in silver. To remove them, rebuild the silver tables first (move them away, then reset
+the applier with a new `group_id`).
+
+## Retire a connector
+
+```bash
+cdcctl delete cdc-sales-commerce_pg       # prints the SQL to drop the slot
+psql ... -c "SELECT pg_drop_replication_slot('cdc_sales_commerce_pg');"
+psql ... -c "DROP PUBLICATION IF EXISTS cdc_sales_commerce_pg;"
+```
+
+Also reset its offsets before reusing the name. Otherwise a new connector with the same
+name resumes from the old positions (`cdcctl reset-offsets` needs the connector to
+exist in STOPPED state: create it with `initial_state: STOPPED`, reset, resume).
+
+## Slot lag is growing (Postgres)
+
+```sql
+SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) AS lag
+FROM pg_replication_slots WHERE slot_type = 'logical';
+```
+
+- `active = false`: the connector is not running. Run `cdcctl status <name>` and check the
+  Connect log, then `cdcctl restart <name>`.
+- Active but lagging while the captured tables are quiet: other databases or tables
+  are producing WAL. Set `config.heartbeat.action.query` (it updates the heartbeat
+  table) and keep `HEARTBEAT_INTERVAL_MS` set.
+- Last resort, when the disk is about to fill: drop the slot. You will then need a full
+  resnapshot (see above).
+
+## The applier fails
+
+| Log / result `error` | Action |
+|----------------------|--------|
+| `no broker reachable` | Kafka / network / bootstrap servers |
+| `topic(s) not found yet` (warning, `missing_topics` in the result) | connector not deployed or no snapshot yet; continuous mode picks the topic up within 30 s, `--once` skips it and exits 0 |
+| `SchemaChangeError` | an incompatible source change: see README "Schema changes" |
+| `CommitFailedError` after retries | another writer on the table: there must be one applier per table |
+| S3 `AccessDenied` | IAM policy / IRSA role / MinIO keys (README, Deployment requirements) |
+| exit 2 `invalid` | job file: the message names the key path |
+
+The offsets do not move on failure. Fix the cause and restart. Nothing is lost or
+applied twice.
+
+## Re-read a topic for the change log
+
+```bash
+cdc-applier --job x.yaml --once --reset-offsets earliest
+```
+
+The silver table is not changed: those offsets are already applied. Only use this when
+the change-log path is empty or deduplicated by `(_topic, _partition, _offset)`.
+
+## Kafka topic lost or recreated
+
+The table's stored offsets are now ahead of the topic. Either:
+- move the silver table away (new path), use a new `group_id`, and resnapshot; or
+- keep the table, and use a new topic prefix for the connector and a new topic in the job.
+
+## Source failover, PITR, `RESET MASTER`
+
+Positions from the new timeline can be lower than the ones in silver. The position
+guard would then ignore real changes. Stop the connector, reset its offsets, rebuild the
+silver tables from a new snapshot, and only then resume the applier.
+
+## Local infra
+
+```bash
+make infra-up                  # Kafka :19092 + Connect :18083
+docker compose -f infra/docker-compose.yml --profile ui up -d kafka-ui   # :18080
+docker logs -f cdc-connect
+make infra-down                # removes the containers and their volumes
+```

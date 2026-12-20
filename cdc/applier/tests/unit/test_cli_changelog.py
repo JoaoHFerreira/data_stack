@@ -6,8 +6,10 @@ import subprocess
 import sys
 
 import pyarrow.parquet as pq
+
 from cdc_applier.changelog import ChangeLogWriter
 from cdc_applier.config import S3Config
+
 from conftest import Factory
 
 

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import pytest
+
 from conftest import (
     KAFKA,
     MY,
@@ -46,8 +47,15 @@ class PgSource(Source):
         import psycopg
         from psycopg.rows import dict_row
 
-        return psycopg.connect(host=PG["host"], port=PG["port"], user=PG["user"], password=PG["password"],
-                               dbname=dbname, autocommit=autocommit, row_factory=dict_row)
+        return psycopg.connect(
+            host=PG["host"],
+            port=PG["port"],
+            user=PG["user"],
+            password=PG["password"],
+            dbname=dbname,
+            autocommit=autocommit,
+            row_factory=dict_row,
+        )
 
     def create(self) -> None:
         with self._conn("postgres", autocommit=True) as conn:
@@ -76,20 +84,34 @@ class PgSource(Source):
         return f"cdc.it.pg.public.{table}"
 
     def customer_values(self, i: int, name: str) -> str:
-        return (f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {'true' if i % 2 else 'false'}, '1990-01-{i % 28 + 1:02d}',"
-                f" now(), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}', ARRAY['t{i}', 'x'])")
+        return (
+            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {'true' if i % 2 else 'false'}, '1990-01-{i % 28 + 1:02d}',"
+            f" now(), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}', ARRAY['t{i}', 'x'])"
+        )
 
     def connector_vars(self) -> Dict[str, str]:
-        return {"TEMPLATE": "postgres", "DOMAIN": "it", "SOURCE_NAME": "pg", "DB_HOST": PG["host"],
-                "DB_PORT": PG["port"], "DB_NAME": self.db, "DB_USER": PG["user"],
-                "TABLE_INCLUDE_LIST": "public.customers,public.order_items", "TOPIC_PARTITIONS": "3",
-                "SLOT_NAME": "cdc_it_pg", "PUBLICATION_NAME": "cdc_it_pg", "HEARTBEAT_INTERVAL_MS": "5000"}
+        return {
+            "TEMPLATE": "postgres",
+            "DOMAIN": "it",
+            "SOURCE_NAME": "pg",
+            "DB_HOST": PG["host"],
+            "DB_PORT": PG["port"],
+            "DB_NAME": self.db,
+            "DB_USER": PG["user"],
+            "TABLE_INCLUDE_LIST": "public.customers,public.order_items",
+            "TOPIC_PARTITIONS": "3",
+            "SLOT_NAME": "cdc_it_pg",
+            "PUBLICATION_NAME": "cdc_it_pg",
+            "HEARTBEAT_INTERVAL_MS": "5000",
+        }
 
     def drop(self) -> None:
         self.unregister()
         with self._conn("postgres", autocommit=True) as conn:
             for _ in range(30):
-                active = conn.execute("SELECT active FROM pg_replication_slots WHERE slot_name = 'cdc_it_pg'").fetchone()
+                active = conn.execute(
+                    "SELECT active FROM pg_replication_slots WHERE slot_name = 'cdc_it_pg'"
+                ).fetchone()
                 if active is None:
                     break
                 if not active["active"]:
@@ -108,9 +130,15 @@ class MySource(Source):
     def _conn(self, database=None):
         import pymysql
 
-        return pymysql.connect(host=MY["host"], port=int(MY["port"]), user=MY["user"], password=MY["password"],
-                               database=database, cursorclass=pymysql.cursors.DictCursor,
-                               init_command="SET time_zone = '+00:00'")
+        return pymysql.connect(
+            host=MY["host"],
+            port=int(MY["port"]),
+            user=MY["user"],
+            password=MY["password"],
+            database=database,
+            cursorclass=pymysql.cursors.DictCursor,
+            init_command="SET time_zone = '+00:00'",
+        )
 
     def create(self) -> None:
         conn = self._conn()
@@ -124,7 +152,8 @@ class MySource(Source):
                balance DECIMAL(12,2), active TINYINT(1), birth_date DATE,
                created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), updated_at DATETIME(6),
                profile JSON, note TEXT)""",
-            "CREATE TABLE order_items (order_id BIGINT, line_no INT, sku VARCHAR(50), qty INT, PRIMARY KEY (order_id, line_no))",
+            "CREATE TABLE order_items (order_id BIGINT, line_no INT, sku VARCHAR(50), qty INT, "
+            "PRIMARY KEY (order_id, line_no))",
         )
 
     def execute(self, *statements: str) -> None:
@@ -150,16 +179,26 @@ class MySource(Source):
         return f"cdc.it.my.{self.db}.{table}"
 
     def customer_values(self, i: int, name: str) -> str:
-        return (f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {i % 2}, '1990-01-{i % 28 + 1:02d}',"
-                f" CURRENT_TIMESTAMP(6), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}')")
+        return (
+            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {i % 2}, '1990-01-{i % 28 + 1:02d}',"
+            f" CURRENT_TIMESTAMP(6), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}')"
+        )
 
     def connector_vars(self) -> Dict[str, str]:
-        return {"TEMPLATE": "mysql", "DOMAIN": "it", "SOURCE_NAME": "my", "DB_HOST": MY["host"],
-                "DB_PORT": MY["port"], "DB_USER": MY["user"], "SERVER_ID": "184077",
-                "DATABASE_INCLUDE_LIST": self.db,
-                "TABLE_INCLUDE_LIST": f"{self.db}.customers,{self.db}.order_items",
-                "SIGNAL_DATA_COLLECTION": f"{self.db}.debezium_signal", "KAFKA_BOOTSTRAP_SERVERS": KAFKA,
-                "HEARTBEAT_INTERVAL_MS": "5000"}
+        return {
+            "TEMPLATE": "mysql",
+            "DOMAIN": "it",
+            "SOURCE_NAME": "my",
+            "DB_HOST": MY["host"],
+            "DB_PORT": MY["port"],
+            "DB_USER": MY["user"],
+            "SERVER_ID": "184077",
+            "DATABASE_INCLUDE_LIST": self.db,
+            "TABLE_INCLUDE_LIST": f"{self.db}.customers,{self.db}.order_items",
+            "SIGNAL_DATA_COLLECTION": f"{self.db}.debezium_signal",
+            "KAFKA_BOOTSTRAP_SERVERS": KAFKA,
+            "HEARTBEAT_INTERVAL_MS": "5000",
+        }
 
     def drop(self) -> None:
         self.unregister()
@@ -174,9 +213,13 @@ def src(request, stack, tmp_path_factory):
     source = (PgSource if request.param == "pg" else MySource)(stack)
     source.create()
     source.lake = tmp_path_factory.mktemp(f"lake-{source.kind}")
-    source.execute(*(f"INSERT INTO customers ({', '.join(source.columns)}) VALUES {source.customer_values(i, f'n{i}')}"
-                     for i in range(1, 31)),
-                   "INSERT INTO order_items VALUES (1, 1, 'A', 1), (1, 2, 'B', 2), (2, 1, 'C', 3)")
+    source.execute(
+        *(
+            f"INSERT INTO customers ({', '.join(source.columns)}) VALUES {source.customer_values(i, f'n{i}')}"
+            for i in range(1, 31)
+        ),
+        "INSERT INTO order_items VALUES (1, 1, 'A', 1), (1, 2, 'B', 2), (2, 1, 'C', 3)",
+    )
     try:
         source.register(source.connector_vars())
         yield source
@@ -195,9 +238,13 @@ def job(src: Source, variant: str, delete_mode: str, base: str | None = None, **
         if extra.get("changelog"):
             entry["changelog"] = {"path": f"{root}/bronze/{table}"}
         tables.append(entry)
-    document = {"version": 1, "source": {"connector": "postgres" if src.kind == "pg" else "mysql"},
-                "kafka": {"bootstrap_servers": KAFKA, "group_id": f"cdc-it-{src.kind}-{variant}"},
-                "tables": tables, "apply": {"delete_mode": delete_mode, "max_batch_seconds": 1}}
+    document = {
+        "version": 1,
+        "source": {"connector": "postgres" if src.kind == "pg" else "mysql"},
+        "kafka": {"bootstrap_servers": KAFKA, "group_id": f"cdc-it-{src.kind}-{variant}"},
+        "tables": tables,
+        "apply": {"delete_mode": delete_mode, "max_batch_seconds": 1},
+    }
     if extra.get("s3"):
         document["s3"] = extra["s3"]
     return document
@@ -252,22 +299,29 @@ def test_01_snapshot_streaming_hard_and_soft(src):
     hard, soft = job(src, "hard", "hard"), job(src, "soft", "soft")
     apply_until_equal(src, hard)  # initial snapshot (op r)
     v = src.customer_values
-    src.execute("UPDATE customers SET balance = balance + 1 WHERE id = 1",
-                "UPDATE customers SET balance = balance + 1 WHERE id = 1",
-                "UPDATE customers SET balance = balance + 1, name = 'one' WHERE id = 1")  # 3 updates, 1 txn
+    src.execute(
+        "UPDATE customers SET balance = balance + 1 WHERE id = 1",
+        "UPDATE customers SET balance = balance + 1 WHERE id = 1",
+        "UPDATE customers SET balance = balance + 1, name = 'one' WHERE id = 1",
+    )  # 3 updates, 1 txn
     for n in range(5):
         src.execute(f"UPDATE customers SET email = 'two-{n}@x.io' WHERE id = 2")
     src.execute("DELETE FROM customers WHERE id = 3")
     src.execute("DELETE FROM customers WHERE id = 4")
     src.execute(f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(4, 'four again')}")
-    src.execute("DELETE FROM customers WHERE id = 5",
-                f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(5, 'five again')}")
+    src.execute(
+        "DELETE FROM customers WHERE id = 5",
+        f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(5, 'five again')}",
+    )
     src.execute(*(f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(i, f'new{i}')}" for i in range(31, 41)))
     src.execute("UPDATE customers SET name = concat(name, '!') WHERE id BETWEEN 31 AND 35")
     src.execute("UPDATE customers SET id = 1006 WHERE id = 6")  # primary key change: d + c
     src.execute("UPDATE customers SET email = NULL, profile = NULL, birth_date = NULL WHERE id = 7")
-    src.execute("INSERT INTO order_items VALUES (3, 1, 'D', 1)", "UPDATE order_items SET qty = 9 WHERE order_id = 1",
-                "DELETE FROM order_items WHERE order_id = 1 AND line_no = 2")
+    src.execute(
+        "INSERT INTO order_items VALUES (3, 1, 'D', 1)",
+        "UPDATE order_items SET qty = 9 WHERE order_id = 1",
+        "DELETE FROM order_items WHERE order_id = 1 AND line_no = 2",
+    )
     wait_settled(topics(src))
 
     code, result, stderr = run_applier(hard, "--once")
@@ -309,11 +363,12 @@ def test_03_full_replay_from_earliest_is_idempotent(src):
     for variant in ("hard", "soft"):
         document = src.jobs[variant]
         path = document["tables"][0]["target"]["path"]
+        apply_until_equal(src, document, soft=variant == "soft")  # catch up first
         before = sorted((r["id"], r["_cdc_position"], r["name"]) for r in read_delta(path))
         code, result, stderr = run_applier(document, "--once", "--reset-offsets", "earliest")
         assert code == 0, stderr
         assert result["messages"] > 0 and result["replayed_skipped"] == 0
-        assert result["inserted"] == result["updated"] == result["deleted"] == 0, result
+        assert result["inserted"] == result["updated"] == result["deleted"] == 0, (variant, result["tables"])
         assert sorted((r["id"], r["_cdc_position"], r["name"]) for r in read_delta(path)) == before
         assert_equal(src, document, soft=variant == "soft")
 
@@ -323,8 +378,10 @@ def test_04_new_nullable_column(src):
     src.execute(f"ALTER TABLE customers ADD COLUMN tier {kind}")
     src.has_tier = True
     src.execute("UPDATE customers SET tier = 'gold' WHERE id <= 10")
-    src.execute(f"INSERT INTO customers ({', '.join(src.columns)}, tier) VALUES "
-                f"{src.customer_values(50, 'tiered')[:-1]}, 'silver')")
+    src.execute(
+        f"INSERT INTO customers ({', '.join(src.columns)}, tier) VALUES "
+        f"{src.customer_values(50, 'tiered')[:-1]}, 'silver')"
+    )
     wait_settled(topics(src))
     for variant in ("hard", "soft"):
         apply_until_equal(src, src.jobs[variant], soft=variant == "soft")
@@ -333,8 +390,10 @@ def test_04_new_nullable_column(src):
 def test_05_unchanged_toast_values_are_kept(src):
     if src.kind != "pg":
         pytest.skip("TOAST placeholders are a Postgres (REPLICA IDENTITY DEFAULT) behaviour")
-    src.execute("UPDATE customers SET note = (SELECT string_agg(md5(random()::text), '') FROM generate_series(1, 800)) "
-                "WHERE id = 8")
+    src.execute(
+        "UPDATE customers SET note = (SELECT string_agg(md5(random()::text), '') FROM generate_series(1, 800)) "
+        "WHERE id = 8"
+    )
     wait_settled(topics(src))
     apply_until_equal(src, src.jobs["hard"])
     src.execute("UPDATE customers SET balance = 1 WHERE id = 8")  # note unchanged -> placeholder in the event
@@ -353,8 +412,21 @@ def test_06_incremental_snapshot_signal(src):
     path = Path(f"/tmp/{src.name}-signal.env")
     path.write_text("".join(f"{k}={val}\n" for k, val in vars_.items()))
     table = "public.customers" if src.kind == "pg" else f"{src.db}.customers"
-    proc = subprocess.run([sys.executable, str(Path(cdcctl.__file__)), "signal-sql", str(path), "--tables", table,
-                           "--id", f"it-{int(time.time())}"], capture_output=True, text=True, check=True)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(Path(cdcctl.__file__)),
+            "signal-sql",
+            str(path),
+            "--tables",
+            table,
+            "--id",
+            f"it-{int(time.time())}",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     path.unlink()
     src.execute(proc.stdout.strip().rstrip(";"))
     src.execute("UPDATE customers SET name = 'during resnapshot' WHERE id = 9")
@@ -372,15 +444,21 @@ def test_07_s3_target_with_bronze_change_log(src, s3_endpoint):
     options = {"AWS_ENDPOINT_URL": endpoint, "AWS_REGION": "us-east-1", "AWS_ALLOW_HTTP": "true"}
     apply_until_equal(src, document, storage_options=options)
     import boto3
-    import pyarrow.dataset as ds
     import pyarrow.fs as pafs
 
-    keys = [o["Key"] for o in boto3.client("s3", endpoint_url=endpoint).list_objects_v2(
-        Bucket=bucket, Prefix=f"{src.kind}/bronze/customers/")["Contents"]]
+    keys = [
+        o["Key"]
+        for o in boto3.client("s3", endpoint_url=endpoint).list_objects_v2(
+            Bucket=bucket, Prefix=f"{src.kind}/bronze/customers/"
+        )["Contents"]
+    ]
     assert keys and all("/_ingest_date=" in k and k.endswith(".parquet") for k in keys)
     fs = pafs.S3FileSystem(endpoint_override=endpoint.split("//")[1], scheme="http", region="us-east-1")
-    log = ds.dataset(f"{bucket}/{src.kind}/bronze/customers", filesystem=fs, format="parquet",
-                     partitioning="hive").to_table()
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    log = pa.concat_tables(pq.read_table(f"{bucket}/{key}", filesystem=fs) for key in keys)
+    assert log.num_rows >= 50
     assert set(log.column("op").to_pylist()) >= {"r", "c", "u", "d", "tombstone"}
 
 
@@ -390,9 +468,24 @@ def test_08_docker_image_once(src, tmp_path):
     os.chmod(lake, 0o777)
     document = job(src, "docker", "hard", base="/lake")
     image = os.environ.get("CDC_APPLIER_IMAGE", "cdc-applier:dev")
-    proc = subprocess.run(["docker", "run", "--rm", "--network", "host", "-v", f"{lake}:/lake", image,
-                           "--job-json", json.dumps(document), "--once"],
-                          capture_output=True, text=True, timeout=300)
+    proc = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "host",
+            "-v",
+            f"{lake}:/lake",
+            image,
+            "--job-json",
+            json.dumps(document),
+            "--once",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
     assert proc.returncode == 0, proc.stderr[-3000:]
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["status"] == "ok"
@@ -405,7 +498,15 @@ def test_09_maintenance(src):
     document = {**document, "maintenance": {"vacuum_retention_hours": 0, "strategy": "compact"}}
     code, result, stderr = run_applier(document, "--maintenance")
     assert code == 0, stderr
-    assert result["tables"]["customers"]["files_removed"] >= 1
+    customers = result["tables"]["customers"]
+    assert customers["files_vacuumed"] >= 1  # files replaced by earlier MERGEs are gone
+    from deltalake import DeltaTable
+
+    path = document["tables"][0]["target"]["path"]
+    import pathlib
+
+    on_disk = [p for p in pathlib.Path(path).glob("*.parquet")]
+    assert len(on_disk) == len(DeltaTable(path).file_uris())
     assert_equal(src, document)
 
 
@@ -415,8 +516,12 @@ def test_10_latency_continuous(src):
     document["maintenance"] = {"optimize_every": None, "vacuum_every": None}
     code, _, stderr = run_applier(document, "--once")
     assert code == 0, stderr
-    proc = subprocess.Popen([sys.executable, "-m", "cdc_applier", "--job-json", json.dumps(document)],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "cdc_applier", "--job-json", json.dumps(document)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
     from deltalake import DeltaTable
 
     path = document["tables"][0]["target"]["path"]

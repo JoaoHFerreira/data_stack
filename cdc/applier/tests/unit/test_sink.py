@@ -4,12 +4,14 @@ import datetime as dt
 from decimal import Decimal
 
 import pytest
+from deltalake import DeltaTable
+
 from cdc_applier import config as C
 from cdc_applier.batch import prepare
 from cdc_applier.schema import UNAVAILABLE
 from cdc_applier.sink import DeltaSink
+
 from conftest import Factory
-from deltalake import DeltaTable
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 

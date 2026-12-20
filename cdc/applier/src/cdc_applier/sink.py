@@ -14,6 +14,7 @@ Exactly-once effect
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Iterable, Sequence
@@ -30,6 +31,7 @@ from cdc_applier.batch import FLAG_PREFIX, Prepared
 
 log = logging.getLogger(__name__)
 
+POSITIONS_KEY = "cdc_applier.positions"
 DEFAULT_TABLE_PROPERTIES = {
     # hot tables commit often: keep the log short and checkpoints frequent
     "delta.logRetentionDuration": "interval 7 days",
@@ -169,6 +171,18 @@ class DeltaSink:
             return None
         return self.dt.transaction_version(app_id(self.cfg.topic, partition))
 
+    def last_positions(self) -> dict[int, str]:
+        """Per-partition last source position recorded by the latest applier commit."""
+        if self.dt is None:
+            return {}
+        for commit in self.dt.history(100):
+            if POSITIONS_KEY in commit:
+                try:
+                    return {int(p): v for p, v in json.loads(commit[POSITIONS_KEY]).items()}
+                except (ValueError, TypeError):
+                    return {}
+        return {}
+
     def version(self) -> int | None:
         return None if self.dt is None else self.dt.version()
 
@@ -221,7 +235,9 @@ class DeltaSink:
                         ) from None
         return source
 
-    def apply(self, prepared: Prepared, offsets: dict[int, int]) -> ApplyResult:
+    def apply(
+        self, prepared: Prepared, offsets: dict[int, int], positions: dict[int, str] | None = None
+    ) -> ApplyResult:
         source = prepared.table
         assert source is not None and source.num_rows > 0
         if self.dt is None:
@@ -248,6 +264,7 @@ class DeltaSink:
                 custom_metadata={
                     "cdc_applier.table": self.cfg.name,
                     "cdc_applier.rows": str(source.num_rows),
+                    POSITIONS_KEY: json.dumps({str(p): v for p, v in (positions or {}).items()}),
                 },
             )
             merger = self.dt.merge(

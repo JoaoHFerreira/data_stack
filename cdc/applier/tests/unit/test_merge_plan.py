@@ -1,6 +1,7 @@
 """MERGE planning (pure SQL generation)."""
 
 import pytest
+
 from cdc_applier.sink import plan_merge
 
 COLS = ["id", "name", "note", "_cdc_op", "_cdc_position"]

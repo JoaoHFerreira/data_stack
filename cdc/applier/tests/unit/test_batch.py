@@ -3,8 +3,10 @@
 import datetime as dt
 
 import pytest
+
 from cdc_applier.batch import FLAG_PREFIX, latest_per_key, prepare
 from cdc_applier.schema import UNAVAILABLE
+
 from conftest import Factory
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)

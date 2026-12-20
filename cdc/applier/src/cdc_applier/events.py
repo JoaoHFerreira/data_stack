@@ -31,6 +31,11 @@ import orjson
 from cdc_applier.schema import RowSchema, SchemaError, row_schema_from_envelope
 
 OPS_WITH_AFTER = ("c", "u", "r")
+# An incremental snapshot row is correct as of its place in the topic (Debezium's DBLog
+# watermarks drop rows changed inside the snapshot window), so its position is the last
+# real position seen in its partition plus this suffix: it sorts after that position and
+# before any later one (positions are fixed width).
+DERIVED_SUFFIX = "~"
 OP_DELETE = "d"
 OP_TOMBSTONE = "tombstone"
 _SCHEMA_PREFIX = b'{"schema":'
@@ -53,7 +58,7 @@ class ChangeEvent:
     op: str  # c | u | d | r | t | m | tombstone
     row: dict[str, Any] | None  # raw JSON row: "after" (c/u/r) or "before" (d)
     schema: RowSchema | None  # schema of `row`
-    position: str  # sortable source position ("" for tombstones)
+    position: str  # sortable source position ("" for tombstones / not yet derived)
     source_ts_ms: int | None
     ts_ms: int | None  # when Debezium processed the change
     source: dict[str, Any]
@@ -164,7 +169,12 @@ class EventParser:
         if op in OPS_WITH_AFTER or op == OP_DELETE:
             row = payload.get("after") if op != OP_DELETE else payload.get("before")
             schema = self._schema(schema_bytes, topic, offset)
-            position = self._position(source)
+            if op == "r" and source.get("snapshot") == "incremental":
+                # incremental snapshot rows carry no log position (Postgres: lsn null); the
+                # runner derives one from their place in the partition (see DERIVED_SUFFIX)
+                position = ""
+            else:
+                position = self._position(source)
         else:  # t (truncate), m (logical message): carried for counting only
             position = self._position(source) if source else ""
         return ChangeEvent(

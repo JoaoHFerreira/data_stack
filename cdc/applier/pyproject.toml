@@ -45,3 +45,7 @@ warn_unused_ignores = false
 
 [tool.ruff.lint.per-file-ignores]
 "**/connectors/tests/*.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cdc_applier"]
+known-local-folder = ["conftest", "cdcctl"]

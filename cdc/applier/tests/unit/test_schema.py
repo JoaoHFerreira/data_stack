@@ -4,6 +4,7 @@ import datetime as dt
 from decimal import Decimal
 
 import pyarrow as pa
+
 from cdc_applier.schema import (
     TIMESTAMP,
     column_for,
@@ -11,6 +12,7 @@ from cdc_applier.schema import (
     is_unavailable,
     row_schema_from_envelope,
 )
+
 from conftest import decimal_b64, load_fixture
 
 

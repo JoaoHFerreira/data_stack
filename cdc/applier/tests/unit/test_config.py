@@ -4,6 +4,7 @@ import copy
 from pathlib import Path
 
 import pytest
+
 from cdc_applier.config import InvalidJob, load_job, parse_job
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"

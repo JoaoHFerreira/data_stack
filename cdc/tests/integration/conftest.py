@@ -29,11 +29,15 @@ import cdcctl  # noqa: E402
 KAFKA = os.environ.get("CDC_KAFKA_BOOTSTRAP", "localhost:19092")
 CONNECT_URL = os.environ.get("CDC_CONNECT_URL", "http://localhost:18083")
 COMPOSE = ["docker", "compose", "-f", str(CDC / "infra" / "docker-compose.yml")]
-PG = {k: os.environ.get(f"TEST_PG_{k.upper()}", d) for k, d in
-      (("host", "localhost"), ("port", "5432"), ("user", "test"), ("password", "test"))}
-MY = {k: os.environ.get(f"TEST_MYSQL_{k.upper()}", d) for k, d in
-      (("host", "127.0.0.1"), ("port", "3306"), ("user", "test"), ("password", "test"))}
-UTC = dt.timezone.utc
+PG = {
+    k: os.environ.get(f"TEST_PG_{k.upper()}", d)
+    for k, d in (("host", "localhost"), ("port", "5432"), ("user", "test"), ("password", "test"))
+}
+MY = {
+    k: os.environ.get(f"TEST_MYSQL_{k.upper()}", d)
+    for k, d in (("host", "127.0.0.1"), ("port", "3306"), ("user", "test"), ("password", "test"))
+}
+UTC = dt.UTC
 RESULTS = Path(os.environ.get("CDC_IT_RESULTS", "/tmp/cdc-it-results.json"))
 
 
@@ -80,8 +84,9 @@ def s3_endpoint(tmp_path_factory):
     if not endpoint:
         port = int(os.environ.get("CDC_IT_MOTO_PORT", "9105"))
         moto = shutil.which("moto_server") or str(Path(sys.executable).parent / "moto_server")
-        proc = subprocess.Popen([moto, "-H", "127.0.0.1", "-p", str(port)], stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            [moto, "-H", "127.0.0.1", "-p", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
         endpoint = f"http://127.0.0.1:{port}"
         for _ in range(50):
             if _port_open(f"127.0.0.1:{port}"):
@@ -101,8 +106,13 @@ def s3_endpoint(tmp_path_factory):
 
 
 def run_applier(job: Dict[str, Any], *args: str, env: Optional[Dict[str, str]] = None, timeout: int = 180):
-    proc = subprocess.run([sys.executable, "-m", "cdc_applier", "--job-json", json.dumps(job), *args],
-                          capture_output=True, text=True, timeout=timeout, env=dict(os.environ, **(env or {})))
+    proc = subprocess.run(
+        [sys.executable, "-m", "cdc_applier", "--job-json", json.dumps(job), *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=dict(os.environ, **(env or {})),
+    )
     lines = proc.stdout.strip().splitlines()
     result = json.loads(lines[-1]) if lines else {}
     return proc.returncode, result, proc.stderr
@@ -167,8 +177,9 @@ class Source:
         reset_kafka(f"cdc.it.{self.kind}.", f"cdc-it-{self.kind}-")
         # create STOPPED, clear offsets a previous connector of the same name left behind
         # in Connect's offsets topic, then start: a guaranteed fresh initial snapshot
-        self.connect.request("POST", "/connectors", {"name": self.connector, "config": doc["config"],
-                                                     "initial_state": "STOPPED"})
+        self.connect.request(
+            "POST", "/connectors", {"name": self.connector, "config": doc["config"], "initial_state": "STOPPED"}
+        )
         self.connect.request("DELETE", f"/connectors/{self.connector}/offsets")
         self.connect.request("PUT", f"/connectors/{self.connector}/resume")
         deadline = time.monotonic() + 120
@@ -184,8 +195,12 @@ class Source:
         if self.connect.status(name) is None:
             return
         self.connect.request("PUT", f"/connectors/{name}/stop")
-        wait_until(lambda: (self.connect.status(name) or {}).get("connector", {}).get("state") == "STOPPED",
-                   timeout=60, interval=0.5, what=f"{name} stopped")
+        wait_until(
+            lambda: (self.connect.status(name) or {}).get("connector", {}).get("state") == "STOPPED",
+            timeout=60,
+            interval=0.5,
+            what=f"{name} stopped",
+        )
         self.connect.request("DELETE", f"/connectors/{name}/offsets")
         self.connect.request("DELETE", f"/connectors/{name}")
         reset_kafka(f"cdc.it.{self.kind}.", f"cdc-it-{self.kind}-")
@@ -196,16 +211,18 @@ def reset_kafka(topic_prefix: str, group_prefix: str) -> None:
     from confluent_kafka.admin import AdminClient
 
     admin = AdminClient({"bootstrap.servers": KAFKA})
-    names = [t for t in admin.list_topics(timeout=10).topics
-             if t.startswith(topic_prefix) or topic_prefix.rstrip(".") in t]
+    names = [
+        t for t in admin.list_topics(timeout=10).topics if t.startswith(topic_prefix) or topic_prefix.rstrip(".") in t
+    ]
     if names:
         for future in admin.delete_topics(names, operation_timeout=30).values():
             try:
                 future.result()
             except Exception:  # noqa: BLE001 - already gone
                 pass
-    groups = [g.group_id for g in admin.list_consumer_groups().result(timeout=10).valid
-              if g.group_id.startswith(group_prefix)]
+    groups = [
+        g.group_id for g in admin.list_consumer_groups().result(timeout=10).valid if g.group_id.startswith(group_prefix)
+    ]
     if groups:
         for future in admin.delete_consumer_groups(groups).values():
             try:
@@ -240,8 +257,10 @@ def topic_ends(topics: List[str]) -> Dict[str, int]:
             if topic not in md.topics:
                 ends[topic] = -1
                 continue
-            ends[topic] = sum(consumer.get_watermark_offsets(TopicPartition(topic, p), timeout=10)[1]
-                              for p in md.topics[topic].partitions)
+            ends[topic] = sum(
+                consumer.get_watermark_offsets(TopicPartition(topic, p), timeout=10)[1]
+                for p in md.topics[topic].partitions
+            )
         return ends
     finally:
         consumer.close()

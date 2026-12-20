@@ -1,7 +1,9 @@
 """Event parsing and ordering per connector, on real Debezium 3.8 messages (fixtures)."""
 
 import pytest
+
 from cdc_applier.events import EventError, EventParser, mysql_position, postgres_position
+
 from conftest import parse_fixture
 
 

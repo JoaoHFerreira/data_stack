@@ -20,7 +20,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 6 | Silver Spark | `processors/spark/silver/` | ✅ | lint, 84 unit, 68 integration, image 2.6 GB, test-image 2 | spec note "all output columns nullable" not in SILVER_JOB_SPEC; S3 copy per file; not run on a cluster |
 | 7 | Silver Rust | `processors/rust/silver/` | ⬜ | | everything |
 | 8 | Silver conformance | `processors/silver_conformance/` | ⬜ | | fixtures, expected outputs, cross-engine runner |
-| 9 | CDC (Debezium + applier) | `cdc/` | 🟡 running | Connect image, connector templates, cdcctl, event parsing | applier merge into Delta, compose, e2e tests, Makefile, docs |
+| 9 | CDC (Debezium + applier) | `cdc/` | ✅ | Debezium 3.8 + Kafka 4.4 Connect image, Delta applier; lint, 80 unit, 19 integration (+1 skip); latency p50 ~0.5 s; README/AGENTS/CDC_SPEC/design/runbook | first integration run after the agent finished gave 20 setup errors, rerun passed: check for flaky infra startup; Airflow YAML, CI, k8s Strimzi, Terraform IAM/ACLs to add; no MSK IAM; JSON only |
 | 10 | Kubernetes charts | `k8s/` | 🟡 | RUNTIME_CONTRACT.md, common library chart, tool scripts | all component charts, helm-unittest, kubeconform, Makefile, docs |
 | 11 | Terraform | `terraform/` | 🟡 | lake, irsa_role, iam_workloads modules with tests | network, eks, registry, databases, kafka, platform, github_oidc, envs, docs |
 | 12 | CI/CD | `.github/`, `ci/` | 🟡 | ci/ scripts, components.toml, test services | workflows, composite actions, dependabot, docs |
@@ -29,6 +29,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 
 ## Log
 
+- 2026-12-20: task 9 (CDC) finished and verified (second integration run green); next: task 10 (k8s) next to task 7.
 - 2026-12-20: task 6 (Spark silver) finished and verified (same results as DuckDB on orders fixture, `_record_hash` included); task 7 (Silver Rust) next, next to task 9.
 - 2026-12-20: task 3 (Spark bronze) finished and verified; task 6 (Spark silver) started next to task 9.
 - 2026-12-20: task 5 (silver spec + DuckDB silver) finished and verified; task 9 (CDC) started next to task 3.
