@@ -1,0 +1,237 @@
+"""Kafka Connect (JsonConverter, schemas.enable=true) schemas -> Arrow / Delta types.
+
+Debezium describes every column with a Connect type plus an optional semantic ``name``.
+The mapping keeps the source type as closely as Delta allows (same rules as the batch
+bronze spec):
+
+=====================================================  ==========================  ======
+Connect type / semantic name                           Arrow / Delta                notes
+=====================================================  ==========================  ======
+int8 / int16 / int32 / int64                           int8 / int16 / int32 / int64
+float / double                                         float32 / float64
+boolean                                                bool
+string (also Json, Uuid, Enum, EnumSet, Xml, ...)      string
+bytes, io.debezium.data.Bits                           binary                       base64 in JSON
+org.apache.kafka.connect.data.Decimal (precise mode)   decimal128(p, s)             string if p > 38
+io.debezium.data.VariableScaleDecimal                  string                       Postgres numeric without (p,s)
+io.debezium.time.Date, connect Date                    date32                       days since epoch
+io.debezium.time.Timestamp / MicroTimestamp / Nano     timestamp(us, UTC)           wall clock taken as UTC
+io.debezium.time.ZonedTimestamp                        timestamp(us, UTC)           ISO-8601 string
+io.debezium.time.Time / MicroTime / NanoTime           string 'HH:MM:SS.ffffff'     Delta has no time type
+io.debezium.time.ZonedTime, Interval                   string
+io.debezium.time.Year                                  int32
+io.debezium.time.MicroDuration (interval numeric)      int64                        microseconds
+array<T>                                               list<T>
+struct / map (e.g. geometry)                           string (JSON)
+=====================================================  ==========================  ======
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as dt
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+import orjson
+import pyarrow as pa
+
+TIMESTAMP = pa.timestamp("us", tz="UTC")
+UNAVAILABLE = "__debezium_unavailable_value"
+_UNAVAILABLE_B64 = base64.b64encode(UNAVAILABLE.encode()).decode()
+
+_INT_TYPES = {"int8": pa.int8(), "int16": pa.int16(), "int32": pa.int32(), "int64": pa.int64()}
+_PRIMITIVES = {
+    **_INT_TYPES,
+    "float": pa.float32(),
+    "float32": pa.float32(),
+    "double": pa.float64(),
+    "float64": pa.float64(),
+    "boolean": pa.bool_(),
+    "string": pa.string(),
+}
+_TS_MILLIS = ("io.debezium.time.Timestamp", "org.apache.kafka.connect.data.Timestamp")
+_TS_MICROS = ("io.debezium.time.MicroTimestamp",)
+_TS_NANOS = ("io.debezium.time.NanoTimestamp",)
+_DATES = ("io.debezium.time.Date", "org.apache.kafka.connect.data.Date")
+_TIME_UNITS = {
+    "io.debezium.time.Time": 1000,
+    "org.apache.kafka.connect.data.Time": 1000,
+    "io.debezium.time.MicroTime": 1,
+    "io.debezium.time.NanoTime": 0.001,
+}
+
+
+class SchemaError(ValueError):
+    """A message schema cannot be mapped (e.g. converter without schemas)."""
+
+
+@dataclass(frozen=True)
+class Column:
+    """One column: its Arrow type and how to turn the JSON values into an Arrow array."""
+
+    name: str
+    arrow_type: pa.DataType
+    kind: str  # identity | ts_millis | ts_micros | ts_nanos | date | py
+    to_py: Callable[[Any], Any] | None = None
+    binary_like: bool = False
+
+    def build(self, values: Sequence[Any]) -> pa.Array:
+        if self.kind == "identity":
+            return pa.array(values, type=self.arrow_type)
+        if self.kind == "date":
+            return pa.array(values, type=pa.int32()).cast(pa.date32())
+        if self.kind in ("ts_millis", "ts_micros", "ts_nanos"):
+            unit = {"ts_millis": "ms", "ts_micros": "us", "ts_nanos": "ns"}[self.kind]
+            raw = pa.array(values, type=pa.int64()).cast(pa.timestamp(unit, tz="UTC"))
+            return raw.cast(TIMESTAMP, safe=False)
+        convert = self.to_py
+        assert convert is not None
+        return pa.array([None if v is None else convert(v) for v in values], type=self.arrow_type)
+
+
+@dataclass(frozen=True)
+class RowSchema:
+    """The columns of a table as described by one Debezium value schema."""
+
+    columns: tuple
+
+    @property
+    def names(self) -> list[str]:
+        return [c.name for c in self.columns]
+
+    def column(self, name: str) -> Column:
+        for c in self.columns:
+            if c.name == name:
+                return c
+        raise KeyError(name)
+
+
+def row_schema_from_envelope(envelope_schema: dict[str, Any]) -> RowSchema:
+    """Extract the table row schema (the ``after``/``before`` struct) from an envelope schema."""
+    if not isinstance(envelope_schema, dict) or envelope_schema.get("type") != "struct":
+        raise SchemaError("message has no Connect schema: the applier needs value.converter.schemas.enable=true")
+    fields = {f.get("field"): f for f in envelope_schema.get("fields", [])}
+    row = fields.get("after") or fields.get("before")
+    if row is None or row.get("type") != "struct":
+        raise SchemaError(f"not a Debezium change event envelope (schema {envelope_schema.get('name')!r})")
+    return RowSchema(columns=tuple(column_for(f) for f in row.get("fields", [])))
+
+
+def column_for(field_schema: dict[str, Any]) -> Column:
+    name = field_schema["field"]
+    arrow_type, kind, to_py, binary_like = _mapping(field_schema)
+    return Column(name=name, arrow_type=arrow_type, kind=kind, to_py=to_py, binary_like=binary_like)
+
+
+def _mapping(schema: dict[str, Any]):
+    ctype = schema.get("type")
+    sname = schema.get("name")
+    params = schema.get("parameters") or {}
+
+    if sname == "org.apache.kafka.connect.data.Decimal":
+        scale = int(params.get("scale", 0))
+        precision = int(params.get("connect.decimal.precision", 38))
+        if precision <= 38 and scale <= precision:
+            return pa.decimal128(precision, scale), "py", _decimal_converter(scale), False
+        return pa.string(), "py", lambda v: str(_decode_decimal(v, scale)), False
+    if sname == "io.debezium.data.VariableScaleDecimal":
+        return pa.string(), "py", _variable_scale_decimal, False
+    if sname in _TS_MILLIS:
+        return TIMESTAMP, "ts_millis", None, False
+    if sname in _TS_MICROS:
+        return TIMESTAMP, "ts_micros", None, False
+    if sname in _TS_NANOS:
+        return TIMESTAMP, "ts_nanos", None, False
+    if sname == "io.debezium.time.ZonedTimestamp":
+        return TIMESTAMP, "py", parse_zoned_timestamp, False
+    if sname in _DATES:
+        return pa.date32(), "date", None, False
+    if sname in _TIME_UNITS:
+        factor = _TIME_UNITS[sname]
+        return pa.string(), "py", lambda v, f=factor: format_time_micros(int(v * f)), False
+    if sname == "io.debezium.time.Year":
+        return pa.int32(), "identity", None, False
+
+    if ctype in _PRIMITIVES:
+        return _PRIMITIVES[ctype], "identity", None, False
+    if ctype == "bytes":
+        return pa.binary(), "py", _b64decode, True
+    if ctype == "array":
+        item_type, item_kind, item_py, _ = _mapping(schema.get("items") or {"type": "string"})
+        item_convert = _value_converter(item_type, item_kind, item_py)
+        return pa.list_(item_type), "py", lambda v: [None if i is None else item_convert(i) for i in v], False
+    if ctype in ("struct", "map"):
+        return pa.string(), "py", lambda v: orjson.dumps(v, option=orjson.OPT_SORT_KEYS).decode(), False
+    raise SchemaError(f"unsupported Connect type {ctype!r} (field {schema.get('field')!r})")
+
+
+def _value_converter(arrow_type: pa.DataType, kind: str, to_py: Callable[[Any], Any] | None) -> Callable[[Any], Any]:
+    """Per-value converter (used for array items)."""
+    if kind == "identity":
+        return lambda v: v
+    if kind == "date":
+        return lambda v: dt.date(1970, 1, 1) + dt.timedelta(days=int(v))
+    if kind == "ts_millis":
+        return lambda v: _EPOCH + dt.timedelta(milliseconds=int(v))
+    if kind == "ts_micros":
+        return lambda v: _EPOCH + dt.timedelta(microseconds=int(v))
+    if kind == "ts_nanos":
+        return lambda v: _EPOCH + dt.timedelta(microseconds=int(v) // 1000)
+    assert to_py is not None
+    return to_py
+
+
+_EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
+
+
+def _b64decode(value: Any) -> bytes:
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    return base64.b64decode(value)
+
+
+def _decode_decimal(value: Any, scale: int) -> Decimal:
+    """Connect Decimal: base64 of the big-endian two's-complement unscaled value; a JSON
+    number when the converter uses decimal.format=NUMERIC."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return Decimal(str(value)).quantize(Decimal(1).scaleb(-scale))
+    unscaled = int.from_bytes(base64.b64decode(value), "big", signed=True)
+    return Decimal(unscaled).scaleb(-scale)
+
+
+def _decimal_converter(scale: int) -> Callable[[Any], Decimal]:
+    return lambda v: _decode_decimal(v, scale)
+
+
+def _variable_scale_decimal(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(_decode_decimal(value["value"], int(value["scale"])))
+    return str(value)
+
+
+def parse_zoned_timestamp(value: str) -> dt.datetime:
+    """ISO-8601 with offset ('2024-01-02T03:04:05.123456Z', '+02:00') -> aware UTC datetime."""
+    parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00") if value.endswith("Z") else value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.UTC)
+    return parsed.astimezone(dt.UTC)
+
+
+def format_time_micros(micros: int) -> str:
+    """Microseconds since midnight -> 'HH:MM:SS.ffffff' (Postgres allows 24:00:00)."""
+    seconds, fraction = divmod(micros, 1_000_000)
+    minutes, sec = divmod(seconds, 60)
+    hours, minute = divmod(minutes, 60)
+    return f"{hours:02d}:{minute:02d}:{sec:02d}.{fraction:06d}"
+
+
+def is_unavailable(value: Any) -> bool:
+    """Debezium's placeholder for unchanged TOASTed values (Postgres REPLICA IDENTITY DEFAULT)."""
+    if isinstance(value, str):
+        return value == UNAVAILABLE or value == _UNAVAILABLE_B64
+    if isinstance(value, list) and len(value) == 1:
+        return is_unavailable(value[0])
+    return False

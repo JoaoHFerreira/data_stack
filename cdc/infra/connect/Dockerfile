@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1.7
+#
+# Kafka Connect worker with the Debezium PostgreSQL and MySQL connectors.
+#
+# Why not quay.io/debezium/connect: Debezium publishes its images on quay.io only, which
+# is not reachable from every build environment (it is blocked in ours). This image is
+# built from two artefacts that are: the official Apache Kafka image on Docker Hub and
+# the Debezium connector plugin archives on Maven Central, pinned by SHA-256.
+#
+# Build context: the cdc/ folder.
+#   docker build -f infra/connect/Dockerfile -t cdc-connect:dev .
+# Upgrade: change DEBEZIUM_VERSION and both checksums (`make -C cdc plugin-checksums`
+# prints them). Keep KAFKA_VERSION equal to the Kafka version Debezium is built against
+# (property version.kafka in io.debezium:debezium-build-parent).
+
+ARG KAFKA_VERSION=4.4.0
+FROM apache/kafka:${KAFKA_VERSION}
+
+ARG DEBEZIUM_VERSION=3.8.0.Final
+ARG DEBEZIUM_POSTGRES_SHA256=2c06bbc7e25dda9c7abcd260fff326896a8b6f54b7e7a77beb1867cd27649346
+ARG DEBEZIUM_MYSQL_SHA256=0ab07ee41046a84dc5afd5f9741aedb1247f0f9eb0fd64b858ca7f4c7166c034
+ARG MAVEN_REPO=https://repo1.maven.org/maven2
+
+USER root
+
+# ADD fetches the archives through the Docker daemon (which already honours its proxy and
+# trust store), and --checksum makes the build fail if a byte differs.
+ADD --checksum=sha256:${DEBEZIUM_POSTGRES_SHA256} \
+    ${MAVEN_REPO}/io/debezium/debezium-connector-postgres/${DEBEZIUM_VERSION}/debezium-connector-postgres-${DEBEZIUM_VERSION}-plugin.tar.gz \
+    /tmp/plugins/
+ADD --checksum=sha256:${DEBEZIUM_MYSQL_SHA256} \
+    ${MAVEN_REPO}/io/debezium/debezium-connector-mysql/${DEBEZIUM_VERSION}/debezium-connector-mysql-${DEBEZIUM_VERSION}-plugin.tar.gz \
+    /tmp/plugins/
+
+RUN mkdir -p /opt/kafka/plugins \
+ && for archive in /tmp/plugins/*.tar.gz; do tar -xzf "$archive" -C /opt/kafka/plugins; done \
+ && rm -rf /tmp/plugins \
+ && chown -R appuser:appuser /opt/kafka/plugins
+
+COPY --chmod=0755 infra/connect/entrypoint.sh /opt/cdc/entrypoint.sh
+COPY infra/connect/log4j2.yaml /opt/cdc/log4j2.yaml
+
+USER appuser
+
+ENV KAFKA_HEAP_OPTS="-Xms256m -Xmx512m" \
+    KAFKA_LOG4J_OPTS="-Dlog4j2.configurationFile=/opt/cdc/log4j2.yaml" \
+    CONNECT_PLUGIN_PATH=/opt/kafka/plugins
+
+LABEL org.opencontainers.image.title="cdc-connect" \
+      org.opencontainers.image.description="Kafka Connect ${KAFKA_VERSION} with Debezium ${DEBEZIUM_VERSION} PostgreSQL and MySQL connectors" \
+      io.debezium.version="${DEBEZIUM_VERSION}"
+
+EXPOSE 8083
+
+# /__cacert_entrypoint.sh (from the Temurin base) imports extra CA certificates mounted
+# under /certificates into the JVM trust store when USE_SYSTEM_CA_CERTS=1 (database TLS
+# with a private CA).
+ENTRYPOINT ["/__cacert_entrypoint.sh", "/opt/cdc/entrypoint.sh"]

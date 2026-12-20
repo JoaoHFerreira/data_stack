@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!requirements.txt
+!jars.lock
+!scripts/fetch_jars.py
+!pyproject.toml
+!README.md
+!src/
+**/__pycache__

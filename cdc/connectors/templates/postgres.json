@@ -1,0 +1,60 @@
+{
+  "name": "{{CONNECTOR_NAME}}",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "tasks.max": "1",
+
+    "database.hostname": "{{DB_HOST}}",
+    "database.port": "{{DB_PORT}}",
+    "database.dbname": "{{DB_NAME}}",
+    "database.user": "{{DB_USER}}",
+    "database.password": "{{DB_PASSWORD}}",
+    "database.sslmode": "{{DB_SSL_MODE}}",
+
+    "topic.prefix": "{{TOPIC_PREFIX}}",
+    "table.include.list": "{{TABLE_INCLUDE_LIST}}",
+
+    "plugin.name": "pgoutput",
+    "slot.name": "{{SLOT_NAME}}",
+    "slot.drop.on.stop": "false",
+    "publication.name": "{{PUBLICATION_NAME}}",
+    "publication.autocreate.mode": "{{PUBLICATION_AUTOCREATE_MODE}}",
+
+    "snapshot.mode": "{{SNAPSHOT_MODE}}",
+    "snapshot.fetch.size": "{{SNAPSHOT_FETCH_SIZE}}",
+    "incremental.snapshot.chunk.size": "{{INCREMENTAL_SNAPSHOT_CHUNK_SIZE}}",
+    "signal.enabled.channels": "source",
+    "signal.data.collection": "{{SIGNAL_DATA_COLLECTION}}",
+
+    "heartbeat.interval.ms": "{{HEARTBEAT_INTERVAL_MS}}",
+    "poll.interval.ms": "{{POLL_INTERVAL_MS}}",
+    "max.batch.size": "{{MAX_BATCH_SIZE}}",
+    "max.queue.size": "{{MAX_QUEUE_SIZE}}",
+
+    "decimal.handling.mode": "precise",
+    "time.precision.mode": "adaptive_time_microseconds",
+    "interval.handling.mode": "numeric",
+    "hstore.handling.mode": "json",
+    "binary.handling.mode": "bytes",
+    "tombstones.on.delete": "{{TOMBSTONES_ON_DELETE}}",
+    "skipped.operations": "t",
+    "provide.transaction.metadata": "false",
+
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+
+    "topic.creation.default.partitions": "{{TOPIC_PARTITIONS}}",
+    "topic.creation.default.replication.factor": "{{TOPIC_REPLICATION_FACTOR}}",
+    "topic.creation.default.cleanup.policy": "delete",
+    "topic.creation.default.retention.ms": "{{TOPIC_RETENTION_MS}}",
+    "topic.creation.default.compression.type": "{{TOPIC_COMPRESSION}}",
+    "topic.creation.groups": "heartbeat",
+    "topic.creation.heartbeat.include": "__debezium-heartbeat\\..*",
+    "topic.creation.heartbeat.partitions": "1",
+    "topic.creation.heartbeat.replication.factor": "{{TOPIC_REPLICATION_FACTOR}}",
+    "topic.creation.heartbeat.cleanup.policy": "delete",
+    "topic.creation.heartbeat.retention.ms": "86400000"
+  }
+}

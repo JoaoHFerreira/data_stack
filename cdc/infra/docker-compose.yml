@@ -1,0 +1,135 @@
+# Local development stack for CDC: Kafka (KRaft, single node) + Kafka Connect with
+# Debezium + optional Kafka UI and a continuous applier.
+#
+#   docker compose -f cdc/infra/docker-compose.yml up -d --build          # kafka + connect
+#   docker compose -f cdc/infra/docker-compose.yml --profile ui up -d     # + Kafka UI
+#   docker compose -f cdc/infra/docker-compose.yml down -v                # stop, drop data
+#
+# All services use host networking so that they reach databases running on the host
+# (localhost:5432 / 127.0.0.1:3306) without extra DNS or port mapping. Ports are chosen
+# to avoid clashes with other stacks: Kafka 19092 (controller 19093), Connect 18083,
+# UI 18080. Kubernetes deployment is described in cdc/README.md ("Deployment
+# requirements"); this file is only for local work and the integration tests.
+name: cdc
+
+x-kafka-image: &kafka-image apache/kafka:${KAFKA_VERSION:-4.4.0}
+
+services:
+  kafka:
+    image: *kafka-image
+    container_name: cdc-kafka
+    network_mode: host
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-Y2RjLWxvY2FsLWthZmthMQ}  # base64url of 16 bytes ("cdc-local-kafka1")
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:${KAFKA_PORT:-19092},CONTROLLER://:${KAFKA_CONTROLLER_PORT:-19093}
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_ADVERTISED_HOST:-localhost}:${KAFKA_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:${KAFKA_CONTROLLER_PORT:-19093}
+      # single node: every internal topic has one replica (use 3 / min ISR 2 in production)
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      # topics are created on purpose (Connect topic.creation.*, Debezium schema history),
+      # never by a typo in a consumer
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_SEGMENT_BYTES: 134217728
+      KAFKA_COMPRESSION_TYPE: producer
+      # consumers (the applier) join without the default 3 s wait
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost ${KAFKA_PORT:-19092}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  connect:
+    image: ${IMAGE_PREFIX:-}cdc-connect:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: infra/connect/Dockerfile
+    container_name: cdc-connect
+    network_mode: host
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: localhost:${KAFKA_PORT:-19092}
+      CONNECT_LISTENERS: http://0.0.0.0:${CONNECT_PORT:-18083}
+      CONNECT_REST_ADVERTISED_HOST_NAME: localhost
+      CONNECT_REST_ADVERTISED_PORT: ${CONNECT_PORT:-18083}
+      CONNECT_GROUP_ID: cdc-connect
+      CONNECT_CONFIG_STORAGE_TOPIC: _cdc-connect-configs
+      CONNECT_OFFSET_STORAGE_TOPIC: _cdc-connect-offsets
+      CONNECT_STATUS_STORAGE_TOPIC: _cdc-connect-status
+      CONNECT_OFFSET_STORAGE_PARTITIONS: 5
+      CONNECT_OFFSET_FLUSH_INTERVAL_MS: 5000
+      KAFKA_HEAP_OPTS: ${CONNECT_HEAP_OPTS:--Xms256m -Xmx512m}
+      # database passwords, referenced from connector configs as ${env:CDC_...}
+      CDC_PG_PASSWORD: ${CDC_PG_PASSWORD:-test}
+      CDC_MYSQL_PASSWORD: ${CDC_MYSQL_PASSWORD:-test}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:${CONNECT_PORT:-18083}/connectors"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+    restart: unless-stopped
+
+  kafka-ui:
+    image: kafbat/kafka-ui:${KAFKA_UI_VERSION:-v1.5.1}
+    container_name: cdc-kafka-ui
+    profiles: [ui]
+    network_mode: host
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: ${KAFKA_UI_PORT:-18080}
+      DYNAMIC_CONFIG_ENABLED: "false"
+      KAFKA_CLUSTERS_0_NAME: cdc-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: localhost:${KAFKA_PORT:-19092}
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: connect
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://localhost:${CONNECT_PORT:-18083}
+      JAVA_OPTS: -Xms128m -Xmx256m
+    restart: unless-stopped
+
+  # Continuous applier (long-running mode). Mount a job file and run:
+  #   APPLIER_JOB=$PWD/my-job.yaml docker compose -f cdc/infra/docker-compose.yml --profile applier up -d
+  applier:
+    image: ${IMAGE_PREFIX:-}cdc-applier:${IMAGE_TAG:-dev}
+    build:
+      context: ..
+      dockerfile: applier/Dockerfile
+    container_name: cdc-applier
+    profiles: [applier]
+    network_mode: host
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: ["--job", "/jobs/job.yaml"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    volumes:
+      - ${APPLIER_JOB:-../applier/examples/local-postgres.yaml}:/jobs/job.yaml:ro
+      - ${APPLIER_LAKE_DIR:-/tmp/cdc-lake}:/lake
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+volumes:
+  kafka-data:

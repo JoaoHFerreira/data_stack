@@ -1,0 +1,2 @@
+# Library chart: no values of its own. The helpers read the values of the chart that
+# includes them (global.imageRegistry, global.environment, image, podSecurityContext...).

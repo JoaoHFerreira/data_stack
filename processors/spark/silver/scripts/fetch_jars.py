@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Download the JVM jars listed in ``jars.lock`` from Maven Central and verify them.
+
+Used by the Dockerfile (to bake the jars into the image) and by ``make jars`` (for local
+tests). Only the standard library is used, so it runs before any dependency is installed.
+
+``jars.lock`` holds one jar per line: ``group:artifact:version sha256``. Blank lines and
+``#`` comments are ignored. A jar already present with the right checksum is not
+downloaded again.
+
+    python3 scripts/fetch_jars.py --lock jars.lock --dest /opt/spark-bronze/jars
+    python3 scripts/fetch_jars.py --lock jars.lock --print-sha256   # to update the lock file
+
+The download honours HTTPS_PROXY and SSL_CERT_FILE like any urllib client.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import ssl
+import sys
+import tempfile
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_REPOSITORY = "https://repo1.maven.org/maven2"
+CHUNK = 1 << 20
+
+
+@dataclass(frozen=True)
+class Artifact:
+    group: str
+    name: str
+    version: str
+    sha256: str | None
+
+    @property
+    def file_name(self) -> str:
+        return f"{self.name}-{self.version}.jar"
+
+    def url(self, repository: str) -> str:
+        return f"{repository}/{self.group.replace('.', '/')}/{self.name}/{self.version}/{self.file_name}"
+
+
+def read_lock(path: Path) -> list[Artifact]:
+    artifacts = []
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        coordinates = parts[0].split(":")
+        if len(coordinates) != 3 or len(parts) > 2:
+            raise SystemExit(f"{path}:{number}: expected 'group:artifact:version sha256', got {raw!r}")
+        artifacts.append(Artifact(*coordinates, sha256=parts[1] if len(parts) == 2 else None))
+    return artifacts
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while chunk := handle.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download(url: str, destination: Path) -> None:
+    context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
+    with (
+        urllib.request.urlopen(url, context=context, timeout=120) as response,
+        tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle,
+    ):
+        while chunk := response.read(CHUNK):
+            handle.write(chunk)
+    os.chmod(handle.name, 0o644)  # temp files are 0600; the image runs as another user
+    os.replace(handle.name, destination)
+
+
+def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
+    target = dest / artifact.file_name
+    if target.exists() and artifact.sha256 and sha256_of(target) == artifact.sha256:
+        print(f"ok      {artifact.file_name}", file=sys.stderr)
+        return target
+    print(f"fetch   {artifact.url(repository)}", file=sys.stderr)
+    download(artifact.url(repository), target)
+    actual = sha256_of(target)
+    if artifact.sha256 and actual != artifact.sha256:
+        target.unlink()
+        raise SystemExit(f"checksum mismatch for {artifact.file_name}: expected {artifact.sha256}, got {actual}")
+    return target
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lock", type=Path, required=True, help="path to jars.lock")
+    parser.add_argument("--dest", type=Path, help="directory to download the jars into")
+    parser.add_argument("--repository", default=os.environ.get("MAVEN_REPOSITORY", DEFAULT_REPOSITORY))
+    parser.add_argument("--print-sha256", action="store_true", help="download and print lock lines with checksums")
+    args = parser.parse_args()
+
+    artifacts = read_lock(args.lock)
+    if not args.print_sha256:
+        missing = [a.file_name for a in artifacts if not a.sha256]
+        if missing:
+            raise SystemExit(f"{args.lock}: no sha256 for {', '.join(missing)} (run with --print-sha256)")
+    dest = args.dest or Path(tempfile.mkdtemp(prefix="jars-"))
+    dest.mkdir(parents=True, exist_ok=True)
+    for artifact in artifacts:
+        path = fetch(artifact, dest, args.repository.rstrip("/"))
+        if args.print_sha256:
+            print(f"{artifact.group}:{artifact.name}:{artifact.version} {sha256_of(path)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
