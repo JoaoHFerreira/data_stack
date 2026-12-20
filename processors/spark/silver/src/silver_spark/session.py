@@ -130,6 +130,10 @@ def build_session(job: Job) -> SparkSession:
     jars = jars_dir()
     if uses_s3(job) and not glob.glob(os.path.join(jars, "*.jar")):
         raise JobRuntimeError(f"no jars in {jars}: set {JARS_ENV} to the directory with hadoop-aws (see `make jars`)")
+    # The driver only talks to itself: never resolve the pod/container hostname (it may
+    # not resolve at all, e.g. `docker run --network none`).
+    os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
+    os.environ.setdefault("SPARK_LOCAL_HOSTNAME", "localhost")
     # PySpark logs every SQL error a second time (with a Python stack) on its own logger.
     logging.getLogger("SQLQueryContextLogger").setLevel(logging.CRITICAL)
     builder = SparkSession.builder
@@ -138,7 +142,7 @@ def build_session(job: Job) -> SparkSession:
     spark = builder.getOrCreate()
     # A session that already existed (tests, notebooks) keeps its Hadoop configuration:
     # apply this run's S3A settings to it as well.
-    hadoop = spark._jsc.hadoopConfiguration()  # noqa: SLF001 (no public accessor)
+    hadoop = spark._jsc.hadoopConfiguration()
     for key, value in spark_conf(job, jars, log4j_config()).items():
         if key.startswith("spark.hadoop."):
             hadoop.set(key[len("spark.hadoop.") :], value)

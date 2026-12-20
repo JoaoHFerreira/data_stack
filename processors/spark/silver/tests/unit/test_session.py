@@ -31,7 +31,12 @@ def test_local_defaults():
 def test_engine_options():
     job = make(
         engine_options={
-            "spark": {"cores": 2, "driver_memory": "3g", "shuffle_partitions": 8, "conf": {"spark.sql.ansi.enabled": "x"}}
+            "spark": {
+                "cores": 2,
+                "driver_memory": "3g",
+                "shuffle_partitions": 8,
+                "conf": {"spark.sql.ansi.enabled": "x"},
+            }
         }
     )
     conf = spark_conf(job, "/jars", "/l")

@@ -154,12 +154,12 @@ class Pipeline:
         for frame in self._cached:
             try:
                 frame.unpersist()
-            except Exception:  # noqa: BLE001 - best effort
+            except Exception:
                 log.debug("unpersist failed", exc_info=True)
         for name in self._views:
             try:
                 self.spark.catalog.dropTempView(name)
-            except Exception:  # noqa: BLE001 - best effort
+            except Exception:
                 log.debug("drop view failed", exc_info=True)
 
     # ---------------------------------------------------------------------- run

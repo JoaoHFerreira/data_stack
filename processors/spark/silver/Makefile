@@ -32,12 +32,14 @@ help:
 
 venv: $(VENV)/.installed
 
-$(VENV)/.installed: requirements.txt requirements-dev.txt
+$(VENV)/.installed: requirements.txt requirements-dev.txt pyproject.toml
 	@if command -v uv >/dev/null 2>&1; then \
 		uv venv --quiet --allow-existing --python $(PYTHON) $(VENV) && \
-		uv pip install --quiet --python $(PY) -r requirements-dev.txt; \
+		uv pip install --quiet --python $(PY) -r requirements-dev.txt && \
+		uv pip install --quiet --python $(PY) --no-deps -e .; \
 	else \
-		$(PYTHON) -m venv $(VENV) && $(PY) -m pip install --quiet -r requirements-dev.txt; \
+		$(PYTHON) -m venv $(VENV) && $(PY) -m pip install --quiet -r requirements-dev.txt && \
+		$(PY) -m pip install --quiet --no-deps -e .; \
 	fi
 	@touch $@
 

@@ -242,10 +242,7 @@ def parse_datetime(s: str, pattern: DatePattern, kind: str) -> str:
         f"{iso_date} || ' ' || lpad({hour}, 2, '0') || ':' || lpad({minute}, 2, '0') || ':' || "
         f"lpad({second}, 2, '0') || '.' || rpad(left({fraction}, 6), 6, '0')"
     )
-    checks = (
-        f"{matched} AND CAST({hour} AS INT) <= 23 AND CAST({minute} AS INT) <= 59 "
-        f"AND CAST({second} AS INT) <= 59"
-    )
+    checks = f"{matched} AND CAST({hour} AS INT) <= 23 AND CAST({minute} AS INT) <= 59 AND CAST({second} AS INT) <= 59"
     if pattern.group("z") is None:
         return f"CASE WHEN {checks} THEN TRY_CAST({iso} AS TIMESTAMP) END"
     zone_hours = f"CAST(substr({zone}, 2, 2) AS INT)"
@@ -255,10 +252,7 @@ def parse_datetime(s: str, pattern: DatePattern, kind: str) -> str:
         f"(CASE WHEN left({zone}, 1) = '-' THEN -1 ELSE 1 END) * ({zone_hours} * 60 + {zone_mins}) END)"
     )
     zone_ok = f"({zone} IN ('', 'Z') OR ({zone_mins} <= 59 AND {zone_hours} * 60 + {zone_mins} <= 1080))"
-    return (
-        f"CASE WHEN {checks} AND {zone_ok} THEN "
-        f"timestampadd(MINUTE, -({offset}), TRY_CAST({iso} AS TIMESTAMP)) END"
-    )
+    return f"CASE WHEN {checks} AND {zone_ok} THEN timestampadd(MINUTE, -({offset}), TRY_CAST({iso} AS TIMESTAMP)) END"
 
 
 def _finite(expr: str) -> str:

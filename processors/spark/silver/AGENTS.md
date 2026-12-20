@@ -1,0 +1,122 @@
+# AGENTS.md: processors/spark/silver
+
+Instructions for AI coding agents. Human docs: [README.md](README.md). Contract:
+[processors/SILVER_JOB_SPEC.md](../../SILVER_JOB_SPEC.md). Repo conventions:
+[docs/component-contract.md](../../../docs/component-contract.md). Sibling engine whose
+behaviour this one must match: [processors/duckdb/silver](../../duckdb/silver/AGENTS.md).
+
+## Purpose
+
+A CLI image that curates one bronze Parquet dataset into silver following the shared
+silver job spec, with PySpark 4.1.4 in local mode (one JVM per pod). Spark reads and
+writes the Parquet data; Hadoop's FileSystem API (py4j) lists, renames and deletes files
+on local disk and S3 (S3A). Airflow starts it as a pod; it never runs inside Airflow.
+
+## Layout
+
+```
+processors/spark/silver/
+├── AGENTS.md / README.md
+├── Dockerfile                 # python:3.12-slim-bookworm + Temurin JRE 21 copied in; jars baked in; uid 10001
+├── Makefile                   # venv, jars, lint, test-unit, test-integration, image, test-image, smoke, clean
+├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver; pytest markers
+├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML
+├── requirements-dev.txt       # + pytest, ruff, mypy, pyarrow (test fixtures), boto3, moto[server]
+├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.29.52, analyticsaccelerator-s3 1.2.1 + sha256
+├── scripts/fetch_jars.py      # stdlib downloader/verifier (copy of spark/bronze's)
+├── examples/orders.yaml       # full job, used by tests/integration/test_cli.py
+├── src/silver_spark/
+│   ├── cli.py                 # argparse (errors -> exit 2), stderr logging, JSON result line; main(stop_session=)
+│   ├── errors.py              # COPY of duckdb/silver: InvalidJob(2) / JobRuntimeError(1) / QualityGateFailed(1)
+│   ├── spec.py                # COPY (engine-neutral): strict job parsing, options_validator
+│   ├── silver_types.py        # COPY (engine-neutral): types, regex grammars, literal conversion
+│   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
+│   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
+│   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen) + portable_sql() bridge
+│   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf
+│   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete; pure data_files()
+│   ├── writer.py              # pure: final_names (staging -> part-NNNNN-<run>.parquet), commit rules
+│   ├── pipeline.py            # views + persist: stage -> eval -> dedup -> unique -> gates -> write/merge
+│   └── log4j2.properties      # JVM logs: warn+ on stderr
+└── tests/
+    ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
+    ├── unit/                  # 84 tests, no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
+    └── integration/           # 68 (+2 docker) tests, need a JVM
+        ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
+        ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)
+        ├── test_pipeline.py   # every step/mode (port of duckdb unit/test_pipeline, same expectations) + Spark-only cases
+        ├── test_s3.py         # CLI subprocess on S3: merge, quarantine, partitions, staging cleanup, errors
+        ├── test_cli.py        # console script + examples/orders.yaml; exit 1/2 cases
+        └── test_docker.py     # image end-to-end on local disk and on S3 (marker docker; make test-image)
+```
+
+The four COPY modules (plus `errors.py`) must stay byte-identical to
+`processors/duckdb/silver/src/silver_duckdb/` apart from the package name; change them in
+both engines together (`diff <(sed s/silver_duckdb/silver_spark/ ../../duckdb/silver/src/silver_duckdb/plan.py) src/silver_spark/plan.py`).
+
+## Commands
+
+```bash
+S=/tmp/<scratch>                          # keep venv and jars out of the repo
+make venv jars VENV=$S/ss-venv JARS_DIR=$S/ss-jars
+make lint             VENV=$S/ss-venv
+make test-unit        VENV=$S/ss-venv     # < 1 s
+make test-integration VENV=$S/ss-venv JARS_DIR=$S/ss-jars   # ~2 min; starts and stops moto on 9104 unless TEST_S3_ENDPOINT
+make image BUILD_CA=/root/.ccr/ca-bundle.crt DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"
+make test-image       VENV=$S/ss-venv     # needs the image and moto (started by the fixture)
+make smoke
+```
+
+In this sandbox the shell has `AWS_ACCESS_KEY_ID=proxy-injected`; the S3 tests pass their
+own `test` keys to the subprocesses, so run them as is. Keep Spark small on shared
+machines: tests use `cores: 2`, `driver_memory: 1g`.
+
+## Invariants: do not break
+
+1. The spec is the contract; this engine must give the same rows, types, `_record_hash`,
+   counts and file layout as duckdb/silver. `tests/integration/test_pipeline.py` keeps the
+   DuckDB expectations verbatim: when one fails, fix the engine, not the expectation.
+2. Validation happens before the JVM starts (exit 2 in < 1 s); schema checks (`plan.py`)
+   before any data is processed (exit 1).
+3. Session settings that the SQL relies on: `ansi.enabled=false` (TRY semantics),
+   `caseSensitive=true`, `partitionColumnTypeInference.enabled=false`, session/JVM time zone
+   UTC, `outputTimestampType=TIMESTAMP_MICROS`. Do not let `engine_options.spark.conf`
+   examples override them.
+4. String casts go through the regex grammar first; never rely on Spark's cast parser.
+5. All job SQL goes through `sqlgen.portable_sql()` (backslash literals, `VARCHAR`), all
+   generated literals through `sqlgen.lit()` (doubles backslashes and quotes).
+6. Output columns are wrapped in `CASE WHEN <severity> < 0 THEN NULL ELSE ... END` so that
+   every Parquet field is nullable; keep that when adding audit columns.
+7. Write order: staging prefix → rename to final names → (target and quarantine both
+   done) → delete replaced files → delete staging. On failure delete the run's new files.
+   Append never deletes.
+8. No downloads at run time: jars are baked into the image and verified by sha256.
+9. Unit tests never start a JVM or touch a network service.
+
+## How to
+
+- **Add a curation step / rule type / target type**: first in the spec and duckdb/silver
+  (see its AGENTS.md), copy the neutral modules here, then the Spark SQL in `sqlgen.py`,
+  wiring in `pipeline.py`, and port the new DuckDB tests to `tests/integration`.
+- **Add an engine option**: `pipeline.OPTIONS`, use it in `session.spark_conf` (test in
+  `tests/unit/test_session.py`) or the writer, README table.
+- **Bump Spark/Hadoop**: requirements pins, `jars.lock` (hadoop-aws must match PySpark's
+  Hadoop version; recompute sha256), `make lint test-unit test-integration image test-image`.
+
+## Gotchas
+
+- `spark.sql.parser.escapedStringLiterals=true` would fix backslashes but breaks `''`
+  quoting; that is why `portable_sql()` exists.
+- `CAST(decimal AS STRING)` prints `1E-7` for small values; canonical text uses
+  `format_number(x, scale)` with commas removed.
+- Spark only accepts `VARCHAR(n)`; the portable subset writes `VARCHAR`.
+- `DataFrame.to(schema)` does not relax nullability; hence invariant 6.
+- PySpark returns timestamps as naive datetimes in the Python process time zone: the test
+  conftest sets `TZ=UTC`.
+- Static settings (jars, driver memory) apply only to the first session of a process; the
+  in-process tests share one session, so `build_session` also pushes the `spark.hadoop.*`
+  keys of each job into the live Hadoop configuration.
+- `RawLocalFileSystem` (no `.crc` files) is only used when no path is on S3; S3A buffers
+  uploads through the checksummed local filesystem.
+- deb.debian.org and ghcr.io blobs are blocked in the sandbox: the Dockerfile needs no apt
+  package (the JRE is copied from the Temurin image).

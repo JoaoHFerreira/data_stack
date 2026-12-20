@@ -1,0 +1,36 @@
+# Orders from a Brazilian ERP: bronze -> silver with every kind of curation.
+# Run: spark-silver --job examples/orders.yaml   (paths under /lake/ are examples)
+version: 1
+source:
+  path: /lake/bronze/erp/orders
+transform:
+  rename: {NumPedido: order_id, Cliente: customer, VlrTotal: amount, DtPedido: ordered_at, Pago: is_paid}
+  trim: true
+  empty_to_null: true
+  null_values: ["N/A", "NULL", "-"]
+  cast:
+    order_id: bigint
+    amount: {type: "decimal(12,2)", decimal_separator: ",", thousands_separator: "."}
+    ordered_at: {type: timestamp, format: "%d/%m/%Y %H:%M:%S"}
+    is_paid: {type: boolean, true_values: ["S"], false_values: ["N"]}
+  defaults: {customer: unknown}
+deduplicate:
+  keys: [order_id]
+  order_by: [ordered_at, _ingested_at]
+quality:
+  on_cast_error: quarantine
+  rules:
+    - {type: not_null, columns: [order_id, ordered_at], action: quarantine}
+    - {type: range, column: amount, min: 0, action: quarantine}
+    - {type: unique, columns: [order_id], action: fail}
+  max_rejected_ratio: 0.5
+  quarantine: {path: /lake/quarantine/erp/orders}
+audit:
+  record_hash: true
+target:
+  path: /lake/silver/erp/orders
+  mode: merge
+  compression: zstd
+engine_options:
+  spark: {cores: 2, driver_memory: 1g, shuffle_partitions: 4}
+  duckdb: {threads: 2, memory_limit: 1GB}   # ignored by Spark: same job, any engine

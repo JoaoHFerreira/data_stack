@@ -66,7 +66,13 @@ def test_commit_and_error_if_exists():
 
 def test_data_files_rules():
     files = data_files(
-        ["d=1/a.parquet", "d=1/_tmp.parquet", "d=__HIVE_DEFAULT_PARTITION__/b.parquet", "d=1/notes.txt", "_x/c.parquet"],
+        [
+            "d=1/a.parquet",
+            "d=1/_tmp.parquet",
+            "d=__HIVE_DEFAULT_PARTITION__/b.parquet",
+            "d=1/notes.txt",
+            "_x/c.parquet",
+        ],
         "/x",
     )
     assert [(f.relative, f.partitions) for f in files] == [

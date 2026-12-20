@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .errors import JobRuntimeError
+from .spec import Location
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ STAGING_PREFIX = "_silver_tmp_"
 
 
 class Lake(Protocol):
-    location: object
+    location: Location
 
     def exists(self) -> bool: ...
     def list_files(self) -> list[str]: ...
@@ -75,11 +76,11 @@ def commit(storage: Lake, mode: str, old_files: Sequence[str], written: WriteRes
     """Delete what the mode replaces, after the new files are complete."""
     deleted = storage.delete(doomed_files(mode, old_files, written))
     if deleted:
-        log.info("deleted %d previous file(s) from %s", deleted, getattr(storage.location, "uri", storage.location))
+        log.info("deleted %d previous file(s) from %s", deleted, storage.location.uri)
     return deleted
 
 
 def check_error_if_exists(storage: Lake) -> None:
     if storage.exists() and storage.list_files():
-        uri = getattr(storage.location, "uri", storage.location)
+        uri = storage.location.uri
         raise JobRuntimeError(f"target {uri} already holds files (mode error_if_exists)")

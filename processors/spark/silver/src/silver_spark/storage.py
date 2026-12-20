@@ -83,9 +83,9 @@ class Storage:
     def __init__(self, spark: SparkSession, location: Location):
         self.location = location
         self.uri = hadoop_uri(location)
-        jvm: Any = spark._jvm  # noqa: SLF001 (py4j gateway; PySpark has no public accessor)
+        jvm: Any = spark._jvm
         self._path_class = jvm.org.apache.hadoop.fs.Path
-        conf = spark._jsc.hadoopConfiguration()  # noqa: SLF001
+        conf = spark._jsc.hadoopConfiguration()
         try:
             self._fs = self._path(self.uri).getFileSystem(conf)
         except Exception as exc:
