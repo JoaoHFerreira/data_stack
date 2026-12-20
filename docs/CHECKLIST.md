@@ -15,8 +15,8 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 1 | OLTP simulator | `oltp_simulator/` | ✅ | PG commerce (9 tables) + MySQL operations (9 tables), seed (scale 1 = 54k rows in 3.4 s), 16 workload scenarios (~20 tx/s, up to ~500), compose, image (232 MB); 68 unit + 13 integration tests pass (re-run by main session); lint clean; Makefile, README, AGENTS.md | review: dual-DB writes not atomic (MySQL then PG); add to CI matrix |
 | 2 | Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | full spec; 154 unit + 26 integration tests pass; lint (ruff, mypy) clean; image builds (725 MB), e2e run OK; Makefile, README, AGENTS.md | review: image size |
 | 3 | Bronze Spark | `processors/spark/bronze/` | 🟡 running | package (dialects, JDBC, reader, writer, storage) | Dockerfile, tests, Makefile, README, AGENTS.md |
-| 4 | Bronze Rust | `processors/rust/bronze/` | 🟡 running | full crate, compiles (5 deprecation warnings) | tests, clippy, Dockerfile, e2e run, Makefile, README, AGENTS.md |
-| 5 | Silver (spec + DuckDB) | `processors/SILVER_JOB_SPEC.md`, `processors/duckdb/silver/` | 🟡 | spec, plan/SQL generation | pipeline wiring, CLI, Dockerfile, tests, Makefile, docs |
+| 4 | Bronze Rust | `processors/rust/bronze/` | ✅ | full spec (binary COPY for PG, binary protocol MySQL, object_store), TLS via engine_options.rust.tls; 71 unit + 6 integration suites pass (re-run by main session); clippy -D warnings clean; distroless image 65.6 MB, e2e OK; Makefile, README, AGENTS.md | spec: add `source.tls`, source-type metadata; S3 files capped at 4 GiB |
+| 5 | Silver (spec + DuckDB) | `processors/SILVER_JOB_SPEC.md`, `processors/duckdb/silver/` | 🟡 running | spec, plan/SQL generation | pipeline wiring, CLI, Dockerfile, tests, Makefile, docs |
 | 6 | Silver Spark | `processors/spark/silver/` | ⬜ | | everything |
 | 7 | Silver Rust | `processors/rust/silver/` | ⬜ | | everything |
 | 8 | Silver conformance | `processors/silver_conformance/` | ⬜ | | fixtures, expected outputs, cross-engine runner |
@@ -29,6 +29,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 
 ## Log
 
+- 2026-12-20: task 4 (Rust bronze) finished and verified; task 5 (silver spec + DuckDB) started next to task 3.
 - 2026-12-20: task 1 (OLTP simulator) finished and verified; task 3 (Spark bronze) started next to task 4.
 - 2026-12-20: checkpoint mechanism (`scripts/checkpoint.sh`, auto-save every 10 min) and `scripts/dev-services.sh`; task 4 (Rust bronze) started next to task 1.
 - 2026-12-20: task 2 (DuckDB bronze) finished by the main session while task 1 runs: Dockerfile (uv via PyPI, extensions baked, proxy CA as build secret), Makefile, README, AGENTS.md.

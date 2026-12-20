@@ -1,0 +1,14 @@
+# Local development: the shared test Postgres -> MinIO/moto. AWS_ACCESS_KEY_ID/SECRET from env.
+version: 1
+source:
+  type: postgres
+  host: localhost
+  database: app
+  user: test
+  password_env: SOURCE_DB_PASSWORD
+  table: public.orders
+target:
+  path: s3://lake/bronze/app/orders
+  s3:
+    endpoint_url: http://localhost:9000
+    allow_http: true

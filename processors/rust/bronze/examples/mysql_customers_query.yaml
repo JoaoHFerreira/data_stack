@@ -1,0 +1,17 @@
+# MySQL query -> local directory (or a PVC mounted at /lake), appended each run.
+version: 1
+source:
+  type: mysql
+  host: crm-db.internal
+  database: crm
+  user: bronze_reader
+  password_env: SOURCE_DB_PASSWORD
+  query: >
+    SELECT id, name, email, vip, created_at, balance
+    FROM customers WHERE updated_at >= NOW() - INTERVAL 1 DAY
+target:
+  path: /lake/bronze/crm/customers_daily
+  mode: append
+engine_options:
+  rust:
+    tinyint1_as_boolean: true
