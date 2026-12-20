@@ -14,10 +14,10 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 0 | Airflow DAG factory | `airflow/` | ✅ | single DAG file, YAML domains, operator factory, 51 tests, Makefile, README, AGENTS.md | example pipelines using the processors (task 11) |
 | 1 | OLTP simulator | `oltp_simulator/` | ✅ | PG commerce (9 tables) + MySQL operations (9 tables), seed (scale 1 = 54k rows in 3.4 s), 16 workload scenarios (~20 tx/s, up to ~500), compose, image (232 MB); 68 unit + 13 integration tests pass (re-run by main session); lint clean; Makefile, README, AGENTS.md | review: dual-DB writes not atomic (MySQL then PG); add to CI matrix |
 | 2 | Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | full spec; 154 unit + 26 integration tests pass; lint (ruff, mypy) clean; image builds (725 MB), e2e run OK; Makefile, README, AGENTS.md | review: image size |
-| 3 | Bronze Spark | `processors/spark/bronze/` | 🟡 running | package (dialects, JDBC, reader, writer, storage) | Dockerfile, tests, Makefile, README, AGENTS.md |
+| 3 | Bronze Spark | `processors/spark/bronze/` | ✅ | full spec on PySpark 4.1.4 / JRE 21, pinned JDBC + hadoop-aws jars, parallel JDBC reads incl. date/timestamp ranges; 164 unit + 18 integration tests pass (re-run by main session); mypy --strict clean; image + image tests; Makefile, README, AGENTS.md | review: image 2.6 GB (AWS SDK bundle), ~5 s JVM start, extra S3 copy (magic committer); spec: failure JSON line + run_id |
 | 4 | Bronze Rust | `processors/rust/bronze/` | ✅ | full spec (binary COPY for PG, binary protocol MySQL, object_store), TLS via engine_options.rust.tls; 71 unit + 6 integration suites pass (re-run by main session); clippy -D warnings clean; distroless image 65.6 MB, e2e OK; Makefile, README, AGENTS.md | spec: add `source.tls`, source-type metadata; S3 files capped at 4 GiB |
 | 5 | Silver (spec + DuckDB) | `processors/SILVER_JOB_SPEC.md`, `processors/duckdb/silver/` | ✅ | spec (fixed step order, strict casts, quality rules with fail/quarantine/drop/warn + thresholds, audit + record hash, 5 modes incl. merge); DuckDB engine with pyarrow I/O (no extensions); 108 unit + 6 integration tests pass (re-run by main session); image 515 MB; Makefile, README, AGENTS.md | subnormal-double hashing note for Rust; spec mentions conformance suite (task 8) |
-| 6 | Silver Spark | `processors/spark/silver/` | ⬜ | | everything |
+| 6 | Silver Spark | `processors/spark/silver/` | 🟡 running | | everything |
 | 7 | Silver Rust | `processors/rust/silver/` | ⬜ | | everything |
 | 8 | Silver conformance | `processors/silver_conformance/` | ⬜ | | fixtures, expected outputs, cross-engine runner |
 | 9 | CDC (Debezium + applier) | `cdc/` | 🟡 running | Connect image, connector templates, cdcctl, event parsing | applier merge into Delta, compose, e2e tests, Makefile, docs |
@@ -29,6 +29,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 
 ## Log
 
+- 2026-12-20: task 3 (Spark bronze) finished and verified; task 6 (Spark silver) started next to task 9.
 - 2026-12-20: task 5 (silver spec + DuckDB silver) finished and verified; task 9 (CDC) started next to task 3.
 - 2026-12-20: task 4 (Rust bronze) finished and verified; task 5 (silver spec + DuckDB) started next to task 3.
 - 2026-12-20: task 1 (OLTP simulator) finished and verified; task 3 (Spark bronze) started next to task 4.

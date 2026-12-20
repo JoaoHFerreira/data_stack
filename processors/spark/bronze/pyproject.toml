@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spark-bronze"
+version = "1.0.0"
+description = "Bronze processor: extract PostgreSQL/MySQL tables or queries to Parquet with PySpark (bronze job spec v1)."
+readme = "README.md"
+requires-python = ">=3.12"
+# Pinned versions live in requirements.txt (image) and requirements-dev.txt (tests).
+dependencies = ["pyspark>=4.1,<4.2", "PyYAML>=6.0"]
+
+[project.scripts]
+spark-bronze = "spark_bronze.cli:entrypoint"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+spark_bronze = ["log4j2.properties"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "integration: needs PostgreSQL, MySQL, S3 (moto) and a JVM; run with `make test-integration`",
+    "docker: runs the built image; run with `make test-image`",
+]
+addopts = "-ra --strict-markers"
+timeout = 600
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "S", "SLF"]
+ignore = [
+    "N812",     # `functions as F` is the PySpark convention
+    "PLR0913",  # small typed functions take explicit arguments
+    "PLR2004",  # magic values are readable in tests and type rules
+    "S101",     # assert narrows types
+    "S608",     # SQL is built from validated identifiers / the job's own query
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "N"]
+"scripts/**" = ["S310"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+warn_unused_ignores = false
+
+[[tool.mypy.overrides]]
+module = ["pyspark.*", "py4j.*"]
+ignore_missing_imports = true
