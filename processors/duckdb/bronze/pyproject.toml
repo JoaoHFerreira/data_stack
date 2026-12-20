@@ -1,0 +1,76 @@
+[project]
+name = "duckdb-bronze"
+version = "1.0.0"
+description = "Bronze processor: extract a PostgreSQL/MySQL table or query to Parquet (local disk or S3) with DuckDB."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # Exact pin: DuckDB extensions are built for one DuckDB version. Bump together with
+    # the duckdb-extension-* packages in the "extensions" group below.
+    "duckdb==2.0.0",
+    "pyyaml>=6.0.2,<7",
+    # S3 object management (list / server-side copy / delete) and the AWS credential chain.
+    "boto3>=1.40,<2",
+]
+
+[project.scripts]
+duckdb-bronze = "duckdb_bronze.cli:main"
+duckdb-bronze-extensions = "duckdb_bronze.extensions:main"
+
+[dependency-groups]
+# DuckDB-signed extension binaries repackaged as wheels (see README "Extensions strategy").
+# Only used at install time (Docker build / dev setup): `duckdb-bronze-extensions install`
+# copies them into the extension directory. The runtime never downloads anything.
+extensions = [
+    "duckdb-extension-postgres-scanner==2.0.0",
+    "duckdb-extension-mysql-scanner==2.0.0",
+    "duckdb-extension-httpfs==2.0.0",
+]
+dev = [
+    { include-group = "extensions" },
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+    "boto3-stubs[s3]>=1.40",
+    "pyarrow>=18",
+    "moto[server]>=5.1",
+    "psycopg[binary]>=3.2",
+    "pymysql>=1.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs PostgreSQL, MySQL, S3 (moto is started if TEST_S3_ENDPOINT is unset) and installed DuckDB extensions",
+    "docker: builds and runs the duckdb-bronze image (needs a Docker daemon and the integration services)",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "PTH", "RET"]
+ignore = [
+    "S608",  # SQL is built on purpose; every identifier/literal goes through sql.py quoting
+    "PTH123", # open() is fine
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607", "S108"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["duckdb.*"]
+ignore_missing_imports = true
