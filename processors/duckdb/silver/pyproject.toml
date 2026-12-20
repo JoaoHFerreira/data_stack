@@ -1,0 +1,55 @@
+[project]
+name = "duckdb-silver"
+version = "1.0.0"
+description = "Silver processor: curate a bronze Parquet dataset (local disk or S3) into silver with DuckDB."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # DuckDB is compute only (no extensions): all I/O goes through pyarrow.fs.
+    "duckdb==2.0.1",
+    # Parquet read/write and the S3 client (AWS default credential chain, IRSA included).
+    "pyarrow==26.0.1",
+    "pyyaml>=6.0.2,<7",
+]
+
+[project.scripts]
+duckdb-silver = "silver_duckdb.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+    "moto[server]>=5.1",
+    "boto3>=1.40",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "silver_duckdb"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs S3 (moto is started on port 9104 if TEST_S3_ENDPOINT is unset)",
+    "docker: builds/runs the duckdb-silver image",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF012", "SIM108", "UP017"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true
