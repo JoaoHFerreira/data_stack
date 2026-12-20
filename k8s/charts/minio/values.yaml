@@ -1,0 +1,20 @@
+enabled: true                 # false renders nothing (AWS)
+global: {environment: local, imageRegistry: ""}
+image: {registry: docker.io, repository: minio/minio, tag: RELEASE.2025-09-07T16-13-09Z, pullPolicy: IfNotPresent}
+clientImage: {registry: docker.io, repository: minio/mc, tag: RELEASE.2025-08-13T08-35-41Z, pullPolicy: IfNotPresent}
+serviceAccount: {create: true, name: minio}
+auth:
+  existingSecret: ""          # keys rootUser / rootPassword
+  rootUser: minioadmin
+  rootPassword: minioadmin-dev-only
+buckets: [lake]               # created by the post-install Job
+persistence: {enabled: true, size: 10Gi, storageClass: ""}
+service: {port: 9000, consolePort: 9001}
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "1", memory: 1Gi}
+podSecurityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+securityContext: {}
+networkPolicy:
+  enabled: true
+  clientNamespaces: [data-pipelines, cdc, airflow, bi, lake]

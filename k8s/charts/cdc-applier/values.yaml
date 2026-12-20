@@ -1,0 +1,49 @@
+# cdc-applier (cdc/CDC_SPEC.md): one Deployment per job (continuous mode), optional
+# CronJobs for --once / --maintenance. Job files are mounted from a ConfigMap.
+global: {environment: local, imageRegistry: ""}
+image: {registry: "", repository: cdc-applier, tag: "", pullPolicy: IfNotPresent}
+serviceAccount:
+  create: false              # pipeline-runtime creates cdc-applier (IRSA there)
+  name: cdc-applier
+  roleArn: ""
+logLevel: INFO
+extraEnv: {}
+# name -> job spec (YAML object, CDC_SPEC.md section 2). ${...}-free: credentials come from env.
+jobs:
+  sales-commerce:
+    continuous: true
+    once: {enabled: false, schedule: "*/15 * * * *"}       # instead of / besides continuous
+    maintenance: {enabled: true, schedule: "17 3 * * *"}
+    spec:
+      version: 1
+      source: {connector: postgres}
+      kafka: {bootstrap_servers: cdc-kafka-bootstrap.cdc.svc.cluster.local:9092, group_id: cdc-applier-sales-commerce}
+      tables:
+        - {name: orders, topic: cdc.sales.commerce_pg.sales.orders, target: {path: s3://lake/silver/sales/orders}, changelog: {path: s3://lake/bronze/cdc/sales/orders}}
+        - {name: order_items, topic: cdc.sales.commerce_pg.sales.order_items, target: {path: s3://lake/silver/sales/order_items}}
+        - {name: payments, topic: cdc.sales.commerce_pg.sales.payments, target: {path: s3://lake/silver/sales/payments}}
+        - {name: customers, topic: cdc.sales.commerce_pg.crm.customers, target: {path: s3://lake/silver/sales/customers}, delete_mode: soft}
+      apply: {delete_mode: hard, max_batch_messages: 10000, max_batch_seconds: 5}
+  operations-mysql:
+    continuous: true
+    once: {enabled: false, schedule: "*/15 * * * *"}
+    maintenance: {enabled: true, schedule: "37 3 * * *"}
+    spec:
+      version: 1
+      source: {connector: mysql}
+      kafka: {bootstrap_servers: cdc-kafka-bootstrap.cdc.svc.cluster.local:9092, group_id: cdc-applier-operations}
+      tables:
+        - {name: inventory, topic: cdc.operations.operations_mysql.operations.inventory, target: {path: s3://lake/silver/operations/inventory}}
+        - {name: stock_movements, topic: cdc.operations.operations_mysql.operations.stock_movements, target: {path: s3://lake/silver/operations/stock_movements}}
+        - {name: shipments, topic: cdc.operations.operations_mysql.operations.shipments, target: {path: s3://lake/silver/operations/shipments}}
+        - {name: shipment_events, topic: cdc.operations.operations_mysql.operations.shipment_events, target: {path: s3://lake/silver/operations/shipment_events}}
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}
+maintenanceResources:
+  requests: {cpu: 500m, memory: 1Gi}
+  limits: {cpu: "1", memory: 2Gi}
+terminationGracePeriodSeconds: 60
+podSecurityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+securityContext: {}
+networkPolicy: {enabled: true}   # no inbound traffic at all

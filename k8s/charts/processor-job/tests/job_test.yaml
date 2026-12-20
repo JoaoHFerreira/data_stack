@@ -1,0 +1,35 @@
+suite: processor-job
+release: {name: orders-once, namespace: data-pipelines}
+templates: [templates/job.yaml]
+tests:
+  - it: runs the image like kubernetes_pod with the runtime contract
+    asserts:
+      - isKind: {of: Job}
+      - equal: {path: 'spec.template.spec.containers[0].image', value: "duckdb-bronze:dev"}
+      - equal: {path: spec.template.spec.serviceAccountName, value: bronze-runner}
+      - contains: {path: 'spec.template.spec.containers[0].envFrom', content: {secretRef: {name: lake-s3-credentials, optional: true}}}
+      - equal: {path: spec.template.spec.restartPolicy, value: Never}
+      - equal: {path: 'spec.template.metadata.labels["data-stack.io/layer"]', value: bronze}
+  - it: secrets become env vars and the job file is mounted
+    set:
+      secrets: [{secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}]
+      jobFile: {name: job.yaml, content: {version: 1}}
+      args: [--job, /jobs/job.yaml]
+    asserts:
+      - hasDocuments: {count: 2}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: SOURCE_DB_PASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-bronze-reader, key: password}}}
+        documentIndex: 1
+      - contains: {path: 'spec.template.spec.containers[0].volumeMounts', content: {name: job, mountPath: /jobs, readOnly: true}}
+        documentIndex: 1
+  - it: aws registry prefix
+    values: [../values-aws.yaml]
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].image', value: "111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/duckdb-bronze:1.0.0"}
+  - it: silver runner and layer label
+    set: {serviceAccountName: silver-runner, labels: {data-stack.io/layer: silver, data-stack.io/domain: sales}}
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: silver-runner}
+      - equal: {path: 'spec.template.metadata.labels["data-stack.io/layer"]', value: silver}
+      - equal: {path: 'spec.template.metadata.labels["data-stack.io/domain"]', value: sales}

@@ -1,0 +1,24 @@
+# processor-job: run one processor image once, like Airflow's kubernetes_pod would.
+#   helm install orders-once k8s/charts/processor-job -n data-pipelines \
+#     --set image.repository=duckdb-bronze --set image.tag=dev --set-json 'args=["--job-json","{...}"]'
+global: {environment: local, imageRegistry: ""}
+image: {registry: "", repository: duckdb-bronze, tag: dev, pullPolicy: IfNotPresent}
+serviceAccountName: bronze-runner       # bronze-runner | silver-runner | gold-runner
+command: []
+args: ["--help"]
+env: {}
+# Secret keys as env vars (same shape as the DAG factory's `secrets:`)
+secrets: []
+#  - {secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}
+lakeEnv: true                           # envFrom lake-config + optional lake-s3-credentials
+jobFile: {}                             # optional: {name: job.yaml, content: {...}} mounted at /jobs
+tmpVolume: {enabled: true, sizeLimit: 2Gi}
+backoffLimit: 0
+activeDeadlineSeconds: 3600
+ttlSecondsAfterFinished: 86400
+labels: {data-stack.io/layer: bronze}
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "1", memory: 1Gi}
+podSecurityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+securityContext: {}

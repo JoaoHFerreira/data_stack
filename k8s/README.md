@@ -1,0 +1,301 @@
+# k8s/ — Kubernetes layer of the data stack (Helm charts)
+
+Infrastructure as code for everything that runs *in* the cluster: namespaces, identities,
+the lake configuration, Airflow, Kafka + Debezium, the CDC applier, the OLTP sources,
+MinIO and Metabase. Terraform (`terraform/`) installs these charts with `helm_release`
+from their local paths; developers install them on kind with the same commands.
+
+The interface between pipelines, charts and Terraform is
+**[RUNTIME_CONTRACT.md](RUNTIME_CONTRACT.md)**: names that never change between local
+and AWS, so a pipeline YAML runs unchanged in both.
+
+Contents: [Architecture](#architecture) · [Charts](#charts) · [Install order](#install-order)
+· [Quickstart on kind](#quickstart-on-kind) · [Values reference](#values-reference)
+· [Pipelines and the runtime contract](#how-pipelines-use-the-runtime-contract)
+· [Security model](#security-model) · [Testing](#testing) · [Upgrades](#upgrades)
+· [Troubleshooting](#troubleshooting)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph airflow["ns airflow (chart airflow)"]
+    SCH[scheduler / triggerer<br/>webserver]
+    WK[task pods<br/>KubernetesExecutor]
+  end
+  subgraph dp["ns data-pipelines (pipeline-runtime)"]
+    BR[bronze pods<br/>sa bronze-runner]
+    SR[silver pods<br/>sa silver-runner]
+  end
+  subgraph cdc["ns cdc (charts kafka, cdc-applier)"]
+    OP[Strimzi operator]
+    K[(Kafka cdc<br/>KRaft)]
+    KC[Kafka Connect cdc<br/>Debezium PG + MySQL]
+    AP[cdc-applier]
+  end
+  subgraph src["ns sources (oltp-simulator)"]
+    PG[(commerce-postgres)]
+    MY[(operations-mysql)]
+    SIM[seed Job + workload]
+  end
+  subgraph lake["ns lake (minio, local only)"]
+    S3[(MinIO lake)]
+  end
+  subgraph bi["ns bi (metabase)"]
+    MB[Metabase]
+  end
+  SCH --> WK -->|kubernetes_pod| BR & SR
+  BR -->|SELECT| PG & MY
+  BR & SR -->|Parquet / Delta| S3
+  SIM --> PG & MY
+  PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
+  OP -.manages.-> K & KC
+  MB --> S3 & PG
+```
+
+| | local (kind) | AWS (EKS) |
+|---|---|---|
+| Lake | MinIO (`minio` chart, ns `lake`), keys in `lake-s3-credentials` | S3 bucket (Terraform), IRSA, no keys |
+| Source DBs | StatefulSets in `sources` | RDS; `ExternalName` Services with the same DNS names |
+| Kafka | Strimzi, 1 dual-role node | Strimzi 3+3 nodes, or MSK (`external.enabled`) |
+| Images | `kind load docker-image`, empty registry | ECR prefix in `global.imageRegistry` / `DAG_FACTORY_IMAGE_REGISTRY` |
+| Airflow DAGs | repository mounted into kind (`localDags`) | git-sync (or baked image) |
+| Airflow / Metabase DB | Postgres StatefulSets | RDS (Secrets from Terraform) |
+
+## Charts
+
+| Chart | Namespace | Deploys | Local | AWS |
+|-------|-----------|---------|:---:|:---:|
+| [`common`](charts/common) | — | library: labels, image refs, security contexts, IRSA annotations | | |
+| [`pipeline-runtime`](charts/pipeline-runtime) | many | namespaces, service accounts (IRSA), RBAC for Airflow, `lake-config`, `lake-s3-credentials`, ResourceQuota/LimitRange, default-deny NetworkPolicies | yes | yes |
+| [`minio`](charts/minio) | `lake` | MinIO + bucket Job | yes | no |
+| [`oltp-simulator`](charts/oltp-simulator) | `sources` | Postgres 16 + MySQL 8 (CDC settings) or ExternalName → RDS, `db-*` ConfigMaps/Secrets, bootstrap Jobs (users), seed Job, workload | yes | yes |
+| [`kafka`](charts/kafka) | `cdc` | Strimzi 1.4.0 operator, Kafka 4.4.0 (KRaft, KafkaNodePools), KafkaConnect + Debezium 3.8.0, KafkaConnectors rendered from `cdc/connectors`, KafkaTopics, `kafka-config` | yes | yes |
+| [`cdc-applier`](charts/cdc-applier) | `cdc` | Deployment per job (continuous), CronJobs `--once` / `--maintenance` | yes | yes |
+| [`airflow`](charts/airflow) | `airflow` | official apache-airflow chart 1.22.0 (Airflow 2.11.0, KubernetesExecutor) + contract glue | yes | yes |
+| [`metabase`](charts/metabase) | `bi` | Metabase + app DB (local) or external, Ingress, PDB | yes | yes |
+| [`processor-job`](charts/processor-job) | `data-pipelines` | one-off Job running any processor image (dev convenience) | yes | yes |
+
+Every chart has `values.yaml` (documented defaults), `values.schema.json` (unknown
+top-level keys are rejected), `values-local.yaml`, `values-aws.yaml`, `NOTES.txt`,
+`README.md`, `AGENTS.md` and `tests/` (helm-unittest).
+
+## Install order
+
+```
+pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier → airflow → metabase
+```
+
+`pipeline-runtime` creates the namespaces (the other charts never do: no
+`--create-namespace`); install it with any namespace (`default`).
+
+| Release | Chart | Namespace | Helm flags |
+|---------|-------|-----------|-----------|
+| `runtime` | pipeline-runtime | `default` | `--wait` |
+| `minio` | minio | `lake` | `--wait` |
+| `oltp` | oltp-simulator | `sources` | **no `--wait`** (the bootstrap/seed hooks are the readiness gate; `--wait` would wait for the workload, which waits for the seed) |
+| `kafka` | kafka | `cdc` | `--wait` (CRDs come from the Strimzi subchart's `crds/`) |
+| `cdc-applier` | cdc-applier | `cdc` | `--wait` |
+| `airflow` | airflow | `airflow` | `--wait --timeout 15m`; release name must be `airflow` (service names) |
+| `metabase` | metabase | `bi` | `--wait` |
+
+Terraform: `helm_release` with `chart = "${path.module}/../../k8s/charts/<chart>"`,
+`values = [file(".../values-<env>.yaml"), yamlencode(<computed>)]`, run `make -C k8s deps`
+first (or `dependency_update = true` where the Helm repositories are reachable).
+
+## Quickstart on kind
+
+```bash
+make -C k8s tools deps                       # pinned tools into k8s/.bin, chart dependencies
+export PATH=$PWD/k8s/.bin:$PATH
+sed "s#REPO_ROOT#$PWD#" k8s/kind/cluster.yaml > /tmp/kind.yaml
+kind create cluster --config /tmp/kind.yaml   # cluster "data-stack", repo mounted at /data-stack
+
+C=k8s/charts
+helm install runtime $C/pipeline-runtime -f $C/pipeline-runtime/values-local.yaml --wait
+helm install minio $C/minio -n lake -f $C/minio/values-local.yaml --wait
+make -C oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
+helm install oltp $C/oltp-simulator -n sources -f $C/oltp-simulator/values-local.yaml
+helm install kafka $C/kafka -n cdc -f $C/kafka/values-local.yaml --wait --timeout 15m   # needs quay.io + a local registry (below)
+make -C cdc image && kind load docker-image cdc-applier:dev --name data-stack
+helm install cdc-applier $C/cdc-applier -n cdc -f $C/cdc-applier/values-local.yaml
+helm install airflow $C/airflow -n airflow -f $C/airflow/values-local.yaml --wait --timeout 15m
+helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml
+
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080    # Airflow UI
+kubectl -n bi port-forward svc/metabase 3000:80                     # Metabase
+kind delete cluster --name data-stack                               # when done
+```
+
+Kafka Connect build on kind: Strimzi pushes the image it builds to
+`kind-registry:5000` (values-local). Run a registry container named `kind-registry` on the
+`kind` Docker network and add `/etc/containerd/certs.d/kind-registry:5000/hosts.toml`
+(`server = "http://kind-registry:5000"`) on the node, as in the
+[kind local registry guide](https://kind.sigs.k8s.io/docs/user/local-registry/). Strimzi
+images come from quay.io.
+
+The smoke test (`make test-integration`) does the first three releases automatically and
+checks them (see [Testing](#testing)).
+
+## Values reference
+
+Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-stack.io/env`),
+`global.imageRegistry` (prefix of **our** images; third-party images set their own
+`registry`), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
+
+### pipeline-runtime
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `namespaces.items.<ns>.enabled` | all true (`lake` false in aws) | contract namespaces |
+| `namespaces.keep` | `true` | `helm.sh/resource-policy: keep` on namespaces |
+| `namespaces.podSecurity` | baseline / restricted / restricted | PSA enforce / warn / audit |
+| `serviceAccounts.<name>.roleArn` | `""` | IRSA role (Terraform output); empty = no annotation |
+| `rbac.airflowServiceAccounts` | worker, triggerer, scheduler | subjects of `airflow-pod-launcher` |
+| `lake.bucket` / `region` / `endpoint` / `allowHttp` / `urlStyle` | `lake` / `us-east-1` / `""` / false / vhost | `lake-config` keys |
+| `lake.layers.<layer>.uri` | `s3://<bucket>/<layer>` | per-layer override |
+| `lake.credentials.create` | `false` (true locally) | `lake-s3-credentials` (MinIO keys) |
+| `quota.hard`, `limitRange.*` | 8 CPU / 16Gi requests | data-pipelines quota and defaults |
+| `networkPolicies.defaultDenyIngress` | data-pipelines, cdc, sources, lake, bi | default-deny + same-namespace allow |
+
+### oltp-simulator
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `postgres.enabled` / `mysql.enabled` | `true` | in-cluster DB; false → `ExternalName` to `*.external.host` |
+| `postgres.external.flavor` | `rds` | `GRANT rds_replication` instead of `ALTER ROLE ... REPLICATION` |
+| `postgres.parameters` | wal_level=logical, 10 slots/senders | server `-c` flags |
+| `mysql.serverId`, `mysql.binlogExpireSeconds` | 1, 604800 | binlog settings (ROW/FULL/GTID always on) |
+| `credentials.create` | `true` (false in aws) | `db-<source>-<user>` Secrets with dev passwords |
+| `bootstrap.enabled` | `true` | hook Jobs creating `oltp`, `bronze_reader`, `debezium`, signal/heartbeat tables |
+| `seed.enabled`, `seed.args`, `seed.env` | true, `seed --apply-schema --if-empty` | seed hook Job |
+| `workload.enabled`, `workload.env` | false (true local/aws) | `simulate` Deployment |
+| `image.*` | `oltp-simulator`, tag = appVersion | our image |
+
+### kafka
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `strimzi.enabled` | `true` | operator subchart (false if installed elsewhere) |
+| `kafkaVersion` | `4.4.0` | Kafka and Connect version (Strimzi 1.4.0 supports 4.3.x, 4.4.0) |
+| `kafka.nodePools` | `split` (local `dual`) | `controller` + `broker` pools or one dual-role pool |
+| `kafka.replicas`, `kafka.storage`, `kafka.config` | 3, 20Gi, RF 3 / min ISR 2 | |
+| `external.enabled` / `bootstrapServers` | false | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
+| `connect.build.enabled` / `output.image` | true | Strimzi build of the Debezium plugins from Maven Central |
+| `connect.image` | `""` | prebuilt Strimzi-based image (aws) |
+| `connect.secretEnv` | `CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` | Secret refs exposed as env (`${env:...}`) |
+| `connectors.items[]` | the two cdc instances | `instance` (file under `cdc/connectors/instances`), `vars`, `config` overrides |
+| `topics[]` | `[]` | extra KafkaTopics |
+
+### cdc-applier
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `jobs.<name>.spec` | sales-commerce, operations-mysql | job file (cdc/CDC_SPEC.md), mounted at `/jobs/<name>.yaml` |
+| `jobs.<name>.continuous` | `true` | Deployment `cdc-applier-<name>` (1 replica, Recreate) |
+| `jobs.<name>.once` / `maintenance` | off / nightly | CronJobs with `--once` / `--maintenance` |
+| `serviceAccount.create` | `false` | uses `cdc-applier` from pipeline-runtime |
+| `resources`, `maintenanceResources` | 250m/512Mi–1Gi, 2Gi | |
+
+### airflow
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `runtime.imageRegistry` | `""` | `DAG_FACTORY_IMAGE_REGISTRY` |
+| `runtime.podNamespace` | `data-pipelines` | `kubernetes_default` namespace |
+| `runtime.lake.*` | bucket `lake` | `AIRFLOW_VAR_LAKE_*` |
+| `runtime.logs.*` | `s3://<bucket>/airflow-logs` | remote logging; keys only locally |
+| `metadataDb.enabled` | `true` (false in aws) | local Postgres → Secret `airflow-metadata` |
+| `localDags.enabled` | false (true local) | hostPath PV of the repo's `airflow/dags` |
+| `airflow.*` | see values.yaml | values of the official chart |
+
+### metabase / minio / processor-job
+
+See each chart's README: `appDb.local.enabled`, `appDb.external.existingSecret`,
+`ingress.*`, `pdb.*` (metabase); `buckets`, `auth.*`, `persistence.*` (minio); `image`,
+`serviceAccountName`, `args`, `secrets`, `jobFile` (processor-job).
+
+## How pipelines use the runtime contract
+
+A `kubernetes_pod` task picks a service account, loads `lake-config` and the optional
+`lake-s3-credentials`, reads DB passwords from `db-*` Secrets and refers to databases by
+their contract DNS names. Example in [RUNTIME_CONTRACT.md §11](RUNTIME_CONTRACT.md#11-example-pipeline-task).
+Airflow itself only orchestrates: it runs those pods in `data-pipelines` (RBAC from
+`pipeline-runtime`), with the cluster and namespace from `AIRFLOW_CONN_KUBERNETES_DEFAULT`
+and the registry from `DAG_FACTORY_IMAGE_REGISTRY` (both set by the airflow chart).
+
+To run a processor by hand with the same contract:
+
+```bash
+helm install try $C/processor-job -n data-pipelines -f $C/processor-job/values-local.yaml \
+  --set image.repository=duckdb-bronze --set-json 'args=["--job-json","{\"version\":1,...}"]' \
+  --set-json 'secrets=[{"secret":"db-commerce-bronze-reader","key":"password","env":"SOURCE_DB_PASSWORD"}]'
+kubectl -n data-pipelines logs -f job/try-processor-job
+```
+
+### Why KubernetesExecutor
+
+Every task is a `KubernetesPodOperator` that only starts and watches a processor pod.
+The KubernetesExecutor needs no broker (no Redis/ElastiCache to run), scales to zero
+between runs, isolates each task in its own short-lived pod and lets the cluster
+autoscaler absorb bursts. The cost is one extra pod (~10 s start) per task; tasks can use
+`deferrable: true` so the wait moves to the triggerer. CeleryExecutor stays available
+(`airflow.executor: CeleryExecutor`, `airflow.redis.enabled: true`) for sub-second
+latency needs. No processing library is installed in Airflow.
+
+## Security model
+
+- **Identities**: one service account per runtime role; in AWS each maps to an IAM role
+  (IRSA) scoped to its lake prefixes (contract §2). Processor accounts never mount a
+  Kubernetes token. No static cloud keys anywhere outside local MinIO.
+- **RBAC**: Airflow may only manage pods (and read logs/events) in `data-pipelines`.
+- **Pod security**: namespaces enforce PSA `baseline` and warn/audit `restricted`; every pod
+  of our charts is restricted-compliant (non-root, `RuntimeDefault` seccomp, no privilege
+  escalation, all capabilities dropped, read-only root filesystem with `emptyDir` for
+  `/tmp` and sockets; Metabase needs a writable root).
+- **Network**: default-deny ingress in `data-pipelines`, `cdc`, `sources`, `lake`, `bi` plus
+  same-namespace allow; charts open only what is needed (DBs from pipelines/cdc/bi, MinIO
+  from pipelines/cdc/airflow/bi, Kafka listeners from cdc/data-pipelines, Metabase 3000).
+- **Secrets**: never in images or pipeline YAML; dev passwords only in `values-local.yaml`
+  defaults. In AWS Terraform creates the Secrets (contract §10).
+
+## Testing
+
+```bash
+make -C k8s lint              # helm lint --strict + kubeconform -strict: 8 charts x 3 values files
+make -C k8s test-unit         # helm-unittest: 69 tests, no cluster
+make -C k8s test-integration  # kind: runtime + minio + oltp-simulator, contract checks
+```
+
+kubeconform validates against Kubernetes 1.34.1 schemas and the Strimzi CRD schemas
+generated from the pinned operator chart (`scripts/crd-schemas.sh`), with
+datreeio/CRDs-catalog as fallback.
+
+Tool versions (`scripts/install-tools.sh`): helm v3.22.2, helm-unittest 1.1.0,
+kubeconform v0.7.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
+
+## Upgrades
+
+- **Strimzi / Kafka**: bump `strimzi` in `charts/kafka/Chart.yaml` and `scripts/deps.lock`
+  (sha512), check the supported `kafkaVersion`, re-run `make lint` (schemas are
+  regenerated from the new CRDs). Helm does not upgrade CRDs: apply the new
+  `crds/` with `kubectl apply --server-side` first.
+- **Airflow chart**: bump in `Chart.yaml` + `deps.lock` (the `.sha512` next to the tgz on
+  archive.apache.org); the chart enforces a minimum Airflow version.
+- **Connector templates**: edit in `cdc/connectors`, then `make -C k8s sync-connectors`
+  (`make lint` fails while the copy is stale).
+- **Contract names**: see RUNTIME_CONTRACT.md: change file, charts, tests, Terraform and
+  pipelines together.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| `found in Chart.yaml, but missing in charts/ directory` | run `make -C k8s deps` |
+| `values don't meet the specifications of the schema` | typo in a top-level key: see values.yaml |
+| `helm install oltp` times out | it was run with `--wait`; run without (hooks gate readiness) |
+| seed Job `ErrImageNeverPull` | `kind load docker-image oltp-simulator:dev` |
+| KafkaConnect build fails to push | local registry missing (Quickstart) or `pushSecret` in AWS |
+| `CreateContainerConfigError` in a processor pod | a `db-*` / `lake-*` object is missing in `data-pipelines`; check the install order |
+| Airflow tasks `Forbidden` creating pods | task SA not in `rbac.airflowServiceAccounts`, or Airflow release not named `airflow` |
+| connector `FAILED` | `kubectl -n cdc get kafkaconnector -o yaml` (status), DB users from the bootstrap Jobs |

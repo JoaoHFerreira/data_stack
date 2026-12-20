@@ -1,0 +1,19 @@
+{{- $srcs := list (dict "name" "commerce" "type" "postgres" "host" "commerce-postgres" "port" "5432" "db" .Values.postgres.database "ssl" (ternary .Values.postgres.sslMode .Values.postgres.external.sslMode .Values.postgres.enabled))
+                  (dict "name" "operations" "type" "mysql" "host" "operations-mysql" "port" "3306" "db" .Values.mysql.database "ssl" (ternary .Values.mysql.sslMode .Values.mysql.external.sslMode .Values.mysql.enabled)) }}
+{{- range $s := $srcs }}
+{{- range $ns := $.Values.configMapNamespaces }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-{{ $s.name }}
+  namespace: {{ $ns }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "db-config") | nindent 4 }}
+data:
+  DB_TYPE: {{ $s.type }}
+  DB_HOST: {{ printf "%s.%s.svc.cluster.local" $s.host $.Release.Namespace }}
+  DB_PORT: {{ $s.port | quote }}
+  DB_NAME: {{ $s.db }}
+  DB_SSL_MODE: {{ $s.ssl }}
+{{- end }}
+{{- end }}

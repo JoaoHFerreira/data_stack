@@ -1,0 +1,112 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "applier") | nindent 4 }}
+  {{- include "ds.serviceAccountAnnotations" (dict "roleArn" .Values.serviceAccount.roleArn) | nindent 2 }}
+automountServiceAccountToken: false
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cdc-applier-jobs
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "applier") | nindent 4 }}
+data:
+  {{- range $name, $job := .Values.jobs }}
+  {{ $name }}.yaml: |
+    {{- toYaml $job.spec | nindent 4 }}
+  {{- end }}
+{{- define "applier.pod" -}}
+{{- $ := .ctx -}}
+serviceAccountName: {{ $.Values.serviceAccount.name }}
+automountServiceAccountToken: false
+terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+{{- include "ds.imagePullSecrets" $ }}
+securityContext: {{- include "ds.podSecurityContext" $.Values.podSecurityContext | nindent 2 }}
+{{- if .restartPolicy }}
+restartPolicy: {{ .restartPolicy }}
+{{- end }}
+containers:
+  - name: applier
+    image: {{ include "ds.image" (dict "ctx" $ "image" $.Values.image) }}
+    imagePullPolicy: {{ $.Values.image.pullPolicy }}
+    args: {{- toJson (concat (list "--job" (printf "/jobs/%s.yaml" .name)) .args) | nindent 6 }}
+    env:
+      - {name: CDC_APPLIER_LOG_LEVEL, value: {{ $.Values.logLevel | quote }}}
+      {{- range $k, $v := $.Values.extraEnv }}
+      - {name: {{ $k }}, value: {{ $v | quote }}}
+      {{- end }}
+    envFrom:
+      {{- include "ds.lakeEnvFrom" $ | nindent 6 }}
+      - configMapRef: {name: kafka-config, optional: true}
+    resources: {{- toYaml .resources | nindent 6 }}
+    securityContext: {{- include "ds.containerSecurityContext" $.Values.securityContext | nindent 6 }}
+    volumeMounts:
+      - {name: jobs, mountPath: /jobs, readOnly: true}
+      - {name: tmp, mountPath: /tmp}
+volumes:
+  - {name: jobs, configMap: {name: cdc-applier-jobs}}
+  - {name: tmp, emptyDir: {}}
+{{- end }}
+{{- range $name, $job := .Values.jobs }}
+{{- if $job.continuous }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cdc-applier-{{ $name }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" (printf "applier-%s" $name)) | nindent 4 }}
+spec:
+  replicas: 1                # one consumer per job (ordering); never scale
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" $ "component" (printf "applier-%s" $name)) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" $ "component" (printf "applier-%s" $name)) | nindent 8 }}
+      annotations:
+        checksum/job: {{ toYaml $job.spec | sha256sum | trunc 16 }}
+    spec:
+      {{- include "applier.pod" (dict "ctx" $ "name" $name "args" list "resources" $.Values.resources) | nindent 6 }}
+      # no port: liveness = the process (it exits non-zero on fatal errors)
+{{- end }}
+{{- range $mode := list "once" "maintenance" }}
+{{- $m := index $job $mode | default dict }}
+{{- if $m.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cdc-applier-{{ $name }}-{{ $mode }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" (printf "applier-%s" $mode)) | nindent 4 }}
+spec:
+  schedule: {{ $m.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {{- include "ds.labels" (dict "ctx" $ "component" (printf "applier-%s" $mode)) | nindent 12 }}
+        spec:
+          {{- include "applier.pod" (dict "ctx" $ "name" $name "args" (list (printf "--%s" $mode)) "restartPolicy" "Never" "resources" (ternary $.Values.maintenanceResources $.Values.resources (eq $mode "maintenance"))) | nindent 10 }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cdc-applier-deny-ingress
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "applier") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: {{ include "ds.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}}
+  policyTypes: [Ingress]
+{{- end }}

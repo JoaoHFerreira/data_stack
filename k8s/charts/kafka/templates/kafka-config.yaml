@@ -1,0 +1,13 @@
+{{- range $ns := .Values.kafkaConfig.namespaces }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-config
+  namespace: {{ $ns }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "kafka-config") | nindent 4 }}
+data:
+  KAFKA_BOOTSTRAP_SERVERS: {{ include "kafka.bootstrap" $ | quote }}
+  KAFKA_SECURITY_PROTOCOL: {{ ternary $.Values.external.securityProtocol "PLAINTEXT" $.Values.external.enabled | quote }}
+  CONNECT_URL: {{ printf "http://cdc-connect-api.%s.svc.cluster.local:8083" $.Release.Namespace | quote }}
+{{- end }}

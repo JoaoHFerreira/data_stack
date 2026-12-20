@@ -1,0 +1,6 @@
+{{- if .Values.enabled }}
+MinIO: http://minio.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}  buckets: {{ join ", " .Values.buckets }}
+Console: kubectl -n {{ .Release.Namespace }} port-forward svc/minio 9001
+{{- else }}
+MinIO disabled (enabled=false): nothing installed.
+{{- end }}

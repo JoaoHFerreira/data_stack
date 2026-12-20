@@ -1,0 +1,108 @@
+# AGENTS.md — k8s/
+
+Instructions for AI coding agents working in this folder. Human docs: [README.md](README.md);
+the interface with pipelines and Terraform: [RUNTIME_CONTRACT.md](RUNTIME_CONTRACT.md).
+
+## Purpose
+
+Helm 3 charts (IaC) for everything running in the cluster, identical in kind and EKS.
+Terraform installs them from these paths; pipelines rely on the names they create.
+
+## Layout
+
+```
+k8s/
+├── AGENTS.md                 # this file
+├── README.md                 # architecture, install order, quickstart, values, security, troubleshooting
+├── RUNTIME_CONTRACT.md       # stable names: namespaces, SAs/IRSA, RBAC, lake-config, db-*, kafka, airflow
+├── Makefile                  # tools deps lint test-unit test-integration template sync-connectors image clean
+├── .gitignore                # .bin/ .cache/ .out/ charts/*/charts/ *.tgz
+├── kind/cluster.yaml         # kind cluster (node v1.34.0 pinned, repo mounted at /data-stack)
+├── scripts/
+│   ├── install-tools.sh      # pinned helm, helm-unittest, kubeconform, kind, kubectl -> .bin/ (checksums)
+│   ├── deps.sh               # chart dependencies into charts/*/charts (library + deps.lock archives)
+│   ├── deps.lock             # Airflow chart 1.22.0, Strimzi 1.4.0: URL + sha512
+│   ├── crd-schemas.sh        # kubeconform schemas from the pinned Strimzi CRDs -> .cache/schemas
+│   ├── lint.sh               # helm lint --strict + kubeconform -strict, every chart x values file
+│   ├── sync-connectors.sh    # cdc/connectors -> charts/kafka/files/connectors (--check in lint)
+│   └── kind-smoke.sh         # make test-integration
+└── charts/
+    ├── common/               # library chart data-stack-common: ds.* helpers
+    ├── pipeline-runtime/     # namespaces, SAs, RBAC, lake-config, quotas, network policies
+    ├── minio/                # local lake (local only)
+    ├── oltp-simulator/       # Postgres + MySQL (or ExternalName→RDS), db-* objects, bootstrap/seed, workload
+    ├── kafka/                # Strimzi + Kafka + Connect + KafkaConnectors from cdc templates
+    ├── cdc-applier/          # applier Deployments / CronJobs
+    ├── airflow/              # official Airflow chart + contract glue
+    ├── metabase/             # BI
+    └── processor-job/        # run a processor image once
+```
+
+Each chart: `Chart.yaml` (annotations `data-stack.io/namespace`, `data-stack.io/layer`),
+`values.yaml`, `values.schema.json`, `values-local.yaml`, `values-aws.yaml`, `templates/`
+(incl. `NOTES.txt`), `tests/*_test.yaml`, `README.md`, `AGENTS.md`, `.helmignore`.
+
+## Commands
+
+```bash
+make -C k8s tools             # once: tools into k8s/.bin (helm built with Go if get.helm.sh is blocked)
+make -C k8s deps              # chart dependencies (network once; cached)
+make -C k8s lint              # 24 helm lint runs + kubeconform (368 resources)
+make -C k8s test-unit         # helm-unittest, 69 tests, no cluster
+make -C k8s test-integration  # kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
+make -C k8s template CHART=oltp-simulator VALUES=aws
+export PATH=$PWD/k8s/.bin:$PATH HELM_PLUGINS=$PWD/k8s/.bin/helm-plugins
+helm unittest --strict k8s/charts/kafka      # one chart
+```
+
+## Conventions
+
+- Labels via `ds.labels` (`app.kubernetes.io/*`, `part-of: data-stack`, `data-stack.io/layer`,
+  `data-stack.io/env`); selectors via `ds.selectorLabels`, with a `component`.
+- Contract objects use fixed names (`lake-config`, `commerce-postgres`, `db-commerce-...`),
+  never release-derived names.
+- Images via `ds.image`: our images have `registry: ""` (→ `global.imageRegistry`),
+  third-party images pin `registry: docker.io` and a tag.
+- Values: `global.{environment,imageRegistry,imagePullSecrets}` everywhere; one block per
+  component with `image`, `resources`, `persistence`; security contexts through
+  `ds.podSecurityContext` / `ds.containerSecurityContext`.
+- local vs aws differences live only in `values-local.yaml` / `values-aws.yaml`; Terraform
+  adds computed values (ARNs, bucket, hosts, registry).
+
+## Invariants — do not break
+
+1. Runtime contract names never change without updating RUNTIME_CONTRACT.md, the charts,
+   their tests, Terraform and pipelines in the same change.
+2. Only `pipeline-runtime` creates namespaces; other charts install into them.
+3. No static cloud credentials in AWS values; `lake-s3-credentials` exists only locally and
+   is always referenced with `optional: true`.
+4. Every pod restricted-compliant (non-root, seccomp, no escalation, drop ALL, resources);
+   read-only root fs unless the image cannot (Metabase).
+5. Nothing large vendored: chart dependencies come from `make deps` (gitignored).
+6. `charts/kafka/files/connectors` is a copy of `cdc/connectors`; edit cdc, then
+   `make sync-connectors` (lint fails on drift).
+7. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
+
+## How to add a chart / component
+
+1. `charts/<name>/` with the files listed above; `Chart.yaml` depends on
+   `data-stack-common` (`file://../common`) and sets the two annotations.
+2. Generate `values.schema.json` (top-level `additionalProperties: false`, typed keys).
+3. Tests for every template and switch (local/aws, IRSA, optional secrets, resources,
+   security context); add the chart to `CHARTS` in the Makefile and `charts=` in `scripts/lint.sh`.
+4. New contract names → RUNTIME_CONTRACT.md + README tables; new service account →
+   `pipeline-runtime` `serviceAccounts` (+ IRSA policy row in the contract).
+5. A remote dependency → `Chart.yaml` + `scripts/deps.lock` (URL + checksum).
+
+## Gotchas
+
+- `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
+- helm-unittest paths with `["..."]` must be quoted in flow mappings.
+- `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
+- Helm cannot pass parent values into the official Airflow chart: contract values go
+  through the wrapper's ConfigMap (`airflow-runtime-env`) and `extraEnvFrom`.
+- oltp-simulator must be installed without `--wait` (post-install hooks gate readiness).
+- Strimzi 1.x serves only `kafka.strimzi.io/v1`; `spec.build.output` takes
+  `additionalBuildOptions`/`additionalPushOptions` (not `additionalKanikoOptions`).
+- Sandbox network: get.helm.sh, strimzi.io, airflow.apache.org, quay.io are blocked; tools
+  and charts come from GitHub releases / archive.apache.org / the Go proxy.

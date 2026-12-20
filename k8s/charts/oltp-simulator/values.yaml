@@ -1,0 +1,77 @@
+# oltp-simulator: the source databases of RUNTIME_CONTRACT.md section 5 + the simulator.
+global: {environment: local, imageRegistry: ""}
+
+image: {registry: "", repository: oltp-simulator, tag: "", pullPolicy: IfNotPresent}   # our image
+serviceAccountName: oltp-simulator          # created by pipeline-runtime
+
+# Namespaces that get the db-<source> ConfigMaps (and, with credentials.create, the Secrets)
+consumerNamespaces:
+  bronzeReader: [data-pipelines, bi]
+  debezium: [cdc]
+configMapNamespaces: [data-pipelines, cdc, sources, bi]
+
+credentials:
+  create: true              # false in AWS: Terraform creates the db-* Secrets
+  # development passwords (local only)
+  passwords: {admin: admin-dev-only, oltp: oltp-dev-only, bronze_reader: bronze-dev-only, debezium: debezium-dev-only}
+
+postgres:
+  enabled: true             # false: external (RDS) -> ExternalName Service
+  external: {host: "", sslMode: require, flavor: rds}   # flavor rds: GRANT rds_replication
+  database: commerce
+  sslMode: disable
+  image: {registry: docker.io, repository: postgres, tag: "16", pullPolicy: IfNotPresent}
+  persistence: {enabled: true, size: 5Gi, storageClass: ""}
+  parameters:
+    wal_level: logical
+    max_replication_slots: "10"
+    max_wal_senders: "10"
+    max_slot_wal_keep_size: "2048"
+    timezone: UTC
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+mysql:
+  enabled: true
+  external: {host: "", sslMode: required}
+  database: operations
+  sslMode: preferred
+  image: {registry: docker.io, repository: mysql, tag: "8.0", pullPolicy: IfNotPresent}
+  persistence: {enabled: true, size: 5Gi, storageClass: ""}
+  serverId: 1
+  binlogExpireSeconds: 604800
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+bootstrap:
+  enabled: true             # Jobs (hooks) creating users oltp, bronze_reader, debezium + CDC tables
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 256Mi}
+
+seed:
+  enabled: true
+  hookEvents: post-install,post-upgrade    # seed --if-empty is idempotent
+  args: [seed, --apply-schema, --if-empty]
+  env: {OLTP_SEED_SCALE: "1", OLTP_SEED: "42"}
+  activeDeadlineSeconds: 1800
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+workload:
+  enabled: false            # true in values-local; install with --wait=false (see README)
+  replicas: 1
+  args: [simulate]
+  env: {OLTP_SIM_RATE: "5", OLTP_SIM_SEED: "7"}
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+podSecurityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+securityContext: {}
+networkPolicy:
+  enabled: true
+  clientNamespaces: [data-pipelines, cdc, sources, bi]

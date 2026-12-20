@@ -1,0 +1,16 @@
+apiVersion: v2
+name: airflow
+description: "Airflow (orchestrator only) on Kubernetes: the official apache-airflow chart 1.22.0 as a dependency plus the runtime-contract glue (kubernetes_default connection, image registry, lake variables, S3 remote logging, metadata DB)."
+type: application
+version: 0.1.0
+appVersion: "2.11.0"
+annotations:
+  data-stack.io/namespace: airflow            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: orchestration
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common
+  - name: airflow
+    version: 1.22.0
+    repository: https://airflow.apache.org

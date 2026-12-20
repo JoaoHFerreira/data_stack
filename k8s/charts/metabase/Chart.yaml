@@ -1,0 +1,13 @@
+apiVersion: v2
+name: metabase
+description: "Metabase BI with its application database (local Postgres or external), optional Ingress."
+type: application
+version: 0.1.0
+appVersion: "v0.56.10"
+annotations:
+  data-stack.io/namespace: bi            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: bi
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common

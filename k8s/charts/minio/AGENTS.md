@@ -1,0 +1,30 @@
+# AGENTS.md — k8s/charts/minio
+
+Local S3 lake: single-node MinIO StatefulSet (non-root, read-only root fs) and a post-install Job creating `buckets` (default `lake`). Local only: `values-aws.yaml` sets `enabled: false` and renders nothing.
+
+## Files
+
+- `Chart.yaml` — metadata; annotation `data-stack.io/namespace` = install namespace, `data-stack.io/layer` = layer label
+- `values.yaml` / `values-local.yaml` / `values-aws.yaml` — defaults / kind / EKS
+- `values.schema.json` — generated from values.yaml (top level strict); regenerate when adding a top-level key
+- `templates/minio.yaml` — SA, root Secret, Service `minio` (9000/9001), StatefulSet, bucket Job, NetworkPolicy
+- `templates/NOTES.txt` — post-install summary
+- `tests/*_test.yaml` — helm-unittest suites
+
+## Commands
+
+```bash
+make -C k8s deps && HELM_PLUGINS=k8s/.bin/helm-plugins k8s/.bin/helm unittest --strict k8s/charts/minio
+make -C k8s lint
+```
+
+## Invariants
+
+- Contract names (RUNTIME_CONTRACT.md) are fixed strings, not derived from the release name.
+- Every pod: non-root, RuntimeDefault seccomp, no privilege escalation, capabilities dropped,
+  resources set; use the `ds.*` helpers of `../common`.
+- A new values switch needs a unit test for both branches, local and aws.
+
+## Gotchas
+
+Keys must match `lake.credentials` of pipeline-runtime (both default to `minioadmin` / `minioadmin-dev-only`). Console: `kubectl -n lake port-forward svc/minio 9001`.

@@ -21,7 +21,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 7 | Silver Rust | `processors/rust/silver/` | ⬜ | | everything |
 | 8 | Silver conformance | `processors/silver_conformance/` | ⬜ | | fixtures, expected outputs, cross-engine runner |
 | 9 | CDC (Debezium + applier) | `cdc/` | ✅ | Debezium 3.8 + Kafka 4.4 Connect image, Delta applier; lint, 80 unit, 19 integration (+1 skip); latency p50 ~0.5 s; README/AGENTS/CDC_SPEC/design/runbook | first integration run after the agent finished gave 20 setup errors, rerun passed: check for flaky infra startup; Airflow YAML, CI, k8s Strimzi, Terraform IAM/ACLs to add; no MSK IAM; JSON only |
-| 10 | Kubernetes charts | `k8s/` | 🟡 | RUNTIME_CONTRACT.md, common library chart, tool scripts | all component charts, helm-unittest, kubeconform, Makefile, docs |
+| 10 | Kubernetes charts | `k8s/` | ✅ (smoke pending) | 8 Helm charts + common library (runtime/namespaces/IRSA SAs/netpol, minio, oltp-simulator, kafka via Strimzi + Debezium, cdc-applier, airflow official chart, metabase, processor-job); pinned tools; 24 helm lint + 368 kubeconform-valid resources; 69 helm-unittest pass; README/AGENTS | kind smoke cannot start a control plane in this sandbox (kubeadm wait-control-plane timeout) — run in CI; follow-ups: airflow 2.7.3→2.11.0 + pod securityContext default; processors fall back to AWS_ENDPOINT_URL_S3/AWS_REGION env; cdc DB user cdc_debezium vs debezium; Strimzi-based connect image for AWS; Terraform: secrets, wait=false, role names |
 | 11 | Terraform | `terraform/` | 🟡 | lake, irsa_role, iam_workloads modules with tests | network, eks, registry, databases, kafka, platform, github_oidc, envs, docs |
 | 12 | CI/CD | `.github/`, `ci/` | 🟡 | ci/ scripts, components.toml, test services | workflows, composite actions, dependabot, docs |
 | 13 | Integration | root, `airflow/dags/domains/`, `scripts/` | 🟡 | `scripts/checkpoint.sh`, `scripts/dev-services.sh` | root README/AGENTS.md/Makefile, example pipelines |
@@ -29,6 +29,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 
 ## Log
 
+- 2026-12-20: task 10 (k8s) finished: lint + 69 unit verified; kind smoke blocked by sandbox. Freed 16 GB of unused build cache (disk was full). Task 11 (Terraform) next, next to task 7.
 - 2026-12-20: task 9 (CDC) finished and verified (second integration run green); next: task 10 (k8s) next to task 7.
 - 2026-12-20: task 6 (Spark silver) finished and verified (same results as DuckDB on orders fixture, `_record_hash` included); task 7 (Silver Rust) next, next to task 9.
 - 2026-12-20: task 3 (Spark bronze) finished and verified; task 6 (Spark silver) started next to task 9.

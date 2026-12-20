@@ -1,0 +1,26 @@
+{{- if and .Values.connect.enabled .Values.connectors.enabled }}
+{{- range $item := .Values.connectors.items }}
+{{- $doc := fromJson (include "kafka.renderConnector" (dict "ctx" $ "item" $item)) }}
+{{- $cfg := omit $doc.config "connector.class" "tasks.max" }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata:
+  name: {{ $doc.name | replace "_" "-" }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "connector") | nindent 4 }}
+    strimzi.io/cluster: cdc
+  annotations:
+    data-stack.io/connector-name: {{ $doc.name | quote }}
+    data-stack.io/instance: {{ $item.instance | quote }}
+spec:
+  class: {{ index $doc.config "connector.class" }}
+  tasksMax: {{ index $doc.config "tasks.max" | default "1" | int }}
+  state: {{ $.Values.connectors.state }}
+  autoRestart: {enabled: true}
+  config:
+    {{- range $k := keys $cfg | sortAlpha }}
+    {{ $k }}: {{ index $cfg $k | toString | quote }}
+    {{- end }}
+{{- end }}
+{{- end }}

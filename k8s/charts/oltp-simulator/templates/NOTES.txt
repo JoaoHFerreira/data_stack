@@ -1,0 +1,5 @@
+Sources (RUNTIME_CONTRACT.md section 5):
+  commerce   postgres  commerce-postgres.{{ .Release.Namespace }}.svc.cluster.local:5432/{{ .Values.postgres.database }}{{ if not .Values.postgres.enabled }} -> {{ .Values.postgres.external.host }}{{ end }}
+  operations mysql     operations-mysql.{{ .Release.Namespace }}.svc.cluster.local:3306/{{ .Values.mysql.database }}{{ if not .Values.mysql.enabled }} -> {{ .Values.mysql.external.host }}{{ end }}
+Bootstrap: {{ .Values.bootstrap.enabled }}  seed: {{ .Values.seed.enabled }}  workload: {{ .Values.workload.enabled }}
+Logs: kubectl -n {{ .Release.Namespace }} logs job/oltp-seed ; kubectl -n {{ .Release.Namespace }} logs deploy/oltp-workload

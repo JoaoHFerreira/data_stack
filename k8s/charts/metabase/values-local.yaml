@@ -1,0 +1,2 @@
+javaOpts: "-Xmx768m"
+resources: {requests: {cpu: 100m, memory: 768Mi}, limits: {cpu: "1", memory: 1280Mi}}

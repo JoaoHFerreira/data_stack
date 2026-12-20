@@ -1,0 +1,12 @@
+data-stack runtime installed (environment: {{ .Values.global.environment }}).
+
+Namespaces: {{ range $n, $v := .Values.namespaces.items }}{{ if $v.enabled }}{{ $n }} {{ end }}{{ end }}
+lake-config in: {{ join ", " .Values.lake.namespaces }} (bucket {{ .Values.lake.bucket }})
+{{- if .Values.lake.credentials.create }}
+lake-s3-credentials created (local MinIO keys).
+{{- else }}
+lake-s3-credentials NOT created: pipelines must reference it with optional: true (IRSA in AWS).
+{{- end }}
+
+Check:  kubectl -n data-pipelines get sa,role,rolebinding,configmap lake-config
+Next:   install minio (local), oltp-simulator, kafka, cdc-applier, airflow, metabase.

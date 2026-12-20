@@ -1,0 +1,18 @@
+# Terraform overrides bucket, region and every roleArn (yamlencode of its outputs).
+global: {environment: dev}
+namespaces:
+  items:
+    lake: {role: lake, enabled: false}     # S3, no MinIO
+lake:
+  bucket: data-stack-dev-lake
+  region: us-east-1
+  namespaces: [data-pipelines, cdc, bi]
+serviceAccounts:
+  bronze-runner: {namespace: data-pipelines, roleArn: "arn:aws:iam::111111111111:role/data-stack-dev-bronze-runner", automount: false}
+  silver-runner: {namespace: data-pipelines, roleArn: "arn:aws:iam::111111111111:role/data-stack-dev-silver-runner", automount: false}
+  gold-runner: {namespace: data-pipelines, roleArn: "arn:aws:iam::111111111111:role/data-stack-dev-gold-runner", automount: false}
+  cdc-applier: {namespace: cdc, roleArn: "arn:aws:iam::111111111111:role/data-stack-dev-cdc-applier", automount: false}
+  oltp-simulator: {namespace: sources, roleArn: "", automount: false}
+  metabase: {namespace: bi, roleArn: "", automount: false}
+networkPolicies:
+  defaultDenyIngress: [data-pipelines, cdc, sources, bi]

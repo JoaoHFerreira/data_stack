@@ -1,0 +1,67 @@
+{{- with .Values.jobFile.content }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ds.fullname" $ }}-job
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "job") | nindent 4 }}
+data:
+  {{ $.Values.jobFile.name | default "job.yaml" }}: |
+    {{- toYaml . | nindent 4 }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ds.fullname" . }}
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "job") | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "ds.labels" (dict "ctx" . "component" "job" "layer" (index .Values.labels "data-stack.io/layer")) | nindent 8 }}
+        {{- with (omit .Values.labels "data-stack.io/layer") }}{{ toYaml . | nindent 8 }}{{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      {{- include "ds.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: processor
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.command }}
+          command: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args: {{- toYaml .Values.args | nindent 12 }}
+          {{- if or .Values.env .Values.secrets }}
+          env:
+            {{- range $k, $v := .Values.env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+            {{- range .Values.secrets }}
+            - {name: {{ .env }}, valueFrom: {secretKeyRef: {name: {{ .secret }}, key: {{ .key }}}}}
+            {{- end }}
+          {{- end }}
+          {{- if .Values.lakeEnv }}
+          envFrom: {{- include "ds.lakeEnvFrom" . | nindent 12 }}
+          {{- end }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.tmpVolume.enabled }}
+            - {name: tmp, mountPath: /tmp}
+            {{- end }}
+            {{- if .Values.jobFile.content }}
+            - {name: job, mountPath: /jobs, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- if .Values.tmpVolume.enabled }}
+        - {name: tmp, emptyDir: {sizeLimit: {{ .Values.tmpVolume.sizeLimit }}}}
+        {{- end }}
+        {{- if .Values.jobFile.content }}
+        - {name: job, configMap: {name: {{ include "ds.fullname" . }}-job}}
+        {{- end }}

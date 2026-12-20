@@ -1,0 +1,8 @@
+postgres:
+  persistence: {size: 2Gi}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+mysql:
+  persistence: {size: 2Gi}
+  resources: {requests: {cpu: 50m, memory: 384Mi}, limits: {cpu: 500m, memory: 768Mi}}
+image: {pullPolicy: Never, tag: dev}         # kind load docker-image oltp-simulator:dev
+workload: {enabled: true}

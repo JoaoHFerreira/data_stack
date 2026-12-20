@@ -1,0 +1,155 @@
+{{- if .Values.enabled }}
+{{- $secret := .Values.auth.existingSecret | default "minio-root" }}
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+automountServiceAccountToken: false
+---
+{{- end }}
+{{- if not .Values.auth.existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-root
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+type: Opaque
+stringData:
+  rootUser: {{ .Values.auth.rootUser | quote }}
+  rootPassword: {{ .Values.auth.rootPassword | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 4 }}
+  ports:
+    - {name: s3, port: {{ .Values.service.port }}, targetPort: s3}
+    - {name: console, port: {{ .Values.service.consolePort }}, targetPort: console}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 8 }}
+      annotations:
+        checksum/secret: {{ printf "%s%s%s" .Values.auth.existingSecret .Values.auth.rootUser .Values.auth.rootPassword | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: minio
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [server, /data, --console-address, ":9001"]
+          env:
+            - {name: MINIO_ROOT_USER, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootUser}}}
+            - {name: MINIO_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootPassword}}}
+            - {name: MINIO_BROWSER_LOGIN_ANIMATION, value: "off"}
+          ports:
+            - {name: s3, containerPort: 9000}
+            - {name: console, containerPort: 9001}
+          readinessProbe:
+            httpGet: {path: /minio/health/ready, port: s3}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /minio/health/live, port: s3}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /.minio}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: config, emptyDir: {}}
+        {{- if not .Values.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ .Values.persistence.size }}}}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-buckets
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "buckets") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 10
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "buckets") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mc
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.clientImage) }}
+          imagePullPolicy: {{ .Values.clientImage.pullPolicy }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              until mc alias set lake http://minio:{{ .Values.service.port }} "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do sleep 3; done
+              {{- range .Values.buckets }}
+              mc mb --ignore-existing lake/{{ . }}
+              {{- end }}
+          env:
+            - {name: MC_CONFIG_DIR, value: /tmp/mc}
+            - {name: MINIO_ROOT_USER, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootUser}}}
+            - {name: MINIO_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootPassword}}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: minio-clients
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range .Values.networkPolicy.clientNamespaces }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+      ports: [{port: 9000}, {port: 9001}]
+{{- end }}
+{{- end }}

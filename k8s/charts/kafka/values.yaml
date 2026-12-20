@@ -1,0 +1,97 @@
+# kafka: names of RUNTIME_CONTRACT.md section 6 (cluster "cdc" in namespace cdc).
+global: {environment: local, imageRegistry: ""}
+
+# Strimzi operator subchart (strimzi-kafka-operator 1.4.0, API kafka.strimzi.io/v1).
+strimzi:
+  enabled: true
+  watchNamespaces: []            # its own namespace only
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {memory: 384Mi}
+
+kafkaVersion: 4.4.0
+
+# Kafka cluster. external.enabled=true (MSK): no Kafka/NodePools; Connect + kafka-config use external.bootstrapServers.
+external:
+  enabled: false
+  bootstrapServers: ""
+  securityProtocol: SSL
+kafka:
+  replicas: 3                    # per node pool
+  # dual: one pool with controller+broker roles (small clusters); split: controller + broker pools
+  nodePools: split
+  storage: {type: persistent-claim, size: 20Gi, class: ""}
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 2Gi}
+  controllerResources:
+    requests: {cpu: 200m, memory: 768Mi}
+    limits: {memory: 768Mi}
+  config:
+    auto.create.topics.enable: "false"
+    default.replication.factor: 3
+    min.insync.replicas: 2
+    offsets.topic.replication.factor: 3
+    transaction.state.log.replication.factor: 3
+    transaction.state.log.min.isr: 2
+    log.retention.hours: 168
+  clientNamespaces: [cdc, data-pipelines]     # listener networkPolicyPeers
+  entityOperator: true
+
+connect:
+  enabled: true
+  replicas: 2
+  # Strimzi needs its own Kafka image as base: build the plugin layer (Maven Central) ...
+  build:
+    enabled: true
+    output: {type: docker, image: "cdc-connect-strimzi:dev", pushSecret: "", additionalBuildOptions: [], additionalPushOptions: []}
+    debeziumVersion: 3.8.0.Final
+    plugins:
+      postgres: {sha512sum: ""}  # optional pin (sha512 of the -plugin.tar.gz on Maven Central)
+      mysql: {sha512sum: ""}
+  # ... or use a prebuilt Strimzi-based image (build.enabled=false)
+  image: ""
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  jvmOptions: {"-Xms": 256m, "-Xmx": 768m}
+  config:
+    group.id: cdc-connect
+    config.storage.topic: _cdc-connect-configs
+    offset.storage.topic: _cdc-connect-offsets
+    status.storage.topic: _cdc-connect-status
+    config.storage.replication.factor: -1
+    offset.storage.replication.factor: -1
+    status.storage.replication.factor: -1
+    offset.storage.partitions: 5
+    offset.flush.interval.ms: 5000
+    config.providers: env,file
+    config.providers.env.class: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    config.providers.file.class: org.apache.kafka.common.config.provider.FileConfigProvider
+  # env of the Connect pods: DB passwords referenced as ${env:...} by the connector configs
+  secretEnv:
+    CDC_PG_PASSWORD: {secret: db-commerce-debezium, key: password}
+    CDC_MYSQL_PASSWORD: {secret: db-operations-debezium, key: password}
+
+# KafkaConnector resources rendered from files/connectors (copy of cdc/connectors):
+# instance file + vars overrides (Kubernetes hosts/users) + config overrides.
+connectors:
+  enabled: true
+  items:
+    - instance: sales/commerce_pg.env
+      vars:
+        DB_HOST: commerce-postgres.sources.svc.cluster.local
+        DB_USER: debezium
+        PUBLICATION_NAME: dbz_commerce        # created by oltp-simulator (postgres.cdc.publication)
+    - instance: operations/operations_mysql.env
+      vars:
+        DB_HOST: operations-mysql.sources.svc.cluster.local
+        DB_USER: debezium
+  state: running                 # running | paused | stopped
+
+# Extra KafkaTopics (data topics are created by Connect topic.creation.*)
+topics: []
+#  - {name: cdc.sales.commerce_pg.sales.orders, partitions: 1, config: {retention.ms: 604800000}}
+
+kafkaConfig:
+  namespaces: [cdc, data-pipelines]

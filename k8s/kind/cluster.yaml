@@ -1,0 +1,19 @@
+# Local kind cluster for the data stack (scripts/kind-smoke.sh and the README quickstart;
+# Terraform's local environment should create an equivalent one).
+#   - extraMounts: the repository at /data-stack on the node (Airflow localDags in values-local)
+#   - containerd reads registry hosts from /etc/containerd/certs.d, so a local registry
+#     "kind-registry:5000" (plain http) can be added for Strimzi KafkaConnect builds
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: data-stack
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+    extraMounts:
+      - hostPath: REPO_ROOT          # replaced with the repository path by scripts/kind-smoke.sh
+        containerPath: /data-stack
+        readOnly: true
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"

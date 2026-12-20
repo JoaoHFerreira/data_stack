@@ -1,0 +1,13 @@
+apiVersion: v2
+name: oltp-simulator
+description: "Fake e-commerce OLTP sources: Postgres 16 (commerce) and MySQL 8 (operations) with CDC settings, DB bootstrap and seed Jobs, workload Deployment. In AWS the DBs are RDS (ExternalName Services)."
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+annotations:
+  data-stack.io/namespace: sources            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: source
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common

@@ -143,9 +143,9 @@ the `oltp-simulator` StatefulSets; in AWS the `oltp-simulator` chart renders the
 | Secret | DB user | Namespaces | Privileges |
 |--------|---------|-----------|------------|
 | `db-commerce-oltp`, `db-operations-oltp` | `oltp` | `sources` | owner of the schemas (simulator) |
-| `db-commerce-bronze-reader`, `db-operations-bronze-reader` | `bronze_reader` | `data-pipelines`, `bi` | `SELECT` on the source schemas |
-| `db-commerce-debezium`, `db-operations-debezium` | `debezium` | `cdc` | Postgres: `REPLICATION` (RDS: `rds_replication`) + `SELECT`; MySQL: `SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT, LOCK TABLES` |
-| `db-commerce-admin`, `db-operations-admin` | `postgres` / `root` (RDS master) | `sources` | used only by the `db-bootstrap` Job that creates the users above |
+| `db-commerce-bronze-reader`, `db-operations-bronze-reader` | `bronze_reader` | `data-pipelines`, `bi`, `sources` | `SELECT` on the source schemas |
+| `db-commerce-debezium`, `db-operations-debezium` | `debezium` | `cdc`, `sources` | Postgres: `REPLICATION` (RDS: `rds_replication`) + `SELECT`; MySQL: `SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT, LOCK TABLES` |
+| `db-commerce-admin`, `db-operations-admin` | `postgres` / `root` (RDS master) | `sources` | used only by the `oltp-db-bootstrap-*` Jobs that create the users above (the `sources` copies of the other Secrets give them the passwords) |
 
 Locally the `oltp-simulator` chart creates all of them (development passwords); in AWS
 Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager), and the chart is
@@ -157,10 +157,10 @@ installed with `credentials.create=false`.
 |------|-------|
 | Kafka cluster (Strimzi `Kafka`) | `cdc` in namespace `cdc`, KRaft, `KafkaNodePool` `dual` (local) or `controller` + `broker` (aws) |
 | Bootstrap | `cdc-kafka-bootstrap.cdc.svc.cluster.local:9092` (plain, in-cluster) / `:9093` (TLS) |
-| Kafka Connect (Strimzi `KafkaConnect`) | `cdc` → REST `http://cdc-connect-api.cdc.svc.cluster.local:8083` |
+| Kafka Connect (Strimzi `KafkaConnect`) | `cdc` (pods use service account `cdc-connect`) → REST `http://cdc-connect-api.cdc.svc.cluster.local:8083` |
 | ConfigMap `kafka-config` (namespaces `cdc`, `data-pipelines`) | `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`, `CONNECT_URL`; with MSK the chart writes the MSK brokers here |
 | Topics | `cdc.<domain>.<source>.<schema>.<table>` (Debezium `topic.prefix` = `cdc.<domain>.<source>`), schema history `_cdc-schema-history.<domain>.<source>`, Connect internals `_cdc-connect-{configs,offsets,status}` |
-| Connector names | `cdc-<domain>-<source>` (from `cdc/connectors/templates`) |
+| Connector names | `cdc-<domain>-<source>` from `cdc/connectors/templates`; the KafkaConnector resource (= Connect connector name) replaces `_` by `-` |
 | Connector DB passwords | env `CDC_PG_PASSWORD` / `CDC_MYSQL_PASSWORD` in the Connect pods, from `db-commerce-debezium` / `db-operations-debezium` (`${env:...}` config provider) |
 
 ## 7. Airflow
@@ -170,7 +170,7 @@ installed with `credentials.create=false`.
 | Namespace / release | `airflow` / `airflow` |
 | `AIRFLOW_CONN_KUBERNETES_DEFAULT` | `{"conn_type": "kubernetes", "extra": {"in_cluster": true, "namespace": "data-pipelines"}}` |
 | `DAG_FACTORY_IMAGE_REGISTRY` | empty locally (images loaded with `kind load`), `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>` in AWS |
-| Airflow Variables (env `AIRFLOW_VAR_*`) | `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
+| Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
 

@@ -1,0 +1,41 @@
+suite: cdc-applier
+release: {name: cdc-applier, namespace: cdc}
+templates: [templates/applier.yaml]
+tests:
+  - it: one continuous deployment per job plus maintenance cronjobs
+    asserts:
+      - hasDocuments: {count: 6}
+  - it: deployment runs the mounted job with lake and kafka env
+    documentSelector: {path: metadata.name, value: cdc-applier-sales-commerce}
+    asserts:
+      - isKind: {of: Deployment}
+      - equal: {path: spec.replicas, value: 1}
+      - equal: {path: spec.strategy.type, value: Recreate}
+      - equal: {path: 'spec.template.spec.containers[0].args', value: ["--job", "/jobs/sales-commerce.yaml"]}
+      - contains: {path: 'spec.template.spec.containers[0].envFrom', content: {secretRef: {name: lake-s3-credentials, optional: true}}}
+      - contains: {path: 'spec.template.spec.containers[0].envFrom', content: {configMapRef: {name: lake-config}}}
+      - equal: {path: spec.template.spec.serviceAccountName, value: cdc-applier}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 60}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+  - it: once mode as a CronJob
+    set: {jobs.sales-commerce.once.enabled: true}
+    documentSelector: {path: metadata.name, value: cdc-applier-sales-commerce-once}
+    asserts:
+      - isKind: {of: CronJob}
+      - equal: {path: 'spec.jobTemplate.spec.template.spec.containers[0].args', value: ["--job", "/jobs/sales-commerce.yaml", "--once"]}
+      - equal: {path: spec.concurrencyPolicy, value: Forbid}
+  - it: job file rendered into the ConfigMap
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["sales-commerce.yaml"]', pattern: "group_id: cdc-applier-sales-commerce"}
+  - it: optional own service account with IRSA
+    set: {serviceAccount.create: true, serviceAccount.roleArn: "arn:aws:iam::1:role/x"}
+    documentIndex: 0
+    asserts:
+      - isKind: {of: ServiceAccount}
+      - equal: {path: 'metadata.annotations["eks.amazonaws.com/role-arn"]', value: "arn:aws:iam::1:role/x"}
+  - it: aws image from ECR
+    values: [../values-aws.yaml]
+    documentSelector: {path: metadata.name, value: cdc-applier-operations-mysql}
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].image', value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-applier:0.1.0}

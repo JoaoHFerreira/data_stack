@@ -1,0 +1,13 @@
+apiVersion: v2
+name: cdc-applier
+description: "CDC applier: Kafka (Debezium topics) to Delta silver tables; continuous Deployment and optional --once / --maintenance CronJobs."
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+annotations:
+  data-stack.io/namespace: cdc            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: cdc
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common

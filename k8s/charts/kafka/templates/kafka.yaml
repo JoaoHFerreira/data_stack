@@ -1,0 +1,68 @@
+{{- if not .Values.external.enabled }}
+{{- $k := .Values.kafka }}
+{{- $pools := ternary (list (dict "name" "dual" "roles" (list "controller" "broker") "res" $k.resources)) (list (dict "name" "controller" "roles" (list "controller") "res" $k.controllerResources) (dict "name" "broker" "roles" (list "broker") "res" $k.resources)) (eq $k.nodePools "dual") }}
+{{- range $p := $pools }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: {{ $p.name }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "kafka") | nindent 4 }}
+    strimzi.io/cluster: cdc
+spec:
+  replicas: {{ $k.replicas }}
+  roles: {{ toJson $p.roles }}
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: {{ $k.storage.type }}
+        {{- if eq $k.storage.type "persistent-claim" }}
+        size: {{ $k.storage.size }}
+        deleteClaim: false
+        kraftMetadata: shared
+        {{- with $k.storage.class }}
+        class: {{ . }}
+        {{- end }}
+        {{- end }}
+  resources: {{- toYaml $p.res | nindent 4 }}
+---
+{{- end }}
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: cdc
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "kafka") | nindent 4 }}
+spec:
+  kafka:
+    version: {{ .Values.kafkaVersion }}
+    listeners:
+      {{- range $l := list (dict "name" "plain" "port" 9092 "tls" false) (dict "name" "tls" "port" 9093 "tls" true) }}
+      - name: {{ $l.name }}
+        port: {{ $l.port }}
+        type: internal
+        tls: {{ $l.tls }}
+        networkPolicyPeers:
+          {{- range $k.clientNamespaces }}
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+          {{- end }}
+      {{- end }}
+    config:
+      {{- range $key, $v := $k.config }}
+      {{ $key }}: {{ $v }}
+      {{- end }}
+    template:
+      pod:
+        securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      kafkaContainer:
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}, runAsNonRoot: true}
+      podDisruptionBudget:
+        maxUnavailable: 1
+  {{- if $k.entityOperator }}
+  entityOperator:
+    topicOperator:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 384Mi}}
+    userOperator:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 384Mi}}
+  {{- end }}
+{{- end }}

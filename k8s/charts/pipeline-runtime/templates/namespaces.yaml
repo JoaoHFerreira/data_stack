@@ -1,0 +1,19 @@
+{{- range $name, $ns := .Values.namespaces.items }}
+{{- if $ns.enabled }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "namespace") | nindent 4 }}
+    data-stack.io/namespace-role: {{ $ns.role | quote }}
+    pod-security.kubernetes.io/enforce: {{ $.Values.namespaces.podSecurity.enforce | quote }}
+    pod-security.kubernetes.io/warn: {{ $.Values.namespaces.podSecurity.warn | quote }}
+    pod-security.kubernetes.io/audit: {{ $.Values.namespaces.podSecurity.audit | quote }}
+  {{- if $.Values.namespaces.keep }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,14 @@
+global: {environment: dev}
+replicas: 2
+appDb:
+  local: {enabled: false}
+  external: {existingSecret: metabase-appdb}
+pdb: {enabled: true, minAvailable: 1}
+ingress:
+  enabled: true
+  className: alb
+  host: metabase.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+networkPolicy: {enabled: true, ingressFrom: [kube-system]}
