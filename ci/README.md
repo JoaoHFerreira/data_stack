@@ -53,7 +53,9 @@ flowchart LR
 ```
 
 Deployments pin **one tag for every chart: the commit SHA** (`-var image_tag=<sha>` of
-`terraform/envs/aws-<env>`, which installs the Helm releases). Before applying, the deploy
+`terraform/envs/aws-<env>`, which installs the Helm releases). To deploy a released
+version of one image, set `IMAGE_TAGS_JSON` (e.g. `{"cdc-applier":"1.2.0"}`), which becomes
+`-var image_tags=…` and wins over `image_tag` for that image. Before applying, the deploy
 job copies every image into the environment's ECR **by digest** (`promote-images.sh`):
 `ghcr/<image>:<sha>` when that commit rebuilt it, else `ghcr/<image>:main`. A deploy
 therefore always converges the whole stack, so a superseded queued deploy loses nothing.

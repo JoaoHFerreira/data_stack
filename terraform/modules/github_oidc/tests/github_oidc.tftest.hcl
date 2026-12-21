@@ -42,7 +42,7 @@ run "trust_is_scoped_to_repo_refs_and_environment" {
   }
 
   assert {
-    condition     = toset(jsondecode(output.trust_policies["ecr_push"]).Statement[0].Condition.StringLike["token.actions.githubusercontent.com:sub"]) == toset(["repo:acme/data_stack:ref:refs/heads/main", "repo:acme/data_stack:ref:refs/tags/v*"])
+    condition     = toset(jsondecode(output.trust_policies["ecr_push"]).Statement[0].Condition.StringLike["token.actions.githubusercontent.com:sub"]) == toset(["repo:acme/data_stack:ref:refs/heads/main", "repo:acme/data_stack:ref:refs/tags/v*", "repo:acme/data_stack:ref:refs/tags/*/v*"])
     error_message = "image push from main and v* tags only"
   }
 

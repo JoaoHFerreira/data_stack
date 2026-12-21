@@ -10,9 +10,10 @@ data:
   AIRFLOW_CONN_KUBERNETES_DEFAULT: {{ dict "conn_type" "kubernetes" "extra" (dict "in_cluster" true "namespace" $r.podNamespace) | toJson | quote }}
   DAG_FACTORY_IMAGE_REGISTRY: {{ $r.imageRegistry | quote }}
   AIRFLOW_VAR_LAKE_BUCKET: {{ $r.lake.bucket | quote }}
-  {{- range $layer := list "raw" "bronze" "silver" "gold" }}
+  {{- range $layer := list "raw" "bronze" "silver" "gold" "quarantine" }}
   AIRFLOW_VAR_LAKE_{{ upper $layer }}_URI: {{ printf "s3://%s/%s" $r.lake.bucket $layer | quote }}
   {{- end }}
+  AIRFLOW_VAR_DATA_STACK_IMAGE_TAG: {{ $r.imageTag | quote }}
   AIRFLOW_VAR_DATA_STACK_ENV: {{ .Values.global.environment | quote }}
   {{- if $r.logs.enabled }}
   AIRFLOW__LOGGING__REMOTE_LOGGING: "True"

@@ -16,7 +16,14 @@ locals {
     { environment = var.environment },
     var.image_registry == "" ? {} : { imageRegistry = var.image_registry },
   )
-  image = var.image_tag == null ? {} : { image = { tag = var.image_tag } }
+  # Per-image tag: image_tags[<image>] wins over image_tag; null means the chart's appVersion.
+  tags = {
+    for name in ["oltp-simulator", "cdc-applier", "cdc-connect-strimzi"] :
+    name => lookup(var.image_tags, name, var.image_tag)
+  }
+  image_values = {
+    for name, tag in local.tags : name => tag == null ? {} : { image = { tag = tag } }
+  }
 
   # The applier job specs name the local bucket (s3://lake/...) and the in-cluster Kafka:
   # rewrite them for this environment (k8s asked Terraform to override the bucket names).
@@ -45,16 +52,16 @@ locals {
       serviceAccounts = { for k in ["bronze-runner", "silver-runner", "gold-runner", "cdc-applier", "oltp-simulator", "metabase"] : k => { roleArn = lookup(var.role_arns, k, "") } }
     }
     minio = { global = { environment = var.environment } }
-    oltp = merge({ global = local.global }, local.image, var.databases == null ? {} : {
+    oltp = merge({ global = local.global }, local.image_values["oltp-simulator"], var.databases == null ? {} : {
       postgres = { enabled = false, external = { host = var.databases.commerce_host } }
       mysql    = { enabled = false, external = { host = var.databases.operations_host } }
     })
     kafka = merge({ global = local.global }, var.kafka == null ? {} : {
       external = { enabled = true, bootstrapServers = var.kafka.bootstrap_servers, securityProtocol = var.kafka.security_protocol }
       }, var.image_registry == "" ? {} : {
-      connect = { image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(var.image_tag, "latest")}" }
+      connect = { image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(local.tags["cdc-connect-strimzi"], "latest")}" }
     })
-    cdc-applier = merge({ global = local.global, jobs = local.applier_jobs }, local.image)
+    cdc-applier = merge({ global = local.global, jobs = local.applier_jobs }, local.image_values["cdc-applier"])
     airflow = {
       global  = { environment = var.environment }
       runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }

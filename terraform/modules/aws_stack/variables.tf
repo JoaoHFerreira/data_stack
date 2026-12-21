@@ -131,3 +131,9 @@ variable "charts_dir" {
   type        = string
   default     = null
 }
+
+variable "image_tags" {
+  description = "Per-image tag overrides, e.g. { cdc-applier = \"1.2.0\" } (release tags <component>/vX.Y.Z). Falls back to image_tag."
+  type        = map(string)
+  default     = {}
+}

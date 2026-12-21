@@ -66,7 +66,7 @@ variable "plan_refs" {
 variable "push_refs" {
   description = "Git ref patterns allowed to push images (StringLike)."
   type        = list(string)
-  default     = ["refs/heads/main", "refs/tags/v*"]
+  default     = ["refs/heads/main", "refs/tags/v*", "refs/tags/*/v*"]
 }
 
 variable "state_bucket_arn" {

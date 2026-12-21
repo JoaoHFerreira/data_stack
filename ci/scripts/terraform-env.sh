@@ -30,6 +30,8 @@ case "${1:-}" in
   plan)
     args=(-input=false -no-color -out=tfplan)
     [[ -n "${IMAGE_TAG:-}" ]] && args+=(-var "image_tag=${IMAGE_TAG}")
+    # IMAGE_TAGS_JSON: per-image overrides, e.g. {"cdc-applier":"1.2.0"} (release tags)
+    [[ -n "${IMAGE_TAGS_JSON:-}" ]] && args+=(-var "image_tags=${IMAGE_TAGS_JSON}")
     set +e
     tf plan "${args[@]}" -detailed-exitcode | tee plan.txt
     code=${PIPESTATUS[0]}

@@ -23,7 +23,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `oidc_provider_arn` | Existing GitHub OIDC provider ARN when create_oidc_provider = false. | `string` | `null` |
 | `github_environment` | GitHub Environment that gates terraform apply (protection rules / required reviewers). Default: the environment name. | `string` | `null` |
 | `plan_refs` | Git refs (besides pull requests) allowed to run terraform plan. | `list(string)` | `["refs/heads/main"]` |
-| `push_refs` | Git ref patterns allowed to push images (StringLike). | `list(string)` | `["refs/heads/main", "refs/tags/v*"]` |
+| `push_refs` | Git ref patterns allowed to push images (StringLike). | `list(string)` | `see variables.tf` |
 | `state_bucket_arn` | ARN of the Terraform state bucket (state_backend module). | `string` | `required` |
 | `state_kms_key_arn` | ARN of the state bucket's KMS key. | `string` | `required` |
 | `apply_permissions_boundary_arn` | Optional permissions boundary for the apply role. | `string` | `null` |

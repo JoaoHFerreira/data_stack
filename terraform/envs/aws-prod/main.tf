@@ -19,5 +19,6 @@ module "stack" {
   endpoint_public_access_cidrs = var.endpoint_public_access_cidrs
   cluster_admin_arns           = var.cluster_admin_arns
   image_tag                    = var.image_tag
+  image_tags                   = var.image_tags
   enable_platform              = var.enable_platform
 }

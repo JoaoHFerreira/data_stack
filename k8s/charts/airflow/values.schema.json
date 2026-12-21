@@ -33,6 +33,9 @@
         "imageRegistry": {
           "type": "string"
         },
+        "imageTag": {
+          "type": "string"
+        },
         "podNamespace": {
           "type": "string"
         },

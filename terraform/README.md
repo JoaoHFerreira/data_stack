@@ -182,7 +182,7 @@ Created by `envs/bootstrap` per environment (`<project>` = `data-stack`):
 |-----------|---------------|-------------|
 | `data-stack-<env>-gha-terraform-plan` | `repo:<owner>/<repo>:pull_request`, `repo:<owner>/<repo>:ref:refs/heads/main` | `ReadOnlyAccess`, state read + `*.tflock` write under `<env>/`, read `data-stack/<env>/*` and RDS secrets (plan opens ephemeral reads), EKS `AmazonEKSAdminViewPolicy` |
 | `data-stack-<env>-gha-terraform-apply` | `repo:<owner>/<repo>:environment:aws-<env>` (GitHub Environment) | stack services, IAM only on `data-stack-<env>-*`, state write under `<env>/`, EKS cluster admin; explicit deny on `data-stack-*-gha-*` |
-| `data-stack-<env>-gha-ecr-push` | `repo:<owner>/<repo>:ref:refs/heads/main`, `…:ref:refs/tags/v*` | push/pull `data-stack-<env>/*` in ECR |
+| `data-stack-<env>-gha-ecr-push` | `repo:<owner>/<repo>:ref:refs/heads/main`, `…:ref:refs/tags/v*`, `…:ref:refs/tags/*/v*` (component release tags) | push/pull `data-stack-<env>/*` in ECR |
 
 All pin `aud = sts.amazonaws.com`. Workflow usage:
 

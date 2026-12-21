@@ -30,6 +30,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `wait` | Wait for releases to become ready (oltp-simulator never waits: its hook Jobs are the gate). | `bool` | `true` |
 | `timeout_seconds` | Helm timeout per release. | `number` | `900` |
 | `secrets_ready` | k8s_secrets output ready (aws): releases that read db-*/airflow/metabase Secrets wait for it. "none" locally (charts create their own). | `string` | `none` |
+| `image_tags` | Per-image tag overrides, e.g. { cdc-applier = "1.2.0" } (release tags <component>/vX.Y.Z). Falls back to image_tag. | `map(string)` | `{}` |
 
 ## Outputs
 
