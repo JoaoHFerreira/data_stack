@@ -20,6 +20,7 @@ lint:  ## ruff + mypy + shell/JSON syntax; nothing external
 	$(FLAKE8) $(PY_PATHS)
 	$(UV) mypy --config-file applier/pyproject.toml applier/src
 	bash -n infra/connect/entrypoint.sh
+	sh -n infra/connect/fetch-plugin.sh
 	for f in connectors/templates/*.json; do python3 -m json.tool $$f > /dev/null || exit 1; done
 
 test-unit:  ## parsing, dedup/ordering, merge planning, Delta semantics on a temp dir, config, connector rendering

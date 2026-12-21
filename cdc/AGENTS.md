@@ -22,7 +22,7 @@ cdc/
 ├── docs/{design,runbook}.md
 ├── infra/                      # local Kafka (KRaft) + Connect + optional Kafka UI; the cdc-connect image
 │   ├── docker-compose.yml      # host network; Kafka 19092/19093, Connect 18083, UI 18080
-│   └── connect/{Dockerfile,entrypoint.sh,log4j2.yaml}
+│   └── connect/{Dockerfile,fetch-plugin.sh,entrypoint.sh,log4j2.yaml}
 ├── connectors/                 # templates + cdcctl (stdlib only) + DB setup SQL + instances
 │   ├── cdcctl.py
 │   ├── templates/{postgres,mysql}.json + *.defaults.env
@@ -104,8 +104,8 @@ Otherwise it picks up the repo root config.
 ## Gotchas
 
 - `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
-  plugin tarballs from Maven Central (BuildKit `ADD --checksum`, because busybox wget has
-  no CA option).
+  plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries until the pinned SHA-256
+  matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).
 - Connect keeps offsets of deleted connectors. The e2e `register()` creates connectors
   `STOPPED`, deletes their offsets, then resumes. Do the same in any test that reuses a name.
 - Postgres `source.sequence[0]` is `null` after a connector restart, so it is not used for positions.
