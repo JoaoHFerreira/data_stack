@@ -70,7 +70,7 @@ oltp_simulator/
     │   ├── test_generators.py    determinism, invariants on generated rows, messiness rates
     │   ├── test_workload_logic.py rate limiter, mix picker, stats, error classification
     │   └── test_cli.py           argument parsing and exit codes
-    └── integration/              13 tests against real PG and MySQL servers
+    └── integration/              tests against real PG and MySQL servers
         ├── conftest.py           creates/drops throwaway DBs `oltp_it_<pid>_<n>_commerce|_operations`
         ├── test_schema_seed.py   apply/drop, seed counts, idempotence, invariants on DB
         └── test_workload.py      --once runs, invariants after workload, stats

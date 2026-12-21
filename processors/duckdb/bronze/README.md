@@ -259,8 +259,8 @@ needs `USAGE` on the schema). No replication rights.
 
 ```bash
 make lint               # ruff check, ruff format --check, mypy, flake8 complexity (docs/code-style.md)
-make test-unit          # 160 tests, no database, no S3, no Docker
-make test-integration   # 26 tests: Postgres + MySQL from TEST_PG_* / TEST_MYSQL_*, S3 from TEST_S3_ENDPOINT or a local moto
+make test-unit          # no database, no S3, no Docker
+make test-integration   # Postgres + MySQL from TEST_PG_* / TEST_MYSQL_*, S3 from TEST_S3_ENDPOINT or a local moto
 make image              # duckdb-bronze:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
 make smoke              # the image's extensions load
 ```

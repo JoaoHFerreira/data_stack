@@ -42,7 +42,7 @@ processors/spark/silver/
 │   └── log4j2.properties      # JVM logs: warn+ on stderr
 └── tests/
     ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
-    ├── unit/                  # 92 tests, no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
+    ├── unit/                  # no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
     └── integration/           # 75 (+2 docker) tests, need a JVM
         ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
         ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)

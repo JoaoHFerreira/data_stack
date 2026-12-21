@@ -41,9 +41,9 @@ cdc/
 ```bash
 export UV_CACHE_DIR=/tmp/<scratch>/uvcache        # optional
 make lint               # ruff check/format (config: applier/pyproject.toml), flake8 (.flake8), mypy, bash -n, JSON syntax
-make test-unit          # 80 tests, ~2 s, nothing external
+make test-unit          # ~2 s, nothing external
 make image              # cdc-connect:<tag> + cdc-applier:<tag>; IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
-make test-integration   # builds images first; 19 passed + 1 skipped (TOAST is PG only), ~2 min
+make test-integration   # builds images first, ~2 min; one test is skipped on MySQL (TOAST)
 make clean
 ```
 

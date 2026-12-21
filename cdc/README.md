@@ -111,13 +111,13 @@ Per [docs/component-contract.md](../docs/component-contract.md); CI calls `make 
 |--------|------|-------|
 | `make lint` | ruff check + format check, flake8 complexity plugins ([code style](../docs/code-style.md)), mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
 | `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (80 tests, ~2 s) |
-| `make test-integration` | builds both images, then the end-to-end suite (20 tests, ~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
+| `make test-integration` | builds both images, then the end-to-end suite (~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
 | `make image` | `cdc-connect` and `cdc-applier`, context `cdc/` | Docker; `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |
 | `make clean` | removes the venv, caches and `__pycache__` | |
 | `make infra-up` / `infra-down` | local Kafka + Connect | Docker |
 | `make plugin-checksums` | SHA-256 of the Debezium archives, for a version bump | network |
 
-Behind a TLS-intercepting proxy (this sandbox):
+Behind a TLS-intercepting proxy (use your proxy's CA file):
 `DOCKER_BUILD_ARGS="--secret id=ca,src=/root/.ccr/ca-bundle.crt --network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"`.
 
 The integration suite starts Kafka + Connect from `infra/docker-compose.yml` when they

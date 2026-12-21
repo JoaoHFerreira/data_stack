@@ -56,7 +56,7 @@ processors/rust/bronze/
 ```bash
 export CARGO_TARGET_DIR=/tmp/<scratch>/rust-bronze/target   # optional: keep builds out of the repo
 make lint                     # cargo fmt --check + cargo clippy --all-targets --locked -D warnings (pedantic via Cargo.toml)
-make test-unit                # cargo test --locked (71 tests, nothing external)
+make test-unit                # cargo test --locked (nothing external)
 make test-integration         # needs TEST_PG_* / TEST_MYSQL_* (defaults localhost, test/test); moto auto-started
 make image                    # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
 make smoke test-e2e           # image checks (Docker + DBs)

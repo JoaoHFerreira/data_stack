@@ -32,8 +32,8 @@ processors/duckdb/bronze/
 │   ├── writer.py              # ParquetWriter: COPY ... TO (FORMAT parquet) into staging, file splitting, final names
 │   └── redact.py              # strips passwords from log lines and errors
 └── tests/
-    ├── unit/                  # no DB, no S3, no Docker (160 tests)
-    └── integration/           # real Postgres/MySQL + S3 (moto or TEST_S3_ENDPOINT) (26 tests)
+    ├── unit/                  # no DB, no S3, no Docker
+    └── integration/           # real Postgres/MySQL + S3 (moto or TEST_S3_ENDPOINT)
 ```
 
 ## Commands

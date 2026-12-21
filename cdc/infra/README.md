@@ -38,8 +38,9 @@ connectors' `topic.creation.*` and from Connect itself), RF 1, 7-day retention,
 ## The cdc-connect image
 
 `connect/Dockerfile`: `apache/kafka:4.4.0` (Java 25) + the Debezium 3.8.0.Final Postgres
-and MySQL plugin archives from Maven Central, verified by SHA-256 at build time.
-Debezium's own images live on quay.io, which is not reachable from this environment;
+and MySQL plugin archives from Maven Central, verified by SHA-256 at build time
+(`connect/fetch-plugin.sh`, with retries).
+Debezium's own images live on quay.io, which some networks block;
 this image depends only on Docker Hub and Maven Central.
 
 `connect/entrypoint.sh` writes `connect-distributed.properties` from defaults plus every
