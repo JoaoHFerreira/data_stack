@@ -1,0 +1,17 @@
+# Local development (docker compose --profile applier): local Kafka, Delta tables on disk.
+version: 1
+source:
+  connector: postgres
+kafka:
+  bootstrap_servers: localhost:19092
+  group_id: cdc-applier-local
+tables:
+  - name: orders
+    topic: cdc.sales.commerce_pg.sales.orders
+    target: {path: /lake/silver/sales/orders}
+    changelog: {path: /lake/bronze/cdc/sales/orders}
+apply:
+  max_batch_seconds: 1
+maintenance:
+  optimize_every: 10m
+  vacuum_every: 1h

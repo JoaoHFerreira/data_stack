@@ -1,0 +1,41 @@
+{{- $l := .Values.lake -}}
+{{- $layers := dict "raw" "raw" "bronze" "bronze" "silver" "silver" "gold" "gold" "quarantine" "quarantine" "cdcCheckpoint" "_cdc" -}}
+{{- $keys := dict "raw" "LAKE_RAW_URI" "bronze" "LAKE_BRONZE_URI" "silver" "LAKE_SILVER_URI" "gold" "LAKE_GOLD_URI" "quarantine" "LAKE_QUARANTINE_URI" "cdcCheckpoint" "LAKE_CDC_CHECKPOINT_URI" -}}
+{{- range $ns := $l.namespaces }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lake-config
+  namespace: {{ $ns }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "lake-config") | nindent 4 }}
+data:
+  DATA_STACK_ENV: {{ $.Values.global.environment | quote }}
+  LAKE_BUCKET: {{ required "lake.bucket is required" $l.bucket | quote }}
+  {{- range $layer, $prefix := $layers }}
+  {{ index $keys $layer }}: {{ (index ($l.layers | default dict) $layer | default dict).uri | default (printf "s3://%s/%s" $l.bucket $prefix) | quote }}
+  {{- end }}
+  AWS_REGION: {{ $l.region | quote }}
+  AWS_DEFAULT_REGION: {{ $l.region | quote }}
+  {{- with $l.endpoint }}
+  AWS_ENDPOINT_URL: {{ . | quote }}
+  AWS_ENDPOINT_URL_S3: {{ . | quote }}
+  {{- end }}
+  AWS_ALLOW_HTTP: {{ $l.allowHttp | toString | quote }}
+  LAKE_S3_URL_STYLE: {{ $l.urlStyle | quote }}
+{{- if $l.credentials.create }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lake-s3-credentials
+  namespace: {{ $ns }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "lake-credentials") | nindent 4 }}
+type: Opaque
+stringData:
+  AWS_ACCESS_KEY_ID: {{ required "lake.credentials.accessKeyId" $l.credentials.accessKeyId | quote }}
+  AWS_SECRET_ACCESS_KEY: {{ required "lake.credentials.secretAccessKey" $l.credentials.secretAccessKey | quote }}
+{{- end }}
+{{- end }}

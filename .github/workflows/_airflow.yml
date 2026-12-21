@@ -1,0 +1,25 @@
+# Reusable: the DAG factory against the real runtime, Airflow 2.11.0 on Python 3.12 with the
+# official constraints (the generic component jobs cover Python 3.12 in `test-unit` and
+# `airflow dags list-import-errors` inside apache/airflow:2.11.0 in `test-integration`).
+name: airflow
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  dag-factory-airflow:
+    name: dag-factory (Airflow 2.11.0, Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-uv
+        with:
+          working-directory: airflow
+      - name: make airflow-venv test-unit
+        run: make -C airflow airflow-venv test-unit

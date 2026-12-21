@@ -1,0 +1,182 @@
+# data_stack
+
+A small, complete data platform you can run on a laptop (kind + MinIO) and on AWS (EKS +
+S3 + RDS + MSK) with the same pipelines:
+
+- **Sources**: a simulated retailer (`oltp_simulator/`): PostgreSQL `commerce` (customers,
+  products, orders, payments) and MySQL `operations` (warehouses, inventory, shipments),
+  with a continuous transactional workload.
+- **Bronze**: batch extraction of tables/queries to Parquet, with one job spec and three
+  interchangeable engines: DuckDB, Spark and Rust.
+- **CDC**: Debezium on Kafka Connect streams every change; the `cdc-applier` merges them
+  into silver Delta tables (exactly-once, ~0.5 s latency, or `--once` from Airflow).
+- **Silver**: curation (rename, clean, cast, filter, deduplicate, quality rules,
+  quarantine, audit hash) with one job spec and the same three engines, checked against
+  each other by a conformance suite.
+- **Orchestration**: Airflow, whose DAGs are generated from YAML and only start processor
+  images as Kubernetes pods.
+- **Platform**: Helm charts (`k8s/`), Terraform for AWS and for the local kind cluster
+  (`terraform/`), GitHub Actions CI/CD (`.github/`, `ci/`).
+- The original **Kaggle downloader** CLI (`main.py`, `src/`) is still here, and runs as an
+  Airflow pipeline too.
+
+Status of every part: [docs/CHECKLIST.md](docs/CHECKLIST.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sources[OLTP sources - oltp_simulator]
+    PG[(PostgreSQL<br/>commerce)]
+    MY[(MySQL<br/>operations)]
+  end
+
+  subgraph bronze[Bronze engines - processors/*/bronze]
+    DB[duckdb-bronze]
+    SB[spark-bronze]
+    RB[rust-bronze]
+  end
+
+  subgraph cdc[CDC - cdc/]
+    DBZ[Debezium<br/>Kafka Connect] --> K[(Kafka)] --> AP[cdc-applier]
+  end
+
+  subgraph lake[Lake - S3 / MinIO]
+    BR[(bronze<br/>Parquet)]
+    SV[(silver<br/>Parquet + Delta)]
+    GD[(gold)]
+  end
+
+  subgraph silver[Silver engines - processors/*/silver]
+    DS[duckdb-silver]
+    SS[spark-silver]
+    RS[rust-silver]
+  end
+
+  PG & MY -- JDBC / COPY / binary --> DB & SB & RB --> BR
+  PG -- WAL --> DBZ
+  MY -- binlog --> DBZ
+  AP --> SV
+  BR --> DS & SS & RS --> SV
+  SV --> GD --> MB[Metabase]
+
+  AF{{Airflow<br/>YAML DAG factory}} -. kubernetes_pod .-> bronze & silver & AP
+
+  subgraph platform[Platform]
+    K8S[Kubernetes: kind / EKS<br/>Helm charts k8s/]
+    TF[Terraform<br/>terraform/]
+    CI[GitHub Actions<br/>.github/ + ci/]
+  end
+  TF --> K8S
+  CI -- images, plan/apply, deploy --> TF
+```
+
+Every processor and service runs as a container in Kubernetes. The names that pipelines
+use (namespaces, service accounts, `lake-config`, `db-*` secrets, images) are fixed by
+[k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) and are the same on kind and EKS; only
+the values behind them differ.
+
+## Choosing an engine
+
+All three engines of a layer accept the same job file and produce the same rows, column
+names and types ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md),
+[SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)), so switching engine is changing the
+`image:` of a task.
+
+| | DuckDB | Spark | Rust |
+|---|---|---|---|
+| Use for | small and medium tables (up to a few GB), the default | large tables: parallel JDBC reads (`engine_options.spark.partition_column` / `num_partitions`), data that does not fit one pod | hot paths: fastest start, lowest memory, many small jobs |
+| Start-up | < 1 s | ~5 s (JVM) | milliseconds |
+| Memory | moderate (spills to disk) | high (driver + executors, 2 GiB+) | lowest for bronze (streams batches); silver is in-memory (no spill) |
+| Image | ~500-700 MB | ~2.6 GB | 65 MB (bronze) / 178 MB (silver), distroless |
+| Notes | the reference engine; pyarrow I/O | local mode in a pod, can scale out | MySQL binary protocol, PG binary COPY |
+
+Rule of thumb: start with DuckDB; move a table to Spark when it no longer fits a pod or
+needs parallel reads; use Rust when start-up time or memory per job matters most. For
+tables with frequent updates and deletes use CDC instead of batch merges.
+
+## Quickstart
+
+Prerequisites: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12, `make`; Rust and a
+JDK for the Rust and Spark components; kind/helm/kubectl (pinned by `make -C k8s tools`).
+
+```bash
+scripts/dev-services.sh up        # PostgreSQL (logical WAL) :5432, MySQL (binlog, GTID) :3306, Docker
+make components                   # list the components (from ci/components.toml)
+make lint test-unit               # every component (keeps going, prints the failures); lint also runs lint-root (Kaggle CLI)
+make test-unit COMPONENTS="airflow duckdb-bronze"   # some of them (names or folders)
+make test-integration COMPONENTS=cdc                # needs scripts/dev-services.sh
+make image IMAGE_TAG=dev          # build every image (docs/component-contract.md)
+make -C oltp_simulator help       # any component directly
+```
+
+Local platform on kind (details: [k8s/README.md](k8s/README.md#quickstart-on-kind), or
+Terraform: [terraform/envs/local](terraform/README.md#local-environment)):
+
+```bash
+make -C k8s tools deps && export PATH=$PWD/k8s/.bin:$PATH
+sed "s#REPO_ROOT#$PWD#" k8s/kind/cluster.yaml > /tmp/kind.yaml
+kind create cluster --config /tmp/kind.yaml                  # cluster "data-stack"
+for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver cdc-applier oltp-simulator; do
+  kind load docker-image "$c:dev" --name data-stack          # after make image
+done
+# then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
+# kafka, cdc-applier, airflow, metabase
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce__lake_daily
+```
+
+The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
+
+## Example pipelines
+
+[airflow/dags/domains/commerce/](airflow/dags/domains/commerce/):
+
+| DAG | What |
+|-----|------|
+| `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine |
+| `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
+| `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum) |
+| `kaggle__dataset_ingestion` | the Kaggle downloader as a pod |
+
+## Repository map
+
+```
+.
+├── main.py, src/, tests/     Kaggle downloader CLI (Python 3.12, uv) + its tests;
+│                             tests/dag_factory/ = tests of the Airflow DAG factory
+├── oltp_simulator/           PostgreSQL + MySQL source simulator (schema, seed, workload)
+├── processors/
+│   ├── BRONZE_JOB_SPEC.md    bronze job contract (all engines)
+│   ├── SILVER_JOB_SPEC.md    silver job contract (all engines)
+│   ├── duckdb/{bronze,silver}/
+│   ├── spark/{bronze,silver}/
+│   ├── rust/{bronze,silver}/
+│   └── silver_conformance/   cross-engine golden tests
+├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
+├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
+├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
+├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
+├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
+├── metabase/                 Metabase compose for local BI
+├── scripts/                  dev-services.sh, checkpoint.sh
+├── docs/                     CHECKLIST.md, component-contract.md
+└── Makefile                  delegates lint/test-unit/test-integration/image/clean
+```
+
+## Documentation
+
+| Area | For people | For agents |
+|------|-----------|------------|
+| Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
+| OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
+| Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
+| Silver spec | [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md) | |
+| DuckDB bronze / silver | [bronze](processors/duckdb/bronze/README.md) · [silver](processors/duckdb/silver/README.md) | [bronze](processors/duckdb/bronze/AGENTS.md) · [silver](processors/duckdb/silver/AGENTS.md) |
+| Spark bronze / silver | [bronze](processors/spark/bronze/README.md) · [silver](processors/spark/silver/README.md) | [bronze](processors/spark/bronze/AGENTS.md) · [silver](processors/spark/silver/AGENTS.md) |
+| Rust bronze / silver | [bronze](processors/rust/bronze/README.md) · [silver](processors/rust/silver/README.md) | [bronze](processors/rust/bronze/AGENTS.md) · [silver](processors/rust/silver/AGENTS.md) |
+| Silver conformance | [processors/silver_conformance/README.md](processors/silver_conformance/README.md) | [AGENTS.md](processors/silver_conformance/AGENTS.md) |
+| CDC | [cdc/README.md](cdc/README.md), [CDC_SPEC.md](cdc/CDC_SPEC.md), [design](cdc/docs/design.md), [runbook](cdc/docs/runbook.md) | [AGENTS.md](cdc/AGENTS.md) |
+| Airflow | [airflow/README.md](airflow/README.md), [DAG_DEVELOPMENT_GUIDE.md](airflow/DAG_DEVELOPMENT_GUIDE.md) | [AGENTS.md](airflow/AGENTS.md) |
+| Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
+| Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
+| CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |

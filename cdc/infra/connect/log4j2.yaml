@@ -1,0 +1,28 @@
+# Kafka Connect logging for containers: stdout only (no rolling files inside the image).
+# Raise a logger by setting KAFKA_LOG4J_OPTS to another file, or at runtime with the
+# admin endpoint:  curl -X PUT -H 'Content-Type: application/json' \
+#   -d '{"level": "DEBUG"}' http://localhost:8083/admin/loggers/io.debezium
+Configuration:
+  Properties:
+    Property:
+      - name: "logPattern"
+        value: "[%d] %p %X{connector.context}%m (%c:%L)%n"
+  Appenders:
+    Console:
+      name: STDOUT
+      PatternLayout:
+        pattern: "${logPattern}"
+  Loggers:
+    Root:
+      level: INFO
+      AppenderRef:
+        - ref: STDOUT
+    Logger:
+      - name: org.apache.kafka.clients
+        level: WARN
+      - name: org.apache.kafka.common.utils.AppInfoParser
+        level: WARN
+      - name: org.reflections
+        level: ERROR
+      - name: io.debezium
+        level: INFO

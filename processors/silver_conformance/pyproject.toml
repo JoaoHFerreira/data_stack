@@ -1,0 +1,42 @@
+[project]
+name = "silver-conformance"
+version = "1.0.0"
+description = "Cross-engine conformance suite for the silver processors (SILVER_JOB_SPEC.md v1)."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # Builds the bronze fixtures and reads the engines' outputs. Same pin as the engines.
+    "pyarrow==26.0.1",
+]
+
+[project.scripts]
+silver-conformance = "silver_conformance.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.4", "ruff>=0.14", "mypy>=1.18"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "silver_conformance"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: runs the silver engines (ENGINES=duckdb,spark,rust)"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF012", "SIM108", "UP017"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true

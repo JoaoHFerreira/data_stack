@@ -1,62 +1,68 @@
-from src.ingestion.kaggle import KaggleDatasetDownloader
 from src.cleanup.dataset import DatasetCleaner
+from src.ingestion.kaggle import KaggleDatasetDownloader
+
+EXIT_CHOICE = "0"
+INVALID_OPTION = "Invalid option!"
 
 
-def show_menu():
-    print("\n=== Data Stack Menu ===")
-    print("1. Pull Kaggle Dataset")
-    print("2. Manage Datasets")
-    print("0. Exit")
-    return input("\nSelect option: ")
+class DatasetManagementMenu:
+    """Submenu that lists and deletes downloaded datasets until the user goes back."""
 
+    def run(self):
+        while (choice := self._ask_choice()) != EXIT_CHOICE:
+            self._run_choice(choice, DatasetCleaner())
 
-def handle_kaggle_pull():
-    dataset_name = input("Enter dataset name (e.g., titanic): ")
-    downloader = KaggleDatasetDownloader()
-    downloader.run(dataset_name)
+    @staticmethod
+    def _ask_choice():
+        print("\n=== Dataset Management ===")
+        print("1. List Datasets")
+        print("2. Delete Specific Dataset")
+        print("3. Delete All Datasets")
+        print("0. Back to Main Menu")
+        return input("\nSelect option: ")
 
-
-def show_cleanup_menu():
-    print("\n=== Dataset Management ===")
-    print("1. List Datasets")
-    print("2. Delete Specific Dataset")
-    print("3. Delete All Datasets")
-    print("0. Back to Main Menu")
-    return input("\nSelect option: ")
-
-
-def handle_dataset_management():
-    while True:
-        choice = show_cleanup_menu()
-        cleaner = DatasetCleaner()
-        
+    @staticmethod
+    def _run_choice(choice, cleaner):
         match choice:
             case "1":
                 cleaner.run("list")
             case "2":
-                dataset_name = input("Enter dataset name to delete: ")
-                cleaner.run("delete_specific", dataset_name)
+                cleaner.run("delete_specific", input("Enter dataset name to delete: "))
             case "3":
                 cleaner.run("delete_all")
-            case "0":
-                break
             case _:
-                print("Invalid option!")
+                print(INVALID_OPTION)
 
-def main():
-    while True:
-        choice = show_menu()
-        
+
+class MainMenu:
+    """Top-level interactive menu of the Kaggle CLI."""
+
+    def run(self):
+        while (choice := self._ask_choice()) != EXIT_CHOICE:
+            self._run_choice(choice)
+        print("Goodbye!")
+
+    @staticmethod
+    def _ask_choice():
+        print("\n=== Data Stack Menu ===")
+        print("1. Pull Kaggle Dataset")
+        print("2. Manage Datasets")
+        print("0. Exit")
+        return input("\nSelect option: ")
+
+    @staticmethod
+    def _run_choice(choice):
         match choice:
             case "1":
-                handle_kaggle_pull()
+                KaggleDatasetDownloader().run(input("Enter dataset name (e.g., titanic): "))
             case "2":
-                handle_dataset_management()
-            case "0":
-                print("Goodbye!")
-                break
+                DatasetManagementMenu().run()
             case _:
-                print("Invalid option!")
+                print(INVALID_OPTION)
+
+
+def main():
+    MainMenu().run()
 
 
 if __name__ == "__main__":

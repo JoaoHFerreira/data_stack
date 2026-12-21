@@ -1,0 +1,84 @@
+[project]
+name = "duckdb-bronze"
+version = "1.0.0"
+description = "Bronze processor: extract a PostgreSQL/MySQL table or query to Parquet (local disk or S3) with DuckDB."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # Exact pin: DuckDB extensions are built for one DuckDB version. Bump together with
+    # the duckdb-extension-* packages in the "extensions" group below.
+    "duckdb==2.0.0",
+    "pyyaml>=6.0.2,<7",
+    # S3 object management (list / server-side copy / delete) and the AWS credential chain.
+    "boto3>=1.40,<2",
+]
+
+[project.scripts]
+duckdb-bronze = "duckdb_bronze.cli:main"
+duckdb-bronze-extensions = "duckdb_bronze.extensions:main"
+
+[dependency-groups]
+# DuckDB-signed extension binaries repackaged as wheels (see README "Extensions strategy").
+# Only used at install time (Docker build / dev setup): `duckdb-bronze-extensions install`
+# copies them into the extension directory. The runtime never downloads anything.
+extensions = [
+    "duckdb-extension-postgres-scanner==2.0.0",
+    "duckdb-extension-mysql-scanner==2.0.0",
+    "duckdb-extension-httpfs==2.0.0",
+]
+dev = [
+    { include-group = "extensions" },
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+    "boto3-stubs[s3]>=1.40",
+    "pyarrow>=18",
+    "moto[server]>=5.1",
+    "psycopg[binary]>=3.2",
+    "pymysql>=1.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs PostgreSQL, MySQL, S3 (moto is started if TEST_S3_ENDPOINT is unset) and installed DuckDB extensions",
+    "docker: builds and runs the duckdb-bronze image (needs a Docker daemon and the integration services)",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: the message is the user-facing contract (result line "error"); one exception
+# class per exit code (errors.py) is the spec's model, not one class per message.
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+# PLR2004: tests assert literal expected counts; naming each one would hide the expectation.
+# PLR0913/PLR0917: pytest injects fixtures as parameters, so a test's arity is its fixture list.
+"tests/**" = ["PLR2004", "PLR0913", "PLR0917"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["duckdb.*"]
+ignore_missing_imports = true

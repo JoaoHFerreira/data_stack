@@ -1,0 +1,91 @@
+{
+ "description": "\\d outside the subset: Unicode digits (documented difference)",
+ "case": "regex_unicode_digit",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 5,
+    "rows_quarantined": 0,
+    "rows_out": 3,
+    "quality": [
+     {
+      "rule": "regex:code",
+      "action": "drop",
+      "violations": 5
+     }
+    ],
+    "rows_total": 3,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "code",
+    "string",
+    true
+   ],
+   [
+    "email",
+    "string",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "7",
+    "code": null,
+    "email": "ü@ö.de",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0"
+   },
+   {
+    "id": "2",
+    "code": "AB-1",
+    "email": "a b@c.io",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0"
+   },
+   {
+    "id": "0",
+    "code": "AB-12",
+    "email": "a@b.co",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0"
+   }
+  ]
+ },
+ "quarantine": null
+}

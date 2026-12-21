@@ -1,0 +1,248 @@
+"""The example pipelines of airflow/dags/domains/ (commerce, kaggle) and the factory
+features they rely on: max_active_runs, config_map volumes, default security contexts.
+
+The first half needs no Airflow (YAML and job-spec checks); the second builds the DAGs
+and skips without Airflow.
+"""
+
+import json
+import re
+
+import pytest
+from dag_factory.config import load_pipeline
+
+from .conftest import DOMAINS_DIR
+
+COMMERCE = DOMAINS_DIR / "commerce"
+PIPELINES = sorted(p for p in COMMERCE.glob("*.yaml") if not p.name.startswith("_"))
+PROCESSOR_IMAGES = {
+    "duckdb-bronze", "spark-bronze", "rust-bronze",
+    "duckdb-silver", "spark-silver", "rust-silver", "cdc-applier",
+}  # fmt: skip
+# Top-level keys of processors/BRONZE_JOB_SPEC.md / SILVER_JOB_SPEC.md (strict on both sides).
+BRONZE_KEYS = {"version", "source", "target", "engine_options"}
+SILVER_KEYS = {
+    "version",
+    "source",
+    "transform",
+    "deduplicate",
+    "quality",
+    "audit",
+    "target",
+    "engine_options",
+}
+JINJA = re.compile(r"\{\{\s*var\.value\.get\('(\w+)',\s*'([^']*)'\)\s*\}\}")
+
+
+def render(text):
+    """Stand-in for Airflow's rendering: every Variable falls back to its default."""
+    rendered = JINJA.sub(lambda m: m.group(2), text)
+    assert "{{" not in rendered, f"unexpected template: {rendered}"
+    return rendered
+
+
+def job_specs(spec):
+    for task in spec.tasks:
+        args = task.arguments.get("arguments") or []
+        if "--job-json" in args:
+            yield task, json.loads(render(args[args.index("--job-json") + 1]))
+
+
+def image_name(task):
+    return render(task.arguments["image"]).split(":")[0]
+
+
+def test_commerce_pipelines_exist():
+    assert [p.stem for p in PIPELINES] == ["cdc_apply", "cdc_maintenance", "lake_daily"]
+
+
+@pytest.mark.parametrize("path", PIPELINES, ids=lambda p: p.stem)
+def test_commerce_pipeline_conventions(path):
+    spec = load_pipeline(path)
+
+    assert spec.dag_id == f"commerce__{path.stem}"
+    assert spec.dag_args["max_active_runs"] == 1
+    assert "domain:commerce" in spec.dag_args["tags"]
+    for task in spec.tasks:
+        if task.operator != "kubernetes_pod":
+            continue
+        args = task.arguments
+        assert image_name(task) in PROCESSOR_IMAGES, task.task_id
+        assert "/" not in args["image"], "images are named without a registry"
+        assert args["service_account_name"] in {"bronze-runner", "silver-runner", "cdc-applier"}
+        assert args["labels"]["data-stack.io/domain"] == "commerce"
+        assert {"config_map": "lake-config"} in args["env_from"]
+        assert {"secret": "lake-s3-credentials", "optional": True} in args["env_from"]
+        assert "resources" in args
+        assert '"password"' not in " ".join(args.get("arguments", [])), "credentials come from secrets"
+
+
+def test_lake_daily_uses_every_engine_with_valid_job_specs():
+    spec = load_pipeline(COMMERCE / "lake_daily.yaml")
+    jobs = {task.task_id: (task, job) for task, job in job_specs(spec)}
+
+    assert {image_name(task) for task, _ in jobs.values()} == {
+        "duckdb-bronze", "spark-bronze", "rust-bronze", "duckdb-silver", "spark-silver", "rust-silver",
+    }  # fmt: skip
+    for task_id, (task, job) in jobs.items():
+        assert job["version"] == 1
+        if task_id.startswith("bronze_"):
+            assert set(job) <= BRONZE_KEYS, task_id
+            assert task.arguments["service_account_name"] == "bronze-runner"
+            assert job["source"]["password_env"] == "SOURCE_DB_PASSWORD"
+            assert job["source"]["host"].endswith(".sources.svc.cluster.local")
+            secret = task.arguments["secrets"][0]
+            assert secret["env"] == "SOURCE_DB_PASSWORD"
+            assert secret["secret"] == f"db-{job['source']['database']}-bronze-reader"
+            assert job["target"]["path"].startswith("s3://lake/bronze/commerce/")
+        else:
+            assert set(job) <= SILVER_KEYS, task_id
+            assert task.arguments["service_account_name"] == "silver-runner"
+            _, bronze_job = jobs[task.upstream[0]]
+            assert job["source"]["path"] == bronze_job["target"]["path"]
+            assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
+
+
+def test_cdc_pipelines_mount_the_chart_job_files_and_start_paused():
+    for name, flag in (("cdc_apply", "--once"), ("cdc_maintenance", "--maintenance")):
+        spec = load_pipeline(COMMERCE / f"{name}.yaml")
+        assert spec.dag_args["is_paused_upon_creation"] is True
+        for task in spec.tasks:
+            args = task.arguments
+            assert args["arguments"][0] == "--job" and args["arguments"][1].startswith("/jobs/")
+            assert args["arguments"][-1] == flag
+            assert args["volumes"] == [
+                {"name": "jobs", "config_map": "cdc-applier-jobs", "mount_path": "/jobs"}
+            ]
+            assert args["namespace"] == "cdc"
+
+
+def test_max_active_runs_and_domain_defaults_pass_through(domains):
+    domains("sales/_defaults.yaml", "start_date: 2025-01-01\nmax_active_runs: 3\n")
+    one = domains("sales/a.yaml", "tasks: [{task_id: t, operator: empty}]\n")
+    two = domains("sales/b.yaml", "max_active_runs: 1\ntasks: [{task_id: t, operator: empty}]\n")
+
+    assert load_pipeline(one).dag_args["max_active_runs"] == 3
+    assert load_pipeline(two).dag_args["max_active_runs"] == 1
+
+
+# --------------------------------------------------------------------- with Airflow
+
+
+@pytest.fixture
+def airflow_builder():
+    pytest.importorskip("airflow.models", reason="Airflow is not installed")
+    pytest.importorskip(
+        "airflow.providers.cncf.kubernetes", reason="the cncf.kubernetes provider is not installed"
+    )
+    from dag_factory.builder import build_all, build_dag
+
+    return build_all, build_dag
+
+
+def test_example_dags_build(airflow_builder):
+    build_all, _ = airflow_builder
+    dags = build_all(DOMAINS_DIR, strict=True)
+
+    assert {"commerce__lake_daily", "commerce__cdc_apply", "commerce__cdc_maintenance"} <= set(dags)
+    daily = dags["commerce__lake_daily"]
+    assert daily.max_active_runs == 1
+    assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}
+    assert daily.get_task("silver_done").upstream_task_ids == {
+        "silver_products", "silver_warehouses", "silver_orders", "silver_shipment_events",
+    }  # fmt: skip
+    for task in daily.tasks:
+        if task.task_type == "KubernetesPodOperator":
+            assert task.security_context == {
+                "runAsNonRoot": True,
+                "seccompProfile": {"type": "RuntimeDefault"},
+            }
+            assert task.container_security_context == {
+                "allowPrivilegeEscalation": False,
+                "capabilities": {"drop": ["ALL"]},
+            }
+            assert "arguments" in task.template_fields and "image" in task.template_fields
+
+    apply = dags["commerce__cdc_apply"]
+    task = apply.get_task("apply_commerce")
+    assert apply.max_active_runs == 1 and apply.is_paused_upon_creation is True
+    assert task.namespace == "cdc"
+    (volume,) = task.volumes
+    assert (volume.name, volume.config_map.name) == ("jobs", "cdc-applier-jobs")
+    assert [(m.mount_path, m.read_only) for m in task.volume_mounts] == [("/jobs", True)]
+
+    kaggle = dags["kaggle__dataset_ingestion"].get_task("download_dataset")
+    assert kaggle.security_context == {} and kaggle.container_security_context is None
+
+
+def test_job_json_renders_with_airflow_jinja(airflow_builder):
+    build_all, _ = airflow_builder
+    import jinja2
+
+    dag = build_all(DOMAINS_DIR, strict=True)["commerce__lake_daily"]
+
+    class Var:
+        @staticmethod
+        def get(name, default=None):
+            return {"lake_bronze_uri": "s3://my-lake/bronze", "lake_silver_uri": "s3://my-lake/silver"}.get(
+                name, default
+            )
+
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    for task in dag.tasks:
+        if task.task_type != "KubernetesPodOperator":
+            continue
+        image = env.from_string(task.image).render(var={"value": Var})
+        assert image.endswith(":dev")
+        job = json.loads(env.from_string(task.arguments[1]).render(var={"value": Var}))
+        assert "s3://my-lake/" in json.dumps(job)
+
+
+def test_security_context_defaults_can_be_overridden(airflow_builder, domains):
+    _, build_dag = airflow_builder
+    path = domains(
+        "sales/orders.yaml",
+        """
+        start_date: 2025-01-01
+        default_args:
+          security_context: {runAsUser: 10001}
+        tasks:
+          - {task_id: inherits, operator: kubernetes_pod, image: x:1}
+          - {task_id: own, operator: kubernetes_pod, image: x:1, security_context: {fsGroup: 1},
+             container_security_context: {readOnlyRootFilesystem: true}}
+          - {task_id: none, operator: kubernetes_pod, image: x:1, security_context: {},
+             container_security_context: {}}
+        """,
+    )
+    dag = build_dag(load_pipeline(path))
+
+    assert dag.get_task("inherits").security_context == {"runAsUser": 10001}
+    assert dag.get_task("inherits").container_security_context["allowPrivilegeEscalation"] is False
+    assert dag.get_task("own").security_context == {"fsGroup": 1}
+    assert dag.get_task("own").container_security_context == {"readOnlyRootFilesystem": True}
+    assert dag.get_task("none").security_context == {}
+    assert dag.get_task("none").container_security_context is None
+
+
+def test_config_map_volume(airflow_builder, domains):
+    _, build_dag = airflow_builder
+    path = domains(
+        "sales/orders.yaml",
+        """
+        start_date: 2025-01-01
+        tasks:
+          - task_id: t
+            operator: kubernetes_pod
+            image: x:1
+            volumes:
+              - {name: jobs, config_map: silver-jobs, mount_path: /jobs, optional: true}
+              - {name: rw, config_map: other, mount_path: /rw, read_only: false}
+        """,
+    )
+    task = build_dag(load_pipeline(path)).get_task("t")
+
+    assert [(v.config_map.name, v.config_map.optional) for v in task.volumes] == [
+        ("silver-jobs", True),
+        ("other", None),
+    ]
+    assert [m.read_only for m in task.volume_mounts] == [True, False]

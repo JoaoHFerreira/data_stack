@@ -1,0 +1,191 @@
+{
+ "description": "regex rules inside the portable subset (search semantics, anchors, classes)",
+ "case": "regex_subset",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 6,
+    "rows_quarantined": 6,
+    "rows_out": 2,
+    "quality": [
+     {
+      "rule": "regex:code",
+      "action": "quarantine",
+      "violations": 6
+     },
+     {
+      "rule": "regex:email",
+      "action": "warn",
+      "violations": 6
+     },
+     {
+      "rule": "code_search",
+      "action": "warn",
+      "violations": 3
+     }
+    ],
+    "rows_total": 2,
+    "quarantine": {
+     "path": "@quarantine",
+     "has_files": true
+    }
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "code",
+    "string",
+    true
+   ],
+   [
+    "email",
+    "string",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "7",
+    "code": null,
+    "email": "ü@ö.de",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0"
+   },
+   {
+    "id": "0",
+    "code": "AB-12",
+    "email": "a@b.co",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0"
+   }
+  ]
+ },
+ "quarantine": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "code",
+    "string",
+    true
+   ],
+   [
+    "email",
+    "string",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_rejection_reason",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "6",
+    "code": "A.B-99",
+    "email": "a@b.",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email"
+   },
+   {
+    "id": "2",
+    "code": "AB-1",
+    "email": "a b@c.io",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email"
+   },
+   {
+    "id": "3",
+    "code": "XAB-123",
+    "email": "A@B.COM",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email"
+   },
+   {
+    "id": "5",
+    "code": "",
+    "email": "@b.co",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email; code_search"
+   },
+   {
+    "id": "4",
+    "code": "AB-١٢",
+    "email": "x@y.z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email; code_search"
+   },
+   {
+    "id": "1",
+    "code": "ab-12",
+    "email": "a@@b.co",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_rejection_reason": "regex:code; regex:email; code_search"
+   }
+  ]
+ }
+}

@@ -1,0 +1,3 @@
+Job {{ include "ds.fullname" . }} ({{ include "ds.image" (dict "ctx" . "image" .Values.image) }}, sa {{ .Values.serviceAccountName }})
+Follow: kubectl -n {{ .Release.Namespace }} logs -f job/{{ include "ds.fullname" . }}   (last stdout line = JSON result)
+Remove: helm -n {{ .Release.Namespace }} uninstall {{ .Release.Name }}

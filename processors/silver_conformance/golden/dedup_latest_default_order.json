@@ -1,0 +1,121 @@
+{
+ "description": "dedup latest on the default _ingested_at",
+ "case": "dedup_latest_default_order",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 11,
+    "rows_filtered": 0,
+    "rows_deduplicated": 6,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 5,
+    "quality": [],
+    "rows_total": 5,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "k",
+    "int64",
+    true
+   ],
+   [
+    "v",
+    "string",
+    true
+   ],
+   [
+    "upd",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "amt",
+    "double",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "k": null,
+    "v": "n2",
+    "upd": "2026-12-19T10:01:00.000000Z",
+    "amt": "1e0",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "0480a93d2e9b094b89e08e01976089ac18193af802c66b631cc8d2dc1bae8c88"
+   },
+   {
+    "k": "2",
+    "v": "y",
+    "upd": null,
+    "amt": "4e0",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa"
+   },
+   {
+    "k": "4",
+    "v": "t2",
+    "upd": "2026-12-19T10:00:00.000000Z",
+    "amt": "7e0",
+    "_ingested_at": "2026-12-19T10:01:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e"
+   },
+   {
+    "k": "1",
+    "v": "c",
+    "upd": "2026-12-19T09:59:00.000000Z",
+    "amt": "3e0",
+    "_ingested_at": "2026-12-19T10:02:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   },
+   {
+    "k": "3",
+    "v": "q",
+    "upd": "2026-12-19T10:00:00.000000Z",
+    "amt": "5e-1",
+    "_ingested_at": "2026-12-19T10:03:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "8e35c2cd3bf6641bdb0e2050b76932cbb2e6034a0ddacc1d9bea82a6ba57f7cf"
+   }
+  ]
+ },
+ "quarantine": null
+}

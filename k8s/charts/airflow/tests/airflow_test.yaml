@@ -1,0 +1,67 @@
+suite: airflow wrapper (runtime contract glue + official chart)
+release: {name: airflow, namespace: airflow}
+tests:
+  - it: kubernetes_default connection runs pods in data-pipelines in-cluster
+    template: templates/runtime-env.yaml
+    documentIndex: 0
+    asserts:
+      - equal: {path: metadata.name, value: airflow-runtime-env}
+      - equal: {path: data.AIRFLOW_CONN_KUBERNETES_DEFAULT, value: '{"conn_type":"kubernetes","extra":{"in_cluster":true,"namespace":"data-pipelines"}}'}
+      - equal: {path: data.AIRFLOW_VAR_LAKE_BRONZE_URI, value: "s3://lake/bronze"}
+      - equal: {path: data.AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER, value: "s3://lake/airflow-logs"}
+  - it: aws registry and IRSA logs connection (no keys)
+    template: templates/runtime-env.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: data.DAG_FACTORY_IMAGE_REGISTRY, value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev}
+      - equal: {path: data.AIRFLOW_CONN_AWS_LOGS, value: '{"conn_type":"aws","extra":{"region_name":"us-east-1"}}'}
+  - it: local logs connection uses MinIO keys in a Secret
+    template: templates/runtime-env.yaml
+    values: [../values-local.yaml]
+    documentIndex: 1
+    asserts:
+      - isKind: {of: Secret}
+      - matchRegex: {path: stringData.AIRFLOW_CONN_AWS_LOGS, pattern: 'endpoint_url":"http://minio.lake.svc.cluster.local:9000'}
+  - it: local metadata db and its connection secret
+    template: templates/metadata-db.yaml
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal: {path: metadata.name, value: airflow-metadata}
+        documentIndex: 0
+  - it: no metadata db in aws (RDS)
+    template: templates/metadata-db.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: local dags from the kind host path
+    template: templates/local-dags.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: spec.hostPath.path, value: /data-stack/airflow/dags}
+        documentIndex: 0
+  - it: official chart scheduler uses KubernetesExecutor, pinned SA and the runtime env
+    template: charts/airflow/templates/scheduler/scheduler-deployment.yaml
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: airflow-scheduler}
+      - contains:
+          path: 'spec.template.spec.containers[0].envFrom'
+          content: {configMapRef: {name: airflow-runtime-env}}
+  - it: git-sync sidecar by default
+    template: charts/airflow/templates/scheduler/scheduler-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers
+          content: {name: git-sync}
+          any: true
+  - it: airflow.cfg selects the KubernetesExecutor, worker pods in airflow, S3 remote logs
+    template: charts/airflow/templates/configmaps/configmap.yaml
+    asserts:
+      - matchRegex: {path: 'data["airflow.cfg"]', pattern: "executor = KubernetesExecutor"}
+      - matchRegex: {path: 'data["airflow.cfg"]', pattern: "remote_log_conn_id = aws_logs"}
+  - it: worker pod template (KubernetesExecutor) also loads the runtime env
+    template: charts/airflow/templates/configmaps/configmap.yaml
+    asserts:
+      - matchRegex: {path: 'data["pod_template_file.yaml"]', pattern: "airflow-runtime-env"}
+      - matchRegex: {path: 'data["pod_template_file.yaml"]', pattern: "serviceAccountName: \"?airflow-worker"}

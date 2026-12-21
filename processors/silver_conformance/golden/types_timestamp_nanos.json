@@ -1,0 +1,111 @@
+{
+ "description": "nanosecond timestamps (zoned and naive) are read as timestamp(us, UTC)",
+ "case": "types_timestamp_nanos",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 5,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 5,
+    "quality": [],
+    "rows_total": 5,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "tsn",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "tsn_naive",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "3",
+    "tsn": "2025-12-19T10:00:00.123457Z",
+    "tsn_naive": "2025-12-19T10:00:00.123457Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "148baccccf8b58a4f8b809384068703446917e4538cd79496d70d5848d6cc9cb"
+   },
+   {
+    "id": "2",
+    "tsn": null,
+    "tsn_naive": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "3af907a902c2eaa29b40e18af63c44ad25856f20cec3407259fa81c48a2ab7fd"
+   },
+   {
+    "id": "0",
+    "tsn": "1970-01-01T00:00:00.000000Z",
+    "tsn_naive": "1970-01-01T00:00:00.000000Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "41dc25c6318fb14a1952104162f7b551ab471789d7eb2167ad9ec539ab1b742f"
+   },
+   {
+    "id": "4",
+    "tsn": "1970-01-01T00:00:00.000002Z",
+    "tsn_naive": "1970-01-01T00:00:00.000002Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "63715fa7794296966a011f0934f660f1528d79163a7fa7152d9e9f0cfb0ccde3"
+   },
+   {
+    "id": "1",
+    "tsn": "1969-12-31T23:59:59.999999Z",
+    "tsn_naive": "1969-12-31T23:59:59.999999Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "9cce721c429dbe2fb83c90ccc3748fc9e084b0481ceae9442cb967f62417adb3"
+   }
+  ]
+ },
+ "quarantine": null
+}

@@ -1,0 +1,114 @@
+{{- if .Values.bootstrap.enabled }}
+{{- $pgRds := and (not .Values.postgres.enabled) (eq .Values.postgres.external.flavor "rds") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oltp-db-bootstrap
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "bootstrap") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  postgres.sql: |
+    -- idempotent: users of RUNTIME_CONTRACT.md section 5 + Debezium signal/heartbeat tables
+    {{- range $u := list "oltp" "bronze_reader" "debezium" }}
+    SELECT format('CREATE ROLE %I LOGIN', '{{ $u }}') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ $u }}') \gexec
+    SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', '{{ $u }}', :'{{ $u }}_pw') \gexec
+    {{- end }}
+    {{- if $pgRds }}
+    GRANT rds_replication TO debezium;
+    {{- else }}
+    ALTER ROLE debezium WITH REPLICATION;
+    {{- end }}
+    ALTER DATABASE {{ .Values.postgres.database }} OWNER TO oltp;
+    GRANT CONNECT ON DATABASE {{ .Values.postgres.database }} TO bronze_reader, debezium;
+    CREATE TABLE IF NOT EXISTS public.debezium_signal (id varchar(42) PRIMARY KEY, type varchar(32) NOT NULL, data varchar(2048));
+    CREATE TABLE IF NOT EXISTS public.debezium_heartbeat (id int PRIMARY KEY, ts timestamptz NOT NULL DEFAULT now());
+    ALTER TABLE public.debezium_signal OWNER TO oltp;
+    ALTER TABLE public.debezium_heartbeat OWNER TO oltp;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.debezium_signal, public.debezium_heartbeat TO debezium;
+  mysql.sh: |
+    set -eu
+    q() { printf "%s" "$1" | sed "s/'/''/g"; }
+    cat > /tmp/bootstrap.sql <<SQL
+    CREATE DATABASE IF NOT EXISTS \`{{ .Values.mysql.database }}\`;
+    CREATE USER IF NOT EXISTS 'oltp'@'%' IDENTIFIED BY '$(q "$OLTP_PW")';
+    ALTER USER 'oltp'@'%' IDENTIFIED BY '$(q "$OLTP_PW")';
+    GRANT ALL ON \`{{ .Values.mysql.database }}\`.* TO 'oltp'@'%';
+    CREATE USER IF NOT EXISTS 'bronze_reader'@'%' IDENTIFIED BY '$(q "$BRONZE_READER_PW")';
+    ALTER USER 'bronze_reader'@'%' IDENTIFIED BY '$(q "$BRONZE_READER_PW")';
+    GRANT SELECT, SHOW VIEW ON \`{{ .Values.mysql.database }}\`.* TO 'bronze_reader'@'%';
+    CREATE USER IF NOT EXISTS 'debezium'@'%' IDENTIFIED BY '$(q "$DEBEZIUM_PW")';
+    ALTER USER 'debezium'@'%' IDENTIFIED BY '$(q "$DEBEZIUM_PW")';
+    GRANT SELECT, RELOAD, SHOW DATABASES, LOCK TABLES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+    CREATE TABLE IF NOT EXISTS \`{{ .Values.mysql.database }}\`.debezium_signal (id VARCHAR(42) PRIMARY KEY, type VARCHAR(32) NOT NULL, data VARCHAR(2048) NULL);
+    GRANT INSERT, UPDATE, DELETE ON \`{{ .Values.mysql.database }}\`.debezium_signal TO 'debezium'@'%';
+    SQL
+    until mysqladmin ping -h "$DB_HOST" -u"$ADMIN_USER" -p"$ADMIN_PW" --silent; do echo waiting for mysql; sleep 3; done
+    mysql -h "$DB_HOST" -u"$ADMIN_USER" -p"$ADMIN_PW" < /tmp/bootstrap.sql
+    echo mysql bootstrap done
+{{- range $db := list "postgres" "mysql" }}
+{{- $src := ternary "commerce" "operations" (eq $db "postgres") }}
+{{- $cfg := index $.Values $db }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oltp-db-bootstrap-{{ $db }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "bootstrap") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 20
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" $ "component" "bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $.Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 999 "runAsGroup" 999) | nindent 8 }}
+      containers:
+        - name: bootstrap
+          image: {{ include "ds.image" (dict "ctx" $ "image" $cfg.image) }}
+          imagePullPolicy: {{ $cfg.image.pullPolicy }}
+          {{- if eq $db "postgres" }}
+          command: [sh, -ec]
+          args:
+            - |
+              until pg_isready -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE"; do sleep 3; done
+              psql -v ON_ERROR_STOP=1 -v oltp_pw="$OLTP_PW" -v bronze_reader_pw="$BRONZE_READER_PW" \
+                -v debezium_pw="$DEBEZIUM_PW" -f /bootstrap/postgres.sql
+              echo postgres bootstrap done
+          {{- else }}
+          command: [sh, /bootstrap/mysql.sh]
+          {{- end }}
+          env:
+            {{- if eq $db "postgres" }}
+            - {name: PGHOST, value: "commerce-postgres.{{ $.Release.Namespace }}.svc.cluster.local"}
+            - {name: PGDATABASE, value: {{ $cfg.database | quote }}}
+            - {name: PGSSLMODE, value: {{ ternary "prefer" $cfg.external.sslMode $cfg.enabled | quote }}}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: db-commerce-admin, key: username}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-admin, key: password}}}
+            {{- else }}
+            - {name: DB_HOST, value: "operations-mysql.{{ $.Release.Namespace }}.svc.cluster.local"}
+            - {name: ADMIN_USER, valueFrom: {secretKeyRef: {name: db-operations-admin, key: username}}}
+            - {name: ADMIN_PW, valueFrom: {secretKeyRef: {name: db-operations-admin, key: password}}}
+            {{- end }}
+            - {name: OLTP_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-oltp, key: password}}}
+            - {name: BRONZE_READER_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-bronze-reader, key: password}}}
+            - {name: DEBEZIUM_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-debezium, key: password}}}
+          resources: {{- toYaml $.Values.bootstrap.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" $.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: scripts, mountPath: /bootstrap, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: scripts, configMap: {name: oltp-db-bootstrap}}
+        - {name: tmp, emptyDir: {}}
+{{- end }}
+{{- end }}

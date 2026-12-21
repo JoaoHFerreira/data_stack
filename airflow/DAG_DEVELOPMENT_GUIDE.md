@@ -1,387 +1,137 @@
-# Airflow DAG Development Guide
+# Pipeline development guide
 
-This guide explains how to create scalable, cloud-ready Airflow DAGs using KubernetesPodOperator for data processing tasks.
+From a processing script to a scheduled pipeline, locally on kind and then in a cloud
+cluster. The YAML format itself is described in [README.md](README.md#pipeline-reference).
 
-## Architecture Overview
+```mermaid
+sequenceDiagram
+    participant You
+    participant Kind as kind cluster
+    participant AF as Airflow
+    participant Pod as Processor pod
+    You->>You: 1. processor image (processors/<engine>/<layer>/)
+    You->>Kind: 2. kind load docker-image
+    You->>AF: 3. domains/<domain>/<pipeline>.yaml
+    AF->>AF: generate_dags.py builds the DAG
+    You->>AF: 4. trigger (UI or CLI)
+    AF->>Kind: KubernetesPodOperator creates the pod
+    Kind->>Pod: run image with arguments and secrets
+    Pod-->>AF: logs, exit code
+```
 
-Our setup provides:
-- **Local Development**: Test with kind (Kubernetes in Docker)
-- **Cloud Deployment**: Deploy to GKE, EKS, or AKS with zero code changes
-- **Isolated Execution**: Each task runs in its own Kubernetes pod
-- **Scalable**: Kubernetes handles resource management and auto-scaling
+## 1. Local Kubernetes with kind
 
-## Prerequisites
-
-### 1. Install kind (Local Kubernetes)
 ```bash
-# Download and install kind
 curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-linux-amd64
-chmod +x ./kind
-mkdir -p ~/.local/bin && mv ./kind ~/.local/bin/
-export PATH=$PATH:~/.local/bin
-
-# Create local cluster
+chmod +x ./kind && mkdir -p ~/.local/bin && mv ./kind ~/.local/bin/
 kind create cluster --name airflow-dev
-```
-
-### 2. Verify Setup
-```bash
-# Check kind cluster
 kubectl cluster-info --context kind-airflow-dev
-
-# Check Airflow is running
-docker compose ps
 ```
 
-## Creating a New Processing DAG
+Airflow reads the cluster from `~/.kube/config`, mounted into its containers, through
+the `kubernetes_default` connection defined in `docker-compose.yml`.
 
-### Step 1: Create Your Processor
+> kind writes `server: https://127.0.0.1:<port>` into the kubeconfig, which the Airflow
+> containers cannot reach. Either give Airflow a kubeconfig whose server is
+> `https://airflow-dev-control-plane:6443` and attach the kind node to the compose
+> network (`docker network connect airflow_default airflow-dev-control-plane`), or run
+> Airflow with host networking.
 
-1. **Write your processing script** in `src/` directory
-2. **Create a Dockerfile** for your processor:
+## 2. The processor image
 
-```dockerfile
-FROM python:3.12-slim
-
-WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy and install Python dependencies
-COPY ../pyproject.toml ./
-RUN pip install --no-cache-dir \
-    your-required-packages
-
-# Copy source code
-COPY ../src/ ./src/
-ENV PYTHONPATH=/app/src
-
-# Create data directory
-RUN mkdir -p /app/data
-
-# Set entrypoint
-ENTRYPOINT ["python", "/app/src/your_module/your_script.py"]
-```
-
-### Step 2: Build and Load Docker Image
+Processing code never runs inside Airflow. Package it as an image whose entrypoint is a
+CLI: the bronze, silver and CDC processors in [`processors/`](../processors) and
+[`cdc/`](../cdc) take a job file (`--job` / `--job-json`) and report a JSON result on
+stdout. For a new processor, follow the same contract.
 
 ```bash
-# Build from airflow directory
-cd airflow
-docker build -f Dockerfile.your-processor -t your-processor:latest .
-
-# Load into kind cluster
-kind load docker-image your-processor:latest --name airflow-dev
+docker build -f processors/duckdb/bronze/Dockerfile -t duckdb-bronze:latest processors/duckdb/bronze
+kind load docker-image duckdb-bronze:latest --name airflow-dev
 ```
 
-### Step 3: Create the DAG
+Use `image_pull_policy: Never` for images loaded into kind; drop it once images come from
+a registry.
 
-Create a new DAG file in `airflow/dags/`:
+## 3. Secrets
 
-```python
-#!/usr/bin/env python3
+Credentials go into Kubernetes secrets, never into YAML or images:
 
-from datetime import timedelta
-from airflow import DAG
-from airflow.providers.cncf.kubernetes.operators.kubernetes_pod import KubernetesPodOperator
-from airflow.utils.dates import days_ago
-from kubernetes.client import models as k8s
-
-default_args = {
-    'owner': 'data-team',
-    'depends_on_past': False,
-    'start_date': days_ago(1),
-    'email_on_failure': False,
-    'email_on_retry': False,
-    'retries': 2,
-    'retry_delay': timedelta(minutes=5),
-}
-
-dag = DAG(
-    'your_processing_dag',
-    default_args=default_args,
-    description='Description of your processing task',
-    schedule_interval=None,  # Manual trigger or set schedule
-    catchup=False,
-    tags=['your-tags', 'kubernetes'],
-)
-
-# Main processing task
-processing_task = KubernetesPodOperator(
-    task_id='your_processor_pod',
-    name='your-processor',
-    namespace='default',
-    image='your-processor:latest',
-    arguments=['{{ dag_run.conf.get("param_name", "default_value") }}'],
-    
-    # Volume mounts for data persistence
-    volumes=[k8s.V1Volume(
-        name='data-volume',
-        host_path=k8s.V1HostPathVolumeSource(
-            path='/tmp/airflow-data', 
-            type='DirectoryOrCreate'
-        )
-    )],
-    volume_mounts=[k8s.V1VolumeMount(
-        name='data-volume',
-        mount_path='/app/data'
-    )],
-    
-    # Kubernetes configuration
-    image_pull_policy='Never',  # For local development
-    in_cluster=False,
-    config_file='/home/airflow/.kube/config',
-    
-    # Resource limits
-    container_resources=k8s.V1ResourceRequirements(
-        requests={'memory': '256Mi', 'cpu': '250m'},
-        limits={'memory': '1Gi', 'cpu': '1000m'}
-    ),
-    
-    # Cleanup and logging
-    is_delete_operator_pod=True,
-    get_logs=True,
-    dag=dag,
-)
-```
-
-## Configuration Patterns
-
-### 1. Environment-Specific Settings
-
-```python
-import os
-
-# Detect environment
-is_production = os.getenv('AIRFLOW_ENV') == 'production'
-
-# Configure based on environment
-if is_production:
-    image_pull_policy = 'Always'
-    config_file = None  # Use in-cluster config
-    in_cluster = True
-    image_registry = 'gcr.io/your-project/'
-else:
-    image_pull_policy = 'Never'
-    config_file = '/home/airflow/.kube/config'
-    in_cluster = False
-    image_registry = ''
-
-processing_task = KubernetesPodOperator(
-    # ... other params ...
-    image=f'{image_registry}your-processor:latest',
-    image_pull_policy=image_pull_policy,
-    in_cluster=in_cluster,
-    config_file=config_file,
-)
-```
-
-### 2. Dynamic Parameters
-
-```python
-# Pass parameters from DAG run configuration
-processing_task = KubernetesPodOperator(
-    # ... other params ...
-    arguments=[
-        '{{ dag_run.conf.get("dataset_name", "default") }}',
-        '{{ dag_run.conf.get("output_format", "csv") }}',
-        '--date={{ ds }}',  # Airflow execution date
-    ],
-    env_vars={
-        'PROCESSING_MODE': '{{ dag_run.conf.get("mode", "batch") }}',
-        'LOG_LEVEL': '{{ var.value.log_level }}',  # Airflow variable
-    }
-)
-```
-
-### 3. Multiple Tasks with Dependencies
-
-```python
-# Task 1: Data validation
-validate_task = KubernetesPodOperator(
-    task_id='validate_data',
-    name='data-validator',
-    image='your-validator:latest',
-    # ... other config ...
-    dag=dag,
-)
-
-# Task 2: Data processing
-process_task = KubernetesPodOperator(
-    task_id='process_data',
-    name='data-processor',
-    image='your-processor:latest',
-    # ... other config ...
-    dag=dag,
-)
-
-# Task 3: Generate report
-report_task = KubernetesPodOperator(
-    task_id='generate_report',
-    name='report-generator',
-    image='your-reporter:latest',
-    # ... other config ...
-    dag=dag,
-)
-
-# Define dependencies
-validate_task >> process_task >> report_task
-```
-
-## Cloud Deployment
-
-### Moving to Production (GKE/EKS/AKS)
-
-1. **Push Docker images to container registry:**
 ```bash
-# Tag and push to your registry
-docker tag your-processor:latest gcr.io/your-project/your-processor:latest
-docker push gcr.io/your-project/your-processor:latest
+kubectl create secret generic commerce-db --from-literal=password='...'
+kubectl create secret generic lake-s3 \
+  --from-literal=AWS_ACCESS_KEY_ID='...' --from-literal=AWS_SECRET_ACCESS_KEY='...'
 ```
 
-2. **Update DAG configuration:**
-```python
-# Change image reference
-image='gcr.io/your-project/your-processor:latest',
-image_pull_policy='Always',
-in_cluster=True,  # Use in-cluster service account
-config_file=None,
+and are referenced by the task:
+
+```yaml
+secrets:
+  - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
+  - {secret: lake-s3}            # every key becomes an env var of the same name
 ```
 
-3. **Deploy Airflow to Kubernetes cluster:**
-- Use Helm chart or Kubernetes manifests
-- Configure proper RBAC permissions
-- Set up persistent volumes for data
+## 4. The pipeline
 
-## Best Practices
+Pick the domain folder (or create one with a `_defaults.yaml`) and add a file:
 
-### 1. Resource Management
-```python
-# Set appropriate resource limits
-container_resources=k8s.V1ResourceRequirements(
-    requests={
-        'memory': '512Mi',  # Minimum required
-        'cpu': '250m'       # 0.25 CPU cores
-    },
-    limits={
-        'memory': '2Gi',    # Maximum allowed
-        'cpu': '1000m'      # 1 CPU core
-    }
-)
+```yaml
+# airflow/dags/domains/sales/orders.yaml
+description: Orders from the commerce database to silver
+schedule: "@hourly"
+tasks:
+  - task_id: extract_orders
+    operator: kubernetes_pod
+    image: duckdb-bronze:latest
+    image_pull_policy: Never
+    arguments: ["--job", "/jobs/sales/orders.yaml"]
+    secrets:
+      - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
+    volumes:
+      - {name: lake, host_path: /tmp/lake, mount_path: /lake}
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {memory: 1Gi}
+    execution_timeout: 1h
 ```
 
-### 2. Error Handling
-```python
-# Configure retries and timeouts
-default_args = {
-    'retries': 3,
-    'retry_delay': timedelta(minutes=5),
-    'execution_timeout': timedelta(hours=2),
-}
-```
+Validate before you push:
 
-### 3. Monitoring and Logging
-```python
-# Enable log collection
-get_logs=True,
-
-# Add labels for monitoring
-labels={
-    'app': 'data-processing',
-    'version': 'v1.0',
-    'team': 'data-team'
-}
-```
-
-### 4. Security
-```python
-# Use service accounts
-service_account_name='data-processor-sa',
-
-# Avoid secrets in code - use Kubernetes secrets
-env_vars={
-    'API_KEY': {'secret_name': 'api-secrets', 'secret_key': 'api-key'}
-}
-```
-
-## Testing
-
-### 1. Local Testing
 ```bash
-# Test DAG syntax
-docker exec airflow-airflow-scheduler-1 python /opt/airflow/dags/your_dag.py
-
-# Test DAG execution
-docker exec airflow-airflow-scheduler-1 airflow dags test your_processing_dag 2024-01-01
-
-# Check DAG in UI
-# Navigate to http://localhost:8080
+uv run pytest tests/dag_factory
 ```
 
-### 2. Validate Kubernetes Resources
+## 5. Run it
+
 ```bash
-# Check if pods are created
-kubectl get pods
-
-# Check pod logs
-kubectl logs <pod-name>
-
-# Describe pod for troubleshooting
-kubectl describe pod <pod-name>
+docker compose exec airflow-scheduler airflow dags list | grep sales__
+docker compose exec airflow-scheduler airflow dags trigger sales__orders --conf '{"since": "2025-06-01"}'
+docker compose exec airflow-scheduler airflow dags list-import-errors
+kubectl get pods -w
 ```
+
+`airflow dags test sales__orders 2025-01-01` runs the whole DAG in the foreground, which
+is the quickest loop while developing.
+
+## 6. Cloud clusters (GKE, EKS, AKS)
+
+The pipelines do not change. What changes:
+
+| Local | Cloud |
+|-------|-------|
+| `kubernetes_default`: `{"kube_config_path": "/home/airflow/.kube/config"}` | `{"in_cluster": true, "namespace": "data"}` when Airflow runs in the cluster |
+| `kind load docker-image` | push to a registry; image names like `ghcr.io/org/duckdb-bronze:1.2.0` |
+| `image_pull_policy: Never` | remove it (or put it in a local-only domain default) |
+| `host_path` volumes | object storage (S3) or `pvc` volumes |
+
+Pin image tags in production pipelines rather than `latest`, so a run is reproducible.
 
 ## Troubleshooting
 
-### Common Issues
-
-1. **Image Not Found:**
-   - Ensure image is loaded: `kind load docker-image your-processor:latest --name airflow-dev`
-   - Check image name matches exactly in DAG
-
-2. **Permission Errors:**
-   - Verify volume mount paths exist: `mkdir -p /tmp/airflow-data`
-   - Check Kubernetes RBAC permissions in production
-
-3. **Resource Issues:**
-   - Monitor resource usage: `kubectl top pods`
-   - Adjust resource limits in DAG
-
-4. **Network Issues:**
-   - Verify kind cluster networking
-   - Check if Airflow can access Kubernetes API
-
-### Debugging Commands
-```bash
-# Check DAG import errors
-airflow dags list-import-errors
-
-# View task logs
-airflow tasks logs your_processing_dag your_processor_pod 2024-01-01
-
-# Test Kubernetes connection
-kubectl cluster-info
-
-# Check Airflow configuration
-airflow config list
-```
-
-## File Structure
-
-Your project should look like this:
-```
-project/
-├── src/                          # Your processing code
-│   └── your_module/
-│       └── processor.py
-├── airflow/
-│   ├── dags/
-│   │   └── your_processing_dag.py
-│   ├── Dockerfile.processor      # Docker image for your processor
-│   └── docker-compose.yml       # Airflow setup
-└── pyproject.toml               # Python dependencies
-```
-
-This structure keeps the project root clean while maintaining proximity between Airflow components.
+| Symptom | Cause and fix |
+|---------|---------------|
+| The DAG does not appear | The scheduler log has `Skipping pipeline <file>: <reason>`; run `uv run pytest tests/dag_factory` for the same message |
+| `ErrImageNeverPull` / `ImagePullBackOff` | the image is not loaded into kind (`kind load docker-image ...`) or the name differs |
+| `CreateContainerConfigError` | a secret or key named in `secrets:` does not exist: `kubectl get secret <name> -o yaml` |
+| `Invalid kube-config file` / connection refused | see the kind networking note in section 1 |
+| Task stuck in `queued` | worker not healthy: `docker compose ps`, `docker compose logs airflow-worker` |
+| `Invalid arguments were passed to ...` | a task key is not an argument of that operator: check the spelling |

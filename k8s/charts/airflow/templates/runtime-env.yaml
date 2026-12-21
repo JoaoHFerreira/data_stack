@@ -1,0 +1,57 @@
+{{- $r := .Values.runtime }}
+{{- $logsBucket := $r.logs.bucket | default $r.lake.bucket }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-runtime-env
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "runtime-env") | nindent 4 }}
+data:
+  # RUNTIME_CONTRACT.md section 7: same pipelines everywhere
+  AIRFLOW_CONN_KUBERNETES_DEFAULT: {{ dict "conn_type" "kubernetes" "extra" (dict "in_cluster" true "namespace" $r.podNamespace) | toJson | quote }}
+  DAG_FACTORY_IMAGE_REGISTRY: {{ $r.imageRegistry | quote }}
+  AIRFLOW_VAR_LAKE_BUCKET: {{ $r.lake.bucket | quote }}
+  {{- range $layer := list "raw" "bronze" "silver" "gold" "quarantine" }}
+  AIRFLOW_VAR_LAKE_{{ upper $layer }}_URI: {{ printf "s3://%s/%s" $r.lake.bucket $layer | quote }}
+  {{- end }}
+  AIRFLOW_VAR_DATA_STACK_IMAGE_TAG: {{ $r.imageTag | quote }}
+  AIRFLOW_VAR_DATA_STACK_ENV: {{ .Values.global.environment | quote }}
+  {{- if $r.logs.enabled }}
+  AIRFLOW__LOGGING__REMOTE_LOGGING: "True"
+  AIRFLOW__LOGGING__REMOTE_LOG_CONN_ID: aws_logs
+  AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER: {{ printf "s3://%s/%s" $logsBucket $r.logs.prefix | quote }}
+  {{- if not $r.logs.accessKeyId }}
+  AIRFLOW_CONN_AWS_LOGS: {{ dict "conn_type" "aws" "extra" (dict "region_name" $r.lake.region) | toJson | quote }}
+  {{- end }}
+  {{- else }}
+  AIRFLOW__LOGGING__REMOTE_LOGGING: "False"
+  {{- end }}
+  {{- range $k, $v := $r.extraEnv }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+{{- if and $r.logs.enabled $r.logs.accessKeyId }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: airflow-runtime-secrets
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "runtime-env") | nindent 4 }}
+type: Opaque
+stringData:
+  {{- $extra := dict "region_name" $r.lake.region }}
+  {{- with $r.lake.endpoint }}{{ $_ := set $extra "endpoint_url" . }}{{ end }}
+  AIRFLOW_CONN_AWS_LOGS: {{ dict "conn_type" "aws" "login" $r.logs.accessKeyId "password" $r.logs.secretAccessKey "extra" $extra | toJson | quote }}
+{{- end }}
+{{- if .Values.webserverSecret.create }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: airflow-webserver-secret
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "webserver-secret") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{- $old := lookup "v1" "Secret" .Release.Namespace "airflow-webserver-secret" }}
+  webserver-secret-key: {{ ternary (index ($old.data | default dict) "webserver-secret-key") (randAlphaNum 32 | b64enc) (and (not (empty $old)) (hasKey ($old.data | default dict) "webserver-secret-key")) | quote }}
+{{- end }}

@@ -1,0 +1,26 @@
+name: Bug report
+description: Something in a component or in CI/CD does not work
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [airflow, cdc, oltp-simulator, duckdb-bronze, duckdb-silver, spark-bronze, spark-silver, rust-bronze, rust-silver, silver-conformance, k8s, terraform, ci, other]
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Exact commands (e.g. `make -C processors/duckdb/bronze test-integration`), job file, workflow run link.
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: shell

@@ -1,0 +1,59 @@
+[package]
+name = "rust-bronze"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Bronze-layer processor: stream a PostgreSQL/MySQL table or query into Parquet on local disk or S3."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "rust-bronze"
+path = "src/main.rs"
+
+[lib]
+name = "rust_bronze"
+path = "src/lib.rs"
+
+[dependencies]
+# Arrow / Parquet / storage (one arrow-rs release train: arrow-* 60, parquet 60, object_store 0.14)
+arrow-array = "60.2"
+arrow-buffer = "60.2"
+arrow-schema = "60.2"
+arrow-select = "60.2"
+parquet = { version = "60.2", default-features = false, features = ["arrow", "async", "object_store", "snap", "zstd", "flate2", "flate2-zlib-rs"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs"] }
+
+# Sources
+tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
+mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "rustls-tls", "aws-lc-rs", "tls12"] }
+
+# TLS for the database connections (same rustls / aws-lc-rs provider object_store uses)
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+tokio-postgres-rustls = "0.14"
+
+# Runtime, CLI, config, logging
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "fs"] }
+futures = "0.3"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+thiserror = "2"
+serde_path_to_error = "0.1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "json", "ansi", "std"] }
+chrono = { version = "0.4.40", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

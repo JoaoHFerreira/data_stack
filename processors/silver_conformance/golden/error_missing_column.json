@@ -1,0 +1,16 @@
+{
+ "description": "select of a missing column: exit 1",
+ "case": "error_missing_column",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "error",
+    "layer": "silver",
+    "mode": "overwrite"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

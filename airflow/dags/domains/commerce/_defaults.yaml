@@ -1,0 +1,11 @@
+# Settings shared by every pipeline of the commerce domain: the retailer simulated by
+# oltp_simulator/ (PostgreSQL "commerce" + MySQL "operations"). A pipeline file can
+# override any of them; default_args are merged key by key and tags are added together.
+start_date: 2026-12-01
+tags: [commerce, oltp-simulator]
+max_active_runs: 1
+default_args:
+  owner: data-team
+  retries: 2
+  retry_delay: 2m
+  execution_timeout: 30m

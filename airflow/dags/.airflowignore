@@ -1,0 +1,4 @@
+# Only generate_dags.py defines DAGs. The factory package and the YAML domains are
+# loaded by it, so the DAG processor must not parse them on its own.
+^dag_factory
+^domains

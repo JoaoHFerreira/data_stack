@@ -1,0 +1,103 @@
+suite: kafka (Strimzi v1)
+release: {name: kafka, namespace: cdc}
+tests:
+  - it: split node pools (controller + broker) by default
+    template: templates/kafka.yaml
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal: {path: spec.roles, value: [controller]}
+        documentIndex: 0
+      - equal: {path: 'metadata.labels["strimzi.io/cluster"]', value: cdc}
+        documentIndex: 0
+  - it: local uses one dual-role pool with replication factor 1
+    template: templates/kafka.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: spec.roles, value: [controller, broker]}
+        documentIndex: 0
+      - equal: {path: 'spec.kafka.config["default.replication.factor"]', value: 1}
+        documentIndex: 1
+      - equal: {path: spec.kafka.version, value: 4.4.0}
+        documentIndex: 1
+  - it: listeners restricted to client namespaces
+    template: templates/kafka.yaml
+    documentSelector: {path: kind, value: Kafka}
+    asserts:
+      - equal: {path: metadata.name, value: cdc}
+      - contains:
+          path: 'spec.kafka.listeners[0].networkPolicyPeers'
+          content: {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data-pipelines}}}
+  - it: MSK (external) renders no Kafka
+    template: templates/kafka.yaml
+    set: {external.enabled: true, external.bootstrapServers: "b-1:9094"}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: connect builds the Debezium plugins from Maven Central
+    template: templates/connect.yaml
+    asserts:
+      - equal: {path: 'spec.build.plugins[0].artifacts[0].url', value: "https://repo1.maven.org/maven2/io/debezium/debezium-connector-postgres/3.8.0.Final/debezium-connector-postgres-3.8.0.Final-plugin.tar.gz"}
+      - equal: {path: spec.bootstrapServers, value: "cdc-kafka-bootstrap.cdc.svc.cluster.local:9092"}
+      - equal: {path: 'metadata.annotations["strimzi.io/use-connector-resources"]', value: "true"}
+      - contains:
+          path: spec.template.connectContainer.env
+          content: {name: CDC_PG_PASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-debezium, key: password}}}
+      - equal: {path: 'spec.config["config.providers.env.class"]', value: org.apache.kafka.common.config.provider.EnvVarConfigProvider}
+  - it: aws uses the prebuilt image and no build
+    template: templates/connect.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - notExists: {path: spec.build}
+      - equal: {path: spec.image, value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:0.1.0}
+  - it: renders the postgres connector from the cdc template and instance
+    template: templates/connectors.yaml
+    documentIndex: 0
+    asserts:
+      - equal: {path: metadata.name, value: cdc-sales-commerce-pg}
+      - equal: {path: spec.class, value: io.debezium.connector.postgresql.PostgresConnector}
+      - equal: {path: 'spec.config["database.hostname"]', value: commerce-postgres.sources.svc.cluster.local}
+      - equal: {path: 'spec.config["database.password"]', value: "${env:CDC_PG_PASSWORD}"}
+      - equal: {path: 'spec.config["topic.prefix"]', value: cdc.sales.commerce_pg}
+      - equal: {path: 'spec.config["publication.name"]', value: dbz_commerce}
+      - equal: {path: 'spec.config["heartbeat.action.query"]', value: "INSERT INTO public.debezium_heartbeat (id, ts) VALUES (1, now()) ON CONFLICT (id) DO UPDATE SET ts = EXCLUDED.ts"}
+      - notExists: {path: 'spec.config["connector.class"]'}
+  - it: mysql connector gets the in-cluster bootstrap for its schema history
+    template: templates/connectors.yaml
+    documentIndex: 1
+    asserts:
+      - equal: {path: spec.class, value: io.debezium.connector.mysql.MySqlConnector}
+      - equal: {path: 'spec.config["schema.history.internal.kafka.bootstrap.servers"]', value: "cdc-kafka-bootstrap.cdc.svc.cluster.local:9092"}
+      - equal: {path: 'spec.config["database.server.id"]', value: "184101"}
+  - it: per-connector config overrides win
+    template: templates/connectors.yaml
+    set:
+      connectors.items: [{instance: sales/commerce_pg.env, vars: {DB_HOST: h}, config: {snapshot.mode: no_data}}]
+    asserts:
+      - equal: {path: 'spec.config["snapshot.mode"]', value: no_data}
+  - it: unknown instance fails
+    template: templates/connectors.yaml
+    set:
+      connectors.items: [{instance: nope.env}]
+    asserts:
+      - failedTemplate: {}
+  - it: kafka-config in cdc and data-pipelines
+    template: templates/kafka-config.yaml
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: data.KAFKA_BOOTSTRAP_SERVERS, value: "cdc-kafka-bootstrap.cdc.svc.cluster.local:9092"}
+      - equal: {path: data.CONNECT_URL, value: "http://cdc-connect-api.cdc.svc.cluster.local:8083"}
+  - it: kafka-config with MSK
+    template: templates/kafka-config.yaml
+    set: {external.enabled: true, external.bootstrapServers: "b-1:9094,b-2:9094"}
+    documentIndex: 0
+    asserts:
+      - equal: {path: data.KAFKA_BOOTSTRAP_SERVERS, value: "b-1:9094,b-2:9094"}
+      - equal: {path: data.KAFKA_SECURITY_PROTOCOL, value: SSL}
+  - it: topics
+    template: templates/topics.yaml
+    set:
+      topics: [{name: cdc.sales.x, partitions: 3}]
+    asserts:
+      - equal: {path: metadata.name, value: cdc-sales-x}
+      - equal: {path: spec.topicName, value: cdc.sales.x}
+      - equal: {path: spec.replicas, value: 3}

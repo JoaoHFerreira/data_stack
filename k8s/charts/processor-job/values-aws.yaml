@@ -1,0 +1,2 @@
+global: {environment: dev, imageRegistry: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev}
+image: {tag: "1.0.0"}

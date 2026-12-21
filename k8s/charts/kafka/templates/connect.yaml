@@ -1,0 +1,73 @@
+{{- if .Values.connect.enabled }}
+{{- $c := .Values.connect }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnect
+metadata:
+  name: cdc
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "connect") | nindent 4 }}
+  annotations:
+    strimzi.io/use-connector-resources: "true"
+spec:
+  version: {{ .Values.kafkaVersion }}
+  replicas: {{ $c.replicas }}
+  bootstrapServers: {{ include "kafka.bootstrap" . | quote }}
+  {{- if .Values.external.enabled }}
+  {{- if eq .Values.external.securityProtocol "SSL" }}
+  tls: {trustedCertificates: []}
+  {{- end }}
+  {{- end }}
+  groupId: {{ index $c.config "group.id" }}
+  configStorageTopic: {{ index $c.config "config.storage.topic" }}
+  offsetStorageTopic: {{ index $c.config "offset.storage.topic" }}
+  statusStorageTopic: {{ index $c.config "status.storage.topic" }}
+  {{- with $c.image }}
+  {{- if not $c.build.enabled }}
+  image: {{ . }}
+  {{- end }}
+  {{- end }}
+  config:
+    {{- range $key, $v := $c.config }}
+    {{- if not (has $key (list "group.id" "config.storage.topic" "offset.storage.topic" "status.storage.topic")) }}
+    {{ $key }}: {{ $v }}
+    {{- end }}
+    {{- end }}
+  resources: {{- toYaml $c.resources | nindent 4 }}
+  jvmOptions: {{- toYaml $c.jvmOptions | nindent 4 }}
+  {{- if $c.build.enabled }}
+  build:
+    output:
+      type: {{ $c.build.output.type }}
+      image: {{ $c.build.output.image }}
+      {{- with $c.build.output.pushSecret }}
+      pushSecret: {{ . }}
+      {{- end }}
+      {{- with $c.build.output.additionalBuildOptions }}
+      additionalBuildOptions: {{ toJson . }}
+      {{- end }}
+      {{- with $c.build.output.additionalPushOptions }}
+      additionalPushOptions: {{ toJson . }}
+      {{- end }}
+    plugins:
+      {{- range $db := list "postgres" "mysql" }}
+      - name: debezium-{{ $db }}
+        artifacts:
+          - type: tgz
+            url: https://repo1.maven.org/maven2/io/debezium/debezium-connector-{{ $db }}/{{ $c.build.debeziumVersion }}/debezium-connector-{{ $db }}-{{ $c.build.debeziumVersion }}-plugin.tar.gz
+            {{- with (index $c.build.plugins $db).sha512sum }}
+            sha512sum: {{ . }}
+            {{- end }}
+      {{- end }}
+  {{- end }}
+  template:
+    pod:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+    podDisruptionBudget:
+      maxUnavailable: 1
+    connectContainer:
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}, runAsNonRoot: true}
+      env:
+        {{- range $name, $ref := $c.secretEnv }}
+        - name: {{ $name }}
+          valueFrom: {secretKeyRef: {name: {{ $ref.secret }}, key: {{ $ref.key }}}}
+        {{- end }}
+{{- end }}

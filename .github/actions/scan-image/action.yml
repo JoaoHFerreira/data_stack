@@ -1,0 +1,36 @@
+name: scan-image
+description: "Trivy scan of local images; fails on fixable vulnerabilities of the given severity. Exceptions go in ci/trivyignore, each with an expiry date."
+inputs:
+  images:
+    description: Image references, one per line.
+    required: true
+  severity:
+    description: Severities that fail the scan.
+    default: CRITICAL
+runs:
+  using: composite
+  steps:
+    - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      with:
+        version: v0.77.0
+        cache: true
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/trivy
+        key: trivy-db-${{ github.run_id }}
+        restore-keys: trivy-db-
+    - name: trivy image
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+        SEVERITY: ${{ inputs.severity }}
+      run: |
+        status=0
+        while IFS= read -r ref; do
+          [[ -z "$ref" ]] && continue
+          echo "::group::trivy $ref"
+          trivy image --severity "$SEVERITY" --ignore-unfixed --exit-code 1 \
+            --ignorefile ci/trivyignore --no-progress "$ref" || status=1
+          echo "::endgroup::"
+        done <<< "$IMAGES"
+        exit "$status"

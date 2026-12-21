@@ -1,0 +1,4 @@
+Kafka bootstrap: {{ include "kafka.bootstrap" . }}{{ if .Values.external.enabled }} (external / MSK){{ end }}
+Kafka Connect:   http://cdc-connect-api.{{ .Release.Namespace }}.svc.cluster.local:8083
+Connectors:      {{ range .Values.connectors.items }}{{ .instance }} {{ end }}
+Check: kubectl -n {{ .Release.Namespace }} get kafka,kafkanodepool,kafkaconnect,kafkaconnector,kafkatopic

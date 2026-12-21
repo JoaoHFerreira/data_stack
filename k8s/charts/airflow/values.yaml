@@ -1,0 +1,75 @@
+# Wrapper values (top level) feed ConfigMap/Secrets that every Airflow container loads via
+# airflow.extraEnvFrom; values for the official chart go under `airflow:`.
+global: {environment: local}
+
+runtime:
+  imageRegistry: ""                    # DAG_FACTORY_IMAGE_REGISTRY (ECR prefix in AWS)
+  imageTag: dev                        # Airflow Variable data_stack_image_tag used by the example DAGs
+  podNamespace: data-pipelines         # kubernetes_default connection namespace
+  lake:
+    bucket: lake
+    region: us-east-1
+    endpoint: ""                       # MinIO endpoint locally
+  logs:
+    enabled: true
+    bucket: ""                         # default: lake bucket
+    prefix: airflow-logs
+    # local MinIO keys for the aws_logs connection; empty -> IRSA (AWS)
+    accessKeyId: ""
+    secretAccessKey: ""
+  extraEnv: {}
+
+# Local metadata DB (Postgres 16 StatefulSet) -> Secret airflow-metadata (key: connection).
+# In AWS Terraform creates Secret airflow-metadata pointing at RDS and sets enabled=false.
+metadataDb:
+  enabled: true
+  image: {registry: docker.io, repository: postgres, tag: "16", pullPolicy: IfNotPresent}
+  password: airflow-dev-only
+  persistence: {enabled: true, size: 2Gi, storageClass: ""}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+webserverSecret:
+  create: true                         # Secret airflow-webserver-secret (stable across upgrades)
+# DAGs from the local checkout (kind extraMount /data-stack -> repo) instead of git-sync
+localDags:
+  enabled: false
+  hostPath: /data-stack/airflow/dags
+  size: 1Gi
+
+
+airflow:
+  airflowVersion: "2.11.0"
+  defaultAirflowTag: "2.11.0"
+  executor: KubernetesExecutor
+  # names pinned: RBAC in data-pipelines (pipeline-runtime) binds these
+  scheduler: {serviceAccount: {create: true, name: airflow-scheduler}, resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 1Gi}}}
+  workers: {serviceAccount: {create: true, name: airflow-worker}, resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 768Mi}}}
+  triggerer: {serviceAccount: {create: true, name: airflow-triggerer}, persistence: {enabled: false}, resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 512Mi}}}
+  webserver: {serviceAccount: {create: true, name: airflow-webserver}, resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 1536Mi}}}
+  dagProcessor: {serviceAccount: {create: true, name: airflow-dag-processor}}
+  statsd: {enabled: false}
+  redis: {enabled: false}
+  postgresql: {enabled: false}
+  pgbouncer: {enabled: false}
+  data:
+    metadataSecretName: airflow-metadata
+  webserverSecretKeySecretName: airflow-webserver-secret
+  extraEnvFrom: |
+    - configMapRef: {name: airflow-runtime-env}
+    - secretRef: {name: airflow-runtime-secrets, optional: true}
+  config:
+    core: {load_examples: "False", dags_are_paused_at_creation: "True"}
+    kubernetes_executor: {namespace: airflow, delete_worker_pods: "True"}
+    logging: {remote_logging: "True", remote_log_conn_id: aws_logs}
+  dags:
+    persistence: {enabled: false}
+    gitSync:
+      enabled: true
+      repo: https://github.com/your-org/data_stack.git
+      branch: main
+      rev: HEAD
+      subPath: airflow/dags
+      period: 60s
+  logs: {persistence: {enabled: false}}
+  securityContexts:
+    pod: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+    containers: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

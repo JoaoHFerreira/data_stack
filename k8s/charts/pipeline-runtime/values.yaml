@@ -1,0 +1,58 @@
+# pipeline-runtime: the objects of k8s/RUNTIME_CONTRACT.md. Names are part of the contract.
+global:
+  environment: local          # data-stack.io/env label and DATA_STACK_ENV
+
+namespaces:
+  keep: true                  # helm.sh/resource-policy: keep (uninstall never deletes data)
+  items:
+    airflow: {role: orchestration, enabled: true}
+    data-pipelines: {role: compute, enabled: true}
+    cdc: {role: cdc, enabled: true}
+    sources: {role: sources, enabled: true}
+    lake: {role: lake, enabled: true}
+    bi: {role: bi, enabled: true}
+  podSecurity: {enforce: baseline, warn: restricted, audit: restricted}
+
+# service account name -> {namespace, roleArn (IRSA, from Terraform), annotations, automount}
+serviceAccounts:
+  bronze-runner: {namespace: data-pipelines, roleArn: "", automount: false}
+  silver-runner: {namespace: data-pipelines, roleArn: "", automount: false}
+  gold-runner: {namespace: data-pipelines, roleArn: "", automount: false}
+  cdc-applier: {namespace: cdc, roleArn: "", automount: false}
+  oltp-simulator: {namespace: sources, roleArn: "", automount: false}
+  metabase: {namespace: bi, roleArn: "", automount: false}
+
+rbac:
+  create: true
+  # namespaces where Airflow may launch task pods (data-pipelines: processors, cdc: applier DAGs)
+  namespaces: [data-pipelines, cdc]
+  airflowNamespace: airflow
+  airflowServiceAccounts: [airflow-worker, airflow-triggerer, airflow-scheduler]
+
+lake:
+  namespaces: [data-pipelines, cdc, bi]
+  bucket: lake
+  region: us-east-1
+  endpoint: ""                # empty in AWS: the key is omitted
+  allowHttp: false
+  urlStyle: vhost             # path for MinIO
+  layers: {}                  # optional per-layer URI overrides: {silver: {uri: s3://other/silver}}
+  credentials:
+    create: false             # local only: Secret lake-s3-credentials (MinIO keys)
+    accessKeyId: ""
+    secretAccessKey: ""
+
+quota:
+  enabled: true
+  namespace: data-pipelines
+  hard: {requests.cpu: "8", requests.memory: 16Gi, limits.memory: 32Gi, pods: "50"}
+limitRange:
+  enabled: true
+  default: {cpu: "1", memory: 1Gi}
+  defaultRequest: {cpu: 100m, memory: 256Mi}
+  max: {cpu: "8", memory: 16Gi}
+
+networkPolicies:
+  enabled: true
+  # default-deny ingress + allow traffic inside the namespace; charts add cross-namespace rules
+  defaultDenyIngress: [data-pipelines, cdc, sources, lake, bi]

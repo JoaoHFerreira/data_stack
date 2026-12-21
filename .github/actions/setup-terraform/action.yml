@@ -1,0 +1,29 @@
+name: setup-terraform
+description: Pinned terraform, tflint (+ruleset), trivy and kind via `make -C terraform tools` (versions in terraform/scripts/versions.env), cached.
+inputs:
+  working-directory:
+    description: Terraform component folder.
+    default: terraform
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ inputs.working-directory }}/.bin
+          ~/.terraform.d/plugin-cache
+        key: >-
+          terraform-tools-${{ runner.os }}-${{ hashFiles(
+            format('{0}/scripts/versions.env', inputs.working-directory),
+            format('{0}/scripts/install-tools.sh', inputs.working-directory),
+            format('{0}/envs/*/.terraform.lock.hcl', inputs.working-directory),
+            format('{0}/modules/*/.terraform.lock.hcl', inputs.working-directory)) }}
+    - name: make tools
+      shell: bash
+      env:
+        DIR: ${{ inputs.working-directory }}
+      run: | # zizmor: ignore[github-env] -- writes fixed tool paths under the workspace, no untrusted input
+        mkdir -p ~/.terraform.d/plugin-cache
+        echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+        make -C "$DIR" tools
+        echo "$GITHUB_WORKSPACE/$DIR/.bin/bin" >> "$GITHUB_PATH"

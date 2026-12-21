@@ -1,0 +1,104 @@
+import pytest
+
+from silver_duckdb.errors import InvalidJobError
+from silver_duckdb.pipeline import ENGINE, OPTIONS
+from silver_duckdb.spec import parse_job
+
+BASE = {"version": 1, "source": {"path": "/lake/bronze/a"}, "target": {"path": "/lake/silver/a"}}
+
+
+def parse(**extra):
+    raw = {**BASE, **extra}
+    return parse_job(raw, ENGINE, OPTIONS)
+
+
+def test_minimal_defaults():
+    job = parse()
+    assert job.target.mode == "overwrite" and job.target.compression == "snappy"
+    assert job.quality.on_cast_error == "fail" and job.audit.processed_at and job.audit.keep_lineage
+    assert job.deduplicate is None
+
+
+def test_full_job_parses():
+    job = parse(
+        transform={
+            "select": ["A"],
+            "rename": {"A": "a"},
+            "trim": True,
+            "cast": {"a": {"type": "decimal(10,2)", "decimal_separator": ","}},
+            "filters": ["a > 0"],
+            "defaults": {"a": 0},
+        },
+        deduplicate={"keys": ["a"]},
+        quality={
+            "rules": [
+                {"type": "not_null", "columns": ["a", "b"], "action": "warn"},
+                {"type": "expression", "name": "pos", "expression": "a > 0"},
+            ]
+        },
+        target={"path": "/lake/silver/a", "mode": "merge"},
+        engine_options={"duckdb": {"threads": 2}, "spark": {"anything": 1}},
+    )
+    assert [r.name for r in job.quality.rules] == ["not_null:a", "not_null:b", "pos"]
+    assert job.target.merge_keys == ("a",)
+    assert job.engine_options["threads"] == 2
+
+
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        ({"version": 2}, "version"),
+        ({"surprise": 1}, "unknown key"),
+        ({"transform": {"selec": []}}, "unknown key"),
+        ({"transform": {"select": ["a"], "exclude": ["b"]}}, "together"),
+        ({"transform": {"select": ["_ingested_at"]}}, "lineage"),
+        ({"transform": {"lowercase": ["a"], "uppercase": ["a"]}}, "both"),
+        ({"transform": {"cast": {"a": "integer"}}}, "unknown type"),
+        ({"transform": {"cast": {"a": {"type": "int", "format": "%Y"}}}}, "only valid"),
+        ({"transform": {"cast": {"a": {"type": "boolean", "true_values": [True]}}}}, "quote"),
+        (
+            {
+                "transform": {
+                    "cast": {"a": {"type": "double", "decimal_separator": ",", "thousands_separator": ","}}
+                }
+            },
+            "differ",
+        ),
+        (
+            {"quality": {"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]}},
+            "quarantine.path",
+        ),
+        ({"quality": {"rules": [{"type": "expression", "expression": "a"}]}}, "name"),
+        ({"quality": {"rules": [{"type": "range", "column": "a"}]}}, "min, max"),
+        (
+            {
+                "quality": {
+                    "rules": [
+                        {"type": "unique", "columns": ["a"], "name": "x"},
+                        {"type": "unique", "columns": ["b"], "name": "x"},
+                    ]
+                }
+            },
+            "duplicate",
+        ),
+        ({"quality": {"max_rejected_ratio": 2}}, "between"),
+        ({"target": {"path": "/lake/silver/a", "mode": "merge"}}, "merge"),
+        ({"target": {"path": "/lake/silver/a", "mode": "overwrite_partitions"}}, "partition_by"),
+        ({"target": {"path": "/lake/bronze/a/x"}}, "different"),
+        ({"target": {"path": "/x", "s3": {"endpoint_url": "http://m:9000"}}}, "allow_http"),
+        ({"target": {"path": "/x", "merge_keys": ["a"]}}, "only valid"),
+        ({"engine_options": {"duckdb": {"threads": 0}}}, ">= 1"),
+        ({"engine_options": {"duckdb": {"nope": 1}}}, "unknown key"),
+        ({"engine_options": {"flink": {}}}, "unknown key"),
+        ({"audit": {"record_hash_columns": ["a"]}}, "record_hash"),
+    ],
+)
+def test_invalid(extra, message):
+    raw = {**BASE, **extra}
+    with pytest.raises(InvalidJobError, match=message):
+        parse_job(raw, ENGINE, OPTIONS)
+
+
+def test_s3_location():
+    job = parse(source={"path": "s3://lake/bronze/a/"}, target={"path": "s3://lake/silver/a"})
+    assert job.source.location.path == "lake/bronze/a" and job.source.location.is_s3()

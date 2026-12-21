@@ -1,0 +1,5 @@
+Airflow {{ .Values.airflow.airflowVersion }} ({{ .Values.airflow.executor }}) — orchestrator only.
+Pods of kubernetes_pod tasks run in namespace {{ .Values.runtime.podNamespace }} (connection kubernetes_default, in_cluster).
+Image registry for pipelines: {{ .Values.runtime.imageRegistry | default "<none: kind load>" }}
+DAGs: {{ if .Values.localDags.enabled }}local hostPath {{ .Values.localDags.hostPath }}{{ else if .Values.airflow.dags.gitSync.enabled }}git-sync {{ .Values.airflow.dags.gitSync.repo }}@{{ .Values.airflow.dags.gitSync.branch }}/{{ .Values.airflow.dags.gitSync.subPath }}{{ else }}baked into the image{{ end }}
+UI: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-webserver 8080:8080

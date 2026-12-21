@@ -4,51 +4,72 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-This is a Python data stack project for downloading and managing datasets, primarily from Kaggle. The project uses Python 3.12 and uv for dependency management.
+A data platform that runs locally (kind + MinIO) and on AWS (EKS + S3 + RDS) with the same
+pipelines: simulated OLTP sources → bronze extraction (DuckDB / Spark / Rust) and CDC
+(Debezium + Delta applier) → S3 lake → silver curation (DuckDB / Spark / Rust) →
+orchestration by Airflow on Kubernetes, with Helm charts, Terraform and GitHub Actions.
+The original Kaggle downloader CLI (root Python project) is still part of it.
 
-## Architecture
+Start with [README.md](README.md) (architecture, engine guide, quickstart, doc map),
+[AGENTS.md](AGENTS.md) (rules for agents: contract, checklist, checkpoints, no secrets)
+and [docs/CHECKLIST.md](docs/CHECKLIST.md) (status of every task). Each component folder has
+its own `README.md` and `AGENTS.md`; read them before editing it.
 
-### Core Modules
+## Components
+
+| Folder | What |
+|--------|------|
+| `oltp_simulator/` | PostgreSQL `commerce` + MySQL `operations` schema, seed and workload |
+| `processors/{duckdb,spark,rust}/bronze/` | bronze: DB table/query → Parquet ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md)) |
+| `processors/{duckdb,spark,rust}/silver/` | silver: bronze → curated Parquet ([SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)) |
+| `processors/silver_conformance/` | runs the same silver jobs on the three engines against golden files |
+| `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
+| `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
+| `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
+| `terraform/` | AWS + local kind environments |
+| `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
+| `main.py`, `src/`, `tests/` | Kaggle downloader CLI (root Python project) |
+
+Every component follows [docs/component-contract.md](docs/component-contract.md):
+`make -C <folder> lint | test-unit | test-integration | image | clean`.
+
+## Kaggle CLI (root Python project)
+
 - `src/ingestion/kaggle.py` - KaggleDatasetDownloader class for downloading Kaggle datasets
-- `src/cleanup/dataset.py` - DatasetCleaner class for managing downloaded datasets  
-- `main.py` - Interactive CLI menu for dataset operations
-
-### Data Structure
+- `src/cleanup/dataset.py` - DatasetCleaner class for managing downloaded datasets
+- `main.py` - Interactive CLI menu (`MainMenu`, `DatasetManagementMenu`): download a dataset by name, list, delete one, delete all
 - `data/raw/datasets/` - Raw downloaded datasets are stored here
-
-## Development Setup
-
-1. **Python Version**: 3.12 (specified in `.python-version`)
-2. **Dependencies**: Managed via `pyproject.toml` with uv
-3. **Environment**: Copy `.env.example` to `.env` for configuration
-
-## Testing
-
-- Test files are in `tests/` directory
-- Run tests with: `pytest`
-- Coverage reports available via `pytest-cov`
+- Python 3.12 (`.python-version`), dependencies in `pyproject.toml` with uv; copy
+  `.env.example` to `.env` (Kaggle credentials, or `~/.config/kaggle/kaggle.json`)
+- Also runs in Airflow as `kaggle__dataset_ingestion` (image `airflow/Dockerfile.processor`)
 
 ## Common Commands
 
-### Running the Application
 ```bash
-python main.py
+scripts/dev-services.sh up          # PostgreSQL :5432, MySQL :3306, Docker for integration tests
+make components                     # list components (from ci/components.toml)
+make lint test-unit                 # all components; COMPONENTS="airflow cdc" for a subset
+make -C <folder> test-integration   # one component's integration tests
+make image IMAGE_TAG=dev            # build every image
+scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoints/*)
+
+# Kaggle CLI
+make lint-root                      # ruff + flake8 (docs/code-style.md); also part of `make lint`
+uv sync                             # install dependencies
+python main.py                      # interactive menu
+pytest                              # root tests (tests/; dummy Kaggle credentials via tests/conftest.py)
+pytest --cov                        # with coverage
+
+# Airflow DAG factory
+make -C airflow airflow-venv        # once: Airflow 2.11.0 / Python 3.12 venv
+make -C airflow test-unit           # YAML validation + DAG building
+make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 ```
 
-### Testing
-```bash
-pytest                    # Run all tests
-pytest --cov             # Run tests with coverage
-```
+## Rules (summary of AGENTS.md)
 
-### Dependencies
-```bash
-uv sync                   # Install dependencies
-uv add <package>         # Add new dependency
-```
-
-## Features
-
-1. **Kaggle Dataset Download** - Download datasets by name
-2. **Dataset Management** - List, delete specific, or delete all datasets
-3. **Interactive CLI** - Menu-driven interface for all operations
+- Airflow only orchestrates: new pipelines are YAML, compute runs in processor images.
+- Job specs and runtime names are contracts: change all implementations together.
+- No secrets in code, images, job files or pipelines.
+- A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
+- At most two tasks at a time; do not commit or push unless asked.

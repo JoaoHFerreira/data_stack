@@ -1,0 +1,16 @@
+{
+ "description": "filter on a column that does not exist: exit 1",
+ "case": "error_sql",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "error",
+    "layer": "silver",
+    "mode": "overwrite"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

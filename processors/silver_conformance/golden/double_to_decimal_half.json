@@ -1,0 +1,107 @@
+{
+ "description": "double -> decimal on a binary rounding half (documented difference)",
+ "case": "double_to_decimal_half",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 5,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 5,
+    "quality": [
+     {
+      "rule": "cast_failed:f",
+      "action": "fail",
+      "violations": 0
+     }
+    ],
+    "rows_total": 5,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "f",
+    "decimal128(5, 2)",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "3",
+    "f": "0.13",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "6b2f7598c537c174a069a5ab16c27afdf5050ec76615b02794ed9669a2cb32cb"
+   },
+   {
+    "id": "5",
+    "f": "-1.00",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "77d8a293781dcabf8fc54b449bf3e8ac5b9be4d0f1356d3b9affee638684a69f"
+   },
+   {
+    "id": "1",
+    "f": "1.00",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "80b015ab321a78db70db0f4d446be212195e4858af1fa8fcae21e221ac3b27a2"
+   },
+   {
+    "id": "4",
+    "f": "1.01",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "a0aecbe9b533dbe8624e6745006451befa83f22d7bf697f391902d39bbe37ecd"
+   },
+   {
+    "id": "2",
+    "f": "2.50",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "b425dc8e2552770ecf60783239c18575465ac28d72fa6cef115401c7113a8600"
+   }
+  ]
+ },
+ "quarantine": null
+}

@@ -1,0 +1,176 @@
+# CDC applier job spec (version 1)
+
+The contract of the `cdc-applier` image: how it is started, what a job file contains, what
+it writes and how it reports. It mirrors the conventions of
+[processors/BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) and
+[processors/SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md) (flags, exit codes, result
+line, strict validation, `s3:` block, `engine_options`, metadata column names), so Airflow
+starts it like any other processor.
+
+A change to this file comes first; the code (`applier/src/cdc_applier/`) and the tests follow.
+
+## 1. Invocation
+
+```
+cdc-applier (--job FILE | --job-json JSON) [--once | --maintenance | --validate]
+            [--reset-offsets earliest] [--log-level LEVEL] [--version]
+```
+
+| Mode | Behaviour |
+|------|-----------|
+| *(default)* continuous | consume and apply until SIGTERM/SIGINT; finishes the current batch, then exits 0 |
+| `--once` | records the end offset of every partition at start, applies up to there, exits |
+| `--maintenance` | optimize (compact or z-order) + vacuum + checkpoint + log cleanup of every table, then exits |
+| `--validate` | parses and validates the job (no I/O), exits |
+
+`--reset-offsets earliest` ignores the consumer group's committed offsets (it never goes
+before the offset already applied to the Delta table, see §5), to re-read the topic for
+the change log.
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | success |
+| `1` | runtime error (Kafka, storage, schema change that cannot be applied, ...) |
+| `2` | invalid job / invalid arguments (nothing was read or written) |
+
+- Logs go to **stderr** (`CDC_APPLIER_LOG_LEVEL` or `--log-level`).
+- The **last line of stdout** is one JSON object:
+
+```json
+{"status": "ok", "engine": "cdc-applier", "layer": "silver", "mode": "once",
+ "started_at": "...", "batches": 3, "messages": 1200, "replayed_skipped": 0,
+ "inserted": 800, "updated": 380, "deleted": 20, "unchanged": 0, "missing_topics": [],
+ "tables": {"orders": {"target": "s3://lake/silver/sales/orders", "messages": 900,
+   "tombstones": 20, "deduplicated": 15, "commits": 3, "version": 41,
+   "changelog_files": ["s3://.../_ingest_date=2026-12-20/part-00000-<uuid>.parquet"],
+   "max_lag_ms": 812, "...": "..."}},
+ "finished_at": "..."}
+```
+
+`status` is `ok`, `error` (exit 1, with `error`) or `invalid` (exit 2, with `error`).
+`--maintenance` returns `tables.<name>` with the optimize/vacuum metrics
+(`files_added`, `files_removed`, `files_vacuumed`, `version`). `--validate` returns the table names.
+
+## 2. Job file
+
+YAML or JSON. **Unknown keys are errors** at every level except `engine_options` entries of
+other engines. Credentials are never in the job: only names of env vars.
+
+```yaml
+version: 1                       # required, must be 1
+source:
+  connector: postgres            # postgres | mysql (the Debezium connector of the topics)
+kafka:
+  bootstrap_servers: kafka:9092  # required
+  group_id: cdc-applier-sales    # required; one group per job
+  auto_offset_reset: earliest    # earliest | latest, for partitions with no offset at all
+  security_protocol: SASL_SSL    # optional (librdkafka security.protocol)
+  sasl_mechanism: SCRAM-SHA-512  # optional; needs both *_env keys
+  sasl_username_env: KAFKA_USERNAME
+  sasl_password_env: KAFKA_PASSWORD
+  properties: {}                 # extra librdkafka properties; the ones the applier owns are refused
+tables:                          # required, non-empty
+  - name: orders                 # [A-Za-z0-9_-]+, unique
+    topic: cdc.sales.commerce_pg.sales.orders   # unique
+    target:
+      path: s3://lake/silver/sales/orders       # Delta table: local path, file:// or s3://; unique
+      partition_by: []                          # only used when the table is created
+      table_properties: {}                      # delta.* properties at creation
+    primary_key: []              # default: the Kafka message key (the table's PK / replica identity)
+    delete_mode: hard            # hard | soft; default: apply.delete_mode
+    changelog: {path: s3://lake/bronze/cdc/sales/orders}   # optional raw change log (Parquet)
+apply:
+  delete_mode: hard              # default for tables
+  max_batch_messages: 10000      # flush after this many messages ...
+  max_batch_seconds: 5           # ... or this many seconds (>= 0.05)
+  position_guard: true           # never overwrite a row with an older source position
+maintenance:
+  optimize_every: 1h             # continuous mode only; 0 or null disables; 90 | 30s | 5m | 1h30m | 2d
+  vacuum_every: 24h
+  vacuum_retention_hours: 168
+  target_file_size_mb: 128
+  strategy: compact              # compact | zorder (z-order by primary_key)
+s3:
+  endpoint_url: http://minio:9000   # optional (MinIO); unset = AWS
+  region: us-east-1
+  allow_http: false
+engine_options:
+  cdc-applier:
+    streamed_exec: false         # delta-rs MERGE streamed execution (false keeps file pruning)
+    compression: zstd            # snappy | zstd | gzip | lz4 | none
+    compression_level: null
+    commit_retries: 5            # retries on concurrent Delta commits
+```
+
+Primary keys, partition columns and source columns may not use the reserved names in §4.
+
+## 3. Input: Debezium topics
+
+- One topic per table, `JsonConverter` with `schemas.enable=true` for key and value
+  (the connector templates in `connectors/templates/` set this).
+- `decimal.handling.mode=precise` (decimals as base64 bytes + scale, or JSON numbers),
+  `time.precision.mode=adaptive_time_microseconds`.
+- Ops: `r` snapshot read, `c` insert, `u` update, `d` delete; a tombstone (null value) after
+  a delete is skipped; `t` (truncate) is skipped by the connector config.
+- Topic data uses `cleanup.policy=delete`; the retention must be longer than any applier
+  outage you want to survive without a resnapshot.
+
+## 4. Output: Delta table
+
+Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), then:
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `_source` | string | `postgres://<topic.prefix>/<db>/<schema>.<table>` / `mysql://<topic.prefix>/<db>/<table>` |
+| `_silver_processed_at` | timestamp(us, UTC) | when the applier wrote the row |
+| `_cdc_op` | string | last op applied to the row (`r`, `c`, `u`, `d` in soft mode) |
+| `_cdc_position` | string | source position of that op (sortable, see below) |
+| `_cdc_source_ts` | timestamp(us, UTC) | commit time in the source (`source.ts_ms`) |
+| `_deleted` / `_deleted_at` | bool / timestamp | soft mode only |
+
+- **Hard delete**: the row is removed. **Soft delete**: `_deleted=true`, `_deleted_at`,
+  `_cdc_op='d'`, the other columns keep their last value; an insert after a delete revives the row.
+- **Position**: Postgres `<lsn:020d>.<ts_ms:015d>`; MySQL
+  `<binlog file seq:010d>.<pos:020d>.<row:010d>.<ts_ms:015d>`. Incremental-snapshot reads have
+  no position of their own: they get the last real position of their partition plus `~`
+  (sorts after it, before the next change).
+- **Ordering within a batch**: the latest event per key by (position, Kafka offset) wins.
+- **Schema evolution**: a new column in the source becomes a new nullable column; a type
+  that widens safely is cast; anything else fails with exit 1 (`SchemaChangeError`) and
+  needs a decision (see README, Failure scenarios).
+- **Postgres TOAST**: unchanged TOASTed values (`__debezium_unavailable_value`) keep the
+  value already in the table.
+- Table created with `delta.logRetentionDuration=interval 7 days`,
+  `delta.deletedFileRetentionDuration=interval 1 days`, `delta.checkpointInterval=50`
+  (overridable with `target.table_properties`).
+
+## 5. Delivery guarantees
+
+- Each Delta commit stores, in the same atomic commit, the last applied Kafka offset of
+  every partition it contains (Delta transaction ids `kafka/<topic>/<partition>`) and the
+  last source position (`commitInfo` metadata `cdc_applier.positions`).
+- At start, each partition resumes at `max(table offset + 1, group offset)`; offsets ≤ the
+  table offset are skipped. Kafka offsets are committed **only after** the Delta commit.
+  → effectively exactly-once into the table, across crashes and replays.
+- Partitions are assigned manually (no consumer-group rebalancing): **one applier per job**
+  (single writer per table). Run several jobs for parallelism, one table set each.
+- The change log (`changelog.path`) is written before the table commit and is
+  **at-least-once** (a crash between the two writes a file again); dedup it by
+  `(_topic, _partition, _offset)`.
+
+## 6. Change log (bronze)
+
+`<changelog.path>/_ingest_date=YYYY-MM-DD/part-00000-<uuid>.parquet` (zstd), one row per
+Kafka message, tombstones included: `_topic`, `_partition`, `_offset`, `_kafka_timestamp`,
+`op`, `position`, `source_ts`, `gtid`, `lsn`, `key` (JSON), `value` (JSON payload),
+`_ingested_at`.
+
+## 7. Storage and credentials
+
+- Paths: local directory, `file://...` or `s3://bucket/prefix`.
+- S3 credentials come from the AWS default chain of the process: `AWS_ACCESS_KEY_ID` /
+  `AWS_SECRET_ACCESS_KEY` (MinIO, local), or web identity / IRSA / instance profile
+  (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`) in the cloud. The job only holds
+  `s3.endpoint_url`, `region`, `allow_http`.
+- Delta on S3 uses conditional puts (no DynamoDB lock); MinIO ≥ 2024 and AWS S3 support it.
+- Kafka SASL credentials come from the env vars named in `kafka.sasl_*_env`.

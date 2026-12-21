@@ -1,0 +1,14 @@
+# Local outputs of this folder (see Makefile)
+.venv/
+.jars/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+*.egg-info/
+build/
+dist/
+lake/
+spark-warehouse/
+metastore_db/
+derby.log

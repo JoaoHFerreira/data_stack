@@ -1,0 +1,2 @@
+cdc-applier jobs: {{ range $n, $j := .Values.jobs }}{{ $n }}({{ if $j.continuous }}continuous{{ end }}{{ if ($j.once).enabled }} once{{ end }}{{ if ($j.maintenance).enabled }} maintenance{{ end }}) {{ end }}
+Logs: kubectl -n {{ .Release.Namespace }} logs deploy/cdc-applier-<job>   (last stdout line = JSON result)

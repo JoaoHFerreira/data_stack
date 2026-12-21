@@ -1,0 +1,18 @@
+apiVersion: v2
+name: kafka
+description: "CDC transport: Strimzi operator, Kafka (KRaft, KafkaNodePool), Kafka Connect with Debezium Postgres/MySQL plugins, KafkaConnectors rendered from cdc/connectors templates, KafkaTopics, kafka-config."
+type: application
+version: 0.1.0
+appVersion: "4.4.0"
+annotations:
+  data-stack.io/namespace: cdc            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: cdc
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common
+  - name: strimzi-kafka-operator
+    alias: strimzi
+    version: 1.4.0
+    repository: https://strimzi.io/charts/
+    condition: strimzi.enabled

@@ -1,0 +1,106 @@
+suite: pipeline-runtime contract objects
+release: {name: runtime}
+tests:
+  - it: creates the six contract namespaces with pod-security labels and keep policy
+    template: templates/namespaces.yaml
+    asserts:
+      - hasDocuments: {count: 6}
+      - isKind: {of: Namespace}
+      - equal: {path: 'metadata.labels["pod-security.kubernetes.io/enforce"]', value: baseline}
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+  - it: aws values drop the lake namespace (S3 instead of MinIO)
+    template: templates/namespaces.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 5}
+  - it: service accounts have no IRSA annotation locally
+    template: templates/serviceaccounts.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - isKind: {of: ServiceAccount}
+      - notExists: {path: metadata.annotations}
+      - equal: {path: automountServiceAccountToken, value: false}
+  - it: aws values annotate bronze-runner with its IRSA role
+    template: templates/serviceaccounts.yaml
+    values: [../values-aws.yaml]
+    documentSelector: {path: metadata.name, value: bronze-runner}
+    asserts:
+      - equal: {path: metadata.namespace, value: data-pipelines}
+      - equal: {path: 'metadata.annotations["eks.amazonaws.com/role-arn"]', value: "arn:aws:iam::111111111111:role/data-stack-dev-bronze-runner"}
+      - equal: {path: 'metadata.annotations["eks.amazonaws.com/sts-regional-endpoints"]', value: "true"}
+  - it: lets the Airflow service accounts launch pods in data-pipelines and cdc
+    template: templates/rbac.yaml
+    asserts:
+      - hasDocuments: {count: 4}
+      - equal: {path: metadata.namespace, value: data-pipelines}
+        documentIndex: 0
+      - equal: {path: metadata.namespace, value: cdc}
+        documentIndex: 2
+      - equal: {path: metadata.namespace, value: cdc}
+        documentIndex: 3
+      - contains:
+          path: rules
+          content: {apiGroups: [""], resources: [pods], verbs: [create, get, list, watch, delete, patch]}
+        documentIndex: 0
+      - contains:
+          path: rules
+          content: {apiGroups: [""], resources: [pods/log], verbs: [get, list, watch]}
+        documentIndex: 0
+      - contains:
+          path: subjects
+          content: {kind: ServiceAccount, name: airflow-worker, namespace: airflow}
+        documentIndex: 1
+  - it: lake-config locally has the MinIO endpoint and path style, plus the credentials secret
+    template: templates/lake-config.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - hasDocuments: {count: 6}
+      - equal: {path: data.AWS_ENDPOINT_URL_S3, value: "http://minio.lake.svc.cluster.local:9000"}
+        documentIndex: 0
+      - equal: {path: data.AWS_ALLOW_HTTP, value: "true"}
+        documentIndex: 0
+      - equal: {path: data.LAKE_SILVER_URI, value: "s3://lake/silver"}
+        documentIndex: 0
+      - equal: {path: data.LAKE_CDC_CHECKPOINT_URI, value: "s3://lake/_cdc"}
+        documentIndex: 0
+      - equal: {path: data.LAKE_QUARANTINE_URI, value: "s3://lake/quarantine"}
+        documentIndex: 0
+      - isKind: {of: Secret}
+        documentIndex: 1
+      - equal: {path: metadata.name, value: lake-s3-credentials}
+        documentIndex: 1
+  - it: aws lake-config omits the endpoint keys and creates no credentials
+    template: templates/lake-config.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 3}
+      - isKind: {of: ConfigMap}
+      - notExists: {path: data.AWS_ENDPOINT_URL}
+      - notExists: {path: data.AWS_ENDPOINT_URL_S3}
+      - equal: {path: data.LAKE_BUCKET, value: data-stack-dev-lake}
+      - equal: {path: data.AWS_ALLOW_HTTP, value: "false"}
+  - it: a layer can live in another bucket
+    template: templates/lake-config.yaml
+    set: {lake.layers.gold.uri: "s3://marts/gold"}
+    documentIndex: 0
+    asserts:
+      - equal: {path: data.LAKE_GOLD_URI, value: "s3://marts/gold"}
+  - it: quota and limit range for data-pipelines
+    template: templates/quota.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: 'spec.hard["requests.cpu"]', value: "3"}
+        documentIndex: 0
+      - equal: {path: 'spec.limits[0].defaultRequest.memory', value: 256Mi}
+        documentIndex: 1
+  - it: default-deny + same-namespace policies per namespace, disabled on demand
+    template: templates/networkpolicies.yaml
+    asserts:
+      - hasDocuments: {count: 10}
+      - isKind: {of: NetworkPolicy}
+  - it: no network policies when disabled
+    template: templates/networkpolicies.yaml
+    set: {networkPolicies.enabled: false}
+    asserts:
+      - hasDocuments: {count: 0}

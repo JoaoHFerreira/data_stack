@@ -1,0 +1,79 @@
+{{- $pg := .Values.postgres }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: commerce-postgres
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "postgres") | nindent 4 }}
+spec:
+{{- if $pg.enabled }}
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "postgres") | nindent 4 }}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+{{- else }}
+  type: ExternalName
+  externalName: {{ include "oltp.pgHost" . }}
+  ports: [{name: postgres, port: 5432}]
+{{- end }}
+{{- if $pg.enabled }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: commerce-postgres
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "postgres") | nindent 4 }}
+spec:
+  serviceName: commerce-postgres
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "postgres") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "postgres") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999) | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ include "ds.image" (dict "ctx" . "image" $pg.image) }}
+          imagePullPolicy: {{ $pg.image.pullPolicy }}
+          args:
+            {{- range $k, $v := $pg.parameters }}
+            - -c
+            - {{ printf "%s=%s" $k (toString $v) | quote }}
+            {{- end }}
+          env:
+            - {name: POSTGRES_DB, value: {{ $pg.database | quote }}}
+            - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: db-commerce-admin, key: username}}}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-admin, key: password}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{name: postgres, containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" -h 127.0.0.1']}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -h 127.0.0.1']}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources: {{- toYaml $pg.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        {{- if not $pg.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if $pg.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $pg.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ $pg.persistence.size }}}}
+  {{- end }}
+{{- end }}

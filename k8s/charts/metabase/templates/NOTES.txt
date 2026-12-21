@@ -1,0 +1,6 @@
+Metabase: kubectl -n {{ .Release.Namespace }} port-forward svc/metabase 3000:{{ .Values.service.port }}  -> http://localhost:3000
+{{- if .Values.ingress.enabled }}
+Ingress: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- end }}
+App DB: {{ if .Values.appDb.local.enabled }}local Postgres (metabase-appdb){{ else }}external, Secret {{ .Values.appDb.external.existingSecret }}{{ end }}
+Sources: use the db-commerce / db-operations ConfigMaps and the *-bronze-reader Secrets of this namespace.

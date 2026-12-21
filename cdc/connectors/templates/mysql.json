@@ -1,0 +1,64 @@
+{
+  "name": "{{CONNECTOR_NAME}}",
+  "config": {
+    "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+    "tasks.max": "1",
+
+    "database.hostname": "{{DB_HOST}}",
+    "database.port": "{{DB_PORT}}",
+    "database.user": "{{DB_USER}}",
+    "database.password": "{{DB_PASSWORD}}",
+    "database.ssl.mode": "{{DB_SSL_MODE}}",
+    "database.server.id": "{{SERVER_ID}}",
+
+    "topic.prefix": "{{TOPIC_PREFIX}}",
+    "database.include.list": "{{DATABASE_INCLUDE_LIST}}",
+    "table.include.list": "{{TABLE_INCLUDE_LIST}}",
+
+    "schema.history.internal.kafka.bootstrap.servers": "{{KAFKA_BOOTSTRAP_SERVERS}}",
+    "schema.history.internal.kafka.topic": "{{SCHEMA_HISTORY_TOPIC}}",
+    "schema.history.internal.store.only.captured.tables.ddl": "true",
+    "schema.history.internal.store.only.captured.databases.ddl": "true",
+    "include.schema.changes": "false",
+
+    "snapshot.mode": "{{SNAPSHOT_MODE}}",
+    "snapshot.locking.mode": "{{SNAPSHOT_LOCKING_MODE}}",
+    "snapshot.fetch.size": "{{SNAPSHOT_FETCH_SIZE}}",
+    "incremental.snapshot.chunk.size": "{{INCREMENTAL_SNAPSHOT_CHUNK_SIZE}}",
+    "signal.enabled.channels": "source",
+    "signal.data.collection": "{{SIGNAL_DATA_COLLECTION}}",
+
+    "heartbeat.interval.ms": "{{HEARTBEAT_INTERVAL_MS}}",
+    "poll.interval.ms": "{{POLL_INTERVAL_MS}}",
+    "max.batch.size": "{{MAX_BATCH_SIZE}}",
+    "max.queue.size": "{{MAX_QUEUE_SIZE}}",
+    "connect.keep.alive": "true",
+
+    "decimal.handling.mode": "precise",
+    "time.precision.mode": "adaptive_time_microseconds",
+    "bigint.unsigned.handling.mode": "{{BIGINT_UNSIGNED_HANDLING_MODE}}",
+    "binary.handling.mode": "bytes",
+    "tombstones.on.delete": "{{TOMBSTONES_ON_DELETE}}",
+    "skipped.operations": "t",
+    "provide.transaction.metadata": "false",
+    "event.deserialization.failure.handling.mode": "fail",
+    "inconsistent.schema.handling.mode": "fail",
+
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+
+    "topic.creation.default.partitions": "{{TOPIC_PARTITIONS}}",
+    "topic.creation.default.replication.factor": "{{TOPIC_REPLICATION_FACTOR}}",
+    "topic.creation.default.cleanup.policy": "delete",
+    "topic.creation.default.retention.ms": "{{TOPIC_RETENTION_MS}}",
+    "topic.creation.default.compression.type": "{{TOPIC_COMPRESSION}}",
+    "topic.creation.groups": "heartbeat",
+    "topic.creation.heartbeat.include": "__debezium-heartbeat\\..*",
+    "topic.creation.heartbeat.partitions": "1",
+    "topic.creation.heartbeat.replication.factor": "{{TOPIC_REPLICATION_FACTOR}}",
+    "topic.creation.heartbeat.cleanup.policy": "delete",
+    "topic.creation.heartbeat.retention.ms": "86400000"
+  }
+}

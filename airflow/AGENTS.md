@@ -1,0 +1,137 @@
+# AGENTS.md — airflow/
+
+Instructions for AI coding agents working in this folder. Human docs: [README.md](README.md)
+(reference) and [DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) (workflow).
+
+## Purpose
+
+Airflow is **only the orchestrator** of the data stack. All DAGs are generated from YAML by
+a single DAG file; all operator logic lives in one operator factory. Processing happens in
+container images (`processors/`, `cdc/`) started by `kubernetes_pod` (or `docker`) tasks.
+
+## Layout
+
+```
+airflow/
+├── AGENTS.md                      # this file
+├── README.md                      # reference: YAML format, operator types, testing
+├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
+├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
+├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
+├── Dockerfile.processor           # Kaggle downloader image used by kaggle__dataset_ingestion
+└── dags/
+    ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
+    ├── .airflowignore             # regexp: ^dag_factory, ^domains (never parsed as DAG files)
+    ├── dag_factory/
+    │   ├── __init__.py
+    │   ├── config.py              # discover/load/validate YAML → PipelineSpec; no Airflow import
+    │   ├── operator_factory.py    # OperatorFactory registry + one builder per operator type
+    │   └── builder.py             # build_dag(spec), build_all(dir, strict)
+    └── domains/
+        ├── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
+        │   ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
+        │   ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines), --job-json
+        │   ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
+        │   └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
+        └── kaggle/
+            ├── _defaults.yaml     # domain defaults (start_date, tags, default_args)
+            └── dataset_ingestion.yaml  # DAG kaggle__dataset_ingestion
+```
+
+Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Airflow,
+`test_builder.py` needs Airflow and skips otherwise, `test_example_pipelines.py` checks the
+commerce/kaggle YAMLs: job specs parse as JSON after rendering, runtime-contract names,
+and that they build).
+
+## Commands
+
+Targets from [docs/component-contract.md](../docs/component-contract.md):
+
+```bash
+make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 target) on dags/ and tests/dag_factory + compose syntax
+make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
+make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
+make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.11.0; fails on import errors
+```
+
+The same, by hand:
+
+```bash
+# from the repository root
+uv run pytest tests/dag_factory                      # config tests; builder tests skip
+
+# full suite against Airflow 2.11.0 / Python 3.12 (the image's versions)
+uv venv --python 3.12 .venv-airflow
+VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.11.0" \
+  apache-airflow-providers-cncf-kubernetes apache-airflow-providers-docker pytest \
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.11.0/constraints-3.12.txt
+AIRFLOW_HOME=$(mktemp -d) .venv-airflow/bin/python -m pytest tests/dag_factory
+
+# against the real image
+docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.11.0 \
+  bash -c 'airflow db migrate >/dev/null && airflow dags list && airflow dags list-import-errors'
+
+docker compose -f airflow/docker-compose.yml config -q  # compose syntax
+```
+
+## Invariants — do not break
+
+1. **One DAG file.** Never add another `.py` DAG under `dags/`. New pipelines are YAML in
+   `dags/domains/<domain>/<pipeline>.yaml`. The dag_id is always `<domain>__<pipeline>`.
+2. **Airflow does not process data.** No pandas/spark/duckdb/kaggle in Airflow, no heavy
+   `bash` tasks, no `PythonOperator` doing work. Compute = an image run by `kubernetes_pod`
+   or `docker`. Don't add processing libraries to `_PIP_ADDITIONAL_REQUIREMENTS`.
+3. **All operator logic in `operator_factory.py`.** `config.py` validates structure,
+   `builder.py` only assembles. A builder converts what YAML can't express and passes the
+   rest through untouched, so Airflow keeps rejecting unknown arguments.
+4. **`config.py` and `operator_factory.py` import without Airflow.** Airflow/provider
+   imports go inside builder functions or under `TYPE_CHECKING`.
+5. **Python 3.9 syntax** (the oldest Python of the `apache/airflow:2.11.0` images): `from __future__ import
+   annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside annotations.
+6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
+   that context. `build_all` skips broken files (logged) unless `strict=True`.
+7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
+   from the `kubernetes_default` connection; the image registry from
+   `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`
+   in `env_from` for secrets that only exist in some environments, e.g. MinIO keys).
+8. **Code style.** [docs/code-style.md](../docs/code-style.md); the config is the root
+   `pyproject.toml` (`[tool.ruff]`, py39 per-file target) and the root `.flake8`. Airflow
+   imports stay inside the builders (`PLC0415` is ignored per file for that reason);
+   kubernetes_pod shorthands are translated by `_PodArgumentsBuilder` in operator_factory.py.
+
+## How to
+
+- **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
+  (`test_every_pipeline_in_the_repository_is_valid` loads it).
+- **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
+  least `start_date`, `tags` and `default_args.owner`.
+- **Add an operator type**: builder + `@OperatorFactory.register("name")` in
+  `operator_factory.py`; a test in `test_builder.py`; update
+  `test_registry_lists_every_operator_type`; document it in README.md's operator table.
+- **Add a value conversion** (a new duration/date key): `DURATION_KEYS` / `DATE_KEYS` in
+  `config.py`, plus a test.
+
+## Gotchas
+
+- PyYAML silently keeps the last of duplicate mapping keys; tasks are a **list** so
+  duplicate task_ids can be detected. Keep it a list.
+- `.airflowignore` uses regexp syntax and matches paths **without** a trailing slash
+  (`^dag_factory`, not `dag_factory/`).
+- The safe-mode heuristic only parses files containing both "airflow" and "dag":
+  `generate_dags.py` has them in its docstring; keep them.
+- The repository has a top-level `airflow/` folder without `__init__.py`. Without Airflow
+  installed, `import airflow` resolves to it as a namespace package, so tests use
+  `pytest.importorskip("airflow.models")`, not `importorskip("airflow")`.
+- Building a `KubernetesPodOperator` needs no cluster, but `build_pod_request_obj()` does
+  (it reads the connection): test the operator attributes instead.
+- `catchup` defaults to `false` and `schedule` to `null` in the factory, unlike Airflow.
+  Any other DAG argument (`max_active_runs`, `is_paused_upon_creation`, ...) passes
+  through from `_defaults.yaml` or the pipeline file.
+- `kubernetes_pod` tasks get `DEFAULT_POD_SECURITY_CONTEXT` (runAsNonRoot, seccomp
+  RuntimeDefault) and `DEFAULT_CONTAINER_SECURITY_CONTEXT` (no privilege escalation, drop
+  ALL) unless the task or the DAG's `default_args` sets `security_context` /
+  `container_security_context`; `{}` opts out (the Kaggle image runs as root).
+- `volumes:` accept `host_path`, `pvc` or `config_map` (read-only by default) — use a
+  ConfigMap for job files, `--job-json` with `{{ var.value.lake_*_uri }}` when the job needs
+  per-environment paths.
+- Job JSON inside YAML: Jinja only reacts to `{{`; keep JSON braces apart (`{"a": {"b"`).

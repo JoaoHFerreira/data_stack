@@ -1,0 +1,98 @@
+# AGENTS.md — ci/
+
+For AI coding agents. Human docs: [README.md](README.md). Workflows: [../.github/AGENTS.md](../.github/AGENTS.md).
+
+## Purpose
+
+CI/CD logic of the data stack: the component registry, the change detector that builds the
+CI matrix, release/aggregation/deploy scripts, the integration-test services, and tests for
+all of it. `ci/` is itself a contract component (`make -C ci lint test-unit ...`).
+
+## Layout
+
+```
+ci/
+├── AGENTS.md / README.md
+├── Makefile                   # tools lint test-unit test-integration image clean act-lint
+├── components.toml            # THE registry: components, paths, toolchains, services, images, groups
+├── pyproject.toml / uv.lock   # dev tools: pytest, ruff, yamllint, zizmor, pyyaml (scripts use stdlib only)
+├── yamllint.yaml              # yamllint config for .github/ and ci/
+├── (../.pre-commit-config.yaml) optional hooks at the repository root (pre-commit install)
+├── trivyignore                # Trivy exceptions, each with exp: date and reason
+├── rulesets/main.json         # branch ruleset: PR, 1 approval, required check ci-success
+├── rulesets/release-tags.json # tags */v* immutable
+├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
+├── scripts/
+│   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
+│   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
+│   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
+│   ├── ci_success.py          # aggregates toJSON(needs) into the single required check
+│   ├── image_list.py          # every registered image name (deploy promotion)
+│   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
+│   ├── build-images.sh        # make image + discovery of the built images + declared-image check
+│   ├── publish-images.sh      # tag + push to registries, emits {image,name,digest} subjects
+│   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
+│   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
+│   ├── plan-comment.js        # upsert the terraform plan PR comment (github-script)
+│   ├── smoke-test.sh          # post-deploy: rollouts + optional DAG run
+│   ├── install-tools.sh       # pinned, checksummed actionlint / shellcheck / act -> ci/.bin
+│   └── apply-rulesets.sh      # gh api: create/update rulesets (admins only; never in CI)
+└── tests/                     # pytest (+ plan-comment.test.js for node --test)
+    ├── test_registry.py       # globbing, validation, every Makefile registered + contract targets
+    ├── test_changed_components.py, test_release_info.py, test_ci_success.py
+    ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
+    ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
+    └── test_test_services_docker.py  # real Docker (make test-integration only)
+```
+
+## Commands (exact)
+
+```bash
+make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
+make -C ci test-unit         # pytest (120 tests) + node --test
+make -C ci test-integration  # Docker: test-services up/verify/down on ports 25432/23306/25000
+make -C ci act-lint          # act: ci.yml `changes` job
+python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/bronze/x.py"
+```
+
+## Invariants — do not break
+
+1. **The contract is the interface.** Workflows call `make -C <path> <target>` only; never
+   component-specific commands in YAML. Component knowledge lives in `components.toml`.
+2. **Scripts use the standard library** (Python >= 3.11, bash 3.2+): they run on a bare
+   runner before any setup. Tests may use dev dependencies.
+3. **`ci-success` needs every job of ci.yml** (`test_ci_success_needs_every_job`).
+4. **No static cloud keys.** AWS only through OIDC roles `data-stack-<env>-gha-*`.
+5. **Every remote action pinned to a full SHA with `# vX.Y.Z`**; every job has
+   `timeout-minutes` and explicit `permissions`; no `${{ }}` inside `run:` (use `env:`).
+6. **Deploys converge**: one tag (commit SHA) for all images; never deploy only the
+   images of one run.
+7. Release builds never use a build cache.
+8. Python in `scripts/` and `tests/` follows [docs/code-style.md](../docs/code-style.md):
+   ruff config in `ci/pyproject.toml` (plus `RUF`, `PTH`), flake8 in `ci/.flake8`.
+   `changed_components.py` selects through `ChangeDetector(registry, root).detect(...)`;
+   an unknown base commit raises `DiffUnavailableError`.
+
+## How to
+
+- **Add a component**: entry in `components.toml`; `make -C ci test-unit` (the registry
+  tests check folder/Makefile/targets both ways).
+- **Add a toolchain**: composite action `.github/actions/setup-<x>/`, a step in
+  `setup-component/action.yml`, the name in `TOOLCHAINS` (`registry.py`), docs.
+- **Add a service**: `services/compose.yaml`, `KNOWN_SERVICES` + `env_lines` + init in
+  `test-services.sh`, `SERVICES` in `registry.py`, the contract's table.
+- **Bump an action**: let Dependabot do it, or resolve the tag's commit with
+  `git ls-remote --tags https://github.com/<o>/<r>` (use the `^{}` line) and update SHA + comment.
+
+## Gotchas
+
+- `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
+  global array instead (there is a test for it).
+- Path patterns: last match wins; `!**/*.md` in `defaults.paths` drops docs, a component's
+  own `paths` comes after it and can re-include a file (e.g. `processors/BRONZE_JOB_SPEC.md`).
+- Matrix outputs of reusable workflows collide between legs: per-image work (attestations)
+  is a nested matrix inside `_publish.yml`, keyed on that job's own output.
+- Multi-image components share one GHA cache scope (last writer wins the index).
+- Under `act`, compose ports bind on the Docker host, not inside the job container:
+  integration jobs need `--container-options --network=host`.
+- `zizmor --offline` is used (no GitHub API in the sandbox); online audits run nowhere yet.

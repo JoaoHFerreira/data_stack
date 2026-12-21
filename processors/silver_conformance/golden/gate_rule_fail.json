@@ -1,0 +1,40 @@
+{
+ "description": "quality gate: unique rule with action fail",
+ "case": "gate_rule_fail",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 8,
+    "quality": [
+     {
+      "rule": "cast_failed:t_ts",
+      "action": "null",
+      "violations": 6
+     },
+     {
+      "rule": "not_null:f",
+      "action": "warn",
+      "violations": 1
+     },
+     {
+      "rule": "unique:b",
+      "action": "fail",
+      "violations": 7
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

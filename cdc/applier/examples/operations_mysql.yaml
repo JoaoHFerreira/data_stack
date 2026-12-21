@@ -1,0 +1,24 @@
+# Hot tables of the MySQL "operations" database (connector instances/operations/operations_mysql.env).
+version: 1
+source:
+  connector: mysql
+kafka:
+  bootstrap_servers: kafka.kafka.svc:9092
+  group_id: cdc-applier-operations
+tables:
+  - name: inventory
+    topic: cdc.operations.operations_mysql.operations.inventory
+    target: {path: s3://lake/silver/operations/inventory}
+  - name: stock_movements
+    topic: cdc.operations.operations_mysql.operations.stock_movements
+    target: {path: s3://lake/silver/operations/stock_movements}
+  - name: shipments
+    topic: cdc.operations.operations_mysql.operations.shipments
+    target: {path: s3://lake/silver/operations/shipments}
+  - name: shipment_events
+    topic: cdc.operations.operations_mysql.operations.shipment_events
+    target: {path: s3://lake/silver/operations/shipment_events}
+apply:
+  max_batch_seconds: 2
+engine_options:
+  cdc-applier: {compression: zstd}

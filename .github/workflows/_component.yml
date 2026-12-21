@@ -1,0 +1,124 @@
+# Reusable: the four contract targets of ONE component (docs/component-contract.md).
+# Called by ci.yml once per affected component (matrix from ci/components.toml).
+name: component
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Component name (ci/components.toml key).
+        type: string
+        required: true
+      path:
+        description: Component folder holding the Makefile.
+        type: string
+        required: true
+      toolchains:
+        description: JSON list of toolchains for setup-component.
+        type: string
+        default: "[]"
+      services:
+        description: JSON list of integration services (postgres, mysql, s3).
+        type: string
+        default: "[]"
+      images:
+        description: JSON list of image names `make image` must build.
+        type: string
+        default: "[]"
+      java-version:
+        type: string
+        default: "17"
+      integration-timeout-minutes:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-component
+        with:
+          path: ${{ inputs.path }}
+          toolchains: ${{ inputs.toolchains }}
+          java-version: ${{ inputs.java-version }}
+      - name: make lint
+        run: make -C "$COMPONENT_PATH" lint
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+
+  test-unit:
+    name: test-unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-component
+        with:
+          path: ${{ inputs.path }}
+          toolchains: ${{ inputs.toolchains }}
+          java-version: ${{ inputs.java-version }}
+      - name: make test-unit
+        run: make -C "$COMPONENT_PATH" test-unit
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+
+  test-integration:
+    name: test-integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.integration-timeout-minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-component
+        with:
+          path: ${{ inputs.path }}
+          toolchains: ${{ inputs.toolchains }}
+          java-version: ${{ inputs.java-version }}
+      - if: inputs.services != '[]'
+        uses: ./.github/actions/start-test-services
+        with:
+          services: ${{ join(fromJSON(inputs.services), ' ') }}
+      - name: make test-integration
+        run: make -C "$COMPONENT_PATH" test-integration
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+      - name: Service logs
+        if: failure() && inputs.services != '[]'
+        run: ci/scripts/test-services.sh logs
+      - name: Stop services
+        if: always() && inputs.services != '[]'
+        run: ci/scripts/test-services.sh down
+
+  image:
+    name: image
+    if: inputs.images != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-docker-build
+      - name: make image
+        id: build
+        run: |
+          # shellcheck disable=SC2046 # one argument per expected image
+          ci/scripts/build-images.sh "$COMPONENT_PATH" $(jq -r '.[]' <<< "$IMAGES")
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          IMAGES: ${{ inputs.images }}
+          DOCKER_BUILD_ARGS: --load --cache-from type=gha,scope=${{ inputs.name }} --cache-to type=gha,mode=max,scope=${{ inputs.name }}
+      - uses: ./.github/actions/scan-image
+        with:
+          images: ${{ steps.build.outputs.refs }}

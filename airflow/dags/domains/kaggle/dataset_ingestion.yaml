@@ -1,0 +1,34 @@
+# DAG kaggle__dataset_ingestion: download a Kaggle competition dataset into the data
+# volume. Trigger it with {"dataset_name": "<competition>"} to pick another dataset.
+#
+# Needs, in the Kubernetes cluster:
+#   - the image:   docker build -f airflow/Dockerfile.processor -t kaggle-processor:latest .
+#                  kind load docker-image kaggle-processor:latest --name airflow-dev
+#   - the secret:  kubectl create secret generic kaggle-credentials \
+#                    --from-literal=username=<user> --from-literal=key=<api key>
+description: Download a Kaggle dataset into data/raw/datasets
+tags: [ingestion]
+params:
+  dataset_name: titanic
+
+tasks:
+  - task_id: download_dataset
+    operator: kubernetes_pod
+    image: kaggle-processor:latest
+    image_pull_policy: Never            # the image is loaded into kind, not pulled
+    arguments: ["{{ params.dataset_name }}"]
+    secrets:
+      - {secret: kaggle-credentials, key: username, env: KAGGLE_USERNAME}
+      - {secret: kaggle-credentials, key: key, env: KAGGLE_KEY}
+    volumes:
+      - name: data
+        host_path: /tmp/airflow-data
+        mount_path: /app/data
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    execution_timeout: 30m
+    # The Kaggle image runs as root and uses a hostPath: opt out of the factory's
+    # restricted security-context defaults (needs a "baseline" namespace).
+    security_context: {}
+    container_security_context: {}

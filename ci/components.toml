@@ -1,0 +1,189 @@
+# Registry of the components CI/CD builds, tests and ships.
+#
+# Every component follows docs/component-contract.md: CI only ever runs
+# `make -C <path> lint | test-unit | test-integration | image`. This file only tells CI
+# WHEN a component is affected by a change and WHAT to install before calling make.
+#
+# Read by ci/scripts/changed_components.py (change detection, CI matrix) and
+# ci/scripts/release_info.py (release tags). Validated by ci/tests/test_registry.py.
+#
+# Path patterns are evaluated in order and the LAST match wins, like GitHub's `paths`
+# filters: `**` matches any number of directories, `*` anything but `/`, and a leading
+# `!` excludes. A component's patterns are:
+#     ["<path>/**", *defaults.paths, *component.paths]
+#
+# Component keys:
+#   path         folder holding the component's Makefile (required)
+#   description  one line, shown in the CI summary
+#   toolchains   what .github/actions/setup-component installs:
+#                python (uv) | rust | java (+Spark jars cache) | terraform | helm
+#   services     integration-test services started by ci/scripts/test-services.sh:
+#                postgres | mysql | s3      (Docker itself is always available)
+#   images       image names `make image` builds (IMAGE_NAME in the contract); used to
+#                check the build, to publish and to deploy. Empty: no image.
+#   paths        extra patterns that also affect the component (after defaults.paths)
+#   depends_on   components whose changes also affect this one (transitive)
+#   version_file file (relative to path) whose version must match a release tag
+#   java_version JDK for the java toolchain (default 17)
+#   integration_timeout_minutes  job timeout of test-integration (default 30)
+#   enabled      false: never scheduled (default true)
+
+schema_version = 1
+
+[defaults]
+# Appended to every component after "<path>/**": changes that never affect a component
+# (documentation), unless re-included by the component's own `paths`.
+paths = ["!**/*.md", "!**/LICENSE"]
+
+[run_all]
+# A change matching these runs every component and every group.
+paths = [
+  ".github/**",
+  "ci/components.toml",
+  "ci/scripts/**",
+  "ci/services/**",
+  "!**/*.md",
+  "docs/component-contract.md",
+]
+
+# ---------------------------------------------------------------------------------------
+# Groups: path sets for jobs that are not contract components (output `groups`).
+# ---------------------------------------------------------------------------------------
+
+[groups.root-python]
+description = "Root Python project (src/, tests/, main.py) - not a contract component"
+paths = [
+  "src/**",
+  "tests/**",
+  "!tests/dag_factory/**",
+  "main.py",
+  "pyproject.toml",
+  "uv.lock",
+  ".python-version",
+  "!**/*.md",
+]
+
+# ---------------------------------------------------------------------------------------
+# Processors
+# ---------------------------------------------------------------------------------------
+
+[components.spark-bronze]
+path = "processors/spark/bronze"
+description = "Bronze extraction (PostgreSQL/MySQL -> Parquet) on Spark"
+toolchains = ["python", "java"]
+services = ["postgres", "mysql", "s3"]
+images = ["spark-bronze"]
+paths = ["processors/BRONZE_JOB_SPEC.md"]
+version_file = "pyproject.toml"
+integration_timeout_minutes = 40
+
+[components.duckdb-bronze]
+path = "processors/duckdb/bronze"
+description = "Bronze extraction (PostgreSQL/MySQL -> Parquet) on DuckDB"
+toolchains = ["python"]
+services = ["postgres", "mysql", "s3"]
+images = ["duckdb-bronze"]
+paths = ["processors/BRONZE_JOB_SPEC.md"]
+version_file = "pyproject.toml"
+
+[components.rust-bronze]
+path = "processors/rust/bronze"
+description = "Bronze extraction (PostgreSQL/MySQL -> Parquet) in Rust"
+toolchains = ["rust"]
+services = ["postgres", "mysql", "s3"]
+images = ["rust-bronze"]
+paths = ["processors/BRONZE_JOB_SPEC.md"]
+version_file = "Cargo.toml"
+integration_timeout_minutes = 40
+
+[components.spark-silver]
+path = "processors/spark/silver"
+description = "Silver curation (bronze Parquet -> silver Parquet) on Spark"
+toolchains = ["python", "java"]
+services = ["s3"]
+images = ["spark-silver"]
+paths = ["processors/SILVER_JOB_SPEC.md"]
+version_file = "pyproject.toml"
+integration_timeout_minutes = 40
+
+[components.duckdb-silver]
+path = "processors/duckdb/silver"
+description = "Silver curation (bronze Parquet -> silver Parquet) on DuckDB"
+toolchains = ["python"]
+services = ["s3"]
+images = ["duckdb-silver"]
+paths = ["processors/SILVER_JOB_SPEC.md"]
+version_file = "pyproject.toml"
+
+[components.rust-silver]
+path = "processors/rust/silver"
+description = "Silver curation (bronze Parquet -> silver Parquet) in Rust"
+toolchains = ["rust"]
+services = ["s3"]
+images = ["rust-silver"]
+paths = ["processors/SILVER_JOB_SPEC.md"]
+version_file = "Cargo.toml"
+integration_timeout_minutes = 40
+
+[components.silver-conformance]
+path = "processors/silver_conformance"
+description = "Runs the same silver jobs on the three engines and compares the results"
+toolchains = ["python", "java", "rust"]
+services = ["s3"]
+images = []
+paths = ["processors/SILVER_JOB_SPEC.md"]
+depends_on = ["spark-silver", "duckdb-silver", "rust-silver"]
+integration_timeout_minutes = 60
+
+# ---------------------------------------------------------------------------------------
+# Sources, CDC, platform
+# ---------------------------------------------------------------------------------------
+
+[components.oltp-simulator]
+path = "oltp_simulator"
+description = "Fake OLTP sources: retailer on PostgreSQL (commerce) and MySQL (operations)"
+toolchains = ["python"]
+services = ["postgres", "mysql"]
+images = ["oltp-simulator"]
+version_file = "pyproject.toml"
+
+[components.cdc]
+path = "cdc"
+description = "Debezium + Kafka Connect image, connector configs and the cdc-applier"
+toolchains = ["python"]
+# The e2e tests start their own Kafka; PostgreSQL and MySQL are the shared test services.
+services = ["postgres", "mysql", "s3"]
+images = ["cdc-connect", "cdc-applier"]
+depends_on = ["oltp-simulator"]
+integration_timeout_minutes = 60
+
+[components.airflow]
+path = "airflow"
+description = "DAG factory (YAML -> DAGs) and the Airflow compose stack"
+toolchains = ["python"]
+services = []
+images = []
+paths = ["tests/dag_factory/**", "pyproject.toml", "uv.lock"]
+
+[components.k8s]
+path = "k8s"
+description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke test"
+toolchains = ["helm"]
+services = []
+images = []
+integration_timeout_minutes = 45
+
+[components.terraform]
+path = "terraform"
+description = "Cloud infrastructure: fmt, validate, tflint, scan, terraform test (mocks)"
+toolchains = ["terraform"]
+services = []
+images = []
+
+[components.ci]
+path = "ci"
+description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, shellcheck) and script tests"
+toolchains = ["python"]
+services = []
+images = []
+paths = [".github/**", ".pre-commit-config.yaml"]

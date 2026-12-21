@@ -1,0 +1,13 @@
+# Placeholder owners: replace the teams with real GitHub users/teams before enabling
+# "Require review from Code Owners" in the ruleset (ci/rulesets/main.json).
+*                         @data-stack/maintainers
+/.github/                 @data-stack/platform
+/ci/                      @data-stack/platform
+/docs/component-contract.md @data-stack/platform @data-stack/maintainers
+/terraform/               @data-stack/platform
+/k8s/                     @data-stack/platform
+/airflow/                 @data-stack/orchestration
+/tests/dag_factory/       @data-stack/orchestration
+/processors/              @data-stack/processing
+/cdc/                     @data-stack/ingestion
+/oltp_simulator/          @data-stack/ingestion

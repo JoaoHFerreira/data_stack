@@ -1,0 +1,306 @@
+{
+ "description": "spec example: Brazilian ERP orders, quarantine append, merge twice",
+ "case": "orders_merge",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "merge",
+    "rows_in": 6,
+    "rows_filtered": 0,
+    "rows_deduplicated": 1,
+    "rows_rejected": 3,
+    "rows_quarantined": 3,
+    "rows_out": 2,
+    "quality": [
+     {
+      "rule": "cast_failed:order_id",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "cast_failed:amount",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:ordered_at",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "cast_failed:is_paid",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "not_null:order_id",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "not_null:ordered_at",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "range:amount",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "unique:order_id",
+      "action": "fail",
+      "violations": 0
+     }
+    ],
+    "rows_total": 2,
+    "quarantine": {
+     "path": "@quarantine",
+     "has_files": true
+    }
+   }
+  },
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "merge",
+    "rows_in": 3,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 3,
+    "quality": [
+     {
+      "rule": "cast_failed:order_id",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:amount",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:ordered_at",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:is_paid",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "not_null:order_id",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "not_null:ordered_at",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "range:amount",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "unique:order_id",
+      "action": "fail",
+      "violations": 0
+     }
+    ],
+    "rows_total": 3,
+    "quarantine": {
+     "path": "@quarantine",
+     "has_files": false
+    }
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "order_id",
+    "int64",
+    true
+   ],
+   [
+    "customer",
+    "string",
+    true
+   ],
+   [
+    "amount",
+    "decimal128(12, 2)",
+    true
+   ],
+   [
+    "ordered_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "is_paid",
+    "bool",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "order_id": "1",
+    "customer": "Ana",
+    "amount": "1234.50",
+    "ordered_at": "2026-12-19T08:30:00.000000Z",
+    "is_paid": "true",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "5094606a28a80152d7bb406848072261263ca0e547f412441bb50146e4f53721"
+   },
+   {
+    "order_id": "5",
+    "customer": "Zé",
+    "amount": "1000000.00",
+    "ordered_at": "2026-12-20T11:00:00.000000Z",
+    "is_paid": "false",
+    "_ingested_at": "2026-12-19T11:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "08f003380dc5f8a8e10f278b357ea14481517a6a2d28ecda8c44839fa0e31424"
+   },
+   {
+    "order_id": "2",
+    "customer": "Bobby",
+    "amount": "99.99",
+    "ordered_at": "2026-12-20T10:00:00.000000Z",
+    "is_paid": "true",
+    "_ingested_at": "2026-12-19T11:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "e3179ff93e64a41176883df10b2dd7e6d28f413a8c6130e54b3a76f3a7d84f0e"
+   }
+  ]
+ },
+ "quarantine": {
+  "schema": [
+   [
+    "order_id",
+    "int64",
+    true
+   ],
+   [
+    "customer",
+    "string",
+    true
+   ],
+   [
+    "amount",
+    "decimal128(12, 2)",
+    true
+   ],
+   [
+    "ordered_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "is_paid",
+    "bool",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ],
+   [
+    "_rejection_reason",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "order_id": null,
+    "customer": "Eve",
+    "amount": "1.00",
+    "ordered_at": "2026-01-01T00:00:00.000000Z",
+    "is_paid": "false",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "4bdec8127d8cf78f469f15a410e965f977ec04e59b16aca1eec977d3e055a526",
+    "_rejection_reason": "cast_failed:order_id; not_null:order_id"
+   },
+   {
+    "order_id": "3",
+    "customer": "unknown",
+    "amount": "-5.00",
+    "ordered_at": "2026-02-02T00:00:00.000000Z",
+    "is_paid": "true",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "e910971689466c07bf288672e5e7fb9f1d5f26e1841bf01c3d7a5eb7fb5e6299",
+    "_rejection_reason": "range:amount"
+   },
+   {
+    "order_id": "4",
+    "customer": "unknown",
+    "amount": "7.13",
+    "ordered_at": null,
+    "is_paid": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "f01cd188eac2b964df27aad5e8e75722c0878f7a5a6886010fb0b0ec3db70b55",
+    "_rejection_reason": "cast_failed:ordered_at; cast_failed:is_paid; not_null:ordered_at"
+   }
+  ]
+ }
+}

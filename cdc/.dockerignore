@@ -1,0 +1,9 @@
+# build context is cdc/: send only what the images need
+**
+!infra/connect/**
+!applier/pyproject.toml
+!applier/uv.lock
+!applier/README.md
+!applier/src/**
+**/__pycache__
+**/*.pyc

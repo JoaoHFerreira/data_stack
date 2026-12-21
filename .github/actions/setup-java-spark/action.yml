@@ -1,0 +1,26 @@
+name: setup-java-spark
+description: Temurin JDK for Spark/Kafka Connect, plus a cache of the Ivy/Maven/Spark jars directories.
+inputs:
+  java-version:
+    description: JDK major version.
+    default: "17"
+  working-directory:
+    description: Component folder (its jars.lock / pom files key the cache).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    # Top-level files only: a recursive glob walks .venv/target trees and hashFiles aborts on them.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.ivy2/cache
+          ~/.ivy2/jars
+          ~/.m2/repository
+          ~/.cache/data-stack
+        key: jars-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/jars.lock', inputs.working-directory), format('{0}/pom.xml', inputs.working-directory)) }}
+        restore-keys: jars-${{ runner.os }}-${{ inputs.working-directory }}-

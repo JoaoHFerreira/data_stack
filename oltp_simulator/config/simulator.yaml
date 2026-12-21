@@ -1,0 +1,62 @@
+# oltp-simulator configuration. Every key is optional: omitted keys take the
+# built-in defaults (src/oltp_simulator/config.py), which are exactly these values.
+# ${VAR:-default} is expanded from the environment, so the same file works on the
+# host (compose ports 15432/13306) and inside docker compose (hosts postgres/mysql).
+# Passwords are never written here: password_env names the variable to read.
+
+postgres:
+  host: ${OLTP_PG_HOST:-localhost}
+  port: ${OLTP_PG_PORT:-15432}
+  database: ${OLTP_PG_DATABASE:-commerce}
+  user: ${OLTP_PG_USER:-oltp}
+  password_env: OLTP_PG_PASSWORD
+  admin_database: postgres        # used to CREATE DATABASE when it is missing
+  connect_timeout: 10
+  cdc:
+    publication: dbz_commerce     # created/updated by `schema apply` (FOR TABLE <all 9 tables>); null = skip
+    replica_identity: full        # full | default -- full gives Debezium complete "before" images
+    grant_select_to: [debezium, bronze_reader]   # granted USAGE + SELECT when the role exists
+
+mysql:
+  host: ${OLTP_MYSQL_HOST:-127.0.0.1}
+  port: ${OLTP_MYSQL_PORT:-13306}
+  database: ${OLTP_MYSQL_DATABASE:-operations}
+  user: ${OLTP_MYSQL_USER:-oltp}
+  password_env: OLTP_MYSQL_PASSWORD
+  connect_timeout: 10
+
+seed:
+  seed: ${OLTP_SEED:-42}
+  scale: ${OLTP_SEED_SCALE:-1}            # 1 ~ 55k rows, 10 ~ 550k rows (linear)
+  locales: {pt_BR: 0.65, en_US: 0.35}     # supported: pt_BR (BR/BRL), en_US (US/USD)
+  reference_time: ${OLTP_SEED_REFERENCE_TIME:-2026-12-01T00:00:00Z}   # "now" of the history; 'today' = not deterministic
+  history_days: 365
+  messiness: 0.05                         # rate of the intentional data-quality issues (0 disables them)
+  batch_size: 5000                        # orders per load batch / commit
+  mysql_load_method: ${OLTP_SEED_MYSQL_LOAD_METHOD:-insert}   # insert | load_data (needs local_infile=ON)
+
+workload:
+  seed: ${OLTP_SIM_SEED:-7}
+  rate: ${OLTP_SIM_RATE:-5}               # transactions per second; 0 = as fast as possible
+  duration: ${OLTP_SIM_DURATION:-0}       # seconds; 0 = until SIGINT/SIGTERM
+  stats_interval: 10                      # seconds between progress lines on stderr
+  pool_refresh_every: 500                 # transactions between candidate-pool reloads
+  pool_size: 2000                         # candidates kept per pool
+  max_consecutive_errors: 25              # abort (exit 1) after this many failures in a row
+  mix:                                    # relative weights; replaced as a whole when given
+    new_order: 24
+    payment_progress: 18
+    fulfil_order: 10
+    shipment_progress: 20
+    cancel_order: 2
+    edit_order: 3
+    refund_request: 2
+    refund_progress: 2
+    price_change: 4
+    catalog_update: 1
+    customer_signup: 3
+    customer_update: 4
+    customer_delete: 1
+    stock_adjustment: 3
+    purchase_order: 1.5
+    purchase_order_progress: 1.5

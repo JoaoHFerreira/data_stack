@@ -1,0 +1,20 @@
+name: setup-helm-tools
+description: Pinned helm, helm-unittest, kubeconform, kind and kubectl via `make -C k8s tools` (checksummed by k8s/scripts/install-tools.sh), cached.
+inputs:
+  working-directory:
+    description: k8s component folder.
+    default: k8s
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.working-directory }}/.bin
+        key: helm-tools-${{ runner.os }}-${{ hashFiles(format('{0}/scripts/install-tools.sh', inputs.working-directory)) }}
+    - name: make tools
+      shell: bash
+      env:
+        DIR: ${{ inputs.working-directory }}
+      run: | # zizmor: ignore[github-env] -- writes fixed tool paths under the workspace, no untrusted input
+        make -C "$DIR" tools
+        echo "$GITHUB_WORKSPACE/$DIR/.bin" >> "$GITHUB_PATH"

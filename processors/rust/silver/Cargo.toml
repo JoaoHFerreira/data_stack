@@ -1,0 +1,51 @@
+[package]
+name = "rust-silver"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Silver-layer processor: curate a bronze Parquet dataset into silver (SILVER_JOB_SPEC.md v1) on local disk or S3."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "rust-silver"
+path = "src/main.rs"
+
+[lib]
+name = "rust_silver"
+path = "src/lib.rs"
+
+[dependencies]
+# Arrow / Parquet / storage: the arrow-rs 60 release train, as in processors/rust/bronze.
+arrow = { version = "60.2", default-features = false, features = ["prettyprint"] }
+arrow-row = "60.2"
+parquet = { version = "60.2", default-features = false, features = ["arrow", "async", "object_store", "snap", "zstd", "flate2", "flate2-zlib-rs"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs"] }
+# SQL (source.where, transform.filters, expression rules) only; see README "Why DataFusion".
+datafusion = { version = "56", default-features = false, features = ["sql", "string_expressions", "unicode_expressions", "recursive_protection"] }
+
+# Runtime, CLI, config, logging
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros"] }
+futures = "0.3"
+bytes = "1"
+clap = { version = "4.5", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "json", "ansi", "std"] }
+chrono = { version = "0.4.40", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

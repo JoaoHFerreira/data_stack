@@ -1,0 +1,10 @@
+global: {environment: local}
+lake:
+  endpoint: http://minio.lake.svc.cluster.local:9000
+  allowHttp: true
+  urlStyle: path
+  credentials: {create: true, accessKeyId: minioadmin, secretAccessKey: minioadmin-dev-only}
+quota:
+  hard: {requests.cpu: "3", requests.memory: 6Gi, limits.memory: 10Gi, pods: "20"}
+limitRange:
+  max: {cpu: "2", memory: 4Gi}

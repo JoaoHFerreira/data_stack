@@ -1,0 +1,25 @@
+{{- if .Values.localDags.enabled }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: airflow-dags-local
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dags") | nindent 4 }}
+spec:
+  capacity: {storage: {{ .Values.localDags.size }}}
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: {{ .Release.Namespace }}, name: airflow-dags-local}
+  hostPath: {path: {{ .Values.localDags.hostPath }}, type: Directory}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-dags-local
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dags") | nindent 4 }}
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: airflow-dags-local
+  resources: {requests: {storage: {{ .Values.localDags.size }}}}
+{{- end }}

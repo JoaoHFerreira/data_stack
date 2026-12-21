@@ -1,0 +1,7 @@
+# docs/code-style.md: flake8 only adds the complexity plugins, ruff does the rest.
+[flake8]
+select = CCR001,ECE001
+max-cognitive-complexity = 12
+max-expression-complexity = 7
+max-line-length = 110
+exclude = .venv,.ruff_cache,.mypy_cache,.jars

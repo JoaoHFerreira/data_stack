@@ -1,0 +1,450 @@
+{
+ "description": "string -> every type: grammars, separators, formats, boolean lists",
+ "case": "casts_strings",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 10,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 9,
+    "rows_quarantined": 9,
+    "rows_out": 1,
+    "quality": [
+     {
+      "rule": "cast_failed:s_int",
+      "action": "quarantine",
+      "violations": 6
+     },
+     {
+      "rule": "cast_failed:s_big",
+      "action": "quarantine",
+      "violations": 2
+     },
+     {
+      "rule": "cast_failed:s_dbl",
+      "action": "quarantine",
+      "violations": 4
+     },
+     {
+      "rule": "cast_failed:s_dbl_br",
+      "action": "quarantine",
+      "violations": 2
+     },
+     {
+      "rule": "cast_failed:s_dec",
+      "action": "quarantine",
+      "violations": 4
+     },
+     {
+      "rule": "cast_failed:s_bool",
+      "action": "quarantine",
+      "violations": 1
+     },
+     {
+      "rule": "cast_failed:s_bool_custom",
+      "action": "quarantine",
+      "violations": 2
+     },
+     {
+      "rule": "cast_failed:s_date",
+      "action": "quarantine",
+      "violations": 5
+     },
+     {
+      "rule": "cast_failed:s_date_fmt",
+      "action": "quarantine",
+      "violations": 6
+     },
+     {
+      "rule": "cast_failed:s_ts",
+      "action": "quarantine",
+      "violations": 4
+     },
+     {
+      "rule": "cast_failed:s_ts_fmt",
+      "action": "quarantine",
+      "violations": 5
+     }
+    ],
+    "rows_total": 1,
+    "quarantine": {
+     "path": "@quarantine",
+     "has_files": true
+    }
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "s_int",
+    "int32",
+    true
+   ],
+   [
+    "s_big",
+    "int64",
+    true
+   ],
+   [
+    "s_dbl",
+    "double",
+    true
+   ],
+   [
+    "s_dbl_br",
+    "double",
+    true
+   ],
+   [
+    "s_dec",
+    "decimal128(5, 2)",
+    true
+   ],
+   [
+    "s_bool",
+    "bool",
+    true
+   ],
+   [
+    "s_bool_custom",
+    "bool",
+    true
+   ],
+   [
+    "s_date",
+    "date32[day]",
+    true
+   ],
+   [
+    "s_date_fmt",
+    "date32[day]",
+    true
+   ],
+   [
+    "s_ts",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "s_ts_fmt",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "0",
+    "s_int": "42",
+    "s_big": "9223372036854775807",
+    "s_dbl": "1.5e0",
+    "s_dbl_br": "1.2345e3",
+    "s_dec": "1.01",
+    "s_bool": "true",
+    "s_bool_custom": "true",
+    "s_date": "2026-12-19",
+    "s_date_fmt": "2026-12-19",
+    "s_ts": "2026-12-19T00:00:00.000000Z",
+    "s_ts_fmt": "2026-12-19T11:30:15.500000Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "8fe5703dd822ee457e001e0d674d27f7da3d1c9e2733f1abc49fe83c855684ac"
+   }
+  ]
+ },
+ "quarantine": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "s_int",
+    "int32",
+    true
+   ],
+   [
+    "s_big",
+    "int64",
+    true
+   ],
+   [
+    "s_dbl",
+    "double",
+    true
+   ],
+   [
+    "s_dbl_br",
+    "double",
+    true
+   ],
+   [
+    "s_dec",
+    "decimal128(5, 2)",
+    true
+   ],
+   [
+    "s_bool",
+    "bool",
+    true
+   ],
+   [
+    "s_bool_custom",
+    "bool",
+    true
+   ],
+   [
+    "s_date",
+    "date32[day]",
+    true
+   ],
+   [
+    "s_date_fmt",
+    "date32[day]",
+    true
+   ],
+   [
+    "s_ts",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "s_ts_fmt",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ],
+   [
+    "_rejection_reason",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "3",
+    "s_int": null,
+    "s_big": "1000000",
+    "s_dbl": "-1e-3",
+    "s_dbl_br": "-1e-3",
+    "s_dec": null,
+    "s_bool": "true",
+    "s_bool_custom": "false",
+    "s_date": null,
+    "s_date_fmt": null,
+    "s_ts": "2026-12-19T11:30:15.000000Z",
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "12798715f011f2fb2df807467bb62a9aa50318490424eb0a9d0f8c04b409b51c",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_dec; cast_failed:s_date; cast_failed:s_date_fmt; cast_failed:s_ts_fmt"
+   },
+   {
+    "id": "1",
+    "s_int": "-7",
+    "s_big": "-9223372036854775808",
+    "s_dbl": "5e-1",
+    "s_dbl_br": "1.5e0",
+    "s_dec": "-1.01",
+    "s_bool": "true",
+    "s_bool_custom": "false",
+    "s_date": null,
+    "s_date_fmt": "2026-02-01",
+    "s_ts": "2026-12-19T08:30:00.000000Z",
+    "s_ts_fmt": "2026-01-01T00:00:00.000000Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "4e6fb4c017db138629edd477802dcc68f456ebb115d62e2a3786feb3422a3b5c",
+    "_rejection_reason": "cast_failed:s_date"
+   },
+   {
+    "id": "8",
+    "s_int": null,
+    "s_big": "12",
+    "s_dbl": null,
+    "s_dbl_br": null,
+    "s_dec": null,
+    "s_bool": "false",
+    "s_bool_custom": null,
+    "s_date": "9999-12-31",
+    "s_date_fmt": "2025-05-05",
+    "s_ts": "2026-12-19T06:30:00.123000Z",
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "59aac152fe26454f9522ad0aac382589ba9a1ec13aba7994c9585d7e04b8cc23",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_dbl; cast_failed:s_dbl_br; cast_failed:s_dec"
+   },
+   {
+    "id": "5",
+    "s_int": null,
+    "s_big": null,
+    "s_dbl": null,
+    "s_dbl_br": "5e-1",
+    "s_dec": null,
+    "s_bool": "false",
+    "s_bool_custom": "true",
+    "s_date": "2026-12-19",
+    "s_date_fmt": "2024-02-29",
+    "s_ts": "2026-12-19T05:59:59.999999Z",
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "75fe2df4ea2d2a724002aef1357ed2f1a5c5c70b86bd42f42a0a1073e0d58cba",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_big; cast_failed:s_dbl; cast_failed:s_dec; cast_failed:s_ts_fmt"
+   },
+   {
+    "id": "4",
+    "s_int": null,
+    "s_big": "0",
+    "s_dbl": "1e2",
+    "s_dbl_br": "1e6",
+    "s_dec": "0.00",
+    "s_bool": "true",
+    "s_bool_custom": null,
+    "s_date": null,
+    "s_date_fmt": null,
+    "s_ts": null,
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "aec9a866e4fdd8111079a42cb9bbb90b852c74a3732516fc4bb909aa2785c4e5",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_bool_custom; cast_failed:s_date; cast_failed:s_date_fmt; cast_failed:s_ts; cast_failed:s_ts_fmt"
+   },
+   {
+    "id": "7",
+    "s_int": null,
+    "s_big": "0",
+    "s_dbl": null,
+    "s_dbl_br": null,
+    "s_dec": "-0.50",
+    "s_bool": "false",
+    "s_bool_custom": null,
+    "s_date": "0001-01-01",
+    "s_date_fmt": null,
+    "s_ts": null,
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "bc4a73c81a8edc1ace9bf5a88254c1c80b0f99ebb2642244569f44c2ff5cc089",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_dbl; cast_failed:s_dbl_br; cast_failed:s_bool_custom; cast_failed:s_date_fmt; cast_failed:s_ts; cast_failed:s_ts_fmt"
+   },
+   {
+    "id": "9",
+    "s_int": "-2147483648",
+    "s_big": null,
+    "s_dbl": "0e0",
+    "s_dbl_br": "3e0",
+    "s_dec": "123.40",
+    "s_bool": null,
+    "s_bool_custom": "false",
+    "s_date": null,
+    "s_date_fmt": null,
+    "s_ts": null,
+    "s_ts_fmt": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "bd8b8da31867c44c6a3b1a4d4f557b37112077f01fdea2095da6425c7c298c1f",
+    "_rejection_reason": "cast_failed:s_bool; cast_failed:s_date; cast_failed:s_date_fmt; cast_failed:s_ts; cast_failed:s_ts_fmt"
+   },
+   {
+    "id": "6",
+    "s_int": null,
+    "s_big": "7",
+    "s_dbl": null,
+    "s_dbl_br": "1.2e1",
+    "s_dec": "12.00",
+    "s_bool": "false",
+    "s_bool_custom": "true",
+    "s_date": null,
+    "s_date_fmt": null,
+    "s_ts": null,
+    "s_ts_fmt": "2026-12-19T06:30:15.100000Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "cb93dfb20b193a18d0cffd9ae69014ae6b5f144806543402716e1d6d9b6507cb",
+    "_rejection_reason": "cast_failed:s_int; cast_failed:s_dbl; cast_failed:s_date; cast_failed:s_date_fmt; cast_failed:s_ts"
+   },
+   {
+    "id": "2",
+    "s_int": "3",
+    "s_big": null,
+    "s_dbl": "5e0",
+    "s_dbl_br": "1.5e1",
+    "s_dec": null,
+    "s_bool": "true",
+    "s_bool_custom": "true",
+    "s_date": "2024-02-29",
+    "s_date_fmt": null,
+    "s_ts": "2026-12-19T08:30:15.500000Z",
+    "s_ts_fmt": "2026-12-19T07:30:15.123456Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "dde9296ee0bb063a6787d49088dd98424322e764c738ed5ae1190747bfcee345",
+    "_rejection_reason": "cast_failed:s_big; cast_failed:s_dec; cast_failed:s_date_fmt"
+   }
+  ]
+ }
+}

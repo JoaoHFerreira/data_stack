@@ -1,0 +1,19 @@
+global: {environment: dev}
+connect:
+  build:
+    enabled: false                 # CI builds the Strimzi-based image into ECR
+  image: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:0.1.0
+  config:
+    config.storage.replication.factor: 3
+    offset.storage.replication.factor: 3
+    status.storage.replication.factor: 3
+    group.id: cdc-connect
+    config.storage.topic: _cdc-connect-configs
+    offset.storage.topic: _cdc-connect-offsets
+    status.storage.topic: _cdc-connect-status
+    offset.storage.partitions: 5
+    offset.flush.interval.ms: 5000
+    config.providers: env,file
+    config.providers.env.class: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    config.providers.file.class: org.apache.kafka.common.config.provider.FileConfigProvider
+# With MSK (Terraform): external: {enabled: true, bootstrapServers: "b-1...:9094,b-2...:9094"}

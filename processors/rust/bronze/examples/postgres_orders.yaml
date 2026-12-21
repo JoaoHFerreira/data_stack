@@ -1,0 +1,22 @@
+# Postgres table -> S3, partitioned by day, zstd. Password: env SOURCE_DB_PASSWORD.
+version: 1
+source:
+  type: postgres
+  host: sales-db.internal
+  port: 5432
+  database: sales
+  user: bronze_reader
+  password_env: SOURCE_DB_PASSWORD
+  table: public.orders
+  fetch_size: 20000
+target:
+  path: s3://lake/bronze/sales/orders
+  mode: overwrite
+  compression: zstd
+  partition_by: [order_date]
+engine_options:
+  rust:
+    max_bytes_per_file: 268435456   # 256 MiB files
+    s3_concurrency: 8
+    tls: verify-full
+    tls_ca_file: /etc/db-ca/ca.pem

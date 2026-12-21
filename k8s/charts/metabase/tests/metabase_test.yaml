@@ -1,0 +1,33 @@
+suite: metabase
+release: {name: metabase, namespace: bi}
+templates: [templates/metabase.yaml]
+tests:
+  - it: local app DB, service, deployment and network policy
+    asserts:
+      - hasDocuments: {count: 6}
+  - it: metabase reads its DB from the secret and has health probes
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: MB_DB_PASS, valueFrom: {secretKeyRef: {name: metabase-appdb-local, key: password}}}
+      - equal: {path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /api/health}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+  - it: aws uses the external DB secret, PDB and ingress
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 5}
+  - it: aws deployment points to the external secret
+    values: [../values-aws.yaml]
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: MB_DB_HOST, valueFrom: {secretKeyRef: {name: metabase-appdb, key: host}}}
+      - equal: {path: spec.replicas, value: 2}
+  - it: ingress with class and host
+    values: [../values-aws.yaml]
+    documentSelector: {path: kind, value: Ingress}
+    asserts:
+      - equal: {path: spec.ingressClassName, value: alb}
+      - equal: {path: 'spec.rules[0].host', value: metabase.example.com}

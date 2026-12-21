@@ -1,0 +1,114 @@
+# Local development stack for the OLTP simulator.
+#   cp .env.example .env
+#   docker compose up -d                         # databases only
+#   docker compose --profile seed run --rm seed  # schema + seed (once; skipped if data exists)
+#   docker compose --profile simulate up -d      # seed (if needed) + continuous workload
+#   docker compose --profile simulate down -v    # stop and delete the data
+name: oltp-simulator
+
+x-simulator-env: &simulator-env
+  OLTP_PG_HOST: postgres
+  OLTP_PG_PORT: "5432"
+  OLTP_PG_DATABASE: ${OLTP_PG_DATABASE:-commerce}
+  OLTP_PG_USER: ${OLTP_PG_USER:-oltp}
+  OLTP_PG_PASSWORD: ${OLTP_PG_PASSWORD:?copy .env.example to .env}
+  OLTP_MYSQL_HOST: mysql
+  OLTP_MYSQL_PORT: "3306"
+  OLTP_MYSQL_DATABASE: ${OLTP_MYSQL_DATABASE:-operations}
+  OLTP_MYSQL_USER: ${OLTP_MYSQL_USER:-oltp}
+  OLTP_MYSQL_PASSWORD: ${OLTP_MYSQL_PASSWORD:?copy .env.example to .env}
+  OLTP_SEED_SCALE: ${OLTP_SEED_SCALE:-1}
+  OLTP_SEED_MYSQL_LOAD_METHOD: load_data
+  OLTP_SIM_RATE: ${OLTP_SIM_RATE:-5}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${OLTP_PG_DATABASE:-commerce}
+      POSTGRES_USER: ${OLTP_PG_USER:-oltp}
+      POSTGRES_PASSWORD: ${OLTP_PG_PASSWORD:?copy .env.example to .env}
+      OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD:?copy .env.example to .env}
+      OLTP_READER_PASSWORD: ${OLTP_READER_PASSWORD:?copy .env.example to .env}
+    command:
+      - postgres
+      - -c
+      - wal_level=logical             # Debezium pgoutput
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_slot_wal_keep_size=2GB    # an abandoned slot cannot fill the disk
+      - -c
+      - shared_buffers=128MB
+    ports:
+      - "${OLTP_PG_HOST_PORT:-15432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${OLTP_MYSQL_ROOT_PASSWORD:?copy .env.example to .env}
+      MYSQL_DATABASE: ${OLTP_MYSQL_DATABASE:-operations}
+      MYSQL_USER: ${OLTP_MYSQL_USER:-oltp}
+      MYSQL_PASSWORD: ${OLTP_MYSQL_PASSWORD:?copy .env.example to .env}
+      OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD:?copy .env.example to .env}
+      OLTP_READER_PASSWORD: ${OLTP_READER_PASSWORD:?copy .env.example to .env}
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-expire-logs-seconds=604800
+      - --local-infile=1
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=256M
+      - --performance-schema=OFF
+    ports:
+      - "${OLTP_MYSQL_HOST_PORT:-13306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP on purpose: the init-time server listens on the socket only
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} -e 'SELECT 1' $${MYSQL_DATABASE}"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  seed:
+    image: ${OLTP_SIM_IMAGE:-oltp-simulator:latest}
+    build: .
+    profiles: [seed, simulate]
+    environment: *simulator-env
+    command: ["seed", "--apply-schema", "--if-empty"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+
+  simulator:
+    image: ${OLTP_SIM_IMAGE:-oltp-simulator:latest}
+    profiles: [simulate]
+    environment: *simulator-env
+    command: ["simulate"]
+    restart: unless-stopped
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    depends_on:
+      seed: {condition: service_completed_successfully}
+
+volumes:
+  pg-data:
+  mysql-data:

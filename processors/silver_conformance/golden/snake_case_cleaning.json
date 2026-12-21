@@ -1,0 +1,141 @@
+{
+ "description": "snake_case + rename, trim (all whitespace), null_values, empty_to_null list, lowercase/uppercase",
+ "case": "snake_case_cleaning",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 3,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 3,
+    "quality": [
+     {
+      "rule": "cast_failed:http_status_code",
+      "action": "null",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:preco_unitario_r",
+      "action": "null",
+      "violations": 1
+     }
+    ],
+    "rows_total": 3,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "order_id",
+    "int64",
+    true
+   ],
+   [
+    "preco_unitario_r",
+    "decimal128(3, 1)",
+    true
+   ],
+   [
+    "address_line_2",
+    "string",
+    true
+   ],
+   [
+    "customer_name",
+    "string",
+    true
+   ],
+   [
+    "Cao_Raw",
+    "string",
+    true
+   ],
+   [
+    "already_snake",
+    "string",
+    true
+   ],
+   [
+    "_internal",
+    "string",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [
+   "http_status_code"
+  ],
+  "rows": [
+   {
+    "order_id": "1",
+    "preco_unitario_r": "1.0",
+    "address_line_2": "a",
+    "customer_name": "X",
+    "Cao_Raw": "mixed",
+    "already_snake": null,
+    "_internal": "keep",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "2b23101c137c59f3c04959f8be4e8954366344f91b69d6255d215bdf3126e8da",
+    "http_status_code": "200"
+   },
+   {
+    "order_id": "2",
+    "preco_unitario_r": "2.5",
+    "address_line_2": null,
+    "customer_name": "Y",
+    "Cao_Raw": "áé",
+    "already_snake": null,
+    "_internal": "Keep",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "a3b23878b24f22eb8d5d54ce5fd9645526ab2e171d57f90837aca680a4c0a809",
+    "http_status_code": "404"
+   },
+   {
+    "order_id": "3",
+    "preco_unitario_r": null,
+    "address_line_2": null,
+    "customer_name": "Z",
+    "Cao_Raw": "ção",
+    "already_snake": null,
+    "_internal": "KEEP",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "707e414347ee32cacf38244ae63d442fbf399f7e40e406824a00c6c4266b75c9",
+    "http_status_code": "200"
+   }
+  ]
+ },
+ "quarantine": null
+}

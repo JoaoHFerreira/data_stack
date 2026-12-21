@@ -1,0 +1,29 @@
+suite: minio local lake
+release: {name: minio, namespace: lake}
+templates: [templates/minio.yaml]
+tests:
+  - it: renders SA, secret, service, statefulset, bucket job and policy
+    asserts:
+      - hasDocuments: {count: 6}
+  - it: runs MinIO non-root with a read-only root filesystem and probes
+    documentSelector: {path: kind, value: StatefulSet}
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - equal: {path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /minio/health/ready}
+      - exists: {path: 'spec.template.spec.containers[0].resources.limits.memory'}
+      - equal: {path: 'spec.volumeClaimTemplates[0].spec.resources.requests.storage', value: 10Gi}
+  - it: bucket job is a hook creating every bucket
+    documentSelector: {path: kind, value: Job}
+    set: {buckets: [lake, logs]}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}
+      - matchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "mc mb --ignore-existing lake/logs"}
+  - it: existingSecret skips the generated secret
+    set: {auth.existingSecret: my-keys}
+    asserts:
+      - hasDocuments: {count: 5}
+  - it: aws values render nothing
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}

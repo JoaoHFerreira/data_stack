@@ -1,0 +1,33 @@
+# Optional local hooks (repository root). Use with:  pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (per-project config)
+        entry: uvx ruff check --force-exclude
+        language: system
+        types: [python]
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: bash -c 'for d in processors/rust/*/; do [ -f "$d/Cargo.toml" ] && (cd "$d" && cargo fmt --check) || true; done'
+        language: system
+        files: \.rs$
+        pass_filenames: false
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check -recursive terraform
+        language: system
+        files: \.(tf|tfvars|tftest\.hcl)$
+        pass_filenames: false
+      - id: helm-lint
+        name: helm lint (make -C k8s lint)
+        entry: make -C k8s lint
+        language: system
+        files: ^k8s/
+        pass_filenames: false
+      - id: ci-lint
+        name: actionlint, shellcheck, yamllint, zizmor (make -C ci lint)
+        entry: make -C ci lint
+        language: system
+        files: ^(\.github/|ci/)
+        pass_filenames: false

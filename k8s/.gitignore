@@ -1,0 +1,8 @@
+# local tools, caches and build outputs (scripts/install-tools.sh, make deps / lint)
+.bin/
+.cache/
+.out/
+# chart dependencies are fetched by `make deps` (helm dependency build), never committed
+charts/*/charts/
+charts/*/charts/*.tgz
+*.tgz

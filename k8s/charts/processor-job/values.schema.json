@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "processor-job values",
+  "type": "object",
+  "properties": {
+    "global": {
+      "type": "object",
+      "properties": {
+        "environment": {
+          "type": "string",
+          "enum": [
+            "local",
+            "dev",
+            "staging",
+            "prod"
+          ]
+        },
+        "imageRegistry": {
+          "type": "string"
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "registry": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "serviceAccountName": {
+      "type": "string"
+    },
+    "command": {
+      "type": "array"
+    },
+    "args": {
+      "type": "array"
+    },
+    "env": {
+      "type": "object"
+    },
+    "secrets": {
+      "type": "array"
+    },
+    "lakeEnv": {
+      "type": "boolean"
+    },
+    "jobFile": {
+      "type": "object"
+    },
+    "tmpVolume": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "sizeLimit": {
+          "type": "string"
+        }
+      }
+    },
+    "backoffLimit": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "activeDeadlineSeconds": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "ttlSecondsAfterFinished": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "labels": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "podSecurityContext": {
+      "type": "object"
+    },
+    "securityContext": {
+      "type": "object"
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "commonLabels": {
+      "type": "object"
+    },
+    "data-stack-common": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

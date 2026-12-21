@@ -1,0 +1,24 @@
+name: setup-python-uv
+description: Install uv (pinned, with cache) and the component's Python (.python-version, else the repository's 3.12).
+inputs:
+  working-directory:
+    description: Component folder (uv.lock / .python-version are looked up from here).
+    default: "."
+  uv-version:
+    description: uv version.
+    default: "0.11.32"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: ${{ inputs.uv-version }}
+        enable-cache: true
+        cache-suffix: ${{ inputs.working-directory }}
+        cache-dependency-glob: |
+          ${{ inputs.working-directory }}/**/uv.lock
+          ${{ inputs.working-directory }}/**/pyproject.toml
+    - name: Install Python
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: uv python install

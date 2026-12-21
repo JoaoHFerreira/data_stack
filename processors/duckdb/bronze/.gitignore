@@ -1,0 +1,17 @@
+# Everything generated inside processors/duckdb/bronze/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+# local extension directory created by `make extensions`
+.duckdb-extensions/
+# scratch output of local runs
+/out/
+/lake/

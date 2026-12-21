@@ -1,0 +1,200 @@
+"""ci/scripts/*.sh with fake docker/make executables (no Docker needed)."""
+
+import json
+import subprocess
+
+from conftest import SCRIPTS
+
+
+def run(script, *args, env, stdin=None):
+    return subprocess.run(
+        [str(SCRIPTS / script), *args], env=env, input=stdin, capture_output=True, text=True, check=False
+    )
+
+
+# -------------------------------------------------------------------- test-services.sh
+def test_env_defaults_and_ports(fake_bin):
+    env = {**fake_bin.env, "TEST_MYSQL_PORT": "13306"}
+    proc = run("test-services.sh", "env", "mysql,s3", env=env)
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "TEST_MYSQL_PORT=13306" in lines and "TEST_S3_ENDPOINT=http://127.0.0.1:5000" in lines
+    assert "AWS_ACCESS_KEY_ID=test" in lines
+    assert not any(line.startswith("TEST_PG_") for line in lines)
+
+
+def test_env_default_is_all_and_github_env(fake_bin, tmp_path):
+    gh = tmp_path / "gh_env"
+    proc = run("test-services.sh", "env", "--github-env", env={**fake_bin.env, "GITHUB_ENV": str(gh)})
+    assert proc.returncode == 0
+    text = gh.read_text()
+    assert "TEST_PG_USER=test" in text and "TEST_MYSQL_PASSWORD=test" in text and "TEST_S3_ENDPOINT" in text
+
+
+def test_unknown_service_and_command(fake_bin):
+    assert run("test-services.sh", "env", "redis", env=fake_bin.env).returncode == 2
+    assert run("test-services.sh", "explode", env=fake_bin.env).returncode == 2
+
+
+def test_up_runs_compose_and_verifies(fake_bin):
+    # fake docker: `compose exec ... SHOW wal_level` -> logical; mysql modes -> ON ROW FULL 1
+    fake_bin(
+        "docker",
+        r"""
+case "$*" in
+  *"SHOW wal_level"*) echo logical ;;
+  *"@@gtid_mode"*) printf 'ON\tROW\tFULL\t1\n' ;;
+esac
+exit 0""",
+    )
+    proc = run("test-services.sh", "up", "postgres", "mysql", env=fake_bin.env)
+    assert proc.returncode == 0, proc.stderr
+    calls = fake_bin.log.read_text()
+    assert "up --detach --wait --wait-timeout 300 postgres mysql" in calls
+    assert "GRANT ALL PRIVILEGES ON *.* TO 'test'@'%'" in calls
+    assert "TEST_PG_HOST=127.0.0.1" in proc.stdout
+
+
+def test_up_fails_on_wrong_server_config(fake_bin):
+    fake_bin("docker", 'case "$*" in *"SHOW wal_level"*) echo replica ;; esac; exit 0')
+    proc = run("test-services.sh", "up", "postgres", env=fake_bin.env)
+    assert proc.returncode == 2 and "expected 'logical'" in proc.stderr
+
+
+def test_down(fake_bin):
+    fake_bin("docker")
+    assert run("test-services.sh", "down", env=fake_bin.env).returncode == 0
+    assert "down --volumes --remove-orphans" in fake_bin.log.read_text()
+
+
+# -------------------------------------------------------------------- build-images.sh
+def build_fakes(fake_bin, built):
+    fake_bin("make")
+    listing = "\\n".join(f"ci.local/data-stack/{name}:build-1-1" for name in built)
+    fake_bin("docker", f'[[ "$1 $2" == "image ls" ]] && printf "{listing}\\n"; exit 0')
+
+
+def test_build_images_discovers_and_checks(fake_bin, tmp_path):
+    build_fakes(fake_bin, ["cdc-applier", "cdc-connect"])
+    out = tmp_path / "out"
+    env = {
+        **fake_bin.env,
+        "GITHUB_RUN_ID": "1",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_OUTPUT": str(out),
+        "DOCKER_BUILD_ARGS": "--load",
+    }
+    proc = run("build-images.sh", "cdc", "cdc-connect", "cdc-applier", env=env)
+    assert proc.returncode == 0, proc.stderr
+    assert (
+        "make -C cdc image IMAGE_REGISTRY=ci.local/data-stack IMAGE_TAG=build-1-1 DOCKER_BUILD_ARGS=--load"
+        in (fake_bin.log.read_text())
+    )
+    assert 'names=["cdc-applier", "cdc-connect"]' in out.read_text()
+    assert "ci.local/data-stack/cdc-connect:build-1-1" in proc.stdout
+
+
+def test_build_images_missing_and_undeclared(fake_bin):
+    build_fakes(fake_bin, ["extra"])
+    env = {**fake_bin.env, "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
+    proc = run("build-images.sh", "x", "wanted", env=env)
+    assert proc.returncode == 1
+    assert "did not build wanted" in proc.stderr and "undeclared image" in proc.stderr
+
+
+# -------------------------------------------------------------------- publish-images.sh
+def test_publish_images(fake_bin, tmp_path):
+    fake_bin(
+        "docker",
+        r"""
+if [[ "$1 $2" == "image inspect" ]]; then
+  ref="${@: -1}"; echo "${ref%:*}@sha256:abc"
+fi
+exit 0""",
+    )
+    refs = tmp_path / "refs"
+    refs.write_text("ci.local/data-stack/duckdb-bronze:build-1-1\n")
+    out = tmp_path / "out"
+    env = {
+        **fake_bin.env,
+        "TARGET_REGISTRIES": "ghcr.io/o/data-stack",
+        "TAGS": "abc123 main",
+        "GITHUB_OUTPUT": str(out),
+    }
+    proc = run("publish-images.sh", str(refs), env=env)
+    assert proc.returncode == 0, proc.stderr
+    calls = fake_bin.log.read_text()
+    assert "docker push --quiet ghcr.io/o/data-stack/duckdb-bronze:abc123" in calls
+    assert "docker push --quiet ghcr.io/o/data-stack/duckdb-bronze:main" in calls
+    subjects = json.loads(out.read_text().split("=", 1)[1])
+    assert subjects == [
+        {"image": "duckdb-bronze", "name": "ghcr.io/o/data-stack/duckdb-bronze", "digest": "sha256:abc"}
+    ]
+
+
+def test_publish_requires_config(fake_bin, tmp_path):
+    (tmp_path / "r").write_text("")
+    assert run("publish-images.sh", str(tmp_path / "r"), env=fake_bin.env).returncode == 2
+
+
+# -------------------------------------------------------------------- promote-images.sh
+def test_promote_images(fake_bin):
+    # target never exists; source has :abc for a, only :main for b, nothing for c
+    fake_bin(
+        "docker",
+        r"""
+if [[ "$3" == inspect ]]; then
+  case "$4" in ghcr.io/o/data-stack/a:abc|ghcr.io/o/data-stack/b:main) exit 0 ;; *) exit 1 ;; esac
+fi
+exit 0""",
+    )
+    env = {
+        **fake_bin.env,
+        "SOURCE_REGISTRY": "ghcr.io/O/data-stack",
+        "TARGET_REGISTRY": "ecr/x",
+        "IMAGE_TAG": "abc",
+    }
+    proc = run("promote-images.sh", env=env, stdin="a\nb\nc\n")
+    assert proc.returncode == 0, proc.stderr
+    calls = fake_bin.log.read_text()
+    assert "imagetools create --tag ecr/x/a:abc ghcr.io/o/data-stack/a:abc" in calls
+    assert "imagetools create --tag ecr/x/b:abc ghcr.io/o/data-stack/b:main" in calls
+    assert "c: no abc or main tag" in proc.stdout
+
+
+# -------------------------------------------------------------------- terraform-env.sh
+def test_terraform_env_init_writes_backend(fake_bin, tmp_path):
+    fake_bin("terraform")
+    fake_bin("make")
+    tf_dir = tmp_path / "env"
+    tf_dir.mkdir()
+    env = {
+        **fake_bin.env,
+        "TF_ENV": "dev",
+        "TF_DIR": str(tf_dir),
+        "TF_STATE_BUCKET": "b",
+        "AWS_REGION": "eu-west-1",
+    }
+    proc = run("terraform-env.sh", "init", env=env)
+    assert proc.returncode == 0, proc.stderr
+    backend = (tf_dir / "backend.hcl").read_text()
+    assert 'key          = "dev/terraform.tfstate"' in backend and 'region       = "eu-west-1"' in backend
+    assert "kms_key_id" not in backend
+    assert "make -C k8s deps" in fake_bin.log.read_text()
+    assert run("terraform-env.sh", "init", env={**env, "TF_STATE_BUCKET": ""}).returncode != 0
+
+
+def test_terraform_env_plan_passes_image_tag(fake_bin, tmp_path):
+    fake_bin("terraform", 'echo "Plan: 1 to add, 0 to change, 0 to destroy."; exit 2')
+    env = {**fake_bin.env, "TF_ENV": "dev", "TF_DIR": str(tmp_path), "IMAGE_TAG": "abc"}
+    proc = subprocess.run(
+        [str(SCRIPTS / "terraform-env.sh"), "plan"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr  # exit 2 (changes) is not a failure
+    assert "-var image_tag=abc" in fake_bin.log.read_text()
+    assert "Plan: 1 to add" in (tmp_path / "plan.txt").read_text()

@@ -1,0 +1,83 @@
+{{- $my := .Values.mysql }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: operations-mysql
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "mysql") | nindent 4 }}
+spec:
+{{- if $my.enabled }}
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "mysql") | nindent 4 }}
+  ports: [{name: mysql, port: 3306, targetPort: mysql}]
+{{- else }}
+  type: ExternalName
+  externalName: {{ include "oltp.mysqlHost" . }}
+  ports: [{name: mysql, port: 3306}]
+{{- end }}
+{{- if $my.enabled }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: operations-mysql
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "mysql") | nindent 4 }}
+spec:
+  serviceName: operations-mysql
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "mysql") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "mysql") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999) | nindent 8 }}
+      containers:
+        - name: mysql
+          image: {{ include "ds.image" (dict "ctx" . "image" $my.image) }}
+          imagePullPolicy: {{ $my.image.pullPolicy }}
+          args:
+            - --server-id={{ $my.serverId }}
+            - --log-bin=mysql-bin
+            - --binlog-format=ROW
+            - --binlog-row-image=FULL
+            - --gtid-mode=ON
+            - --enforce-gtid-consistency=ON
+            - --binlog-expire-logs-seconds={{ $my.binlogExpireSeconds }}
+            - --default-time-zone=+00:00
+          env:
+            - {name: MYSQL_DATABASE, value: {{ $my.database | quote }}}
+            - {name: MYSQL_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: db-operations-admin, key: password}}}
+          ports: [{name: mysql, containerPort: 3306}]
+          readinessProbe:
+            exec: {command: [sh, -c, 'mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent']}
+            periodSeconds: 10
+          livenessProbe:
+            exec: {command: [sh, -c, 'mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent']}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources: {{- toYaml $my.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+            - {name: run, mountPath: /var/run/mysqld}
+            - {name: tmp, mountPath: /tmp}
+            - {name: files, mountPath: /var/lib/mysql-files}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - {name: files, emptyDir: {}}
+        {{- if not $my.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if $my.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $my.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ $my.persistence.size }}}}
+  {{- end }}
+{{- end }}

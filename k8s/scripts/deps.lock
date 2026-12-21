@@ -1,0 +1,8 @@
+# Remote chart dependencies, pinned: <name> <version> <url> <algo>:<checksum>
+# scripts/deps.sh downloads them into charts/<chart>/charts/ (gitignored), the same result
+# as `helm dependency build` but from the projects' release archives, which stay reachable
+# where the Helm repositories (airflow.apache.org, strimzi.io) are not.
+# Upgrade: change version + url, then put the checksum the project publishes
+# (<url>.sha512 for Airflow; sha512sum of the GitHub release asset for Strimzi).
+airflow                 1.22.0  https://archive.apache.org/dist/airflow/helm-chart/1.22.0/airflow-1.22.0.tgz                                   sha512:59a6b157949f37e96acd7351f795fd4347b2c4ac7f21d421542088b019874b202a80740389b71e0e9494fe6827674e596272297b493c419b03b263abb1a71c70
+strimzi-kafka-operator  1.4.0   https://github.com/strimzi/strimzi-kafka-operator/releases/download/1.4.0/strimzi-kafka-operator-helm-3-chart-1.4.0.tgz sha512:d20279e9d200ab92faacf6c40eb2702894d8f2ee465c4b50338a60c8834acb7e3572938485e603adb64985afa4027f8141a639068640bf3cd4bb0572daa59dd0

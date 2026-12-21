@@ -1,0 +1,6 @@
+github_repository = "my-org/data_stack"
+region            = "us-east-1"
+environments = {
+  dev  = { github_environment = "aws-dev" }
+  prod = { github_environment = "aws-prod" }
+}

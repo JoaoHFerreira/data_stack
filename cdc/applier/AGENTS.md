@@ -1,0 +1,67 @@
+# AGENTS.md: cdc/applier
+
+Human docs: [README.md](README.md). Contract: [../CDC_SPEC.md](../CDC_SPEC.md). Design:
+[../docs/design.md](../docs/design.md). Parent: [../AGENTS.md](../AGENTS.md).
+
+## Commands (from cdc/)
+
+```bash
+make lint                     # ruff (config applier/pyproject.toml) + flake8 + mypy
+make test-unit                # applier/tests/unit + connectors/tests; no services
+uv run --project applier --all-groups pytest applier/tests/unit/test_sink.py -q
+make image                    # cdc-applier:<tag> (and cdc-connect)
+make test-integration         # tests/integration (real Debezium/Kafka/PG/MySQL/moto + this image)
+```
+
+Dependencies: `uv add --project applier <pkg>` (keep `uv.lock` committed; the Dockerfile
+uses `--frozen`). Groups: `dev` (pytest, ruff, mypy), `integration` (psycopg, pymysql,
+boto3, moto[server]).
+
+## Data flow (one batch)
+
+`runner.Applier._flush` → `_apply_topic` per topic:
+1. drop offsets ≤ the applied offset (`_fresh_events`);
+2. `EventParser.parse(KafkaRecord)`;
+3. derive incremental-snapshot positions (`PartitionPositions.derive`);
+4. write the change log;
+5. `batch.prepare` → `MergeSourceBuilder` (latest per key, TOAST);
+6. `DeltaSink.apply` (MERGE + txn + positions in one commit, retried on conflict);
+7. `consumer.commit`.
+
+## Invariants: do not break
+
+- Step 7 comes after step 6, always. The fault hook `CDC_APPLIER_FAULT=after_table_commit`
+  (used by the e2e crash test) sits between them.
+- `sink.MergePlanner.plan()` stays pure (no I/O) and fully unit-tested. The position guard
+  is on every matched clause.
+- Identifiers in MERGE expressions are quoted (`sink.quote_identifier`). Column names come from the source.
+- Delete before-images only contribute key columns (`batch.prepare`).
+- Position strings: fixed width, lexicographically ordered, `~` suffix for derived ones.
+  Changing them is a breaking change for existing tables.
+- Unit tests use only `tmp_path` Delta tables and the synthetic `Factory` / real-message
+  fixtures in `tests/unit/conftest.py`. No Kafka, no network.
+- `cli.run()` must end with `os._exit(code)` after flushing stdout and stderr.
+- Validation (`config.py`) rejects unknown keys and happens before any I/O.
+- Storage options never contain credentials: `storage.delta_storage_options` only sets
+  region, endpoint and allow_http, so the default chain (IRSA) works.
+
+## Extending
+
+- New Connect logical type: `schema.py` (`_mapping` / `Column.build`) + a test in `test_schema.py`.
+- New job option: `CDC_SPEC.md` → `config.py` → `test_config.py` → the code using it.
+- New metric in the result line: `TableStats` in `runner.py` (it is serialized as is).
+
+## Gotchas
+
+- `streamed_exec=True` disables delta-rs early file pruning in MERGE. Keep the default `False`.
+- Postgres incremental snapshot events have no `lsn`. See `runner.PartitionPositions` and
+  `test_incremental_snapshot.py`.
+- `pa.concat_tables(promote_options="permissive")` is needed when a batch spans schema versions.
+- Do not call `create_dir` on S3 (it creates marker objects): see `changelog.py`.
+- Run ruff from `cdc/` with `--config applier/pyproject.toml`. isort sections are pinned
+  there (`known-first-party`, `known-local-folder`).
+- Code style is [docs/code-style.md](../../docs/code-style.md), enforced by `make lint`
+  (ruff rule set + mccabe 10 + PLR1702 3, flake8 CCR001 12 / ECE001 7 from `cdc/.flake8`,
+  line length 110). Fix findings by refactoring; the only ignores are `TRY003` (messages are
+  the result-line contract), `PLR2004` in tests and `E402` in the cdcctl tests, each with its
+  reason in `pyproject.toml`. Job errors raise `config.InvalidJobError` (exit 2).

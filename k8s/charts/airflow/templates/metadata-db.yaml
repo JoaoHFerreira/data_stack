@@ -1,0 +1,72 @@
+{{- if .Values.metadataDb.enabled }}
+{{- $m := .Values.metadataDb }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: airflow-metadata
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "metadata-db") | nindent 4 }}
+type: Opaque
+stringData:
+  connection: {{ printf "postgresql://airflow:%s@airflow-metadata-db.%s.svc.cluster.local:5432/airflow?sslmode=disable" $m.password .Release.Namespace | quote }}
+  password: {{ $m.password | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow-metadata-db
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "metadata-db") | nindent 4 }}
+spec:
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "metadata-db") | nindent 4 }}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: airflow-metadata-db
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "metadata-db") | nindent 4 }}
+spec:
+  serviceName: airflow-metadata-db
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "metadata-db") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "metadata-db") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999) | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ include "ds.image" (dict "ctx" . "image" $m.image) }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          env:
+            - {name: POSTGRES_DB, value: airflow}
+            - {name: POSTGRES_USER, value: airflow}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: airflow-metadata, key: password}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{name: postgres, containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -U, airflow, -h, 127.0.0.1]}, periodSeconds: 10}
+          livenessProbe: {exec: {command: [pg_isready, -U, airflow, -h, 127.0.0.1]}, initialDelaySeconds: 30, periodSeconds: 20}
+          resources: {{- toYaml $m.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" dict | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        {{- if not $m.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if $m.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $m.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ $m.persistence.size }}}}
+  {{- end }}
+{{- end }}

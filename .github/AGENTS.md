@@ -1,0 +1,58 @@
+# AGENTS.md — .github/
+
+For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); read that first.
+
+## Layout
+
+```
+.github/
+├── workflows/
+│   ├── ci.yml            # entry: changes -> component (matrix) / airflow / root-python / terraform-plan -> ci-success
+│   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
+│   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
+│   ├── deploy.yml        # entry: manual deploy/rollback of one environment
+│   ├── _component.yml    # reusable: lint, test-unit, test-integration, image of one component
+│   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.7.3 / Python 3.8
+│   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
+│   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke
+├── actions/
+│   ├── setup-component/      # meta: installs the toolchains listed in components.toml
+│   ├── setup-python-uv/      # uv (pinned) + cache + Python from .python-version
+│   ├── setup-rust/           # rustup (rust-toolchain.toml or stable) + rust-cache
+│   ├── setup-java-spark/     # Temurin + Ivy/Maven/jar cache
+│   ├── setup-terraform/      # make -C terraform tools (+cache)
+│   ├── setup-helm-tools/     # make -C k8s tools (+cache)
+│   ├── setup-docker-build/   # buildx (docker-container) + GHA cache runtime env
+│   ├── start-test-services/  # ci/scripts/test-services.sh up --github-env
+│   └── scan-image/           # Trivy, fail on fixable CRITICAL, ci/trivyignore
+├── dependabot.yml        # actions, uv, cargo, docker, docker-compose, terraform, helm; 7-day cooldown
+├── CODEOWNERS            # placeholder teams
+├── pull_request_template.md, ISSUE_TEMPLATE/
+├── actionlint.yaml       # known repository variables
+└── zizmor.yml            # zizmor config (hash-pin policy, self-repository off)
+```
+
+## Validate
+
+```bash
+make -C ci lint test-unit
+```
+
+## Conventions
+
+- File names: entry workflows plain (`ci.yml`), reusable ones `_name.yml`. Job ids kebab-case;
+  matrix legs are named after the component so checks read `<component> / <target>`.
+- Top-level `permissions: {}` (entry) or `contents: read` (reusable); each job widens only what it needs.
+- `concurrency`: CI cancels superseded PR runs; CD/release/apply never cancel in progress.
+- Every `actions/checkout` has `persist-credentials: false`.
+- Values reach shell through `env:`, never `${{ }}` inside `run:` (tested).
+- New job in ci.yml → add it to `ci-success.needs` (tested).
+- Deploy jobs use GitHub Environments `aws-dev` / `aws-prod`; the apply roles trust only them.
+
+## Gotchas
+
+- `services:` is not used: service containers cannot take server arguments (WAL/GTID flags).
+- `vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)]` relies on case-insensitive lookup.
+- Fork PRs get no terraform plan (no OIDC token for forks).
+- The ECR push role trusts `refs/tags/v*`, but releases are `<component>/v*`: images reach
+  ECR through deploy-time promotion on main (allowed), not from tag workflows.

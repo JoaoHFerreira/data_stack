@@ -1,0 +1,100 @@
+suite: oltp-simulator sources
+release: {name: oltp, namespace: sources}
+tests:
+  - it: postgres has logical replication settings and runs non-root
+    template: templates/postgres.yaml
+    documentSelector: {path: kind, value: StatefulSet}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].args', content: "wal_level=logical"}
+      - equal: {path: spec.template.spec.securityContext.runAsUser, value: 999}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - exists: {path: 'spec.template.spec.containers[0].readinessProbe'}
+  - it: contract service name for postgres
+    template: templates/postgres.yaml
+    documentSelector: {path: kind, value: Service}
+    asserts:
+      - equal: {path: metadata.name, value: commerce-postgres}
+  - it: external postgres becomes an ExternalName service (RDS)
+    template: templates/postgres.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: spec.type, value: ExternalName}
+      - equal: {path: spec.externalName, value: commerce.xxxx.us-east-1.rds.amazonaws.com}
+  - it: external postgres without host fails
+    template: templates/postgres.yaml
+    set: {postgres.enabled: false}
+    asserts:
+      - failedTemplate: {errorMessage: "postgres.external.host is required when postgres.enabled=false"}
+  - it: mysql has ROW/FULL binlog, GTID and server id
+    template: templates/mysql.yaml
+    documentSelector: {path: kind, value: StatefulSet}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].args', content: "--binlog-format=ROW"}
+      - contains: {path: 'spec.template.spec.containers[0].args', content: "--binlog-row-image=FULL"}
+      - contains: {path: 'spec.template.spec.containers[0].args', content: "--gtid-mode=ON"}
+      - contains: {path: 'spec.template.spec.containers[0].args', content: "--server-id=1"}
+  - it: db ConfigMaps in every consumer namespace
+    template: templates/db-config.yaml
+    asserts:
+      - hasDocuments: {count: 8}
+      - equal: {path: metadata.name, value: db-commerce}
+        documentIndex: 0
+      - equal: {path: data.DB_HOST, value: commerce-postgres.sources.svc.cluster.local}
+        documentIndex: 0
+  - it: local secrets cover every user and namespace
+    template: templates/secrets.yaml
+    asserts:
+      - hasDocuments: {count: 14}
+      - isKind: {of: Secret}
+  - it: aws creates no secrets (Terraform does)
+    template: templates/secrets.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: bootstrap uses REPLICATION locally and rds_replication on RDS
+    template: templates/bootstrap.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex: {path: 'data["postgres.sql"]', pattern: "ALTER ROLE debezium WITH REPLICATION"}
+  - it: bootstrap on RDS
+    template: templates/bootstrap.yaml
+    values: [../values-aws.yaml]
+    documentIndex: 0
+    asserts:
+      - matchRegex: {path: 'data["postgres.sql"]', pattern: "GRANT rds_replication TO debezium"}
+  - it: bootstrap jobs are hooks before the seed
+    template: templates/bootstrap.yaml
+    documentIndex: 1
+    asserts:
+      - isKind: {of: Job}
+      - equal: {path: 'metadata.annotations["helm.sh/hook-weight"]', value: "-10"}
+  - it: seed job is an idempotent hook with the simulator env
+    template: templates/simulator.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}
+      - equal: {path: 'spec.template.spec.containers[0].args', value: [seed, --apply-schema, --if-empty]}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: OLTP_PG_PASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-oltp, key: password}}}
+      - equal: {path: 'spec.template.spec.containers[0].image', value: "oltp-simulator:0.1.0"}
+  - it: local workload deployment with the image from kind
+    template: templates/simulator.yaml
+    values: [../values-local.yaml]
+    documentIndex: 1
+    asserts:
+      - isKind: {of: Deployment}
+      - equal: {path: 'spec.template.spec.containers[0].args', value: [simulate]}
+      - equal: {path: 'spec.template.spec.containers[0].imagePullPolicy', value: Never}
+  - it: aws image comes from the ECR registry
+    template: templates/simulator.yaml
+    values: [../values-aws.yaml]
+    documentIndex: 0
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].image', value: "111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/oltp-simulator:0.1.0"}
+  - it: network policy only when a database runs in-cluster
+    template: templates/networkpolicy.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}

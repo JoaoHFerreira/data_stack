@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spark-silver"
+version = "1.0.0"
+description = "Silver processor: curate a bronze Parquet dataset into silver with PySpark (SILVER_JOB_SPEC.md v1)."
+readme = "README.md"
+requires-python = ">=3.12"
+# Pinned versions live in requirements.txt (image) and requirements-dev.txt (tests).
+dependencies = ["pyspark>=4.1,<4.2", "PyYAML>=6.0"]
+
+[project.scripts]
+spark-silver = "silver_spark.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+silver_spark = ["log4j2.properties"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "integration: needs a JVM (Spark) and S3 (moto or TEST_S3_ENDPOINT); run with `make test-integration`",
+    "docker: runs the built image; run with `make test-image`",
+]
+addopts = "-ra --strict-markers"
+timeout = 600
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+# docs/code-style.md; the same rules as processors/duckdb/silver, whose spec.py, plan.py,
+# naming.py, silver_types.py and errors.py are copied here unchanged.
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: the message is the user-facing contract (result line "error"); one exception
+# class per exit code (errors.py) is the spec's model, not one class per message.
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"tests/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true

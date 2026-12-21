@@ -1,0 +1,77 @@
+{{- if .Values.seed.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oltp-seed
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "seed") | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ .Values.seed.hookEvents }}
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ .Values.seed.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "seed") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      {{- include "ds.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: seed
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{- toYaml .Values.seed.args | nindent 12 }}
+          env:
+            {{- include "oltp.simEnv" . | nindent 12 }}
+            {{- range $k, $v := .Values.seed.env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+          resources: {{- toYaml .Values.seed.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+{{- end }}
+{{- if .Values.workload.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oltp-workload
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "workload") | nindent 4 }}
+spec:
+  replicas: {{ .Values.workload.replicas }}
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "workload") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "workload") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      {{- include "ds.imagePullSecrets" . | nindent 6 }}
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: workload
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: {{- toYaml .Values.workload.args | nindent 12 }}
+          env:
+            {{- include "oltp.simEnv" . | nindent 12 }}
+            {{- range $k, $v := .Values.workload.env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+          # no port: the process exits after max_consecutive_errors (liveness = process alive)
+          livenessProbe:
+            exec: {command: [sh, -c, "kill -0 1"]}
+            periodSeconds: 30
+          resources: {{- toYaml .Values.workload.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+{{- end }}

@@ -1,0 +1,36 @@
+# Hot tables of the Postgres "commerce" database (connector instances/sales/commerce_pg.env)
+# applied to Delta silver on S3, with the raw change log in bronze.
+# Continuous:  cdc-applier --job sales_commerce_pg.yaml
+# Scheduled:   cdc-applier --job sales_commerce_pg.yaml --once
+version: 1
+source:
+  connector: postgres
+kafka:
+  bootstrap_servers: kafka.kafka.svc:9092
+  group_id: cdc-applier-sales-commerce
+tables:
+  - name: orders
+    topic: cdc.sales.commerce_pg.sales.orders
+    target: {path: s3://lake/silver/sales/orders}
+    changelog: {path: s3://lake/bronze/cdc/sales/orders}
+  - name: order_items
+    topic: cdc.sales.commerce_pg.sales.order_items
+    target: {path: s3://lake/silver/sales/order_items}
+    changelog: {path: s3://lake/bronze/cdc/sales/order_items}
+  - name: payments
+    topic: cdc.sales.commerce_pg.sales.payments
+    target: {path: s3://lake/silver/sales/payments}
+  - name: customers
+    topic: cdc.sales.commerce_pg.crm.customers
+    target: {path: s3://lake/silver/sales/customers}
+    delete_mode: soft
+apply:
+  delete_mode: hard
+  max_batch_messages: 10000
+  max_batch_seconds: 5
+maintenance:
+  optimize_every: 1h
+  vacuum_every: 24h
+  vacuum_retention_hours: 168
+s3:
+  region: us-east-1

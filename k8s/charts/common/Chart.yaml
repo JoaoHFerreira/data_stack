@@ -1,0 +1,8 @@
+apiVersion: v2
+name: data-stack-common
+description: Library chart with the helpers shared by every data-stack chart (labels, names, image references, security contexts, IRSA annotations).
+type: library
+version: 0.1.0
+keywords: [data-stack, library]
+maintainers:
+  - name: data-platform

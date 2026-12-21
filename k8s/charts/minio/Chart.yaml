@@ -1,0 +1,13 @@
+apiVersion: v2
+name: minio
+description: "Local S3 lake: MinIO single node + a Job that creates the lake buckets. Local (kind) only; AWS uses S3."
+type: application
+version: 0.1.0
+appVersion: "RELEASE.2025-09-07T16-13-09Z"
+annotations:
+  data-stack.io/namespace: lake            # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: lake
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common

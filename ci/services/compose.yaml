@@ -1,0 +1,80 @@
+# Integration-test services of docs/component-contract.md, identical in CI and locally.
+#
+# Do not use directly: ci/scripts/test-services.sh starts them, waits until they are
+# healthy, grants the MySQL privileges and prints the TEST_* variables.
+#
+# Why not GitHub Actions `services:`? Service containers cannot pass server arguments
+# (no `command:`), and PostgreSQL needs `-c wal_level=logical` and MySQL the binlog/GTID
+# flags at start-up. Compose gives the same containers, flags and health checks in CI,
+# under `act` and on a laptop.
+#
+# Ports bind to 127.0.0.1 only; override them with TEST_PG_PORT / TEST_MYSQL_PORT /
+# TEST_S3_PORT. Data lives in tmpfs: every run starts empty and fast.
+name: ${TEST_SERVICES_PROJECT:-data-stack-test}
+
+services:
+  postgres:
+    image: postgres:16
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=20
+      - -c
+      - max_wal_senders=20
+      - -c
+      - fsync=off
+    environment:
+      # The bootstrap superuser also has REPLICATION (contract: superuser with REPLICATION).
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    ports:
+      - "127.0.0.1:${TEST_PG_PORT:-5432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U test -d test"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  mysql:
+    image: mysql:8.0
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --innodb-flush-log-at-trx-commit=2
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      # test-services.sh grants ALL PRIVILEGES ON *.* (contract: all privileges).
+      MYSQL_USER: test
+      MYSQL_PASSWORD: test
+    ports:
+      - "127.0.0.1:${TEST_MYSQL_PORT:-3306}:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      # TCP on purpose: the entrypoint's temporary init server only listens on the socket.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  s3:
+    # moto: accepts the contract's test/test credentials (MinIO requires 8+ characters).
+    image: motoserver/moto:5.2.7
+    environment:
+      MOTO_PORT: "5000"
+    ports:
+      - "127.0.0.1:${TEST_S3_PORT:-5000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

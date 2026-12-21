@@ -1,0 +1,12 @@
+# Databases are RDS (Terraform). The chart renders ExternalName Services with the contract
+# DNS names, the db-* ConfigMaps, the bootstrap Jobs (users) and the simulator.
+global: {environment: dev, imageRegistry: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev}
+credentials: {create: false}               # Terraform creates db-* Secrets (incl. db-*-admin)
+postgres:
+  enabled: false
+  external: {host: commerce.xxxx.us-east-1.rds.amazonaws.com, sslMode: require, flavor: rds}
+mysql:
+  enabled: false
+  external: {host: operations.xxxx.us-east-1.rds.amazonaws.com, sslMode: required}
+image: {tag: "0.1.0"}
+workload: {enabled: true}

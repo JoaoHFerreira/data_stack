@@ -1,0 +1,44 @@
+[project]
+name = "data-stack-ci"
+version = "0.1.0"
+description = "CI/CD scripts of the data stack (change detection, releases, aggregation) and their tests."
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "pyyaml>=6.0.5",
+    "ruff>=0.17",
+    "yamllint>=1.38",
+    "zizmor>=1.33",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -p no:cacheprovider"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+# docs/code-style.md, plus RUF and PTH that ci/ already enforced.
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY", "RUF", "PTH"]
+# TRY003: the message is the CI log line a contributor reads (registry key, tag, commit);
+# one exception class per message would add nothing to that.
+# PTH123: open() reads as clearly as Path.open() in these short scripts.
+ignore = ["TRY003", "PTH123"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"tests/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3

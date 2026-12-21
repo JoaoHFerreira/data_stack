@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "pipeline-runtime values",
+  "type": "object",
+  "properties": {
+    "global": {
+      "type": "object",
+      "properties": {
+        "environment": {
+          "type": "string",
+          "enum": [
+            "local",
+            "dev",
+            "staging",
+            "prod"
+          ]
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "imageRegistry": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "namespaces": {
+      "type": "object",
+      "properties": {
+        "keep": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "object",
+          "properties": {
+            "airflow": {
+              "type": "object"
+            },
+            "data-pipelines": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "cdc": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "sources": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "lake": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "bi": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "podSecurity": {
+          "type": "object",
+          "properties": {
+            "enforce": {
+              "type": "string"
+            },
+            "warn": {
+              "type": "string"
+            },
+            "audit": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "serviceAccounts": {
+      "type": "object",
+      "properties": {
+        "bronze-runner": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        },
+        "silver-runner": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        },
+        "gold-runner": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        },
+        "cdc-applier": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        },
+        "oltp-simulator": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        },
+        "metabase": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "roleArn": {
+              "type": "string"
+            },
+            "automount": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "airflowNamespace": {
+          "type": "string"
+        },
+        "airflowServiceAccounts": {
+          "type": "array"
+        }
+      }
+    },
+    "lake": {
+      "type": "object",
+      "properties": {
+        "namespaces": {
+          "type": "array"
+        },
+        "bucket": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "allowHttp": {
+          "type": "boolean"
+        },
+        "urlStyle": {
+          "type": "string"
+        },
+        "layers": {
+          "type": "object"
+        },
+        "credentials": {
+          "type": "object",
+          "properties": {
+            "create": {
+              "type": "boolean"
+            },
+            "accessKeyId": {
+              "type": "string"
+            },
+            "secretAccessKey": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "quota": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "hard": {
+          "type": "object"
+        }
+      }
+    },
+    "limitRange": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "default": {
+          "type": "object"
+        },
+        "defaultRequest": {
+          "type": "object"
+        },
+        "max": {
+          "type": "object"
+        }
+      }
+    },
+    "networkPolicies": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "defaultDenyIngress": {
+          "type": "array"
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "commonLabels": {
+      "type": "object"
+    },
+    "data-stack-common": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

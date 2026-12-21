@@ -1,0 +1,8 @@
+extends: default
+rules:
+  line-length: {max: 260}
+  document-start: disable
+  truthy: {check-keys: false}          # GitHub's `on:` key
+  comments: {min-spaces-from-content: 1}
+  braces: {max-spaces-inside: 1}
+  brackets: {max-spaces-inside: 1}

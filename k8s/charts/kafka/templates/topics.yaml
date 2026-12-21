@@ -1,0 +1,19 @@
+{{- if not .Values.external.enabled }}
+{{- range $t := .Values.topics }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ $t.name | replace "_" "-" | replace "." "-" | lower | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "ds.labels" (dict "ctx" $ "component" "topic") | nindent 4 }}
+    strimzi.io/cluster: cdc
+spec:
+  topicName: {{ $t.name }}
+  partitions: {{ $t.partitions | default 1 }}
+  replicas: {{ $t.replicas | default (index $.Values.kafka.config "default.replication.factor") }}
+  {{- with $t.config }}
+  config: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

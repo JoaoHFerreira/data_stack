@@ -1,0 +1,7 @@
+# terraform init -migrate-state -backend-config=backend.hcl (after the first apply)
+bucket       = "data-stack-shared-tfstate-xxxxxxxx" # output state_bucket
+key          = "bootstrap/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+kms_key_id   = "arn:aws:kms:us-east-1:<account>:key/<id>" # output state_kms_key_arn
+use_lockfile = true                                       # native S3 locking, no DynamoDB

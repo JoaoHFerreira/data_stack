@@ -1,0 +1,189 @@
+{{- $db := .Values.appDb }}
+{{- $secret := ternary "metabase-appdb-local" $db.external.existingSecret $db.local.enabled }}
+{{- if $db.local.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: metabase-appdb-local
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "appdb") | nindent 4 }}
+type: Opaque
+stringData:
+  host: metabase-appdb
+  port: "5432"
+  dbname: metabase
+  user: metabase
+  password: {{ $db.local.password | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metabase-appdb
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "appdb") | nindent 4 }}
+spec:
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "appdb") | nindent 4 }}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: metabase-appdb
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "appdb") | nindent 4 }}
+spec:
+  serviceName: metabase-appdb
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "appdb") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "appdb") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 999 "runAsGroup" 999 "fsGroup" 999) | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ include "ds.image" (dict "ctx" . "image" $db.local.image) }}
+          imagePullPolicy: {{ $db.local.image.pullPolicy }}
+          env:
+            - {name: POSTGRES_DB, value: metabase}
+            - {name: POSTGRES_USER, value: metabase}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: metabase-appdb-local, key: password}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{name: postgres, containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -U, metabase, -h, 127.0.0.1]}, periodSeconds: 10}
+          livenessProbe: {exec: {command: [pg_isready, -U, metabase, -h, 127.0.0.1]}, initialDelaySeconds: 30, periodSeconds: 20}
+          resources: {{- toYaml $db.local.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        {{- if not $db.local.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if $db.local.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $db.local.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ $db.local.persistence.size }}}}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: metabase
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 4 }}
+  ports: [{name: http, port: {{ .Values.service.port }}, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metabase
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: metabase
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - {name: MB_DB_TYPE, value: postgres}
+            {{- range $env, $key := dict "MB_DB_HOST" "host" "MB_DB_PORT" "port" "MB_DB_DBNAME" "dbname" "MB_DB_USER" "user" "MB_DB_PASS" "password" }}
+            - {name: {{ $env }}, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: {{ $key }}}}}
+            {{- end }}
+            - {name: MB_JETTY_PORT, value: "3000"}
+            - {name: JAVA_OPTS, value: {{ .Values.javaOpts | quote }}}
+            - {name: MB_ANON_TRACKING_ENABLED, value: "false"}
+          ports: [{name: http, containerPort: 3000}]
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" (merge (dict "readOnlyRootFilesystem" false) (.Values.securityContext | default dict)) | nindent 12 }}
+          volumeMounts: [{name: tmp, mountPath: /tmp}, {name: plugins, mountPath: /plugins}]
+      volumes: [{name: tmp, emptyDir: {}}, {name: plugins, emptyDir: {}}]
+{{- if .Values.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: metabase
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: metabase
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: metabase, port: {name: http}}}}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metabase-http
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- if .Values.networkPolicy.ingressFrom }}
+        {{- range .Values.networkPolicy.ingressFrom }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+        {{- else }}
+        - namespaceSelector: {}
+        {{- end }}
+      ports: [{port: 3000}]
+{{- end }}
