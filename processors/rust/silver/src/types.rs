@@ -1,5 +1,5 @@
-//! Silver types, date/time formats, the string grammars of SILVER_JOB_SPEC.md and the
-//! conversion of job-file literals (defaults, accepted_values, range bounds).
+//! Silver types, date/time formats, the string grammars of `SILVER_JOB_SPEC.md` and the
+//! conversion of job-file literals (defaults, `accepted_values`, range bounds).
 //!
 //! The same grammars drive the column casts in `cast.rs`, so a literal and a column value
 //! always follow the same rules. Port of `silver_types.py` (DuckDB/Spark engines).
@@ -115,7 +115,10 @@ pub fn parse_type(text: &str, place: &str) -> Result<SilverType> {
                 "{place}: decimal scale must be 0..{precision}, got {scale}"
             )));
         }
-        return Ok(SilverType::Decimal(precision as u8, scale as i8));
+        return Ok(SilverType::Decimal(
+            u8::try_from(precision).expect("checked to be 1..=38"),
+            i8::try_from(scale).expect("checked to be at most the precision"),
+        ));
     }
     Err(Error::invalid(format!(
         "{place}: unknown type {text:?}; use string, int, bigint, double, decimal(p,s), boolean, date or timestamp"
@@ -306,7 +309,7 @@ pub fn date_to_days(date: NaiveDate) -> i32 {
 
 /// Micros since epoch -> days since epoch (UTC date, floor).
 pub fn micros_to_days(micros: i64) -> i32 {
-    micros.div_euclid(86_400_000_000) as i32
+    i32::try_from(micros.div_euclid(86_400_000_000)).expect("i64 micros span fewer than 2^31 days")
 }
 
 // ------------------------------------------------------------------ number grammars
@@ -325,15 +328,15 @@ pub fn parse_decimal(text: &str, precision: u8, scale: i8) -> Option<i128> {
         None => (body, ""),
     };
     let int_part = int_part.trim_start_matches('0');
-    let scale = scale as usize;
-    if int_part.len() + scale > precision as usize {
+    let scale = usize::from(scale.unsigned_abs());
+    if int_part.len() + scale > usize::from(precision) {
         return None;
     }
     let mut digits = String::with_capacity(int_part.len() + scale);
     digits.push_str(int_part);
     let frac: Vec<u8> = frac_part.bytes().collect();
     for i in 0..scale {
-        digits.push(*frac.get(i).unwrap_or(&b'0') as char);
+        digits.push(char::from(*frac.get(i).unwrap_or(&b'0')));
     }
     let mut value: i128 = if digits.is_empty() {
         0
@@ -343,7 +346,7 @@ pub fn parse_decimal(text: &str, precision: u8, scale: i8) -> Option<i128> {
     if frac.get(scale).is_some_and(|d| *d >= b'5') {
         value += 1;
     }
-    if value >= pow10(precision as u32) {
+    if value >= pow10(u32::from(precision)) {
         return None;
     }
     Some(if negative { -value } else { value })
@@ -357,9 +360,9 @@ pub fn pow10(exp: u32) -> i128 {
 /// zero; None when the result needs more than `precision` digits.
 pub fn rescale_decimal(value: i128, from: i8, to: i8, precision: u8) -> Option<i128> {
     let out = if to >= from {
-        value.checked_mul(pow10((to - from) as u32))?
+        value.checked_mul(pow10(u32::from(to.abs_diff(from))))?
     } else {
-        let div = pow10((from - to) as u32);
+        let div = pow10(u32::from(from.abs_diff(to)));
         let q = value / div;
         let r = (value % div).abs();
         if r * 2 >= div {
@@ -368,14 +371,14 @@ pub fn rescale_decimal(value: i128, from: i8, to: i8, precision: u8) -> Option<i
             q
         }
     };
-    (out.abs() < pow10(precision as u32)).then_some(out)
+    (out.abs() < pow10(u32::from(precision))).then_some(out)
 }
 
 /// Plain notation with exactly `scale` fraction digits (`12.50`, `-0.50`).
 pub fn decimal_text(value: i128, scale: i8) -> String {
     let negative = value < 0;
     let digits = value.unsigned_abs().to_string();
-    let scale = scale.max(0) as usize;
+    let scale = usize::from(scale.max(0).unsigned_abs());
     let mut out = String::new();
     if negative {
         out.push('-');
@@ -396,7 +399,7 @@ pub fn decimal_text(value: i128, scale: i8) -> String {
     out
 }
 
-/// Powers of ten as doubles, correctly rounded (as DuckDB's table).
+/// Powers of ten as doubles, correctly rounded (as `DuckDB`'s table).
 pub fn double_pow10(exp: i8) -> f64 {
     format!("1e{exp}").parse().unwrap()
 }
@@ -408,15 +411,19 @@ pub fn double_to_decimal(x: f64, precision: u8, scale: i8) -> Option<i128> {
         return None;
     }
     let scaled = (x * double_pow10(scale)).round();
-    let limit = double_pow10(precision as i8);
+    let limit = double_pow10(precision.cast_signed());
     if scaled >= limit || scaled <= -limit {
         return None;
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a whole number below 10^precision <= 10^38, inside the i128 range"
+    )]
     Some(scaled as i128)
 }
 
 /// Shortest-ish round-trip digits in normalised scientific notation, exactly as the
-/// DuckDB and Spark engines compute it: the first of 15, 16 or 17 significant digits
+/// `DuckDB` and Spark engines compute it: the first of 15, 16 or 17 significant digits
 /// that reads back as the same double, trailing zeros removed (`0.1` -> `1e-1`,
 /// `150.0` -> `1.5e2`, `0.0`/`-0.0` -> `0e0`).
 ///
@@ -455,7 +462,7 @@ pub fn canonical_double(x: f64) -> String {
 
 // ------------------------------------------------------------------ literal values
 
-/// A scalar of the job file (defaults, accepted_values, range bounds).
+/// A scalar of the job file (defaults, `accepted_values`, range bounds).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scalar {
     Str(String),
@@ -518,6 +525,24 @@ pub enum Value {
 #[derive(Debug)]
 pub struct LiteralError(pub String);
 
+/// `Err` holds the reason, appended to the shown literal by the caller.
+fn integer_literal(text: &str, target: SilverType) -> std::result::Result<Value, String> {
+    if !INT_RE.is_match(text) {
+        return Err("is not an integer".to_string());
+    }
+    let out_of_range = || format!("is out of range for {target}");
+    let number: i128 = text.parse().map_err(|_| out_of_range())?;
+    let (low, high) = if target == SilverType::Int {
+        (i128::from(i32::MIN), i128::from(i32::MAX))
+    } else {
+        (i128::from(i64::MIN), i128::from(i64::MAX))
+    };
+    if number < low || number > high {
+        return Err(out_of_range());
+    }
+    Ok(Value::Int(number))
+}
+
 /// Convert a job-file scalar to `target` with the cast-from-string rules.
 pub fn convert_literal(
     value: &Scalar,
@@ -533,21 +558,7 @@ pub fn convert_literal(
     match target {
         SilverType::String => Ok(Value::Str(raw.clone())),
         SilverType::Int | SilverType::BigInt => {
-            if !INT_RE.is_match(text) {
-                return Err(fail("is not an integer"));
-            }
-            let number: i128 = text
-                .parse()
-                .map_err(|_| fail(&format!("is out of range for {target}")))?;
-            let (low, high) = if target == SilverType::Int {
-                (i32::MIN as i128, i32::MAX as i128)
-            } else {
-                (i64::MIN as i128, i64::MAX as i128)
-            };
-            if number < low || number > high {
-                return Err(fail(&format!("is out of range for {target}")));
-            }
-            Ok(Value::Int(number))
+            integer_literal(text, target).map_err(|why| fail(&why))
         }
         SilverType::Double => {
             if !DOUBLE_RE.is_match(text) {
@@ -746,12 +757,12 @@ mod tests {
             (f64::NAN, "NaN"),
             (f64::INFINITY, "Infinity"),
             (f64::NEG_INFINITY, "-Infinity"),
-            (123456789.125, "1.23456789125e8"),
+            (123_456_789.125, "1.23456789125e8"),
             // subnormal: 15 significant digits, like DuckDB/Spark (not Ryu's "5e-324")
             (5e-324, "4.94065645841247e-324"),
             (1e-310, "9.99999999999997e-311"),
             (1.23456e-318, "1.23456135451519e-318"),
-            (2.2250738585072014e-308, "2.2250738585072014e-308"),
+            (2.225_073_858_507_201_4e-308, "2.2250738585072014e-308"),
         ];
         for (value, expected) in cases {
             assert_eq!(canonical_double(value), expected, "{value}");

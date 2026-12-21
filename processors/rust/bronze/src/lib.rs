@@ -1,7 +1,7 @@
 //! # rust-bronze
 //!
-//! Bronze-layer processor of the data stack: reads a table or a query from PostgreSQL or
-//! MySQL and writes it as Parquet to a local directory or S3, following
+//! Bronze-layer processor of the data stack: reads a table or a query from `PostgreSQL` or
+//! `MySQL` and writes it as Parquet to a local directory or S3, following
 //! `processors/BRONZE_JOB_SPEC.md` (v1). Airflow only starts the container; this binary is
 //! the compute.
 //!

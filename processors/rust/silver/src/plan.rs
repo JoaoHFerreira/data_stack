@@ -11,7 +11,7 @@ use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use crate::error::{Error, Result};
 use crate::job::{
     AUDIT_COLUMNS, CastSpec, HIDDEN_PREFIX, INGESTED_AT, Job, LINEAGE, PROCESSED_AT, RECORD_HASH,
-    Rule, RuleKind, SOURCE_COL, Scope,
+    Rule, RuleKind, SOURCE_COL, Scope, Transform,
 };
 use crate::naming::snake_case;
 use crate::types::{LiteralError, Scalar, SilverType, Value, convert_literal};
@@ -47,8 +47,10 @@ impl Category {
             DataType::Boolean => Category::Boolean,
             DataType::Date32 => Category::Date,
             DataType::Timestamp(..) => Category::Timestamp,
-            DataType::Binary | DataType::LargeBinary | DataType::BinaryView => Category::Binary,
-            DataType::FixedSizeBinary(_) => Category::Binary,
+            DataType::Binary
+            | DataType::LargeBinary
+            | DataType::BinaryView
+            | DataType::FixedSizeBinary(_) => Category::Binary,
             _ => Category::Other,
         }
     }
@@ -261,92 +263,150 @@ const PARTITION_KINDS: [&str; 6] = ["string", "int", "bigint", "integer", "date"
 /// Build the plan. `inputs` is the normalised bronze schema (file columns, then
 /// partition columns).
 pub fn build(job: &Job, inputs: &Schema) -> Result<Plan> {
-    let fields: Vec<&Field> = inputs.fields().iter().map(|f| f.as_ref()).collect();
-    let by_name: HashMap<&str, &Field> = fields.iter().map(|f| (f.name().as_str(), *f)).collect();
-    let available = || -> String {
-        fields
-            .iter()
-            .map(|f| f.name().as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
+    let bronze = BronzeColumns::new(inputs)?;
+    let t = &job.transform;
+    let business = bronze.business_fields(t)?;
+    let named = silver_names(t, &business)?;
+    let silver = SilverNames(named.iter().map(|(n, _)| n.clone()).collect());
+
+    let cast_names: Vec<String> = t.cast.iter().map(|c| c.column.clone()).collect();
+    silver.require(&cast_names, "transform.cast")?;
+    let default_names: HashSet<&str> = t.defaults.iter().map(|(n, _)| n.as_str()).collect();
+    let columns = named
+        .iter()
+        .map(|(new, f)| build_column(t, new, f, default_names.contains(new.as_str())))
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut plan = Plan {
+        columns,
+        lineage: bronze.lineage(),
+        keep_lineage: job.audit.keep_lineage,
+        trim: HashSet::new(),
+        nullify: HashSet::new(),
+        empty_to_null: HashSet::new(),
+        lowercase: HashSet::new(),
+        uppercase: HashSet::new(),
+        defaults: HashMap::new(),
+        rule_literals: HashMap::new(),
+        hash_columns: Vec::new(),
+        processed_at: job.audit.processed_at,
+        record_hash: job.audit.record_hash,
     };
-    for f in &fields {
-        if f.name().starts_with(HIDDEN_PREFIX) {
+    plan.resolve_cleaning(t, &silver)?;
+    plan.resolve_defaults(t, &silver)?;
+
+    let flow = plan.flow_names();
+    if let Some(d) = &job.deduplicate {
+        require_flow(&d.keys, &flow, "deduplicate.keys")?;
+        require_flow(&d.order_by, &flow, "deduplicate.order_by")?;
+    }
+    for rule in &job.quality.rules {
+        check_rule(rule, &mut plan, &flow)?;
+    }
+    if job.audit.record_hash {
+        plan.resolve_hash_columns(job, &silver)?;
+    }
+    plan.check_target(job)?;
+    Ok(plan)
+}
+
+/// The bronze schema, indexed by name.
+struct BronzeColumns<'a> {
+    fields: Vec<&'a Field>,
+    by_name: HashMap<&'a str, &'a Field>,
+}
+
+impl<'a> BronzeColumns<'a> {
+    fn new(inputs: &'a Schema) -> Result<Self> {
+        let fields: Vec<&Field> = inputs
+            .fields()
+            .iter()
+            .map(std::convert::AsRef::as_ref)
+            .collect();
+        if let Some(f) = fields.iter().find(|f| f.name().starts_with(HIDDEN_PREFIX)) {
             return Err(Error::runtime(format!(
                 "bronze column '{}' uses the reserved prefix {HIDDEN_PREFIX}",
                 f.name()
             )));
         }
+        let by_name = fields.iter().map(|f| (f.name().as_str(), *f)).collect();
+        Ok(Self { fields, by_name })
     }
-    let require = |names: &[String], place: &str| -> Result<()> {
+
+    fn require(&self, names: &[String], place: &str) -> Result<()> {
         let missing: Vec<&str> = names
             .iter()
-            .filter(|n| !by_name.contains_key(n.as_str()))
-            .map(|s| s.as_str())
+            .filter(|n| !self.by_name.contains_key(n.as_str()))
+            .map(String::as_str)
             .collect();
-        if !missing.is_empty() {
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let available: Vec<&str> = self.fields.iter().map(|f| f.name().as_str()).collect();
+        Err(Error::runtime(format!(
+            "{place}: column(s) {} not found in bronze; available: {}",
+            missing.join(", "),
+            available.join(", ")
+        )))
+    }
+
+    /// select / exclude, then the rename keys must all be among the kept columns.
+    fn business_fields(&self, t: &Transform) -> Result<Vec<&'a Field>> {
+        let mut business: Vec<&Field> = self
+            .fields
+            .iter()
+            .copied()
+            .filter(|f| !LINEAGE.contains(&f.name().as_str()))
+            .collect();
+        if let Some(select) = &t.select {
+            self.require(select, "transform.select")?;
+            business = select.iter().map(|n| self.by_name[n.as_str()]).collect();
+        }
+        if !t.exclude.is_empty() {
+            self.require(&t.exclude, "transform.exclude")?;
+            business.retain(|f| !t.exclude.contains(f.name()));
+        }
+        let rename_keys: Vec<String> = t.rename.iter().map(|(k, _)| k.clone()).collect();
+        self.require(&rename_keys, "transform.rename")?;
+        let kept: HashSet<&str> = business.iter().map(|f| f.name().as_str()).collect();
+        let dropped: Vec<&str> = rename_keys
+            .iter()
+            .filter(|k| !kept.contains(k.as_str()))
+            .map(String::as_str)
+            .collect();
+        if !dropped.is_empty() {
             return Err(Error::runtime(format!(
-                "{place}: column(s) {} not found in bronze; available: {}",
-                missing.join(", "),
-                available()
+                "transform.rename: column(s) {} are not selected",
+                dropped.join(", ")
             )));
         }
-        Ok(())
-    };
+        Ok(business)
+    }
 
-    let t = &job.transform;
-    // ------------------------------------------------ select / exclude / rename
-    let mut business: Vec<&Field> = fields
-        .iter()
-        .copied()
-        .filter(|f| !LINEAGE.contains(&f.name().as_str()))
-        .collect();
-    if let Some(select) = &t.select {
-        require(select, "transform.select")?;
-        business = select.iter().map(|n| by_name[n.as_str()]).collect();
+    /// Lineage columns present in bronze.
+    fn lineage(&self) -> Vec<(String, DataType)> {
+        LINEAGE
+            .iter()
+            .filter_map(|n| {
+                self.by_name
+                    .get(n)
+                    .map(|f| (n.to_string(), f.data_type().clone()))
+            })
+            .collect()
     }
-    if !t.exclude.is_empty() {
-        require(&t.exclude, "transform.exclude")?;
-        business.retain(|f| !t.exclude.contains(f.name()));
-    }
+}
+
+/// Rename / `snake_case` every business column, refusing clashes and reserved names.
+fn silver_names<'a>(t: &Transform, business: &[&'a Field]) -> Result<Vec<(String, &'a Field)>> {
     let rename: HashMap<&str, &str> = t
         .rename
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let rename_keys: Vec<String> = t.rename.iter().map(|(k, _)| k.clone()).collect();
-    require(&rename_keys, "transform.rename")?;
-    let kept: HashSet<&str> = business.iter().map(|f| f.name().as_str()).collect();
-    let dropped: Vec<&str> = rename_keys
+    let named = business
         .iter()
-        .filter(|k| !kept.contains(k.as_str()))
-        .map(|s| s.as_str())
-        .collect();
-    if !dropped.is_empty() {
-        return Err(Error::runtime(format!(
-            "transform.rename: column(s) {} are not selected",
-            dropped.join(", ")
-        )));
-    }
-
-    let mut named: Vec<(String, &Field)> = Vec::new();
-    for f in &business {
-        let new = if let Some(new) = rename.get(f.name().as_str()) {
-            new.to_string()
-        } else if t.snake_case && !f.name().starts_with('_') {
-            let new = snake_case(f.name());
-            if new.is_empty() {
-                return Err(Error::runtime(format!(
-                    "transform.snake_case: column '{}' has no usable characters",
-                    f.name()
-                )));
-            }
-            new
-        } else {
-            f.name().clone()
-        };
-        named.push((new, f));
-    }
+        .map(|f| Ok((silver_name(t, &rename, f)?, *f)))
+        .collect::<Result<Vec<_>>>()?;
     let mut seen: HashMap<&str, &str> = HashMap::new();
     for (new, f) in &named {
         if let Some(previous) = seen.get(new.as_str()) {
@@ -363,192 +423,168 @@ pub fn build(job: &Job, inputs: &Schema) -> Result<Plan> {
         }
         seen.insert(new, f.name());
     }
-    let silver_names: Vec<String> = named.iter().map(|(n, _)| n.clone()).collect();
-    let require_silver = |cols: &[String], place: &str| -> Result<()> {
+    Ok(named)
+}
+
+fn silver_name(t: &Transform, rename: &HashMap<&str, &str>, f: &Field) -> Result<String> {
+    if let Some(new) = rename.get(f.name().as_str()) {
+        return Ok((*new).to_string());
+    }
+    if !t.snake_case || f.name().starts_with('_') {
+        return Ok(f.name().clone());
+    }
+    let new = snake_case(f.name());
+    if new.is_empty() {
+        return Err(Error::runtime(format!(
+            "transform.snake_case: column '{}' has no usable characters",
+            f.name()
+        )));
+    }
+    Ok(new)
+}
+
+/// The business column names after rename / `snake_case`.
+struct SilverNames(Vec<String>);
+
+impl SilverNames {
+    fn require(&self, cols: &[String], place: &str) -> Result<()> {
         let missing: Vec<&str> = cols
             .iter()
-            .filter(|n| !silver_names.contains(n))
-            .map(|s| s.as_str())
+            .filter(|n| !self.0.contains(n))
+            .map(String::as_str)
             .collect();
-        if !missing.is_empty() {
-            return Err(Error::runtime(format!(
-                "{place}: column(s) {} not found; silver columns are: {}",
-                missing.join(", "),
-                silver_names.join(", ")
-            )));
+        if missing.is_empty() {
+            return Ok(());
+        }
+        Err(Error::runtime(format!(
+            "{place}: column(s) {} not found; silver columns are: {}",
+            missing.join(", "),
+            self.0.join(", ")
+        )))
+    }
+}
+
+fn build_column(t: &Transform, new: &str, f: &Field, has_default: bool) -> Result<Column> {
+    let category = Category::of(f.data_type());
+    let spec = t.cast_for(new).cloned();
+    let (silver_type, output_type, output_category) = if let Some(spec) = &spec {
+        check_cast(new, f, category, spec)?;
+        (
+            Some(spec.silver_type),
+            arrow_type(spec.silver_type),
+            category_of_silver(spec.silver_type),
+        )
+    } else {
+        let view = silver_view(category, f.data_type());
+        // A default widens the column like SQL coalesce(col, <bigint|double>).
+        let output = match category {
+            Category::Integer if has_default => DataType::Int64,
+            Category::Float if has_default => DataType::Float64,
+            Category::String => DataType::Utf8,
+            Category::Timestamp => timestamp_type(),
+            _ => f.data_type().clone(),
+        };
+        (view, output, category)
+    };
+    Ok(Column {
+        name: new.to_string(),
+        source: f.name().clone(),
+        category,
+        input_type: f.data_type().clone(),
+        cast: spec,
+        silver_type,
+        output_type,
+        output_category,
+    })
+}
+
+fn check_cast(new: &str, f: &Field, category: Category, spec: &CastSpec) -> Result<()> {
+    if !cast_supported(category, spec.silver_type) {
+        let hint = if category == Category::Float && spec.silver_type == SilverType::String {
+            " (cast it to decimal(p,s) instead)"
+        } else {
+            ""
+        };
+        return Err(Error::runtime(format!(
+            "transform.cast.{new}: cannot cast {} to {}{hint}",
+            f.data_type(),
+            spec.silver_type
+        )));
+    }
+    if (spec.decimal_separator != '.' || spec.thousands_separator.is_some())
+        && category != Category::String
+    {
+        return Err(Error::runtime(format!(
+            "transform.cast.{new}: separators need a string column, {new} is {}",
+            category.name()
+        )));
+    }
+    if spec.format.is_some() && category != Category::String {
+        return Err(Error::runtime(format!(
+            "transform.cast.{new}: format needs a string column, {new} is {}",
+            category.name()
+        )));
+    }
+    Ok(())
+}
+
+fn list_scope(cols: &[String]) -> Scope {
+    if cols.is_empty() {
+        Scope::None
+    } else {
+        Scope::Columns(cols.to_vec())
+    }
+}
+
+impl Plan {
+    fn string_inputs(&self) -> Vec<String> {
+        self.columns
+            .iter()
+            .filter(|c| c.category == Category::String)
+            .map(|c| c.name.clone())
+            .collect()
+    }
+
+    fn resolve_cleaning(&mut self, t: &Transform, silver: &SilverNames) -> Result<()> {
+        let string_inputs = self.string_inputs();
+        let scoped =
+            |value: &Scope, place: &str| scoped_columns(value, place, &string_inputs, silver);
+        self.trim = scoped(&t.trim, "transform.trim")?;
+        self.empty_to_null = scoped(&t.empty_to_null, "transform.empty_to_null")?;
+        if !t.null_values.is_empty() {
+            self.nullify = string_inputs.iter().cloned().collect();
+        }
+        self.lowercase = scoped(&list_scope(&t.lowercase), "transform.lowercase")?;
+        self.uppercase = scoped(&list_scope(&t.uppercase), "transform.uppercase")?;
+        Ok(())
+    }
+
+    fn resolve_defaults(&mut self, t: &Transform, silver: &SilverNames) -> Result<()> {
+        for (name, value) in &t.defaults {
+            silver.require(std::slice::from_ref(name), "transform.defaults")?;
+            let column = self.column(name).unwrap();
+            let place = format!("transform.defaults.{name}");
+            let Some(silver_type) = column.silver_type else {
+                return Err(Error::runtime(format!(
+                    "{place}: column {name} has type {}; no literal possible",
+                    column.input_type
+                )));
+            };
+            let converted = literal(value, silver_type, &place, name)?;
+            self.defaults.insert(name.clone(), converted);
         }
         Ok(())
-    };
-
-    // -------------------------------------------------------------------- casts
-    let cast_names: Vec<String> = t.cast.iter().map(|c| c.column.clone()).collect();
-    require_silver(&cast_names, "transform.cast")?;
-    let default_names: HashSet<&str> = t.defaults.iter().map(|(n, _)| n.as_str()).collect();
-    let mut columns = Vec::new();
-    for (new, f) in &named {
-        let category = Category::of(f.data_type());
-        let spec = t.cast_for(new).cloned();
-        if let Some(spec) = &spec {
-            if !cast_supported(category, spec.silver_type) {
-                let hint = if category == Category::Float && spec.silver_type == SilverType::String
-                {
-                    " (cast it to decimal(p,s) instead)"
-                } else {
-                    ""
-                };
-                return Err(Error::runtime(format!(
-                    "transform.cast.{new}: cannot cast {} to {}{hint}",
-                    f.data_type(),
-                    spec.silver_type
-                )));
-            }
-            if (spec.decimal_separator != '.' || spec.thousands_separator.is_some())
-                && category != Category::String
-            {
-                return Err(Error::runtime(format!(
-                    "transform.cast.{new}: separators need a string column, {new} is {}",
-                    category.name()
-                )));
-            }
-            if spec.format.is_some() && category != Category::String {
-                return Err(Error::runtime(format!(
-                    "transform.cast.{new}: format needs a string column, {new} is {}",
-                    category.name()
-                )));
-            }
-        }
-        let (silver_type, output_type, output_category) = match &spec {
-            Some(spec) => (
-                Some(spec.silver_type),
-                arrow_type(spec.silver_type),
-                category_of_silver(spec.silver_type),
-            ),
-            None => {
-                let view = silver_view(category, f.data_type());
-                // A default widens the column like SQL coalesce(col, <bigint|double>).
-                let has_default = default_names.contains(new.as_str());
-                let output = match category {
-                    Category::Integer if has_default => DataType::Int64,
-                    Category::Float if has_default => DataType::Float64,
-                    Category::String => DataType::Utf8,
-                    Category::Timestamp => timestamp_type(),
-                    _ => f.data_type().clone(),
-                };
-                (view, output, category)
-            }
-        };
-        columns.push(Column {
-            name: new.clone(),
-            source: f.name().clone(),
-            category,
-            input_type: f.data_type().clone(),
-            cast: spec,
-            silver_type,
-            output_type,
-            output_category,
-        });
     }
 
-    let lineage: Vec<(String, DataType)> = LINEAGE
-        .iter()
-        .filter_map(|n| {
-            by_name
-                .get(n)
-                .map(|f| (n.to_string(), f.data_type().clone()))
-        })
-        .collect();
-    let mut plan = Plan {
-        columns,
-        lineage,
-        keep_lineage: job.audit.keep_lineage,
-        trim: HashSet::new(),
-        nullify: HashSet::new(),
-        empty_to_null: HashSet::new(),
-        lowercase: HashSet::new(),
-        uppercase: HashSet::new(),
-        defaults: HashMap::new(),
-        rule_literals: HashMap::new(),
-        hash_columns: Vec::new(),
-        processed_at: job.audit.processed_at,
-        record_hash: job.audit.record_hash,
-    };
-    let string_inputs: Vec<String> = plan
-        .columns
-        .iter()
-        .filter(|c| c.category == Category::String)
-        .map(|c| c.name.clone())
-        .collect();
-
-    // ----------------------------------------------------------------- cleaning
-    let scoped = |value: &Scope, place: &str| -> Result<HashSet<String>> {
-        match value {
-            Scope::None => Ok(HashSet::new()),
-            Scope::All => Ok(string_inputs.iter().cloned().collect()),
-            Scope::Columns(cols) => {
-                require_silver(cols, place)?;
-                let bad: Vec<&str> = cols
-                    .iter()
-                    .filter(|c| !string_inputs.contains(c))
-                    .map(|s| s.as_str())
-                    .collect();
-                if !bad.is_empty() {
-                    return Err(Error::runtime(format!(
-                        "{place}: column(s) {} are not strings in bronze",
-                        bad.join(", ")
-                    )));
-                }
-                Ok(cols.iter().cloned().collect())
-            }
-        }
-    };
-    let list_scope = |cols: &[String]| {
-        if cols.is_empty() {
-            Scope::None
-        } else {
-            Scope::Columns(cols.to_vec())
-        }
-    };
-    plan.trim = scoped(&t.trim, "transform.trim")?;
-    plan.empty_to_null = scoped(&t.empty_to_null, "transform.empty_to_null")?;
-    if !t.null_values.is_empty() {
-        plan.nullify = string_inputs.iter().cloned().collect();
-    }
-    plan.lowercase = scoped(&list_scope(&t.lowercase), "transform.lowercase")?;
-    plan.uppercase = scoped(&list_scope(&t.uppercase), "transform.uppercase")?;
-
-    // ----------------------------------------------------------------- defaults
-    for (name, value) in &t.defaults {
-        require_silver(std::slice::from_ref(name), "transform.defaults")?;
-        let column = plan.column(name).unwrap();
-        let place = format!("transform.defaults.{name}");
-        let Some(silver_type) = column.silver_type else {
-            return Err(Error::runtime(format!(
-                "{place}: column {name} has type {}; no literal possible",
-                column.input_type
-            )));
-        };
-        let converted = literal(value, silver_type, &place, name)?;
-        plan.defaults.insert(name.clone(), converted);
-    }
-
-    // --------------------------------------------------------- dedup, rules, hash
-    let flow = plan.flow_names();
-    if let Some(d) = &job.deduplicate {
-        require_flow(&d.keys, &flow, "deduplicate.keys")?;
-        require_flow(&d.order_by, &flow, "deduplicate.order_by")?;
-    }
-    for rule in &job.quality.rules {
-        check_rule(rule, &mut plan, &flow)?;
-    }
-    if job.audit.record_hash {
+    fn resolve_hash_columns(&mut self, job: &Job, silver: &SilverNames) -> Result<()> {
         let hashed = job
             .audit
             .record_hash_columns
             .clone()
-            .unwrap_or_else(|| plan.business_names());
-        require_silver(&hashed, "audit.record_hash_columns")?;
+            .unwrap_or_else(|| self.business_names());
+        silver.require(&hashed, "audit.record_hash_columns")?;
         for name in &hashed {
-            let column = plan.column(name).unwrap();
+            let column = self.column(name).unwrap();
             if column.output_category == Category::Other {
                 return Err(Error::runtime(format!(
                     "audit.record_hash: column {name} has type {}, which cannot be hashed",
@@ -556,29 +592,24 @@ pub fn build(job: &Job, inputs: &Schema) -> Result<Plan> {
                 )));
             }
         }
-        plan.hash_columns = hashed;
+        self.hash_columns = hashed;
+        Ok(())
     }
-    let output = plan.output_names();
-    for name in &job.target.partition_by {
-        if !output.contains(name) {
-            return Err(Error::runtime(format!(
-                "target.partition_by: column {name} is not in the output ({})",
-                output.join(", ")
-            )));
+
+    /// Partition columns and merge keys must be output columns.
+    fn check_target(&self, job: &Job) -> Result<()> {
+        let output = self.output_names();
+        for name in &job.target.partition_by {
+            self.check_partition_column(name, &output)?;
         }
-        let kind = plan.kind_of(name);
-        if !PARTITION_KINDS.contains(&kind.as_str()) {
-            return Err(Error::runtime(format!(
-                "target.partition_by: column {name} is {kind}; partition by string, int, bigint, date or boolean"
-            )));
+        if job.target.partition_by.len() == output.len() {
+            return Err(Error::runtime(
+                "target.partition_by uses every column; nothing would be left in the files",
+            ));
         }
-    }
-    if job.target.partition_by.len() == output.len() {
-        return Err(Error::runtime(
-            "target.partition_by uses every column; nothing would be left in the files",
-        ));
-    }
-    if job.target.mode == crate::job::Mode::Merge {
+        if job.target.mode != crate::job::Mode::Merge {
+            return Ok(());
+        }
         require_flow(
             job.target.merge_keys.as_deref().unwrap_or_default(),
             &output,
@@ -587,18 +618,59 @@ pub fn build(job: &Job, inputs: &Schema) -> Result<Plan> {
         let order = job
             .deduplicate
             .as_ref()
-            .map(|d| d.order_by.clone())
-            .unwrap_or_else(|| vec![INGESTED_AT.to_string()]);
-        require_flow(&order, &output, "merge ordering (deduplicate.order_by)")?;
+            .map_or_else(|| vec![INGESTED_AT.to_string()], |d| d.order_by.clone());
+        require_flow(&order, &output, "merge ordering (deduplicate.order_by)")
     }
-    Ok(plan)
+
+    fn check_partition_column(&self, name: &str, output: &[String]) -> Result<()> {
+        if !output.iter().any(|o| o == name) {
+            return Err(Error::runtime(format!(
+                "target.partition_by: column {name} is not in the output ({})",
+                output.join(", ")
+            )));
+        }
+        let kind = self.kind_of(name);
+        if !PARTITION_KINDS.contains(&kind.as_str()) {
+            return Err(Error::runtime(format!(
+                "target.partition_by: column {name} is {kind}; partition by string, int, bigint, date or boolean"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// A cleaning scope resolved to column names; listed columns must be bronze strings.
+fn scoped_columns(
+    value: &Scope,
+    place: &str,
+    string_inputs: &[String],
+    silver: &SilverNames,
+) -> Result<HashSet<String>> {
+    let cols = match value {
+        Scope::None => return Ok(HashSet::new()),
+        Scope::All => return Ok(string_inputs.iter().cloned().collect()),
+        Scope::Columns(cols) => cols,
+    };
+    silver.require(cols, place)?;
+    let bad: Vec<&str> = cols
+        .iter()
+        .filter(|c| !string_inputs.contains(c))
+        .map(String::as_str)
+        .collect();
+    if !bad.is_empty() {
+        return Err(Error::runtime(format!(
+            "{place}: column(s) {} are not strings in bronze",
+            bad.join(", ")
+        )));
+    }
+    Ok(cols.iter().cloned().collect())
 }
 
 fn require_flow(names: &[String], flow: &[String], place: &str) -> Result<()> {
     let missing: Vec<&str> = names
         .iter()
         .filter(|n| !flow.contains(n))
-        .map(|s| s.as_str())
+        .map(std::string::String::as_str)
         .collect();
     if !missing.is_empty() {
         return Err(Error::runtime(format!(
@@ -624,7 +696,7 @@ fn check_rule(rule: &Rule, plan: &mut Plan, flow: &[String]) -> Result<()> {
     require_flow(&rule.columns, flow, &place)?;
     let name = rule.column();
     match &rule.kind {
-        RuleKind::NotNull | RuleKind::Unique => Ok(()),
+        RuleKind::NotNull | RuleKind::Unique | RuleKind::Expression(_) => Ok(()),
         RuleKind::Regex(pattern) => {
             if plan.category_of(name) != Some(Category::String) {
                 return Err(Error::runtime(format!(
@@ -660,7 +732,6 @@ fn check_rule(rule: &Rule, plan: &mut Plan, flow: &[String]) -> Result<()> {
                 .insert(rule.name.clone(), RuleLiterals::Range(low, high));
             Ok(())
         }
-        RuleKind::Expression(_) => Ok(()),
     }
 }
 

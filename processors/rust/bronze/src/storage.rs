@@ -1,4 +1,4 @@
-//! Target storage (object_store): the local filesystem or S3, both seen as a flat store of
+//! Target storage (`object_store)`: the local filesystem or S3, both seen as a flat store of
 //! objects whose paths are relative to `target.path`.
 //!
 //! Every file of a run is first written below `_staging-<run uuid>/` inside the target (a
@@ -182,26 +182,26 @@ impl Storage {
             ));
         }
 
-        let moves = files.iter().zip(&finals).map(|(file, to)| async move {
+        let renames = files.iter().zip(&finals).map(|(file, to)| async move {
             self.store
                 .rename(&file.staged, to)
                 .await
                 .with_context(|| format!("moving {} to {to}", file.staged))
-                .map(|_| to.clone())
+                .map(|()| to.clone())
         });
-        let results: Vec<anyhow::Result<Path>> = stream::iter(moves)
+        let results: Vec<anyhow::Result<Path>> = stream::iter(renames)
             .buffer_unordered(COMMIT_CONCURRENCY)
             .collect()
             .await;
         let mut moved = Vec::new();
-        let mut failure = None;
+        let mut first_error = None;
         for result in results {
             match result {
                 Ok(path) => moved.push(path),
-                Err(err) => failure = failure.or(Some(err)),
+                Err(err) => first_error = first_error.or(Some(err)),
             }
         }
-        if let Some(err) = failure {
+        if let Some(err) = first_error {
             warn!(
                 moved = moved.len(),
                 "commit failed; removing the files already moved"
@@ -281,7 +281,7 @@ mod tests {
             .await
             .unwrap()
             .iter()
-            .map(|p| p.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         names.sort();
         names

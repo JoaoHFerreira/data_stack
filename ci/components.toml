@@ -179,6 +179,8 @@ description = "Cloud infrastructure: fmt, validate, tflint, scan, terraform test
 toolchains = ["terraform"]
 services = []
 images = []
+# Its kind test installs the charts, so a chart change can break it.
+depends_on = ["k8s"]
 
 [components.ci]
 path = "ci"

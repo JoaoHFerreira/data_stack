@@ -1,13 +1,13 @@
 //! Integration tests against real services. Ignored by default; run them with
-//! `make test-integration` (which starts moto when TEST_S3_ENDPOINT is unset), or:
+//! `make test-integration` (which starts moto when `TEST_S3_ENDPOINT` is unset), or:
 //!
 //! ```text
 //! TEST_S3_ENDPOINT=http://127.0.0.1:9103 cargo test --test integration -- --ignored --test-threads 2
 //! ```
 //!
-//! Services come from TEST_PG_* / TEST_MYSQL_* / TEST_S3_ENDPOINT (+ TEST_S3_BUCKET, default
+//! Services come from `TEST_PG`_* / `TEST_MYSQL`_* / `TEST_S3_ENDPOINT` (+ `TEST_S3_BUCKET`, default
 //! `rust-bronze-test`, created beforehand). Each test creates its own `rust_bronze_*`
-//! database and drops it at the end. With TEST_PYTHON pointing to a Python with pyarrow,
+//! database and drops it at the end. With `TEST_PYTHON` pointing to a Python with pyarrow,
 //! the Parquet output is also checked by `tests/verify_pyarrow.py` (an independent reader).
 
 mod common;
@@ -100,7 +100,7 @@ impl Drop for PgDb {
                     .await
                     .batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
                     .await;
-            })
+            });
         })
         .join()
         .unwrap();
@@ -172,7 +172,7 @@ impl Drop for MyDb {
                     .query_drop(format!("DROP DATABASE IF EXISTS {name}"))
                     .await;
                 let _ = conn.disconnect().await;
-            })
+            });
         })
         .join()
         .unwrap();
@@ -295,7 +295,7 @@ fn arrow_ord_sort(ids: &dyn Array) -> arrow_array::UInt32Array {
             .as_primitive::<Int32Type>()
             .values()
             .iter()
-            .map(|v| *v as i64)
+            .map(|v| i64::from(*v))
             .collect(),
         DataType::Int64 => ids
             .as_primitive::<Int64Type>()
@@ -305,9 +305,175 @@ fn arrow_ord_sort(ids: &dyn Array) -> arrow_array::UInt32Array {
             .collect(),
         other => panic!("id type {other}"),
     };
-    let mut order: Vec<u32> = (0..values.len() as u32).collect();
-    order.sort_by_key(|i| values[*i as usize]);
+    let mut order: Vec<u32> = (0..u32::try_from(values.len()).unwrap()).collect();
+    order.sort_by_key(|i| values[usize::try_from(*i).unwrap()]);
     arrow_array::UInt32Array::from(order)
+}
+
+fn decimal128_at(batch: &RecordBatch, name: &str, row: usize) -> i128 {
+    col(batch, name).as_primitive::<Decimal128Type>().value(row)
+}
+
+fn timestamp_at(batch: &RecordBatch, name: &str, row: usize) -> i64 {
+    col(batch, name)
+        .as_primitive::<TimestampMicrosecondType>()
+        .value(row)
+}
+
+fn text_at<'a>(batch: &'a RecordBatch, name: &str, row: usize) -> &'a str {
+    col(batch, name).as_string::<i32>().value(row)
+}
+
+fn assert_pg_all_types_schema(batch: &RecordBatch) {
+    let schema = batch.schema();
+    let ty = |name: &str| schema.field_with_name(name).unwrap().data_type().clone();
+    assert_eq!(ty("id"), DataType::Int32);
+    assert_eq!(ty("small"), DataType::Int16);
+    assert_eq!(ty("big"), DataType::Int64);
+    assert_eq!(ty("amount"), DataType::Decimal128(12, 2));
+    assert_eq!(ty("wide"), DataType::Decimal256(40, 5));
+    assert_eq!(ty("free"), DataType::Utf8);
+    assert_eq!(ty("r"), DataType::Float32);
+    assert_eq!(ty("d"), DataType::Float64);
+    assert_eq!(ty("flag"), DataType::Boolean);
+    assert_eq!(ty("born"), DataType::Date32);
+    assert_eq!(ty("seen"), DataType::Timestamp(TimeUnit::Microsecond, None));
+    assert_eq!(
+        ty("seen_tz"),
+        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
+    );
+    assert_eq!(ty("at_time"), DataType::Time64(TimeUnit::Microsecond));
+    assert_eq!(ty("raw"), DataType::Binary);
+    for s in [
+        "name", "code", "fixed", "doc", "docb", "uid", "dur", "tags", "ip", "feeling",
+    ] {
+        assert_eq!(ty(s), DataType::Utf8, "{s}");
+    }
+    assert_eq!(
+        ty("_ingested_at"),
+        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
+    );
+    assert_eq!(ty("_source"), DataType::Utf8);
+    assert_eq!(
+        schema.field_with_name("docb").unwrap().metadata()["source_type"],
+        "jsonb"
+    );
+}
+
+fn assert_pg_all_types_values(batch: &RecordBatch) {
+    assert_eq!(decimal128_at(batch, "amount", 0), 123_456);
+    assert_eq!(decimal128_at(batch, "amount", 2), -1);
+    assert!(col(batch, "amount").is_null(1));
+    assert_eq!(
+        col(batch, "big").as_primitive::<Int64Type>().value(0),
+        9_000_000_000
+    );
+    assert_eq!(text_at(batch, "free", 0), "3.14159265358979323846");
+    assert_eq!(text_at(batch, "name", 0), "héllo");
+    assert_eq!(text_at(batch, "fixed", 0), "ab ");
+    assert_eq!(
+        col(batch, "born").as_primitive::<Date32Type>().value(0),
+        19_782
+    );
+    assert!(col(batch, "born").is_null(2), "infinity -> NULL");
+    assert_eq!(timestamp_at(batch, "seen", 0), 1_704_164_645_123_456);
+    assert_eq!(timestamp_at(batch, "seen_tz", 0), 1_704_157_445_000_000);
+    assert_eq!(
+        col(batch, "at_time")
+            .as_primitive::<Time64MicrosecondType>()
+            .value(0),
+        45_296_500_000
+    );
+    assert_eq!(text_at(batch, "docb", 0), "{\"b\": 2}");
+    assert_eq!(
+        text_at(batch, "uid", 0),
+        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+    );
+    assert_eq!(
+        col(batch, "raw").as_binary::<i32>().value(0),
+        [0xde, 0xad, 0xbe, 0xef]
+    );
+    assert_eq!(text_at(batch, "dur", 0), "P1DT2H");
+    assert_eq!(text_at(batch, "tags", 0), "{1,2}");
+    assert_eq!(text_at(batch, "ip", 2), "::1");
+    assert_eq!(text_at(batch, "feeling", 0), "happy");
+    assert!(!col(batch, "flag").as_boolean().value(2));
+}
+
+fn assert_mysql_all_types_schema(batch: &RecordBatch) {
+    let schema = batch.schema();
+    let ty = |name: &str| schema.field_with_name(name).unwrap().data_type().clone();
+    assert_eq!(ty("flag"), DataType::Boolean);
+    assert_eq!(ty("tiny"), DataType::Int8);
+    assert_eq!(ty("usmall"), DataType::UInt16);
+    assert_eq!(ty("med"), DataType::Int32);
+    assert_eq!(ty("ubig"), DataType::UInt64);
+    assert_eq!(ty("amount"), DataType::Decimal128(12, 2));
+    assert_eq!(ty("wide"), DataType::Decimal256(65, 30));
+    assert_eq!(ty("f"), DataType::Float32);
+    assert_eq!(ty("d"), DataType::Float64);
+    assert_eq!(ty("born"), DataType::Date32);
+    assert_eq!(ty("seen"), DataType::Timestamp(TimeUnit::Microsecond, None));
+    assert_eq!(
+        ty("seen_ts"),
+        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
+    );
+    assert_eq!(ty("yr"), DataType::Int16);
+    assert_eq!(ty("bit1"), DataType::Boolean);
+    assert_eq!(ty("bits"), DataType::UInt64);
+    assert_eq!(ty("raw"), DataType::Binary);
+    assert_eq!(ty("vb"), DataType::Binary);
+    for s in ["name", "body", "doc", "at_time", "mood"] {
+        assert_eq!(ty(s), DataType::Utf8, "{s}");
+    }
+    assert_eq!(
+        schema.field_with_name("doc").unwrap().metadata()["source_type"],
+        "json"
+    );
+}
+
+fn assert_mysql_all_types_values(batch: &RecordBatch) {
+    assert!(col(batch, "flag").as_boolean().value(0));
+    assert_eq!(
+        col(batch, "ubig").as_primitive::<UInt64Type>().value(0),
+        u64::MAX
+    );
+    assert_eq!(decimal128_at(batch, "amount", 0), 123_456);
+    assert_eq!(decimal128_at(batch, "amount", 2), -1);
+    assert_eq!(
+        col(batch, "wide")
+            .as_primitive::<Decimal256Type>()
+            .value_as_string(0),
+        "12345678901234567890123456789012345.123456789012345678901234567890"
+    );
+    assert_eq!(text_at(batch, "name", 0), "héllo");
+    assert_eq!(
+        col(batch, "born").as_primitive::<Date32Type>().value(0),
+        19_782
+    );
+    assert_eq!(
+        col(batch, "born").as_primitive::<Date32Type>().value(2),
+        -354_285
+    );
+    assert_eq!(timestamp_at(batch, "seen", 0), 1_704_164_645_123_456);
+    assert_eq!(timestamp_at(batch, "seen_ts", 0), 1_704_164_645_123_000);
+    assert_eq!(timestamp_at(batch, "seen_ts", 2), 1_000_000);
+    assert_eq!(text_at(batch, "at_time", 0), "-26:03:04.500");
+    assert_eq!(col(batch, "yr").as_primitive::<Int16Type>().value(0), 2024);
+    assert_eq!(
+        col(batch, "bits").as_primitive::<UInt64Type>().value(0),
+        0b0001_0000_0010
+    );
+    assert_eq!(
+        col(batch, "raw").as_binary::<i32>().value(0),
+        [0xde, 0xad, 0xbe, 0xef]
+    );
+    assert_eq!(text_at(batch, "mood", 2), "sad");
+    assert!(
+        col(batch, "amount").is_null(1)
+            && col(batch, "seen").is_null(1)
+            && col(batch, "flag").is_null(1)
+    );
 }
 
 fn check_summary(summary: &Value, rows: u64, target: &str) {
@@ -377,106 +543,8 @@ async fn postgres_all_types_table_overwrite_local() {
     );
 
     let batch = sorted_by_id(&concat(&read_dir_batches(&target)));
-    let schema = batch.schema();
-    let ty = |name: &str| schema.field_with_name(name).unwrap().data_type().clone();
-    assert_eq!(ty("id"), DataType::Int32);
-    assert_eq!(ty("small"), DataType::Int16);
-    assert_eq!(ty("big"), DataType::Int64);
-    assert_eq!(ty("amount"), DataType::Decimal128(12, 2));
-    assert_eq!(ty("wide"), DataType::Decimal256(40, 5));
-    assert_eq!(ty("free"), DataType::Utf8);
-    assert_eq!(ty("r"), DataType::Float32);
-    assert_eq!(ty("d"), DataType::Float64);
-    assert_eq!(ty("flag"), DataType::Boolean);
-    assert_eq!(ty("born"), DataType::Date32);
-    assert_eq!(ty("seen"), DataType::Timestamp(TimeUnit::Microsecond, None));
-    assert_eq!(
-        ty("seen_tz"),
-        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
-    );
-    assert_eq!(ty("at_time"), DataType::Time64(TimeUnit::Microsecond));
-    assert_eq!(ty("raw"), DataType::Binary);
-    for s in [
-        "name", "code", "fixed", "doc", "docb", "uid", "dur", "tags", "ip", "feeling",
-    ] {
-        assert_eq!(ty(s), DataType::Utf8, "{s}");
-    }
-    assert_eq!(
-        ty("_ingested_at"),
-        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
-    );
-    assert_eq!(ty("_source"), DataType::Utf8);
-    assert_eq!(
-        schema.field_with_name("docb").unwrap().metadata()["source_type"],
-        "jsonb"
-    );
-
-    assert_eq!(
-        col(&batch, "amount")
-            .as_primitive::<Decimal128Type>()
-            .value(0),
-        123_456
-    );
-    assert_eq!(
-        col(&batch, "amount")
-            .as_primitive::<Decimal128Type>()
-            .value(2),
-        -1
-    );
-    assert!(col(&batch, "amount").is_null(1));
-    assert_eq!(
-        col(&batch, "big").as_primitive::<Int64Type>().value(0),
-        9_000_000_000
-    );
-    assert_eq!(
-        col(&batch, "free").as_string::<i32>().value(0),
-        "3.14159265358979323846"
-    );
-    assert_eq!(col(&batch, "name").as_string::<i32>().value(0), "héllo");
-    assert_eq!(col(&batch, "fixed").as_string::<i32>().value(0), "ab ");
-    assert_eq!(
-        col(&batch, "born").as_primitive::<Date32Type>().value(0),
-        19_782
-    );
-    assert!(col(&batch, "born").is_null(2), "infinity -> NULL");
-    assert_eq!(
-        col(&batch, "seen")
-            .as_primitive::<TimestampMicrosecondType>()
-            .value(0),
-        1_704_164_645_123_456
-    );
-    assert_eq!(
-        col(&batch, "seen_tz")
-            .as_primitive::<TimestampMicrosecondType>()
-            .value(0),
-        1_704_157_445_000_000
-    );
-    assert_eq!(
-        col(&batch, "at_time")
-            .as_primitive::<Time64MicrosecondType>()
-            .value(0),
-        45_296_500_000
-    );
-    assert_eq!(
-        col(&batch, "docb").as_string::<i32>().value(0),
-        "{\"b\": 2}"
-    );
-    assert_eq!(
-        col(&batch, "uid").as_string::<i32>().value(0),
-        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
-    );
-    assert_eq!(
-        col(&batch, "raw").as_binary::<i32>().value(0),
-        [0xde, 0xad, 0xbe, 0xef]
-    );
-    assert_eq!(col(&batch, "dur").as_string::<i32>().value(0), "P1DT2H");
-    assert_eq!(col(&batch, "tags").as_string::<i32>().value(0), "{1,2}");
-    assert_eq!(col(&batch, "ip").as_string::<i32>().value(2), "::1");
-    assert_eq!(
-        col(&batch, "feeling").as_string::<i32>().value(1 - 1),
-        "happy"
-    );
-    assert!(!col(&batch, "flag").as_boolean().value(2));
+    assert_pg_all_types_schema(&batch);
+    assert_pg_all_types_values(&batch);
     let src = col(&batch, "_source").as_string::<i32>();
     let expected_source = format!(
         "postgres://{}:{}/{}/public.all_types",
@@ -537,7 +605,12 @@ async fn postgres_query_cursor_append_and_error_if_exists() {
     assert!(src.value(0).ends_with(&format!("/{}/query", db.name)));
     let per_file: Vec<usize> = data_files(dir)
         .iter()
-        .map(|p| read_parquet(p).iter().map(|b| b.num_rows()).sum())
+        .map(|p| {
+            read_parquet(p)
+                .iter()
+                .map(arrow_array::RecordBatch::num_rows)
+                .sum()
+        })
         .collect();
     assert!(per_file.iter().all(|n| *n <= 400), "{per_file:?}");
 
@@ -631,7 +704,7 @@ async fn postgres_to_s3_overwrite() {
     let mut source = pg.source(&db.name);
     source["table"] = json!("public.events");
     let job = json!({"version": 1, "source": source, "target": s3_target(&prefix, "overwrite"),
-        "engine_options": {"rust": {"max_rows_per_file": 1000, "s3_part_size": 5242880}}});
+        "engine_options": {"rust": {"max_rows_per_file": 1000, "s3_part_size": 5_242_880}}});
     let first = run_job(&job, &s3_env(pg_env())).ok().summary();
     assert_eq!(first["rows"], 2500);
     assert_eq!(first["files"].as_array().unwrap().len(), 3);
@@ -684,105 +757,8 @@ async fn mysql_all_types_table_local() {
     check_summary(&summary, 3, &target.to_string_lossy());
 
     let batch = sorted_by_id(&concat(&read_dir_batches(&target)));
-    let schema = batch.schema();
-    let ty = |name: &str| schema.field_with_name(name).unwrap().data_type().clone();
-    assert_eq!(ty("flag"), DataType::Boolean);
-    assert_eq!(ty("tiny"), DataType::Int8);
-    assert_eq!(ty("usmall"), DataType::UInt16);
-    assert_eq!(ty("med"), DataType::Int32);
-    assert_eq!(ty("ubig"), DataType::UInt64);
-    assert_eq!(ty("amount"), DataType::Decimal128(12, 2));
-    assert_eq!(ty("wide"), DataType::Decimal256(65, 30));
-    assert_eq!(ty("f"), DataType::Float32);
-    assert_eq!(ty("d"), DataType::Float64);
-    assert_eq!(ty("born"), DataType::Date32);
-    assert_eq!(ty("seen"), DataType::Timestamp(TimeUnit::Microsecond, None));
-    assert_eq!(
-        ty("seen_ts"),
-        DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
-    );
-    assert_eq!(ty("yr"), DataType::Int16);
-    assert_eq!(ty("bit1"), DataType::Boolean);
-    assert_eq!(ty("bits"), DataType::UInt64);
-    assert_eq!(ty("raw"), DataType::Binary);
-    assert_eq!(ty("vb"), DataType::Binary);
-    for s in ["name", "body", "doc", "at_time", "mood"] {
-        assert_eq!(ty(s), DataType::Utf8, "{s}");
-    }
-    assert_eq!(
-        schema.field_with_name("doc").unwrap().metadata()["source_type"],
-        "json"
-    );
-
-    assert!(col(&batch, "flag").as_boolean().value(0));
-    assert_eq!(
-        col(&batch, "ubig").as_primitive::<UInt64Type>().value(0),
-        u64::MAX
-    );
-    assert_eq!(
-        col(&batch, "amount")
-            .as_primitive::<Decimal128Type>()
-            .value(0),
-        123_456
-    );
-    assert_eq!(
-        col(&batch, "amount")
-            .as_primitive::<Decimal128Type>()
-            .value(2),
-        -1
-    );
-    assert_eq!(
-        col(&batch, "wide")
-            .as_primitive::<Decimal256Type>()
-            .value_as_string(0),
-        "12345678901234567890123456789012345.123456789012345678901234567890"
-    );
-    assert_eq!(col(&batch, "name").as_string::<i32>().value(0), "héllo");
-    assert_eq!(
-        col(&batch, "born").as_primitive::<Date32Type>().value(0),
-        19_782
-    );
-    assert_eq!(
-        col(&batch, "born").as_primitive::<Date32Type>().value(2),
-        -354_285
-    );
-    assert_eq!(
-        col(&batch, "seen")
-            .as_primitive::<TimestampMicrosecondType>()
-            .value(0),
-        1_704_164_645_123_456
-    );
-    assert_eq!(
-        col(&batch, "seen_ts")
-            .as_primitive::<TimestampMicrosecondType>()
-            .value(0),
-        1_704_164_645_123_000
-    );
-    assert_eq!(
-        col(&batch, "seen_ts")
-            .as_primitive::<TimestampMicrosecondType>()
-            .value(2),
-        1_000_000
-    );
-    assert_eq!(
-        col(&batch, "at_time").as_string::<i32>().value(0),
-        "-26:03:04.500"
-    );
-    assert_eq!(col(&batch, "yr").as_primitive::<Int16Type>().value(0), 2024);
-    assert_eq!(
-        col(&batch, "bits").as_primitive::<UInt64Type>().value(0),
-        0b000100000010
-    );
-    assert_eq!(
-        col(&batch, "raw").as_binary::<i32>().value(0),
-        [0xde, 0xad, 0xbe, 0xef]
-    );
-    assert_eq!(col(&batch, "mood").as_string::<i32>().value(2), "sad");
-    assert!(
-        col(&batch, "amount").is_null(1)
-            && col(&batch, "seen").is_null(1)
-            && col(&batch, "flag").is_null(1)
-    );
+    assert_mysql_all_types_schema(&batch);
+    assert_mysql_all_types_values(&batch);
     let src = col(&batch, "_source").as_string::<i32>();
     assert_eq!(
         src.value(0),

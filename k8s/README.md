@@ -50,7 +50,7 @@ flowchart LR
   SIM --> PG & MY
   PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
   OP -.manages.-> K & KC
-  MB --> S3 & PG
+  MB --> PG & MY
 ```
 
 | | local (kind) | AWS (EKS) |
@@ -263,7 +263,7 @@ latency needs. No processing library is installed in Airflow.
 
 ```bash
 make -C k8s lint              # helm lint --strict + kubeconform -strict: 8 charts x 3 values files
-make -C k8s test-unit         # helm-unittest: 69 tests, no cluster
+make -C k8s test-unit         # helm-unittest, no cluster
 make -C k8s test-integration  # kind: runtime + minio + oltp-simulator, contract checks
 ```
 
