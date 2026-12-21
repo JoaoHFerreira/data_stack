@@ -18,7 +18,9 @@ runs:
           rustup default stable
         fi
         rustc --version
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    # Components that only run a Rust binary (silver_conformance) have no workspace to cache.
+    - if: hashFiles(format('{0}/Cargo.lock', inputs.working-directory)) != ''
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: ${{ inputs.working-directory }} -> target
         cache-on-failure: "true"

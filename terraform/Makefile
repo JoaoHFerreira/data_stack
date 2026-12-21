@@ -63,9 +63,10 @@ test-unit: ## terraform test with mock providers: no credentials, no network, no
 	done
 
 # Real apply of envs/local (kind + pipeline-runtime + MinIO + OLTP sources), then destroy.
-# Needs Docker, ~4 GB free RAM and `make -C ../k8s deps`. KEEP=1 keeps the cluster.
+# Needs Docker and ~4 GB free RAM. KEEP=1 keeps the cluster.
 LOCAL_VARS ?=
 test-integration:
+	$(MAKE) -C ../k8s deps
 	cd envs/local && $(TF) init -input=false >/dev/null && \
 	$(TF) apply -auto-approve -input=false $(LOCAL_VARS) && $(TF) output && \
 	{ [ -n "$(KEEP)" ] || $(TF) destroy -auto-approve -input=false $(LOCAL_VARS); }
