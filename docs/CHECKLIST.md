@@ -11,7 +11,6 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started
 | ID | What | Needs | Status |
 |---|---|---|---|
 | O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⬜ |
-| O3 | OLTP seed and workload inside a cluster test | load `oltp-simulator:dev` into kind in the k8s smoke test and the Terraform test | ⬜ |
 | O4 | Dependabot PRs | a review; some are major versions | ⬜ |
 | O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⬜ if MSK is used |
 | O6 | Gold layer and a query engine on the lake | a design; today Metabase reads the source databases | ⬜ |
@@ -42,7 +41,7 @@ services after a restart.
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
 | Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | local disk only, no S3 case |
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table |
-| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, not Kafka or Airflow; no seed or workload (O3) |
+| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka or Airflow |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 | Kaggle CLI | `main.py`, `src/`, `tests/` | ✅ | The original downloader, also run by Airflow | — |

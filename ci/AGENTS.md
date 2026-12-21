@@ -93,6 +93,7 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   with the last successful run (`last-published.sh`), never with the previous push.
 - GHCR can answer `unknown blob` when several images are pushed at the same time (one image per run, seen twice).
   `publish-images.sh` retries; a push that never succeeds still fails the job and reports nothing to attest.
+- `k8s` depends on `oltp-simulator`: its smoke test runs that image.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).
