@@ -11,7 +11,7 @@ There is **one DAG file**. Every DAG is declared in YAML, one folder per domain,
 flowchart LR
     subgraph repo["airflow/dags/"]
         Y1["domains/kaggle/dataset_ingestion.yaml"]
-        Y2["domains/sales/orders.yaml"]
+        Y2["domains/commerce/lake_daily.yaml"]
         G["generate_dags.py<br/>(the only DAG file)"]
         subgraph F["dag_factory/"]
             C["config.py<br/>load + validate"]
@@ -23,7 +23,7 @@ flowchart LR
     O --> B
     G --> B
     B --> D1["DAG kaggle__dataset_ingestion"]
-    B --> D2["DAG sales__orders"]
+    B --> D2["DAG commerce__lake_daily"]
     D1 & D2 -->|kubernetes_pod / docker| K["Compute: pods and containers<br/>(Spark, DuckDB, Rust, CDC applier, ...)"]
 ```
 
@@ -75,7 +75,9 @@ airflow/
 ## Writing a pipeline
 
 Create `dags/domains/<domain>/<pipeline>.yaml`. Airflow picks it up at the next parse of
-`generate_dags.py` (about 30 s); nothing else changes.
+`generate_dags.py` (about 30 s); nothing else changes. The `sales` pipeline below is a made-up
+example; a complete real one is
+[commerce/lake_daily.yaml](dags/domains/commerce/lake_daily.yaml).
 
 ```yaml
 # dags/domains/sales/orders.yaml  →  DAG "sales__orders"

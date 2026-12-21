@@ -17,12 +17,12 @@ GOLDEN_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__fil
 DATASETS = ("silver", "quarantine")
 
 
+PLACEHOLDERS = {"@B": "bronze", "@S": "silver", "@Q": "quarantine"}
+
+
 def substitute(obj: Any, paths: dict[str, str]) -> Any:
     if isinstance(obj, str):
-        for key, real in (("@B", paths["bronze"]), ("@S", paths["silver"]), ("@Q", paths["quarantine"])):
-            if obj == key:
-                return real
-        return obj
+        return paths[PLACEHOLDERS[obj]] if obj in PLACEHOLDERS else obj
     if isinstance(obj, list):
         return [substitute(v, paths) for v in obj]
     if isinstance(obj, dict):
@@ -42,14 +42,7 @@ def run_case(case: Case, engine: Engine, workdir: str | None = None) -> dict[str
     base = os.path.realpath(base)
     paths = {k: os.path.join(base, k) for k in ("bronze", "silver", "quarantine")}
     try:
-        runs = []
-        for i, job in enumerate(case.jobs):
-            case.setup(paths["bronze"], i)
-            code, res, err = engine.run(prepare_job(job, paths), mount=base)
-            entry: dict[str, Any] = {"exit_code": code, "result": canon.normalise_result(res, paths)}
-            runs.append(entry)
-            if res.get("status") in (None, "unparsable"):
-                entry["stderr_tail"] = err[-2000:]
+        runs = [_run_job(case, engine, index, base, paths) for index in range(len(case.jobs))]
         doc: dict[str, Any] = {"case": case.name, "runs": runs}
         for name in DATASETS:
             doc[name] = canon.read_dataset(paths[name])
@@ -58,14 +51,20 @@ def run_case(case: Case, engine: Engine, workdir: str | None = None) -> dict[str
         shutil.rmtree(base, ignore_errors=True)
 
 
+def _run_job(case: Case, engine: Engine, index: int, base: str, paths: dict[str, str]) -> dict[str, Any]:
+    case.setup(paths["bronze"], index)
+    code, result, stderr = engine.run(prepare_job(case.jobs[index], paths), mount=base)
+    entry: dict[str, Any] = {"exit_code": code, "result": canon.normalise_result(result, paths)}
+    if result.get("status") in (None, "unparsable"):
+        entry["stderr_tail"] = stderr[-2000:]
+    return entry
+
+
 def strip_debug(doc: dict[str, Any]) -> dict[str, Any]:
     d = copy.deepcopy(doc)
     for r in d.get("runs", []):
         r.pop("stderr_tail", None)
     return d
-
-
-# ---------------------------------------------------------------- hash self-check
 
 
 def hash_columns(case: Case, dataset: dict[str, Any], table: str) -> list[str] | None:
@@ -85,28 +84,47 @@ def hash_columns(case: Case, dataset: dict[str, Any], table: str) -> list[str] |
     return [c[0] for c in dataset["schema"] if c[0] not in skip]
 
 
-def check_hashes(case: Case, doc: dict[str, Any]) -> list[str]:
-    """Every `_record_hash` must be the SHA-256 of the row's own canonical values (spec: Audit).
-    This checks each engine against the spec directly, independently of the golden files."""
-    problems: list[str] = []
+def _hashed_datasets(case: Case, doc: dict[str, Any]) -> list[tuple[str, dict[str, Any], list[str]]]:
+    """(table, dataset, hashed columns) of each dataset whose rows carry a checkable `_record_hash`."""
+    checkable = []
     for table in DATASETS:
         ds = doc.get(table)
         if not ds or not ds["rows"] or "_record_hash" not in ds["rows"][0]:
             continue
         cols = hash_columns(case, ds, table)
-        if cols is None:
-            continue
-        for r in ds["rows"]:
-            want = canon.record_hash([r.get(c) for c in cols])
-            if r["_record_hash"] != want:
-                problems.append(
-                    f"{table}: _record_hash {r['_record_hash']} is not the hash of the row's values "
-                    f"({want}) for row {r}"
-                )
-    return problems
+        if cols is not None:
+            checkable.append((table, ds, cols))
+    return checkable
 
 
-# ---------------------------------------------------------------- comparison
+def check_hashes(case: Case, doc: dict[str, Any]) -> list[str]:
+    """Every `_record_hash` must be the SHA-256 of the row's own canonical values (spec: Audit).
+    This checks each engine against the spec directly, independently of the golden files."""
+    return [
+        f"{table}: _record_hash {r['_record_hash']} is not the hash of the row's values ({want}) for row {r}"
+        for table, ds, cols in _hashed_datasets(case, doc)
+        for r in ds["rows"]
+        if r["_record_hash"] != (want := canon.record_hash([r.get(c) for c in cols]))
+    ]
+
+
+def _rehash(row: dict[str, Any], cols: list[str] | None) -> None:
+    if "_record_hash" in row and cols is not None:
+        row["_record_hash"] = canon.record_hash([row.get(c) for c in cols])
+
+
+def _apply_allowance(case: Case, allowance: ValueAllowance, doc: dict[str, Any]) -> list[str]:
+    ds = doc.get(allowance.table)
+    if not ds:
+        return []
+    cols = hash_columns(case, ds, allowance.table)
+    notes = []
+    for row in filter(allowance.matches, ds["rows"]):
+        row[allowance.column] = allowance.golden
+        _rehash(row, cols)
+        notes.append(allowance.note())
+    ds["rows"].sort(key=canon.row_key)
+    return notes
 
 
 def apply_allowances(case: Case, engine: str, doc: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -114,45 +132,39 @@ def apply_allowances(case: Case, engine: str, doc: dict[str, Any]) -> tuple[dict
     row's hash over the mapped values). Returns the mapped document and notes of what was applied."""
     out = copy.deepcopy(doc)
     notes: list[str] = []
-    for a in case.allowances:
-        if a.engine != engine:
-            continue
-        ds = out.get(a.table)
-        if not ds:
-            continue
-        cols = hash_columns(case, ds, a.table)
-        for r in ds["rows"]:
-            if r.get(a.column) != a.allowed or any(r.get(k) != v for k, v in a.where):
-                continue
-            r[a.column] = a.golden
-            if "_record_hash" in r and cols is not None:
-                r["_record_hash"] = canon.record_hash([r.get(c) for c in cols])
-            notes.append(f"allowance ({a.spec}): {a.table}.{a.column} {a.allowed} accepted for golden {a.golden}")
-        ds["rows"].sort(key=canon.row_key)
+    for allowance in case.allowances:
+        if allowance.engine == engine:
+            notes += _apply_allowance(case, allowance, out)
     return out, notes
+
+
+def _json_excerpt(value: Any) -> str:
+    return json.dumps(value)[:300]
+
+
+def _diff_dicts(golden: dict[str, Any], actual: dict[str, Any], path: str) -> list[str]:
+    out: list[str] = []
+    for k in sorted(set(golden) | set(actual)):
+        if k not in actual:
+            out.append(f"{path}.{k}: missing (golden {_json_excerpt(golden[k])})")
+        elif k not in golden:
+            out.append(f"{path}.{k}: unexpected {_json_excerpt(actual[k])}")
+        elif k == "rows" and isinstance(golden[k], list):
+            out += diff_rows(golden[k], actual[k], f"{path}.rows")
+        else:
+            out += diff(golden[k], actual[k], f"{path}.{k}")
+    return out
 
 
 def diff(golden: Any, actual: Any, path: str = "") -> list[str]:
     """Readable differences between two JSON-like documents (rows compared as sorted multisets)."""
     if isinstance(golden, dict) and isinstance(actual, dict):
-        out: list[str] = []
-        for k in sorted(set(golden) | set(actual)):
-            if k not in actual:
-                out.append(f"{path}.{k}: missing (golden {json.dumps(golden[k])[:300]})")
-            elif k not in golden:
-                out.append(f"{path}.{k}: unexpected {json.dumps(actual[k])[:300]}")
-            elif k == "rows" and isinstance(golden[k], list):
-                out += diff_rows(golden[k], actual[k], f"{path}.rows")
-            else:
-                out += diff(golden[k], actual[k], f"{path}.{k}")
-        return out
+        return _diff_dicts(golden, actual, path)
     if isinstance(golden, list) and isinstance(actual, list) and len(golden) == len(actual):
-        out = []
-        for i, (g, a) in enumerate(zip(golden, actual, strict=True)):
-            out += diff(g, a, f"{path}[{i}]")
-        return out
+        pairs = enumerate(zip(golden, actual, strict=True))
+        return [line for i, (g, a) in pairs for line in diff(g, a, f"{path}[{i}]")]
     if golden != actual:
-        return [f"{path}: golden {json.dumps(golden)[:300]} != actual {json.dumps(actual)[:300]}"]
+        return [f"{path}: golden {_json_excerpt(golden)} != actual {_json_excerpt(actual)}"]
     return []
 
 
@@ -195,9 +207,8 @@ def spec_hashes(case: Case, doc: dict[str, Any]) -> dict[str, Any]:
         if not ds:
             continue
         cols = hash_columns(case, ds, table)
-        for r in ds["rows"]:
-            if "_record_hash" in r and cols is not None:
-                r["_record_hash"] = canon.record_hash([r.get(c) for c in cols])
+        for row in ds["rows"]:
+            _rehash(row, cols)
         ds["rows"].sort(key=canon.row_key)
     return d
 
@@ -216,7 +227,9 @@ def save_golden(case: Case, doc: dict[str, Any], engine: str | None = None) -> s
     return p
 
 
-def check(case: Case, engine: str, doc: dict[str, Any], golden: dict[str, Any]) -> tuple[list[str], list[str]]:
+def check(
+    case: Case, engine: str, doc: dict[str, Any], golden: dict[str, Any]
+) -> tuple[list[str], list[str]]:
     """(problems, notes): golden differences after allowances, plus hash self-check failures."""
     problems = check_hashes(case, doc)
     mapped, notes = apply_allowances(case, engine, doc)

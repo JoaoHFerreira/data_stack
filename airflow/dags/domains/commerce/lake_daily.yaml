@@ -23,9 +23,8 @@
 # Variables lake_bronze_uri / lake_silver_uri (set by the airflow chart). Optional
 # Variable data_stack_image_tag (default dev) picks the image tag.
 #
-# Gap: the DuckDB and Spark engines read the S3 endpoint from the job's s3 block only,
-# not from AWS_ENDPOINT_URL_S3 (see docs/CHECKLIST.md task 10 follow-ups), so on kind +
-# MinIO only the Rust tasks reach MinIO until they fall back to lake-config.
+# The jobs have no s3 block: every engine takes the endpoint and region from lake-config
+# (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
 description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver
 schedule: "17 2 * * *"
 tags: [bronze, silver, batch]

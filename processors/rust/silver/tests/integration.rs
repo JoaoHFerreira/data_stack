@@ -1,6 +1,6 @@
-//! S3 integration tests (moto, MinIO or real S3). Ignored by `cargo test`; run with
-//! `make test-integration`, which starts moto unless TEST_S3_ENDPOINT is set and creates
-//! TEST_S3_BUCKET. The binary runs as a separate process, as in a pod.
+//! S3 integration tests (moto, `MinIO` or real S3). Ignored by `cargo test`; run with
+//! `make test-integration`, which starts moto unless `TEST_S3_ENDPOINT` is set and creates
+//! `TEST_S3_BUCKET`. The binary runs as a separate process, as in a pod.
 
 mod common;
 
@@ -118,6 +118,16 @@ fn strings(batch: &RecordBatch, name: &str) -> Vec<Option<String>> {
         .collect()
 }
 
+fn sorted_pairs(batch: &RecordBatch, key: &str, value: &str) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = strings(batch, key)
+        .into_iter()
+        .zip(strings(batch, value))
+        .map(|(k, v)| (k.unwrap(), v.unwrap()))
+        .collect();
+    pairs.sort();
+    pairs
+}
+
 #[tokio::test]
 #[ignore = "needs S3: make test-integration"]
 async fn s3_overwrite_merge_quarantine() {
@@ -166,14 +176,8 @@ async fn s3_overwrite_merge_quarantine() {
         1,
         "old files are removed after the merge rewrite"
     );
-    let mut merged: Vec<(String, String)> = strings(&silver[0].1, "order_id")
-        .into_iter()
-        .zip(strings(&silver[0].1, "amount"))
-        .map(|(k, v)| (k.unwrap(), v.unwrap()))
-        .collect();
-    merged.sort();
     assert_eq!(
-        merged,
+        sorted_pairs(&silver[0].1, "order_id", "amount"),
         [
             ("1".into(), "10.50".into()),
             ("2".into(), "21.00".into()),

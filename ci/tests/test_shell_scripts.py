@@ -3,6 +3,7 @@
 import json
 import subprocess
 
+import pytest
 from conftest import SCRIPTS
 
 
@@ -130,6 +131,34 @@ exit 0""",
     assert subjects == [
         {"image": "duckdb-bronze", "name": "ghcr.io/o/data-stack/duckdb-bronze", "digest": "sha256:abc"}
     ]
+
+
+@pytest.mark.parametrize(("failed_pushes", "returncode", "pushes"), [(2, 0, 3), (99, 1, 4)])
+def test_publish_retries_failed_pushes(fake_bin, tmp_path, failed_pushes, returncode, pushes):
+    counter = tmp_path / "pushes"
+    fake_bin(
+        "docker",
+        f"""
+if [[ "$1" == push ]]; then
+  echo x >> "{counter}"
+  if (( $(wc -l < "{counter}") <= {failed_pushes} )); then echo "unknown blob" >&2; exit 1; fi
+fi
+if [[ "$1 $2" == "image inspect" ]]; then ref="${{@: -1}}"; echo "${{ref%:*}}@sha256:abc"; fi
+exit 0""",
+    )
+    refs, out = tmp_path / "refs", tmp_path / "out"
+    refs.write_text("ci.local/data-stack/oltp-simulator:build-1-1\n")
+    env = {
+        **fake_bin.env,
+        "TARGET_REGISTRIES": "ghcr.io/o/data-stack",
+        "TAGS": "abc123",
+        "PUSH_RETRY_SECONDS": "0",
+        "GITHUB_OUTPUT": str(out),
+    }
+    proc = run("publish-images.sh", str(refs), env=env)
+    assert proc.returncode == returncode, proc.stderr
+    assert len(counter.read_text().splitlines()) == pushes
+    assert out.exists() == (returncode == 0), "a failed push must not report subjects to attest"
 
 
 def test_publish_requires_config(fake_bin, tmp_path):

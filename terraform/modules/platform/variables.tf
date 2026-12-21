@@ -87,8 +87,14 @@ variable "kafka" {
 
 variable "release_overrides" {
   description = "Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase), merged last."
-  type        = map(any)
-  default     = {}
+  # any, not map(any): each release has values of a different shape.
+  type    = any
+  default = {}
+
+  validation {
+    condition     = length(setsubtract(keys(var.release_overrides), ["runtime", "minio", "oltp", "kafka", "cdc-applier", "airflow", "metabase"])) == 0
+    error_message = "release_overrides keys: runtime, minio, oltp, kafka, cdc-applier, airflow, metabase."
+  }
 }
 
 variable "wait" {

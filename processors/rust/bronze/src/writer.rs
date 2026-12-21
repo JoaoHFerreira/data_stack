@@ -161,7 +161,7 @@ impl<'a> DatasetWriter<'a> {
             let room = self
                 .max_rows_per_file
                 .map_or(u64::MAX, |max| max - file.rows);
-            let take = (batch.num_rows() - offset).min(room.min(usize::MAX as u64) as usize);
+            let take = (batch.num_rows() - offset).min(usize::try_from(room).unwrap_or(usize::MAX));
             let slice = batch.slice(offset, take);
             file.writer
                 .write(&slice)

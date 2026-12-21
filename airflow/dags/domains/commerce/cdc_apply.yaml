@@ -9,9 +9,8 @@
 # sales-commerce.yaml, operations-mysql.yaml; cdc/CDC_SPEC.md), mounted at /jobs, so
 # Kafka bootstrap, topics and Delta paths are rendered per environment by Helm/Terraform.
 #
-# Gap: the pods must run in namespace `cdc` (service account cdc-applier, the ConfigMap,
-# kafka-config). pipeline-runtime grants Airflow pod RBAC only in data-pipelines, so the
-# airflow-pod-launcher Role/RoleBinding is also needed in `cdc` before this DAG can run.
+# The pods run in namespace `cdc` (service account cdc-applier, the ConfigMap, kafka-config);
+# pipeline-runtime lets Airflow start pods there (rbac.namespaces).
 description: CDC change topics to silver Delta with cdc-applier --once
 schedule: "*/15 * * * *"
 max_active_runs: 1

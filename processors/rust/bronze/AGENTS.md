@@ -15,7 +15,8 @@ starts it as a `kubernetes_pod`; it never runs inside Airflow.
 ```
 processors/rust/bronze/
 ├── AGENTS.md / README.md
-├── Cargo.toml / Cargo.lock     # arrow-* 60, parquet 60, object_store 0.14 move together; lock is committed
+├── clippy.toml                 # too-many-lines-threshold = 60
+├── Cargo.toml / Cargo.lock     # [lints.clippy] allows with reasons; arrow-* 60, parquet 60, object_store 0.14 move together; lock is committed
 ├── Dockerfile                  # rust:1.97-slim build (deps layer cached) -> distroless/cc nonroot
 ├── Makefile                    # lint, test-unit, test-integration, image, smoke, test-e2e, clean
 ├── .gitignore / .dockerignore  # target/ never in the repo or the build context
@@ -54,14 +55,33 @@ processors/rust/bronze/
 
 ```bash
 export CARGO_TARGET_DIR=/tmp/<scratch>/rust-bronze/target   # optional: keep builds out of the repo
-make lint                     # cargo fmt --check + cargo clippy --all-targets --locked -D warnings
-make test-unit                # cargo test --locked (71 tests, nothing external)
+make lint                     # cargo fmt --check + cargo clippy --all-targets --locked -D warnings (pedantic via Cargo.toml)
+make test-unit                # cargo test --locked (nothing external)
 make test-integration         # needs TEST_PG_* / TEST_MYSQL_* (defaults localhost, test/test); moto auto-started
 make image                    # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
 make smoke test-e2e           # image checks (Docker + DBs)
 make CARGO_JOBS=2 test-unit   # limit parallel rustc jobs on a shared machine
 cargo test --test integration -- --ignored postgres_   # one group, TEST_S3_ENDPOINT must be set for S3 tests
 ```
+
+## Code style
+
+**Toolchain:** `rust-toolchain.toml` pins the same Rust version as `RUST_VERSION` in the Dockerfile;
+change both together. Unpinned, a new clippy release adds pedantic lints and breaks CI on its own.
+
+[docs/code-style.md](../../../docs/code-style.md), Rust line: `make lint` runs
+`cargo clippy --all-targets --locked -- -D warnings`. `clippy.toml` sets
+`too-many-lines-threshold = 60`. Crate-wide allows (`missing_errors_doc`,
+`missing_panics_doc`, `must_use_candidate`, `cast_precision_loss`) are listed with their
+reason in `Cargo.toml [lints.clippy]`, the only place that turns `pedantic` on. Never pass
+`-W clippy::pedantic` on the command line: it overrides those exceptions. Any other exception is a local
+`#[expect(..., reason = "...")]` (narrowing casts that the format bounds, `match_same_arms`
+in `classify`). Narrowing casts use `try_from`; long functions are split into named steps
+(`plan::build_source` -> `password_from_env`, `parse_relation`, `resolve_batch_size`, ...;
+`pipeline::copy_batches` + `ProgressLog`; `postgres::begin_read_only`,
+`classify_columns`, `prepare_with_text_casts`; per-type decoders in `pg_types` /
+`mysql_types` such as `decode_date`, `decode_timestamp`, `decimal_value`, `append_text`).
+Comments only for decisions, spec rules and workarounds.
 
 ## Invariants: do not break
 

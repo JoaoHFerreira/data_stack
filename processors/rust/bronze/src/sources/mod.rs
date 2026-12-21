@@ -134,12 +134,12 @@ impl BatchLimits {
     }
 }
 
-/// `"ident"` with embedded quotes doubled (PostgreSQL).
+/// `"ident"` with embedded quotes doubled (`PostgreSQL`).
 pub fn quote_pg(ident: &str) -> String {
     format!("\"{}\"", ident.replace('"', "\"\""))
 }
 
-/// `` `ident` `` with embedded backticks doubled (MySQL).
+/// `` `ident` `` with embedded backticks doubled (`MySQL`).
 pub fn quote_mysql(ident: &str) -> String {
     format!("`{}`", ident.replace('`', "``"))
 }
