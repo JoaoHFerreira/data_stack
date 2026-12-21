@@ -4,7 +4,8 @@
 #
 # hadoop-aws MUST match the hadoop-client-* version bundled with pyspark
 # (pyspark 4.1.4 -> Hadoop 3.4.2) and the AWS SDK bundle MUST be the version that
-# hadoop-aws was built against (hadoop-project 3.4.2 -> aws-java-sdk-v2 2.29.52).
+# hadoop-aws was built against (hadoop-project 3.4.2 -> aws-java-sdk-v2 2.29.52) or a later 2.x:
+# 2.61.4 because 2.29.52 shades netty 4.1.115 (CVE-2026-75595, CRITICAL).
 
 # JDBC drivers
 org.postgresql:postgresql:42.7.15 9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881
@@ -12,5 +13,5 @@ com.mysql:mysql-connector-j:9.7.0 0353648eaa1c91e0f4020c959abf756bc866ffd583df22
 
 # S3 (s3a://) support
 org.apache.hadoop:hadoop-aws:3.4.2 d2d24e6b715b5656b9d238bf13b6682a07e2004dd36aad74a73aeb854319f4d9
-software.amazon.awssdk:bundle:2.29.52 62638f33045690c6bc5e496b54b0b2e89a9ad38cbedacdf6e017fea6bc85f55c
+software.amazon.awssdk:bundle:2.61.4 7d4d4410697a8094364955be92b1f8802ecb74455da8e2cd7c427e77740dbd27
 software.amazon.s3.analyticsaccelerator:analyticsaccelerator-s3:1.2.1 11029552e37408e41e689b20150f4b372e0b4f232de321ccafd0fcf443cdfb5a

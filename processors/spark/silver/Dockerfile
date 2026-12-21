@@ -37,6 +37,10 @@ RUN --mount=type=secret,id=ca,required=false \
     /opt/venv/bin/pip install --no-deps . \
  && /opt/venv/bin/spark-silver --version
 
+# Derby is only Hive metastore storage, unused without enableHiveSupport; the bundled
+# 10.16.1.1 has CVE-2022-46337 (CRITICAL) and no fixed release on the 10.16 line in pyspark.
+RUN rm -f /opt/venv/lib/python3.12/site-packages/pyspark/jars/derby-*.jar
+
 FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.title="spark-silver" \
       org.opencontainers.image.description="Silver processor: bronze Parquet -> curated silver Parquet with PySpark (SILVER_JOB_SPEC.md v1)"
