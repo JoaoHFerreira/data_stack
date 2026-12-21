@@ -27,7 +27,9 @@ def _pg_ensure_database(cfg: Config) -> None:
             return
         log.info("creating PostgreSQL database %s", pg.database)
         conn.execute(
-            sql.SQL("CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'").format(sql.Identifier(pg.database))
+            sql.SQL("CREATE DATABASE {} TEMPLATE template0 ENCODING 'UTF8'").format(
+                sql.Identifier(pg.database)
+            )
         )
 
 
@@ -40,7 +42,9 @@ def apply_postgres(cfg: Config, create_database: bool = True) -> None:
         if cdc is not None:
             has_pub = bool(
                 cdc.publication
-                and conn.execute("SELECT 1 FROM pg_publication WHERE pubname = %s", (cdc.publication,)).fetchone()
+                and conn.execute(
+                    "SELECT 1 FROM pg_publication WHERE pubname = %s", (cdc.publication,)
+                ).fetchone()
             )
             roles = {r for (r,) in conn.execute("SELECT rolname FROM pg_roles").fetchall()}
             missing = [r for r in cdc.grant_select_to if r not in roles]
@@ -81,7 +85,9 @@ def drop_postgres(cfg: Config, database: bool = False) -> None:
     pg = cfg.postgres
     if database:
         with connect_pg(pg, database=pg.admin_database, autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(pg.database)))
+            conn.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(pg.database))
+            )
         log.info("PostgreSQL database %s dropped", pg.database)
         return
     try:

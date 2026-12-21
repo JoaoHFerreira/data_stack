@@ -20,12 +20,16 @@ EMAIL_DOMAINS = {
 }
 
 Row = dict[str, Any]
+EMAIL_STYLE_UNDERSCORE = 1
+EMAIL_STYLE_INITIAL = 2
 
 
 class PeopleFactory:
     """Builds ``crm.customers`` / ``crm.addresses`` rows deterministically."""
 
-    def __init__(self, seed: int, label: str, locales: dict[str, float], messiness: float, today: date) -> None:
+    def __init__(
+        self, seed: int, label: str, locales: dict[str, float], messiness: float, today: date
+    ) -> None:
         self.rng = Rand(seed, label, "people")
         self.mess = Messifier(Rand(seed, label, "people-mess"), messiness)
         self.today = today
@@ -34,7 +38,6 @@ class PeopleFactory:
         self.fakers: dict[str, Faker] = {loc: make_faker(loc, seed, label, "people") for loc in self.locales}
         self._cities = {c: cumulative([w for _, _, w, _ in rows]) for c, rows in ref.CITIES.items()}
 
-    # ------------------------------------------------------------------ customers
     def pick_locale(self) -> str:
         return self.rng.pick_cum(self.locales, self.locale_cum)
 
@@ -42,13 +45,33 @@ class PeopleFactory:
         rng = self.rng
         local = ascii_slug(f"{first} {last}") or "customer"
         style = rng.randrange(4)
-        if style == 1:
+        if style == EMAIL_STYLE_UNDERSCORE:
             local = local.replace(".", "_")
-        elif style == 2:
-            local = f"{local[0]}{local.split('.')[-1]}" if "." in local else local
+        elif style == EMAIL_STYLE_INITIAL and "." in local:
+            local = f"{local[0]}{local.split('.')[-1]}"
         if rng.chance(0.65):
             local = f"{local}{rng.randrange(1, 9999)}"
         return f"{local}@{rng.pick(EMAIL_DOMAINS[country])}"
+
+    def unique_email(self, first: str, last: str, country: str, emails_in_use: set[str] | None) -> str:
+        email = self.email_for(first, last, country)
+        if emails_in_use is None:
+            return email
+        while email in emails_in_use:
+            email = self.email_for(first, last, country)
+        emails_in_use.add(email)
+        return email
+
+    def tax_id_for(self, fake: Any, country: str, segment: str) -> str | None:
+        rng = self.rng
+        is_business = segment in ("smb", "enterprise")
+        if country != "BR":
+            return f"{rng.digits(2)}-{rng.digits(7)}" if is_business else None
+        tax_id = fake.cnpj() if is_business else fake.cpf()
+        tax_id = tax_id if rng.chance(0.85) else None
+        if tax_id and self.mess.hit(2):
+            tax_id = tax_id_variant(rng, tax_id)
+        return tax_id
 
     def customer(
         self,
@@ -62,20 +85,9 @@ class PeopleFactory:
         country, currency = SUPPORTED_LOCALES[locale]
         fake = self.fakers[locale]
         first, last = fake.first_name(), fake.last_name()
-        email = self.email_for(first, last, country)
-        while emails_in_use is not None and email in emails_in_use:
-            email = self.email_for(first, last, country)
-        if emails_in_use is not None:
-            emails_in_use.add(email)
+        email = self.unique_email(first, last, country, emails_in_use)
         segment = rng.pick([s for s, _ in SEGMENTS], [w for _, w in SEGMENTS])
-        tax_id: str | None
-        if country == "BR":
-            tax_id = fake.cnpj() if segment in ("smb", "enterprise") else fake.cpf()
-            tax_id = tax_id if rng.chance(0.85) else None
-            if tax_id and self.mess.hit(2):
-                tax_id = tax_id_variant(rng, tax_id)
-        else:
-            tax_id = f"{rng.digits(2)}-{rng.digits(7)}" if segment in ("smb", "enterprise") else None
+        tax_id = self.tax_id_for(fake, country, segment)
         birth = None
         if rng.chance(0.7):
             birth = self.today - timedelta(days=rng.randrange(18 * 365, 80 * 365))
@@ -128,7 +140,6 @@ class PeopleFactory:
         )
         return row
 
-    # ------------------------------------------------------------------ addresses
     def address(
         self,
         address_id: int,

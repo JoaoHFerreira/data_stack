@@ -631,7 +631,7 @@ Targets follow [`docs/component-contract.md`](../docs/component-contract.md):
 
 | Command | What | Needs |
 |---|---|---|
-| `make lint` | `ruff format --check`, `ruff check`, `mypy` | nothing external |
+| `make lint` | `ruff format --check`, `ruff check`, `flake8` (complexity, via `uv tool run`), `mypy` | nothing external |
 | `make test-unit` | **68 unit tests, ~3 s**: config validation, DDL rendering, generator determinism and shapes, cross-db key consistency of generated data (the same invariant checks, in memory), messiness bounds, rate limiter, mix picker, pools, CLI | nothing external (no DB, no Docker, no network) |
 | `make test-integration` | **13 tests, ~30 s** on live servers: schema apply/drop idempotency, seed determinism, `--reset/--if-empty`, cross-db consistency, `updated_at` triggers, LOAD DATA fallback, workload c/u/d mix, invariants after workload, workload determinism, rate limiting, SIGTERM shutdown | PostgreSQL 16 + MySQL 8.0 from `TEST_PG_*` / `TEST_MYSQL_*` (defaults `localhost:5432 test/test`, `127.0.0.1:3306 test/test`); creates and drops its own `oltp_it_*` databases |
 | `make image` | `docker build` → `${IMAGE_REGISTRY}/oltp-simulator:${IMAGE_TAG}` (default `oltp-simulator:dev`); extra flags via `DOCKER_BUILD_ARGS` | Docker |

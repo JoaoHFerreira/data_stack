@@ -12,7 +12,7 @@ import hashlib
 import random
 import uuid
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TypeVar
@@ -39,6 +39,10 @@ class Rand(random.Random):
 
     def chance(self, p: float) -> bool:
         return self.random() < p
+
+    def sometimes(self, p: float, make: Callable[[], T]) -> T | None:
+        """``make()`` with probability ``p``, else None; the draw happens before ``make``."""
+        return make() if self.chance(p) else None
 
     def pick(self, items: Sequence[T], weights: Sequence[float] | None = None) -> T:
         if weights is None:

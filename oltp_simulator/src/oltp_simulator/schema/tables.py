@@ -28,12 +28,22 @@ class TableInfo:
 
 
 PG_TABLES: tuple[TableInfo, ...] = (
-    TableInfo("postgres", "crm.customers", "customer_id", "warm", "Registered customers; soft delete via deleted_at"),
+    TableInfo(
+        "postgres", "crm.customers", "customer_id", "warm", "Registered customers; soft delete via deleted_at"
+    ),
     TableInfo("postgres", "crm.addresses", "address_id", "warm", "Billing/shipping addresses per customer"),
     TableInfo("postgres", "sales.categories", "category_id", "cold", "Two-level product category tree"),
     TableInfo("postgres", "sales.products", "product_id", "cold", "Catalogue; sku is the cross-database key"),
-    TableInfo("postgres", "sales.product_prices", "price_id", "warm", "Price history per product and currency (SCD2)"),
-    TableInfo("postgres", "sales.orders", "order_id", "hot", "Sales orders; order_id/order_number are cross-db keys"),
+    TableInfo(
+        "postgres",
+        "sales.product_prices",
+        "price_id",
+        "warm",
+        "Price history per product and currency (SCD2)",
+    ),
+    TableInfo(
+        "postgres", "sales.orders", "order_id", "hot", "Sales orders; order_id/order_number are cross-db keys"
+    ),
     TableInfo(
         "postgres",
         "sales.order_items",
@@ -41,28 +51,50 @@ PG_TABLES: tuple[TableInfo, ...] = (
         "hot",
         "Order lines (hard-deleted when a pending order is edited)",
     ),
-    TableInfo("postgres", "sales.payments", "payment_id", "hot", "Payment attempts and their status transitions"),
+    TableInfo(
+        "postgres", "sales.payments", "payment_id", "hot", "Payment attempts and their status transitions"
+    ),
     TableInfo("postgres", "sales.refunds", "refund_id", "hot", "Refund requests and their processing"),
 )
 
 MYSQL_TABLES: tuple[TableInfo, ...] = (
     TableInfo("mysql", "warehouses", "warehouse_id", "cold", "Fulfilment centres (BR and US)"),
-    TableInfo("mysql", "suppliers", "supplier_id", "cold", "Suppliers; soft delete via is_deleted/deleted_at"),
     TableInfo(
-        "mysql", "supplier_products", "supplier_product_id", "cold", "Which supplier sells which SKU, at what cost"
+        "mysql", "suppliers", "supplier_id", "cold", "Suppliers; soft delete via is_deleted/deleted_at"
+    ),
+    TableInfo(
+        "mysql",
+        "supplier_products",
+        "supplier_product_id",
+        "cold",
+        "Which supplier sells which SKU, at what cost",
     ),
     TableInfo("mysql", "inventory", "inventory_id", "hot", "Stock level per (warehouse, sku)"),
     TableInfo(
-        "mysql", "stock_movements", "movement_id", "hot", "Append-only stock ledger; sums to inventory.quantity_on_hand"
+        "mysql",
+        "stock_movements",
+        "movement_id",
+        "hot",
+        "Append-only stock ledger; sums to inventory.quantity_on_hand",
     ),
     TableInfo(
-        "mysql", "purchase_orders", "po_id", "warm", "Replenishment orders to suppliers (drafts are hard-deleted)"
+        "mysql",
+        "purchase_orders",
+        "po_id",
+        "warm",
+        "Replenishment orders to suppliers (drafts are hard-deleted)",
     ),
     TableInfo("mysql", "purchase_order_lines", "po_line_id", "warm", "Purchase order lines"),
     TableInfo(
-        "mysql", "shipments", "shipment_id", "hot", "Outbound shipments; reference Postgres orders by id and number"
+        "mysql",
+        "shipments",
+        "shipment_id",
+        "hot",
+        "Outbound shipments; reference Postgres orders by id and number",
     ),
-    TableInfo("mysql", "shipment_events", "event_id", "hot", "Carrier tracking events (duplicates on purpose)"),
+    TableInfo(
+        "mysql", "shipment_events", "event_id", "hot", "Carrier tracking events (duplicates on purpose)"
+    ),
 )
 
 ALL_TABLES: tuple[TableInfo, ...] = PG_TABLES + MYSQL_TABLES

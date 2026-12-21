@@ -23,6 +23,7 @@ oltp_simulator/
 ├── README.md                     user docs: ERDs, catalogue, data-quality issues, CLI, deployment requirements
 ├── Makefile                      component-contract targets: lint, test-unit, test-integration, image, clean (+ sync, format, test)
 ├── pyproject.toml                package metadata, deps, `oltp-sim` script, pytest/ruff/mypy config
+├── .flake8                       flake8 cognitive (CCR001 ≤ 12) and expression (ECE001 ≤ 7) complexity
 ├── uv.lock                       pinned dependency versions (Faker version affects generated data)
 ├── Dockerfile                    multi-stage, registry-agnostic image `oltp-simulator`; optional BuildKit secret `extra_ca`
 ├── .dockerignore                 build-context excludes
@@ -53,12 +54,14 @@ oltp_simulator/
 │   ├── generators/logistics.py   stock allocation, shipments, tracking codes, events
 │   ├── generators/operations.py  suppliers, inventory, purchase orders, stock movements
 │   ├── seed/plan.py              scale factor to row targets (BASE sizes)
-│   ├── seed/dataset.py           DatasetGenerator: deterministic batches across both DBs
+│   ├── seed/dataset.py           DatasetGenerator: phases (catalogue, customers, operations, POs, orders, inventory)
+│   ├── seed/ledger.py            Batch, IdSequence, UniqueCodes, RowBuffer, StockLedger/StockMove
+│   ├── seed/orders.py            OrderHistory: Payment/Shipment/Cancellation/Refund planners, OrderSnapshot (cut at reference_time), OrderWriter, ShipmentWriter
 │   ├── seed/loaders.py           PgLoader (COPY), MySqlLoader (multi-row INSERT / LOAD DATA LOCAL with fallback)
 │   ├── seed/runner.py            seed(): reset / if_empty / apply_schema, truncate, sequence reset, ANALYZE
 │   ├── workload/context.py       key pools, per-tx Context, op counting, MySQL-then-PG commit
 │   ├── workload/scenarios.py     16 scenarios registered with @scenario
-│   └── workload/engine.py        RateLimiter, MixPicker, WorkloadStats, Simulator (signals, retries)
+│   └── workload/engine.py        RateLimiter, MixPicker, ProgressReporter, WorkloadStats, Simulator (signals, retries)
 └── tests/
     ├── unit/                     68 fast tests: no DB, Docker or network
     │   ├── conftest.py           shared fixtures (small datasets, fake config)
@@ -77,7 +80,7 @@ oltp_simulator/
 
 ```bash
 uv sync                                   # install runtime + dev deps (or: make sync)
-make lint                                 # ruff format --check, ruff check, mypy
+make lint                                 # ruff format --check, ruff check, flake8 (complexity), mypy
 make test-unit                            # == uv run pytest   (unit only, ~3 s, no services)
 make test-integration                     # == uv run pytest tests/integration
 #   env: TEST_PG_HOST/PORT/USER/PASSWORD (default localhost:5432 test/test)
@@ -100,7 +103,11 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 
 ## Conventions
 
-- Python 3.12, `src/` layout, ruff (line length 120) and mypy must pass. Keep modules small and single-purpose.
+- Python 3.12, `src/` layout. Code style is [docs/code-style.md](../docs/code-style.md): ruff (line length 110,
+  C901 ≤ 10, PLR1702 ≤ 3), flake8 CCR001 ≤ 12 / ECE001 ≤ 7 and mypy must pass. Exceptions are inline `noqa` with
+  the reason, or in `pyproject.toml` with a comment (TRY003 globally, PLR2004 in tests).
+- The order of `Rand` calls in `seed/` and `generators/` is part of the seed contract: a refactor must keep the
+  draw sequence, so the same seed still yields byte-identical rows (compare the dataset before/after).
 - All randomness goes through `rng.derive_seed(base_seed, *labels)` / `Rand`. Never use the global `random` or an
   unseeded Faker.
 - Config values come from YAML with `${VAR:-default}`. Passwords are only ever read from env vars.
@@ -130,7 +137,7 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 1. Add the DDL in `schema/postgres.py` or `schema/mysql.py` (PK, created_at, updated_at, indexes, in-DB FKs). For PG,
    also register its trigger and publication membership.
 2. Register it in `schema/tables.py` (db, schema, temperature) and give it a drop order.
-3. Generate rows in `generators/*` and emit them from `seed/dataset.py` (column order must match the loader).
+3. Generate rows in `generators/*` and emit them from `seed/dataset.py` or `seed/orders.py` (column order must match the loader).
 4. Add any cross-db rule to `checks.py`. Extend `tests/unit/test_ddl.py` and `test_generators.py`.
 5. Update the README ERD, table catalogue and (if hot) the scenarios table.
 

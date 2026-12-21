@@ -12,8 +12,12 @@ import logging
 import sys
 from typing import Any
 
-from oltp_simulator import __version__
-from oltp_simulator.config import ConfigError, load_config, parse_mix_override
+from oltp_simulator import __version__, checks, schema
+from oltp_simulator.config import Config, ConfigError, load_config, parse_mix_override
+from oltp_simulator.seed.runner import SeedError, seed
+from oltp_simulator.stats import format_table, table_stats
+from oltp_simulator.workload.engine import Simulator
+from oltp_simulator.workload.scenarios import SCENARIOS
 
 log = logging.getLogger("oltp_simulator")
 
@@ -29,10 +33,16 @@ def _parser() -> argparse.ArgumentParser:
 
     sc = sub.add_parser("schema", help="create or drop the tables of both databases")
     sc_sub = sc.add_subparsers(dest="action", required=True)
-    ap = sc_sub.add_parser("apply", help="idempotent: databases, schemas, enums, tables, triggers, publication, grants")
+    ap = sc_sub.add_parser(
+        "apply", help="idempotent: databases, schemas, enums, tables, triggers, publication, grants"
+    )
     ap.add_argument("--target", choices=["all", "postgres", "mysql"], default="all")
-    ap.add_argument("--no-create-database", action="store_true", help="fail instead of creating missing databases")
-    dp = sc_sub.add_parser("drop", help="idempotent: drop every object (or the whole databases with --database)")
+    ap.add_argument(
+        "--no-create-database", action="store_true", help="fail instead of creating missing databases"
+    )
+    dp = sc_sub.add_parser(
+        "drop", help="idempotent: drop every object (or the whole databases with --database)"
+    )
     dp.add_argument("--target", choices=["all", "postgres", "mysql"], default="all")
     dp.add_argument("--database", action="store_true", help="drop the databases themselves")
 
@@ -55,7 +65,9 @@ def _parser() -> argparse.ArgumentParser:
     sm.add_argument("--json", action="store_true", help="print final stats as JSON (last stdout line)")
 
     st = sub.add_parser("stats", help="row counts and max(updated_at) per table")
-    st.add_argument("--check", action="store_true", help="also verify the cross-database invariants (exit 1 if broken)")
+    st.add_argument(
+        "--check", action="store_true", help="also verify the cross-database invariants (exit 1 if broken)"
+    )
     st.add_argument("--json", action="store_true")
 
     sub.add_parser("scenarios", help="list workload scenarios and default weights")
@@ -66,95 +78,120 @@ def _emit(obj: dict[str, Any]) -> None:
     print(json.dumps(obj, default=str, sort_keys=True), flush=True)
 
 
+class CommandRunner:
+    """Runs one parsed command and returns its exit code."""
+
+    def __init__(self, args: argparse.Namespace, cfg: Config) -> None:
+        self.args = args
+        self.cfg = cfg
+
+    def run(self) -> int:
+        handlers = {
+            "scenarios": self.list_scenarios,
+            "schema": self.change_schema,
+            "seed": self.seed_history,
+            "simulate": self.simulate_workload,
+            "stats": self.report_stats,
+        }
+        handler = handlers.get(self.args.command)
+        return handler() if handler else 2
+
+    def list_scenarios(self) -> int:
+        for name, scenario in SCENARIOS.items():
+            print(f"{name:26s} {self.cfg.workload.mix.get(name, 0):6.1f}  {scenario.description}")
+        return 0
+
+    def change_schema(self) -> int:
+        args = self.args
+        if args.action == "apply":
+            schema.apply(self.cfg, args.target, create_database=not args.no_create_database)
+        else:
+            schema.drop(self.cfg, args.target, database=args.database)
+        return 0
+
+    def seed_history(self) -> int:
+        args = self.args
+        cfg = self.cfg
+        overrides = _present({"scale": args.scale, "seed": args.seed})
+        if overrides:
+            cfg = cfg.with_overrides(seed=overrides)
+        try:
+            result = seed(cfg, reset=args.reset, if_empty=args.if_empty, apply_schema=args.apply_schema)
+        except SeedError as exc:
+            log.error("%s", exc)  # noqa: TRY400 -- an expected failure: the message is enough, no traceback
+            return 1
+        if args.json:
+            _emit(result.as_dict())
+            return 0
+        for table, count in result.rows.items():
+            print(f"{table:28s} {count:>10,d}")
+        return 0
+
+    def simulate_workload(self) -> int:
+        args = self.args
+        cfg = self.cfg
+        overrides: dict[str, Any] = _present(
+            {
+                "rate": args.rate,
+                "duration": args.duration,
+                "seed": args.seed,
+                "stats_interval": args.stats_interval,
+            }
+        )
+        if args.mix:
+            overrides["mix"] = parse_mix_override(args.mix)
+        if overrides:
+            cfg = cfg.with_overrides(workload=overrides)
+        stats = Simulator(cfg, once=args.once, out=sys.stderr).run()
+        print(stats.line(), file=sys.stderr)
+        if args.json:
+            _emit(stats.as_dict())
+        else:
+            print(json.dumps(stats.as_dict(), indent=2, default=str))
+        return 0
+
+    def report_stats(self) -> int:
+        tables = table_stats(self.cfg)
+        report: dict[str, Any] = {"tables": tables}
+        failed = False
+        if self.args.check:
+            results = checks.run_checks(checks.from_databases(self.cfg))
+            report["checks"] = [r.as_dict() for r in results]
+            failed = not all(r.ok for r in results)
+        if self.args.json:
+            _emit(report)
+        else:
+            print(format_table(tables))
+            for check in report.get("checks", []):
+                print(_check_line(check))
+        return 1 if failed else 0
+
+
+def _present(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def _check_line(check: dict[str, Any]) -> str:
+    line = f"check {check['name']:28s} {'OK' if check['ok'] else 'FAIL'} ({check['checked']} checked)"
+    if check["ok"]:
+        return line
+    return line + "".join(f"\n    {problem}" for problem in check["problems"])
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(
         level=args.log_level, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     try:
-        cfg = load_config(args.config)
-        if args.command == "scenarios":
-            from oltp_simulator.workload.scenarios import SCENARIOS
-
-            for name, sc in SCENARIOS.items():
-                print(f"{name:26s} {cfg.workload.mix.get(name, 0):6.1f}  {sc.description}")
-            return 0
-        if args.command == "schema":
-            from oltp_simulator import schema
-
-            if args.action == "apply":
-                schema.apply(cfg, args.target, create_database=not args.no_create_database)
-            else:
-                schema.drop(cfg, args.target, database=args.database)
-            return 0
-        if args.command == "seed":
-            from oltp_simulator.seed.runner import SeedError, seed
-
-            seed_over = {k: v for k, v in (("scale", args.scale), ("seed", args.seed)) if v is not None}
-            if seed_over:
-                cfg = cfg.with_overrides(seed=seed_over)
-            try:
-                result = seed(cfg, reset=args.reset, if_empty=args.if_empty, apply_schema=args.apply_schema)
-            except SeedError as exc:
-                log.error("%s", exc)
-                return 1
-            if args.json:
-                _emit(result.as_dict())
-            else:
-                for t, n in result.rows.items():
-                    print(f"{t:28s} {n:>10,d}")
-            return 0
-        if args.command == "simulate":
-            from oltp_simulator.workload.engine import Simulator
-
-            over: dict[str, Any] = {}
-            for key, val in (
-                ("rate", args.rate),
-                ("duration", args.duration),
-                ("seed", args.seed),
-                ("stats_interval", args.stats_interval),
-            ):
-                if val is not None:
-                    over[key] = val
-            if args.mix:
-                over["mix"] = parse_mix_override(args.mix)
-            if over:
-                cfg = cfg.with_overrides(workload=over)
-            stats = Simulator(cfg, once=args.once, out=sys.stderr).run()
-            print(stats.line(), file=sys.stderr)
-            if args.json:
-                _emit(stats.as_dict())
-            else:
-                print(json.dumps(stats.as_dict(), indent=2, default=str))
-            return 0
-        if args.command == "stats":
-            from oltp_simulator import checks
-            from oltp_simulator.stats import format_table, table_stats
-
-            tables = table_stats(cfg)
-            out: dict[str, Any] = {"tables": tables}
-            failed = False
-            if args.check:
-                results = checks.run_checks(checks.from_databases(cfg))
-                out["checks"] = [r.as_dict() for r in results]
-                failed = not all(r.ok for r in results)
-            if args.json:
-                _emit(out)
-            else:
-                print(format_table(tables))
-                for r in out.get("checks", []):
-                    print(
-                        f"check {r['name']:28s} {'OK' if r['ok'] else 'FAIL'} ({r['checked']} checked)"
-                        + ("".join(f"\n    {p}" for p in r["problems"]) if not r["ok"] else "")
-                    )
-            return 1 if failed else 0
+        return CommandRunner(args, load_config(args.config)).run()
     except ConfigError as exc:
-        log.error("invalid configuration: %s", exc)
+        log.error("invalid configuration: %s", exc)  # noqa: TRY400 -- usage error, no traceback
         return 2
-    except Exception as exc:
-        log.error("%s: %s", type(exc).__name__, exc, exc_info=args.log_level == "DEBUG")
+    # the CLI is the last line of defence: any failure becomes exit code 1 with a log line
+    except Exception as exc:  # noqa: BLE001
+        log.error("%s: %s", type(exc).__name__, exc, exc_info=args.log_level == "DEBUG")  # noqa: TRY400
         return 1
-    return 2
 
 
 if __name__ == "__main__":

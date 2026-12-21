@@ -86,8 +86,10 @@ def test_password_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_reference_time_parsing() -> None:
     cfg = build_config({"seed": {"reference_time": "2026-06-01T12:00:00"}}, {})
-    assert cfg.seed.reference_time.tzinfo is not None and cfg.seed.reference_time.hour == 12
-    assert build_config({"seed": {"reference_time": "today"}}, {}).seed.reference_time.hour == 0
+    assert cfg.seed.reference_time.tzinfo is not None
+    assert cfg.seed.reference_time.hour == 12
+    today = build_config({"seed": {"reference_time": "today"}}, {})
+    assert today.seed.reference_time.hour == 0
     with pytest.raises(ConfigError):
         build_config({"seed": {"reference_time": "yesterday-ish"}}, {})
 

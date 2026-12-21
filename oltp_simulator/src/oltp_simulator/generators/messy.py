@@ -34,7 +34,9 @@ def case_variant(rng: Rand, text: str) -> str:
 
 
 def whitespace_variant(rng: Rand, text: str) -> str:
-    return rng.pick((f"{text} ", f" {text}", f"{text}  ", text.replace(" ", "  ", 1) if " " in text else f"{text} "))
+    return rng.pick(
+        (f"{text} ", f" {text}", f"{text}  ", text.replace(" ", "  ", 1) if " " in text else f"{text} ")
+    )
 
 
 class Messifier:
@@ -62,14 +64,13 @@ class Messifier:
         """'São Paulo' -> 'SAO PAULO' | 'sao paulo ' | 'Sao Paulo' | 'são paulo'."""
         if not self.hit(factor):
             return value
-        kind = self.rng.randrange(4)
-        if kind == 0:
-            return strip_accents(value).upper()
-        if kind == 1:
-            return strip_accents(value).lower() + " "
-        if kind == 2:
-            return strip_accents(value)
-        return value.lower()
+        variants = (
+            lambda v: strip_accents(v).upper(),
+            lambda v: strip_accents(v).lower() + " ",
+            strip_accents,
+            str.lower,
+        )
+        return variants[self.rng.randrange(len(variants))](value)
 
     def email(self, value: str, factor: float = 1.0) -> str:
         """Capitalised local part and/or stray whitespace: 'Ana.Souza@Gmail.com '."""

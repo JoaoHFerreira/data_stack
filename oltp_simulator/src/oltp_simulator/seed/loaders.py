@@ -32,7 +32,9 @@ def _check_keys(table: str, columns: Sequence[str], row: Row) -> None:
     missing = set(columns) - set(row)
     extra = set(row) - set(columns)
     if missing or extra:
-        raise ValueError(f"{table}: generator/DDL mismatch: missing={sorted(missing)} unknown={sorted(extra)}")
+        raise ValueError(
+            f"{table}: generator/DDL mismatch: missing={sorted(missing)} unknown={sorted(extra)}"
+        )
 
 
 class PgLoader:
@@ -147,7 +149,9 @@ class MySqlLoader:
         _check_keys(table, cols, rows[0])
         if self.method == "load_data":
             return self._load_data(table, cols, rows)
-        sql = f"INSERT INTO `{table}` ({', '.join(f'`{c}`' for c in cols)}) VALUES ({', '.join(['%s'] * len(cols))})"
+        column_list = ", ".join(f"`{c}`" for c in cols)
+        placeholders = ", ".join(["%s"] * len(cols))
+        sql = f"INSERT INTO `{table}` ({column_list}) VALUES ({placeholders})"
         with self.conn.cursor() as cur:
             for start in range(0, len(rows), self.batch_rows):
                 chunk = rows[start : start + self.batch_rows]
@@ -173,5 +177,8 @@ class MySqlLoader:
         return len(rows)
 
 
+MYSQL_DUPLICATE_ENTRY = 1062
+
+
 def is_mysql_duplicate(exc: BaseException) -> bool:
-    return isinstance(exc, pymysql.err.IntegrityError) and exc.args and exc.args[0] == 1062  # type: ignore[return-value]
+    return isinstance(exc, pymysql.err.IntegrityError) and exc.args and exc.args[0] == MYSQL_DUPLICATE_ENTRY  # type: ignore[return-value]

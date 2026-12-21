@@ -78,4 +78,7 @@ def test_cdc_statements() -> None:
 def test_drop_scripts() -> None:
     assert "DROP PUBLICATION IF EXISTS dbz_commerce" in pg.drop_script("dbz_commerce")
     drops = my.drop_statements()
-    assert drops[0] == "DROP TABLE IF EXISTS `shipment_events`" and drops[-1] == "DROP TABLE IF EXISTS `warehouses`"
+    assert (
+        drops[0] == "DROP TABLE IF EXISTS `shipment_events`"
+        and drops[-1] == "DROP TABLE IF EXISTS `warehouses`"
+    )

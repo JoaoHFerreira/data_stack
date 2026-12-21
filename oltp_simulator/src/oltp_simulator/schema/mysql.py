@@ -211,7 +211,8 @@ CREATE TABLE IF NOT EXISTS shipment_events (
   PRIMARY KEY (event_id),
   KEY ix_shipment_events_shipment (shipment_id, event_time),
   KEY ix_shipment_events_updated_at (updated_at),
-  CONSTRAINT fk_shipment_events_shipment FOREIGN KEY (shipment_id) REFERENCES shipments (shipment_id) ON DELETE CASCADE
+  CONSTRAINT fk_shipment_events_shipment FOREIGN KEY (shipment_id)
+    REFERENCES shipments (shipment_id) ON DELETE CASCADE
 ) {TABLE_OPTIONS}""",
 }
 

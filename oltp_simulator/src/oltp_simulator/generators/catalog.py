@@ -135,7 +135,9 @@ def _slug(text: str) -> str:
 
 
 class CatalogFactory:
-    def __init__(self, seed: int, messiness: float, reference_time: datetime, history_start: datetime) -> None:
+    def __init__(
+        self, seed: int, messiness: float, reference_time: datetime, history_start: datetime
+    ) -> None:
         self.rng = Rand(seed, "catalog")
         self.mess = Messifier(Rand(seed, "catalog-mess"), messiness)
         self.reference_time = reference_time
@@ -183,6 +185,30 @@ class CatalogFactory:
             popularity[idx] = z[rank]
         return products, prices, infos, popularity
 
+    def _launch_time(self) -> datetime:
+        rng = self.rng
+        if rng.chance(0.75):
+            launched_on = (self.history_start - timedelta(days=rng.randrange(1, 900))).date()
+        else:
+            launched_on = rng.between(self.history_start, self.reference_time - timedelta(days=15)).date()
+        return datetime.combine(launched_on, time(9, 0), UTC)
+
+    def _deletion_time(self, launched_at: datetime) -> datetime | None:
+        if not self.rng.chance(0.03):
+            return None
+        earliest = launched_at + timedelta(days=60)
+        latest = self.reference_time - timedelta(days=1)
+        return self.rng.between(earliest, latest) if earliest < latest else None
+
+    def _attributes(self, top_code: str) -> dict[str, Any]:
+        rng = self.rng
+        attributes: dict[str, Any] = {"color": rng.pick(ref.COLORS)}
+        if rng.chance(0.6):
+            attributes["material"] = rng.pick(ref.MATERIALS)
+        if top_code == "FAS":
+            attributes["size"] = rng.pick(ref.SIZES)
+        return attributes
+
     def _product(self, product_id: int, leaf: CategoryRef) -> tuple[Row, ProductInfo, float]:
         rng, mess = self.rng, self.mess
         sub = leaf.sub
@@ -197,24 +223,13 @@ class CatalogFactory:
         base_usd = math.exp(rng.uniform(math.log(lo), math.log(hi)))
         wlo, whi = sub.weight_kg
         weight = max(Decimal("0.010"), Decimal(str(round(rng.uniform(wlo, whi), 3))))
-        if rng.chance(0.75):
-            launched_on = (self.history_start - timedelta(days=rng.randrange(1, 900))).date()
-        else:
-            launched_on = rng.between(self.history_start, self.reference_time - timedelta(days=15)).date()
-        launched_at = datetime.combine(launched_on, time(9, 0), UTC)
+        launched_at = self._launch_time()
         created_at = launched_at - timedelta(days=rng.randrange(1, 21), minutes=rng.randrange(600))
-        deleted_at = None
-        if rng.chance(0.03):
-            earliest = launched_at + timedelta(days=60)
-            latest = self.reference_time - timedelta(days=1)
-            if earliest < latest:
-                deleted_at = rng.between(earliest, latest)
-        updated_at = deleted_at or rng.between(created_at, min(self.reference_time, created_at + timedelta(days=400)))
-        attributes: dict[str, Any] = {"color": rng.pick(ref.COLORS)}
-        if rng.chance(0.6):
-            attributes["material"] = rng.pick(ref.MATERIALS)
-        if leaf.top.code == "FAS":
-            attributes["size"] = rng.pick(ref.SIZES)
+        deleted_at = self._deletion_time(launched_at)
+        updated_at = deleted_at or rng.between(
+            created_at, min(self.reference_time, created_at + timedelta(days=400))
+        )
+        attributes = self._attributes(leaf.top.code)
         sku = sku_for(leaf.top.code, product_id)
         row = {
             "product_id": product_id,
@@ -236,7 +251,7 @@ class CatalogFactory:
             "attributes": attributes,
             "tags": sorted({rng.pick(ref.PRODUCT_TAGS) for _ in range(rng.randrange(0, 3))}),
             "is_active": deleted_at is None,
-            "launched_on": launched_on,
+            "launched_on": launched_at.date(),
             "deleted_at": deleted_at,
             "created_at": created_at,
             "updated_at": updated_at,
@@ -251,7 +266,9 @@ class CatalogFactory:
         end = self.reference_time - timedelta(days=1)
         cuts: list[datetime] = []
         if end > start + timedelta(days=14):
-            cuts = sorted({rng.between(start + timedelta(days=7), end).replace(microsecond=0) for _ in range(k - 1)})
+            cuts = sorted(
+                {rng.between(start + timedelta(days=7), end).replace(microsecond=0) for _ in range(k - 1)}
+            )
         bounds = [start, *cuts]
         fx = 1.0 if currency == "USD" else ref.FX_BRL_PER_USD * rng.uniform(0.95, 1.1)
         factor = 1.0

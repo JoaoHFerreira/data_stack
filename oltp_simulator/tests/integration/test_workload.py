@@ -20,7 +20,9 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_workload_produces_inserts_updates_deletes_in_both_databases(db_factory: Callable[..., Config]) -> None:
+def test_workload_produces_inserts_updates_deletes_in_both_databases(
+    db_factory: Callable[..., Config],
+) -> None:
     cfg = db_factory()
     stats = Simulator(cfg, once=1500).run().as_dict()
     assert stats["errors"] == 0
@@ -84,7 +86,17 @@ def test_cli_graceful_shutdown_on_sigterm(db_factory: Callable[..., Config]) -> 
     )
     env.pop("OLTP_SIM_CONFIG", None)
     proc = subprocess.Popen(
-        [sys.executable, "-m", "oltp_simulator", "simulate", "--rate", "30", "--json", "--stats-interval", "1"],
+        [
+            sys.executable,
+            "-m",
+            "oltp_simulator",
+            "simulate",
+            "--rate",
+            "30",
+            "--json",
+            "--stats-interval",
+            "1",
+        ],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -105,6 +117,8 @@ def test_cli_graceful_shutdown_on_sigterm(db_factory: Callable[..., Config]) -> 
         text=True,
         cwd=ROOT,
         timeout=60,
+        check=False,
     )
     assert stats.returncode == 0, stats.stdout + stats.stderr
-    assert all(c["ok"] for c in json.loads(stats.stdout.splitlines()[-1])["checks"])
+    checks = json.loads(stats.stdout.splitlines()[-1])["checks"]
+    assert all(c["ok"] for c in checks)

@@ -9,6 +9,7 @@ DOCKER_BUILD_ARGS ?=
 
 UV ?= uv
 RUN := $(UV) run --frozen
+FLAKE8 := $(UV) tool run --from flake8==7.1.1 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
 # Integration test services (defaults = local development values)
 export TEST_PG_HOST     ?= localhost
@@ -31,6 +32,7 @@ sync:
 lint: sync
 	$(RUN) ruff format --check src tests
 	$(RUN) ruff check src tests
+	$(FLAKE8) src tests
 	$(RUN) mypy
 
 format: sync

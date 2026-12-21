@@ -1,7 +1,7 @@
 """``oltp-sim simulate``: the long-running workload loop.
 
 * Picks a scenario per tick from the configured mix (seeded, so the sequence of
-  picks is reproducible); a scenario that does not apply (``Skip``) lets the
+  picks is reproducible); a scenario that does not apply (``SkipScenarioError``) lets the
   engine pick again, up to 3 times per tick.
 * Rate limiting: ticks are scheduled every ``1/rate`` seconds; when the database
   is slower than the target the loop runs flat out but never bursts to catch up.
@@ -16,6 +16,7 @@ import signal
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TextIO
 
@@ -24,7 +25,7 @@ import pymysql
 
 from oltp_simulator.config import Config
 from oltp_simulator.rng import Rand, cumulative
-from oltp_simulator.workload.context import Context, OpKey, Skip
+from oltp_simulator.workload.context import Context, OpKey, SkipScenarioError
 from oltp_simulator.workload.scenarios import SCENARIOS
 
 log = logging.getLogger(__name__)
@@ -42,8 +43,26 @@ def is_connection_error(exc: BaseException) -> bool:
     return False
 
 
-class WorkloadAborted(RuntimeError):
+class WorkloadAbortedError(RuntimeError):
     pass
+
+
+SCENARIO_PICKS_PER_TICK = 3
+MAX_KEPT_LATENCIES = 100_000
+KEPT_LATENCIES_AFTER_TRIM = 50_000
+
+
+class ProgressReporter:
+    def __init__(self, interval: float, emit: Callable[[str], None]) -> None:
+        self._interval = interval
+        self._emit = emit
+        self._next = time.monotonic() + interval if interval > 0 else None
+
+    def report_if_due(self, stats: WorkloadStats) -> None:
+        if self._next is None or time.monotonic() < self._next:
+            return
+        self._emit(stats.line())
+        self._next += self._interval
 
 
 class RateLimiter:
@@ -89,6 +108,14 @@ class WorkloadStats:
 
     def scenario(self, name: str) -> Counter[str]:
         return self.scenarios.setdefault(name, Counter())
+
+    def record_commit(self, name: str, latency: float, ops: Counter[OpKey]) -> None:
+        self.latencies.append(latency)
+        if len(self.latencies) > MAX_KEPT_LATENCIES:
+            self.latencies = self.latencies[-KEPT_LATENCIES_AFTER_TRIM:]
+        self.scenario(name)["ok"] += 1
+        self.committed += 1
+        self.ops.update(ops)
 
     @property
     def elapsed(self) -> float:
@@ -149,39 +176,12 @@ class Simulator:
         self.stop.set()
 
     def run(self) -> WorkloadStats:
-        w = self.w
-        stats = WorkloadStats(target_rate=w.rate)
-        picker = MixPicker(w.mix, w.seed)
-        limiter = RateLimiter(w.rate)
-        previous = {}
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGINT, signal.SIGTERM):
-                previous[sig] = signal.signal(sig, self.request_stop)
-        ctx = Context(self.cfg, w.seed)
+        stats = WorkloadStats(target_rate=self.w.rate)
+        previous = self._install_signal_handlers()
+        ctx = Context(self.cfg, self.w.seed)
         try:
             ctx.refresh()
-            deadline = time.monotonic() + w.duration if w.duration > 0 else None
-            next_report = time.monotonic() + w.stats_interval if w.stats_interval > 0 else None
-            consecutive = 0
-            while not self.stop.is_set():
-                if self.once is not None and stats.ticks >= self.once:
-                    break
-                if deadline is not None and time.monotonic() >= deadline:
-                    stats.stopped_by = "duration"
-                    break
-                wait = limiter.delay()
-                if wait and self.stop.wait(wait):
-                    break
-                stats.ticks += 1
-                if stats.ticks % w.pool_refresh_every == 0:
-                    ctx.refresh()
-                ok = self._tick(ctx, picker, stats)
-                consecutive = 0 if ok else consecutive + 1
-                if consecutive >= w.max_consecutive_errors:
-                    raise WorkloadAborted(f"{consecutive} consecutive failed transactions; giving up")
-                if next_report is not None and time.monotonic() >= next_report:
-                    self._print(stats.line())
-                    next_report += w.stats_interval
+            self._loop(ctx, stats)
             if self.stop.is_set():
                 stats.stopped_by = "signal"
         finally:
@@ -190,43 +190,78 @@ class Simulator:
                 signal.signal(sig, handler)
         return stats
 
+    def _install_signal_handlers(self) -> dict[int, Any]:
+        if threading.current_thread() is not threading.main_thread():
+            return {}
+        return {sig: signal.signal(sig, self.request_stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def _loop(self, ctx: Context, stats: WorkloadStats) -> None:
+        w = self.w
+        picker = MixPicker(w.mix, w.seed)
+        limiter = RateLimiter(w.rate)
+        deadline = time.monotonic() + w.duration if w.duration > 0 else None
+        reporter = ProgressReporter(w.stats_interval, self._print)
+        consecutive_failures = 0
+        while not self.stop.is_set() and not self._reached_limit(stats, deadline):
+            wait = limiter.delay()
+            if wait and self.stop.wait(wait):
+                return
+            stats.ticks += 1
+            if stats.ticks % w.pool_refresh_every == 0:
+                ctx.refresh()
+            committed = self._tick(ctx, picker, stats)
+            consecutive_failures = 0 if committed else consecutive_failures + 1
+            if consecutive_failures >= w.max_consecutive_errors:
+                raise WorkloadAbortedError(
+                    f"{consecutive_failures} consecutive failed transactions; giving up"
+                )
+            reporter.report_if_due(stats)
+
+    def _reached_limit(self, stats: WorkloadStats, deadline: float | None) -> bool:
+        if self.once is not None and stats.ticks >= self.once:
+            return True
+        if deadline is not None and time.monotonic() >= deadline:
+            stats.stopped_by = "duration"
+            return True
+        return False
+
     def _tick(self, ctx: Context, picker: MixPicker, stats: WorkloadStats) -> bool:
         """One tick = at most one committed transaction. Returns False on error."""
-        for _ in range(3):
+        for _ in range(SCENARIO_PICKS_PER_TICK):
             name = picker.pick()
-            sc = stats.scenario(name)
-            sc["picked"] += 1
-            t0 = time.monotonic()
+            counters = stats.scenario(name)
+            counters["picked"] += 1
+            started = time.monotonic()
             try:
                 SCENARIOS[name].fn(ctx)
                 ops = ctx.commit()
-            except Skip:
+            except SkipScenarioError:
                 ctx.rollback()
-                sc["skipped"] += 1
+                counters["skipped"] += 1
                 stats.skipped += 1
                 continue
-            except Exception as exc:
-                ctx.rollback()
-                sc["errors"] += 1
-                stats.errors += 1
-                if is_connection_error(exc):
-                    log.warning("%s failed (connection lost): %s; reconnecting", name, exc)
-                    try:
-                        ctx.reconnect()
-                    except Exception as exc2:
-                        log.warning("reconnect failed: %s", exc2)
-                        time.sleep(1)
-                else:
-                    log.warning("%s failed: %s: %s", name, type(exc).__name__, exc)
+            # any scenario failure is counted and survived; max_consecutive_errors bounds the damage
+            except Exception as exc:  # noqa: BLE001
+                self._record_failure(ctx, name, exc, stats)
                 return False
-            stats.latencies.append(time.monotonic() - t0)
-            if len(stats.latencies) > 100_000:
-                stats.latencies = stats.latencies[-50_000:]
-            sc["ok"] += 1
-            stats.committed += 1
-            stats.ops.update(ops)
+            stats.record_commit(name, time.monotonic() - started, ops)
             return True
         return True
+
+    @staticmethod
+    def _record_failure(ctx: Context, name: str, exc: Exception, stats: WorkloadStats) -> None:
+        ctx.rollback()
+        stats.scenario(name)["errors"] += 1
+        stats.errors += 1
+        if not is_connection_error(exc):
+            log.warning("%s failed: %s: %s", name, type(exc).__name__, exc)
+            return
+        log.warning("%s failed (connection lost): %s; reconnecting", name, exc)
+        try:
+            ctx.reconnect()
+        except Exception as reconnect_error:  # noqa: BLE001 -- keep running; the next tick retries
+            log.warning("reconnect failed: %s", reconnect_error)
+            time.sleep(1)
 
     def _print(self, text: str) -> None:
         if self.out is not None:

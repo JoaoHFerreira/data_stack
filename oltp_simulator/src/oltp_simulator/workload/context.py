@@ -26,7 +26,7 @@ from oltp_simulator.rng import Rand, cumulative, zipf_weights
 OpKey = tuple[str, str, str]  # (database, table, insert|update|delete)
 
 
-class Skip(Exception):
+class SkipScenarioError(Exception):
     """The scenario does not apply right now (empty pool, row changed state)."""
 
 
@@ -54,7 +54,7 @@ class Pool:
 
     def take(self, rng: Rand) -> int:
         if not self.items:
-            raise Skip(f"pool {self.name} is empty")
+            raise SkipScenarioError(f"pool {self.name} is empty")
         i = rng.randrange(len(self.items))
         self.items[i], self.items[-1] = self.items[-1], self.items[i]
         item = self.items.pop()
@@ -136,7 +136,11 @@ class Context:
         self.rng = Rand(seed, "workload", self.salt)
         self.mess = Messifier(Rand(seed, "workload-mess", self.salt), cfg.seed.messiness)
         self.people = PeopleFactory(
-            seed, f"workload-{self.salt}", cfg.seed.locales, cfg.seed.messiness, cfg.seed.reference_time.date()
+            seed,
+            f"workload-{self.salt}",
+            cfg.seed.locales,
+            cfg.seed.messiness,
+            cfg.seed.reference_time.date(),
         )
         self.pools: dict[str, Pool] = {name: Pool(name) for name in POOL_QUERIES}
         self.catalog: list[CatalogEntry] = []
@@ -160,7 +164,6 @@ class Context:
         self.my.rollback()
         return "-".join(str(v) for v in (*pg, *my))
 
-    # ------------------------------------------------------------------ connections
     pg: PgConnection
     my: MySqlConnection
 
@@ -194,7 +197,6 @@ class Context:
             with contextlib.suppress(Exception):
                 conn.rollback()
 
-    # ------------------------------------------------------------------ SQL helpers
     def count_op(self, db: str, table: str | None, op: str | None, n: int) -> None:
         if table and op and n > 0:
             self.pending_ops[(db, table, op)] += n
@@ -235,7 +237,6 @@ class Context:
             cur.execute(sql, params)
             return list(cur.fetchall())
 
-    # ------------------------------------------------------------------ caches and pools
     def refresh(self) -> None:
         """Reload pools, catalogue and id ranges from the databases (read-only)."""
         size = self.cfg.workload.pool_size
@@ -245,7 +246,8 @@ class Context:
         rows = self.pg_all(
             "SELECT p.product_id, p.sku, p.name, p.unit_weight_kg, pp.currency, "
             "COALESCE(pp.sale_price, pp.list_price) "
-            "FROM sales.products p JOIN sales.product_prices pp ON pp.product_id = p.product_id AND pp.valid_to IS NULL "
+            "FROM sales.products p JOIN sales.product_prices pp "
+            "ON pp.product_id = p.product_id AND pp.valid_to IS NULL "
             "WHERE p.deleted_at IS NULL AND p.is_active ORDER BY p.product_id, pp.currency"
         )
         by_id: dict[int, CatalogEntry] = {}
@@ -285,12 +287,12 @@ class Context:
     def random_id(self, key: str) -> int:
         lo, hi = self.id_ranges.get(key, (0, 0))
         if hi <= 0:
-            raise Skip(f"no {key}")
+            raise SkipScenarioError(f"no {key}")
         return self.rng.randint(lo, hi)
 
     def pick_products(self, currency: str, n: int) -> list[PricedProduct]:
         if not self.catalog:
-            raise Skip("empty catalogue")
+            raise SkipScenarioError("empty catalogue")
         out: list[PricedProduct] = []
         seen: set[int] = set()
         for _ in range(n * 5):
@@ -302,7 +304,7 @@ class Context:
             seen.add(e.product_id)
             out.append(PricedProduct(e.product_id, e.sku, e.name, e.prices[currency], e.weight_kg))
         if not out:
-            raise Skip(f"no product priced in {currency}")
+            raise SkipScenarioError(f"no product priced in {currency}")
         return out
 
     def catalog_entry(self, product_id: int) -> CatalogEntry | None:

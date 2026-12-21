@@ -36,7 +36,10 @@ CATEGORIES: tuple[TopCategory, ...] = (
             SubCategory("Laptops", ("Laptop", "Notebook", "Ultrabook"), (450, 2400), (1.1, 2.6)),
             SubCategory("Audio", ("Headphones", "Earbuds", "Speaker", "Soundbar"), (25, 420), (0.05, 3.5)),
             SubCategory(
-                "Accessories", ("Charger", "Power Bank", "USB-C Cable", "Phone Case", "Mouse"), (8, 90), (0.03, 0.4)
+                "Accessories",
+                ("Charger", "Power Bank", "USB-C Cable", "Phone Case", "Mouse"),
+                (8, 90),
+                (0.03, 0.4),
             ),
         ),
     ),
@@ -45,8 +48,12 @@ CATEGORIES: tuple[TopCategory, ...] = (
         "Home & Kitchen",
         ("Classic", "Modern", "Essential", "Premium", "Nordic"),
         (
-            SubCategory("Cookware", ("Frying Pan", "Saucepan", "Knife Set", "Dutch Oven"), (18, 260), (0.4, 6.0)),
-            SubCategory("Furniture", ("Desk Chair", "Bookshelf", "Side Table", "Desk"), (60, 780), (4.0, 35.0)),
+            SubCategory(
+                "Cookware", ("Frying Pan", "Saucepan", "Knife Set", "Dutch Oven"), (18, 260), (0.4, 6.0)
+            ),
+            SubCategory(
+                "Furniture", ("Desk Chair", "Bookshelf", "Side Table", "Desk"), (60, 780), (4.0, 35.0)
+            ),
             SubCategory("Bedding", ("Duvet", "Pillow", "Sheet Set", "Blanket"), (15, 220), (0.5, 3.0)),
             SubCategory("Decor", ("Lamp", "Vase", "Wall Clock", "Picture Frame"), (9, 150), (0.2, 4.0)),
         ),
@@ -56,7 +63,9 @@ CATEGORIES: tuple[TopCategory, ...] = (
         "Fashion",
         ("Slim", "Relaxed", "Everyday", "Urban", "Vintage"),
         (
-            SubCategory("Men's Clothing", ("T-Shirt", "Jeans", "Jacket", "Polo Shirt"), (12, 180), (0.2, 1.2)),
+            SubCategory(
+                "Men's Clothing", ("T-Shirt", "Jeans", "Jacket", "Polo Shirt"), (12, 180), (0.2, 1.2)
+            ),
             SubCategory("Women's Clothing", ("Dress", "Blouse", "Skirt", "Cardigan"), (14, 210), (0.2, 1.0)),
             SubCategory("Shoes", ("Sneakers", "Boots", "Sandals", "Loafers"), (25, 240), (0.5, 1.8)),
             SubCategory("Bags", ("Backpack", "Tote Bag", "Wallet", "Duffel Bag"), (10, 320), (0.1, 1.6)),
@@ -68,13 +77,23 @@ CATEGORIES: tuple[TopCategory, ...] = (
         ("Trail", "Active", "Endurance", "Peak", "Aero"),
         (
             SubCategory(
-                "Fitness", ("Yoga Mat", "Dumbbell Set", "Resistance Bands", "Kettlebell"), (10, 260), (0.3, 20.0)
+                "Fitness",
+                ("Yoga Mat", "Dumbbell Set", "Resistance Bands", "Kettlebell"),
+                (10, 260),
+                (0.3, 20.0),
             ),
             SubCategory(
-                "Cycling", ("Bike Helmet", "Bike Light", "Cycling Gloves", "Water Bottle"), (8, 190), (0.1, 0.8)
+                "Cycling",
+                ("Bike Helmet", "Bike Light", "Cycling Gloves", "Water Bottle"),
+                (8, 190),
+                (0.1, 0.8),
             ),
-            SubCategory("Camping", ("Tent", "Sleeping Bag", "Headlamp", "Camping Stove"), (12, 420), (0.1, 5.0)),
-            SubCategory("Team Sports", ("Football", "Basketball", "Shin Guards", "Jersey"), (10, 120), (0.2, 0.9)),
+            SubCategory(
+                "Camping", ("Tent", "Sleeping Bag", "Headlamp", "Camping Stove"), (12, 420), (0.1, 5.0)
+            ),
+            SubCategory(
+                "Team Sports", ("Football", "Basketball", "Shin Guards", "Jersey"), (10, 120), (0.2, 0.9)
+            ),
         ),
     ),
     TopCategory(
@@ -83,9 +102,13 @@ CATEGORIES: tuple[TopCategory, ...] = (
         ("Pure", "Daily", "Gentle", "Radiant", "Fresh"),
         (
             SubCategory("Skincare", ("Moisturizer", "Serum", "Sunscreen", "Cleanser"), (6, 95), (0.05, 0.4)),
-            SubCategory("Haircare", ("Shampoo", "Conditioner", "Hair Dryer", "Hair Oil"), (5, 160), (0.1, 1.0)),
+            SubCategory(
+                "Haircare", ("Shampoo", "Conditioner", "Hair Dryer", "Hair Oil"), (5, 160), (0.1, 1.0)
+            ),
             SubCategory("Fragrances", ("Eau de Parfum", "Body Mist", "Cologne"), (18, 210), (0.1, 0.5)),
-            SubCategory("Supplements", ("Multivitamin", "Whey Protein", "Omega 3", "Collagen"), (9, 80), (0.1, 2.2)),
+            SubCategory(
+                "Supplements", ("Multivitamin", "Whey Protein", "Omega 3", "Collagen"), (9, 80), (0.1, 2.2)
+            ),
         ),
     ),
     TopCategory(
@@ -94,9 +117,13 @@ CATEGORIES: tuple[TopCategory, ...] = (
         ("Junior", "Deluxe", "Mini", "Classic", "Galaxy"),
         (
             SubCategory("Board Games", ("Board Game", "Card Game", "Puzzle"), (9, 85), (0.2, 2.0)),
-            SubCategory("Building Sets", ("Building Set", "Construction Kit", "Robot Kit"), (12, 260), (0.3, 3.0)),
+            SubCategory(
+                "Building Sets", ("Building Set", "Construction Kit", "Robot Kit"), (12, 260), (0.3, 3.0)
+            ),
             SubCategory("Dolls & Figures", ("Action Figure", "Doll", "Plush Toy"), (7, 90), (0.1, 1.0)),
-            SubCategory("Outdoor Play", ("Scooter", "Kite", "Water Blaster", "Trampoline"), (9, 420), (0.2, 30.0)),
+            SubCategory(
+                "Outdoor Play", ("Scooter", "Kite", "Water Blaster", "Trampoline"), (9, 420), (0.2, 30.0)
+            ),
         ),
     ),
     TopCategory(
@@ -105,7 +132,9 @@ CATEGORIES: tuple[TopCategory, ...] = (
         ("Collected", "Illustrated", "Complete", "Pocket", "Annotated"),
         (
             SubCategory("Fiction", ("Novel", "Short Stories", "Thriller"), (6, 40), (0.2, 0.9)),
-            SubCategory("Non-fiction", ("Cookbook", "Biography", "Travel Guide", "History Book"), (8, 60), (0.3, 1.5)),
+            SubCategory(
+                "Non-fiction", ("Cookbook", "Biography", "Travel Guide", "History Book"), (8, 60), (0.3, 1.5)
+            ),
             SubCategory("Comics", ("Graphic Novel", "Manga Volume", "Comic Omnibus"), (6, 70), (0.2, 1.6)),
             SubCategory("Music", ("Vinyl Record", "CD Box Set", "Songbook"), (10, 90), (0.1, 1.2)),
         ),
@@ -116,11 +145,18 @@ CATEGORIES: tuple[TopCategory, ...] = (
         ("Organic", "Gourmet", "Natural", "Select", "Farm"),
         (
             SubCategory(
-                "Coffee & Tea", ("Coffee Beans", "Ground Coffee", "Green Tea", "Coffee Capsules"), (5, 45), (0.1, 1.0)
+                "Coffee & Tea",
+                ("Coffee Beans", "Ground Coffee", "Green Tea", "Coffee Capsules"),
+                (5, 45),
+                (0.1, 1.0),
             ),
-            SubCategory("Snacks", ("Granola", "Dark Chocolate", "Trail Mix", "Protein Bar Box"), (3, 30), (0.1, 1.0)),
+            SubCategory(
+                "Snacks", ("Granola", "Dark Chocolate", "Trail Mix", "Protein Bar Box"), (3, 30), (0.1, 1.0)
+            ),
             SubCategory("Pet Food", ("Dog Food", "Cat Food", "Pet Treats"), (6, 95), (0.3, 15.0)),
-            SubCategory("Pet Accessories", ("Pet Bed", "Leash", "Scratching Post", "Pet Bowl"), (6, 140), (0.1, 8.0)),
+            SubCategory(
+                "Pet Accessories", ("Pet Bed", "Leash", "Scratching Post", "Pet Bowl"), (6, 140), (0.1, 8.0)
+            ),
         ),
     ),
 )
@@ -222,12 +258,18 @@ class WarehouseRef:
 
 #: Alternating countries so any prefix of the list covers both.
 WAREHOUSES: tuple[WarehouseRef, ...] = (
-    WarehouseRef("BR-SP-01", "Cajamar Fulfilment Center", "Cajamar", "SP", "BR", "America/Sao_Paulo", 250_000),
+    WarehouseRef(
+        "BR-SP-01", "Cajamar Fulfilment Center", "Cajamar", "SP", "BR", "America/Sao_Paulo", 250_000
+    ),
     WarehouseRef("US-NJ-01", "Edison Fulfilment Center", "Edison", "NJ", "US", "America/New_York", 300_000),
-    WarehouseRef("BR-MG-01", "Extrema Distribution Center", "Extrema", "MG", "BR", "America/Sao_Paulo", 180_000),
+    WarehouseRef(
+        "BR-MG-01", "Extrema Distribution Center", "Extrema", "MG", "BR", "America/Sao_Paulo", 180_000
+    ),
     WarehouseRef("US-TX-01", "Dallas Distribution Center", "Dallas", "TX", "US", "America/Chicago", 260_000),
     WarehouseRef("BR-PE-01", "Recife Regional Hub", "Recife", "PE", "BR", "America/Recife", 90_000),
-    WarehouseRef("US-CA-01", "Ontario Fulfilment Center", "Ontario", "CA", "US", "America/Los_Angeles", 280_000),
+    WarehouseRef(
+        "US-CA-01", "Ontario Fulfilment Center", "Ontario", "CA", "US", "America/Los_Angeles", 280_000
+    ),
     WarehouseRef("BR-RS-01", "Gravataí Regional Hub", "Gravataí", "RS", "BR", "America/Sao_Paulo", 80_000),
     WarehouseRef("US-GA-01", "Atlanta Regional Hub", "Atlanta", "GA", "US", "America/New_York", 120_000),
     WarehouseRef("BR-PR-01", "Curitiba Cross-dock", "Curitiba", "PR", "BR", "America/Sao_Paulo", 60_000),
@@ -298,7 +340,13 @@ FX_BRL_PER_USD = 5.2
 
 ORDER_CHANNELS = (("web", 52), ("mobile_app", 35), ("marketplace", 10), ("call_center", 3))
 
-CANCEL_REASONS = ("customer_request", "changed_mind", "found_better_price", "delivery_too_slow", "duplicate_order")
+CANCEL_REASONS = (
+    "customer_request",
+    "changed_mind",
+    "found_better_price",
+    "delivery_too_slow",
+    "duplicate_order",
+)
 
 ORDER_NOTES = (
     "Please leave the package with the doorman",

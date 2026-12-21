@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -78,7 +78,9 @@ def from_rows(tables: Mapping[str, Iterable[Mapping[str, Any]]]) -> CheckData:
     """Build CheckData from generated rows (dicts keyed by column name)."""
     d = CheckData()
     d.product_skus = {r["sku"] for r in tables.get("sales.products", [])}
-    d.orders = {r["order_id"]: (r["order_number"], r["status"], r["subtotal"]) for r in tables.get("sales.orders", [])}
+    d.orders = {
+        r["order_id"]: (r["order_number"], r["status"], r["subtotal"]) for r in tables.get("sales.orders", [])
+    }
     sums: dict[int, list[Any]] = defaultdict(lambda: [Decimal("0"), 0])
     for r in tables.get("sales.order_items", []):
         d.items[r["order_item_id"]] = (r["order_id"], r["sku"], r["quantity"])
@@ -88,7 +90,14 @@ def from_rows(tables: Mapping[str, Iterable[Mapping[str, Any]]]) -> CheckData:
     d.item_sums = {k: (v[0], v[1]) for k, v in sums.items()}
     d.mysql_skus = {t: {r["sku"] for r in tables.get(t, [])} for t in MYSQL_SKU_TABLES}
     d.shipments = [
-        (r["shipment_id"], r["order_id"], r["order_number"], r["warehouse_id"], r["status"], _items_json(r["items"]))
+        (
+            r["shipment_id"],
+            r["order_id"],
+            r["order_number"],
+            r["warehouse_id"],
+            r["status"],
+            _items_json(r["items"]),
+        )
         for r in tables.get("shipments", [])
     ]
     d.inventory = {
@@ -108,7 +117,9 @@ def from_databases(cfg: Config) -> CheckData:
         d.product_skus = {r[0] for r in pg.execute("SELECT sku FROM sales.products").fetchall()}
         d.orders = {
             r[0]: (r[1], r[2], r[3])
-            for r in pg.execute("SELECT order_id, order_number, status::text, subtotal FROM sales.orders").fetchall()
+            for r in pg.execute(
+                "SELECT order_id, order_number, status::text, subtotal FROM sales.orders"
+            ).fetchall()
         }
         for oid, total, n in pg.execute(
             "SELECT order_id, sum(line_total), count(*) FROM sales.order_items GROUP BY order_id"
@@ -116,7 +127,9 @@ def from_databases(cfg: Config) -> CheckData:
             d.item_sums[oid] = (total, n)
         d.items = {
             r[0]: (r[1], r[2], r[3])
-            for r in pg.execute("SELECT order_item_id, order_id, sku, quantity FROM sales.order_items").fetchall()
+            for r in pg.execute(
+                "SELECT order_item_id, order_id, sku, quantity FROM sales.order_items"
+            ).fetchall()
         }
     my = connect_mysql(cfg.mysql)
     try:
@@ -124,11 +137,15 @@ def from_databases(cfg: Config) -> CheckData:
             for t in MYSQL_SKU_TABLES:
                 cur.execute(f"SELECT DISTINCT sku FROM `{t}`")
                 d.mysql_skus[t] = {r[0] for r in cur.fetchall()}
-            cur.execute("SELECT shipment_id, order_id, order_number, warehouse_id, status, items FROM shipments")
+            cur.execute(
+                "SELECT shipment_id, order_id, order_number, warehouse_id, status, items FROM shipments"
+            )
             d.shipments = [(r[0], r[1], r[2], r[3], r[4], _items_json(r[5])) for r in cur.fetchall()]
             cur.execute("SELECT warehouse_id, sku, quantity_on_hand, quantity_reserved FROM inventory")
             d.inventory = {(r[0], r[1]): (r[2], r[3]) for r in cur.fetchall()}
-            cur.execute("SELECT warehouse_id, sku, SUM(quantity) FROM stock_movements GROUP BY warehouse_id, sku")
+            cur.execute(
+                "SELECT warehouse_id, sku, SUM(quantity) FROM stock_movements GROUP BY warehouse_id, sku"
+            )
             d.movement_sums = {(r[0], r[1]): int(r[2]) for r in cur.fetchall()}
     finally:
         my.close()
@@ -153,7 +170,9 @@ def _result(name: str, checked: int, problems: list[str]) -> CheckResult:
 
 def _skus_exist(d: CheckData) -> CheckResult:
     problems = [
-        f"{t}: sku {s} not in sales.products" for t, skus in d.mysql_skus.items() for s in sorted(skus - d.product_skus)
+        f"{t}: sku {s} not in sales.products"
+        for t, skus in d.mysql_skus.items()
+        for s in sorted(skus - d.product_skus)
     ]
     problems += [
         f"shipments {sid}: item sku {it['sku']} not in sales.products"
@@ -179,14 +198,14 @@ def _shipment_items_match(d: CheckData) -> CheckResult:
     problems = []
     shipped_qty: dict[int, int] = defaultdict(int)
     orders_with_shipments: set[int] = set()
-    for sid, oid, _, _, status, items in d.shipments:
-        for it in items:
-            item = d.items.get(it["order_item_id"])
-            if item is None or item[0] != oid or item[1] != it["sku"]:
-                problems.append(f"shipment {sid}: item {it} is not a line of order {oid}")
-            elif status != "cancelled":
-                shipped_qty[it["order_item_id"]] += it["quantity"]
-                orders_with_shipments.add(oid)
+    shipment_items = [(sid, oid, status, it) for sid, oid, _, _, status, items in d.shipments for it in items]
+    for sid, oid, status, it in shipment_items:
+        item = d.items.get(it["order_item_id"])
+        if item is None or item[0] != oid or item[1] != it["sku"]:
+            problems.append(f"shipment {sid}: item {it} is not a line of order {oid}")
+        elif status != "cancelled":
+            shipped_qty[it["order_item_id"]] += it["quantity"]
+            orders_with_shipments.add(oid)
     for iid, (oid, _, qty) in d.items.items():
         if oid in orders_with_shipments and shipped_qty.get(iid, 0) != qty:
             problems.append(f"order_item {iid} (order {oid}): ships {shipped_qty.get(iid, 0)} of {qty}")
@@ -218,7 +237,8 @@ def _reservations_match(d: CheckData) -> CheckResult:
         if v[1] != expected.get(k, 0)
     ]
     problems += [
-        f"pending shipments reserve {k} but there is no inventory row" for k in expected.keys() - d.inventory.keys()
+        f"pending shipments reserve {k} but there is no inventory row"
+        for k in expected.keys() - d.inventory.keys()
     ]
     return _result("reservations_match", len(d.inventory), problems)
 
@@ -234,6 +254,21 @@ def _order_totals(d: CheckData) -> CheckResult:
     return _result("order_totals", len(d.orders), problems)
 
 
+def _shipments_fit_status(status: str, active: list[str]) -> bool:
+    all_delivered = all(s == "delivered" for s in active)
+    rules: dict[str, Callable[[], bool]] = {
+        "pending": lambda: not active,
+        "paid": lambda: not active,
+        "processing": lambda: bool(active) and all(s in PRE_SHIP for s in active),
+        "shipped": lambda: any(s in SHIPPED for s in active) and not all_delivered,
+        "delivered": lambda: bool(active) and all_delivered,
+        "refunded": lambda: bool(active) and all_delivered,
+        "cancelled": lambda: not active,
+    }
+    rule = rules.get(status)
+    return rule() if rule else True
+
+
 def _order_status_vs_shipments(d: CheckData) -> CheckResult:
     by_order: dict[int, list[str]] = defaultdict(list)
     for _, oid, _, _, status, _ in d.shipments:
@@ -241,17 +276,6 @@ def _order_status_vs_shipments(d: CheckData) -> CheckResult:
     problems = []
     for oid, (_, status, _) in d.orders.items():
         active = [s for s in by_order.get(oid, []) if s != "cancelled"]
-        ok = True
-        if status in ("pending", "paid"):
-            ok = not active
-        elif status == "processing":
-            ok = bool(active) and all(s in PRE_SHIP for s in active)
-        elif status == "shipped":
-            ok = any(s in SHIPPED for s in active) and not all(s == "delivered" for s in active)
-        elif status in ("delivered", "refunded"):
-            ok = bool(active) and all(s == "delivered" for s in active)
-        elif status == "cancelled":
-            ok = not any(s in SHIPPED for s in active) and not active
-        if not ok:
+        if not _shipments_fit_status(status, active):
             problems.append(f"order {oid} is {status} but its shipments are {by_order.get(oid, [])}")
     return _result("order_status_vs_shipments", len(d.orders), problems)

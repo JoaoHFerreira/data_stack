@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from decimal import Decimal
 from typing import Any
@@ -98,8 +99,6 @@ def test_invariant_checks_detect_breakage(dataset: Tables) -> None:
 
 
 def test_cross_db_keys_have_the_documented_format(dataset: Tables) -> None:
-    import re
-
     assert all(re.fullmatch(r"[A-Z]{3}-\d{6}", r["sku"]) for r in dataset["sales.products"])
     assert all(re.fullmatch(r"ORD-\d{4}-\d{8}", r["order_number"]) for r in dataset["sales.orders"])
     orders = {r["order_id"]: r for r in dataset["sales.orders"]}
@@ -154,7 +153,8 @@ def test_messiness_is_present_and_controlled() -> None:
     soft_deleted = [c for c in messy["crm.customers"] if c["deleted_at"] is not None]
     assert soft_deleted
     # business keys are never messed up
-    assert all(s["sku"] == s["sku"].strip().upper() for s in messy["inventory"])
+    inventory_skus = [s["sku"] for s in messy["inventory"]]
+    assert all(sku == sku.strip().upper() for sku in inventory_skus)
 
 
 def test_email_variant_differs_only_by_case_or_space() -> None:

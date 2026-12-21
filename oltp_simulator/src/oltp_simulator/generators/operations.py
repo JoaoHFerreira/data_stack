@@ -71,16 +71,15 @@ class OperationsFactory:
         deleted = rng.chance(0.05)
         deleted_at = rng.between(created_at, reference_time) if deleted else None
         contact = fake.name()
-        email = f"{contact.split()[0].lower()}@{name.split()[0].lower().strip(',.')}.example"
+        domain = name.split()[0].lower().strip(",.")
+        email = f"{contact.split()[0].lower()}@{domain}.example"
         return {
             "supplier_id": supplier_id,
             "supplier_code": f"SUP-{supplier_id:05d}",
             "name": mess.text(name, 1.5),
-            "tax_id": (fake.cnpj() if country == "BR" else f"{rng.digits(2)}-{rng.digits(7)}")
-            if rng.chance(0.9)
-            else None,
+            "tax_id": rng.sometimes(0.9, lambda: self._supplier_tax_id(fake, country)),
             "contact_name": contact if rng.chance(0.85) else None,
-            "contact_email": (email.upper() if mess.hit() else email) if rng.chance(0.9) else None,
+            "contact_email": rng.sometimes(0.9, lambda: email.upper() if mess.hit() else email),
             "phone": fake.phone_number() if rng.chance(0.8) else None,
             "country_code": country,
             "city": rng.pick(ref.CITIES[country])[0] if rng.chance(0.9) else None,
@@ -98,7 +97,11 @@ class OperationsFactory:
             "updated_at": deleted_at or created_at,
         }
 
-    def supplier_product(
+    def _supplier_tax_id(self, fake: Any, country: str) -> str:
+        rng = self.rng
+        return fake.cnpj() if country == "BR" else f"{rng.digits(2)}-{rng.digits(7)}"
+
+    def supplier_product(  # noqa: PLR0913, PLR0917 -- every argument is a column of the row
         self,
         supplier_product_id: int,
         supplier: Row,

@@ -103,7 +103,9 @@ def fingerprints(cfg: Config, exclude_time_columns: bool = False) -> dict[str, s
                     "WHERE table_schema = DATABASE() AND table_name = %s ORDER BY ordinal_position",
                     (t.name,),
                 )
-                keep = [c for c, typ in cur.fetchall() if not (exclude_time_columns and typ in MYSQL_TIME_TYPES)]
+                keep = [
+                    c for c, typ in cur.fetchall() if not (exclude_time_columns and typ in MYSQL_TIME_TYPES)
+                ]
                 cur.execute(f"SELECT {', '.join(f'`{c}`' for c in keep)} FROM `{t.name}` ORDER BY `{t.pk}`")
                 out[t.name] = _hash_rows(cur.fetchall())
     finally:
@@ -114,8 +116,9 @@ def fingerprints(cfg: Config, exclude_time_columns: bool = False) -> dict[str, s
 def format_table(stats: list[dict[str, Any]]) -> str:
     lines = [f"{'database':9s} {'table':24s} {'temp':5s} {'rows':>10s}  max(updated_at)"]
     for s in stats:
+        updated = s["max_updated_at"] or "-"
         lines.append(
-            f"{s['database']:9s} {s['table']:24s} {s['temperature']:5s} {s['rows']:>10,d}  {s['max_updated_at'] or '-'}"
+            f"{s['database']:9s} {s['table']:24s} {s['temperature']:5s} {s['rows']:>10,d}  {updated}"
         )
     total = sum(s["rows"] for s in stats)
     lines.append(f"{'':9s} {'TOTAL':24s} {'':5s} {total:>10,d}")

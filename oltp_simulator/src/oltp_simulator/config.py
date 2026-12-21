@@ -143,9 +143,9 @@ def _merge(base: dict[str, Any], override: dict[str, Any], path: str = "") -> di
 
 
 def _as_int(value: Any, where: str, minimum: int | None = None) -> int:
+    if isinstance(value, bool):
+        raise ConfigError(f"{where} must be an integer, got {value!r}")
     try:
-        if isinstance(value, bool):
-            raise ValueError
         out = int(str(value).strip())
     except ValueError:
         raise ConfigError(f"{where} must be an integer, got {value!r}") from None
@@ -155,9 +155,9 @@ def _as_int(value: Any, where: str, minimum: int | None = None) -> int:
 
 
 def _as_float(value: Any, where: str, minimum: float | None = None, maximum: float | None = None) -> float:
+    if isinstance(value, bool):
+        raise ConfigError(f"{where} must be a number, got {value!r}")
     try:
-        if isinstance(value, bool):
-            raise ValueError
         out = float(str(value).strip())
     except ValueError:
         raise ConfigError(f"{where} must be a number, got {value!r}") from None
@@ -210,7 +210,8 @@ class DbConfig:
         value = os.environ.get(self.password_env)
         if value is None:
             raise ConfigError(
-                f"{self.kind}.password_env names {self.password_env}, but that environment variable is not set"
+                f"{self.kind}.password_env names {self.password_env}, "
+                "but that environment variable is not set"
             )
         return value
 
@@ -278,7 +279,7 @@ def parse_reference_time(value: Any, where: str = "seed.reference_time") -> date
 
 
 def validate_mix(mix: Any, where: str = "workload.mix") -> dict[str, float]:
-    from oltp_simulator.workload.scenarios import SCENARIOS  # local import: avoids a cycle
+    from oltp_simulator.workload.scenarios import SCENARIOS  # noqa: PLC0415 -- local import avoids a cycle
 
     if not isinstance(mix, dict) or not mix:
         raise ConfigError(f"{where} must be a non-empty mapping of scenario -> weight")
@@ -331,7 +332,9 @@ def _build_db(kind: str, raw: dict[str, Any]) -> DbConfig:
         user=_as_str(raw["user"], f"{kind}.user"),
         password_env=_as_ident(password_env, f"{kind}.password_env") if password_env else None,
         connect_timeout=_as_int(raw["connect_timeout"], f"{kind}.connect_timeout", minimum=1),
-        admin_database=_as_ident(raw["admin_database"], "postgres.admin_database") if kind == "postgres" else "",
+        admin_database=_as_ident(raw["admin_database"], "postgres.admin_database")
+        if kind == "postgres"
+        else "",
         cdc=_build_cdc(raw["cdc"]) if kind == "postgres" else None,
     )
 
@@ -349,10 +352,14 @@ def build_config(
     s = raw["seed"]
     locales = s["locales"]
     if not isinstance(locales, dict) or not locales:
-        raise ConfigError("seed.locales must be a mapping of locale -> weight, e.g. {pt_BR: 0.65, en_US: 0.35}")
+        raise ConfigError(
+            "seed.locales must be a mapping of locale -> weight, e.g. {pt_BR: 0.65, en_US: 0.35}"
+        )
     for loc in locales:
         if loc not in SUPPORTED_LOCALES:
-            raise ConfigError(f"seed.locales: unsupported locale {loc!r}; supported: {sorted(SUPPORTED_LOCALES)}")
+            raise ConfigError(
+                f"seed.locales: unsupported locale {loc!r}; supported: {sorted(SUPPORTED_LOCALES)}"
+            )
     method = str(s["mysql_load_method"]).strip()
     if method not in ("insert", "load_data"):
         raise ConfigError(f"seed.mysql_load_method must be 'insert' or 'load_data', got {method!r}")
@@ -377,7 +384,9 @@ def build_config(
         stats_interval=_as_float(w["stats_interval"], "workload.stats_interval", minimum=0),
         pool_refresh_every=_as_int(w["pool_refresh_every"], "workload.pool_refresh_every", minimum=1),
         pool_size=_as_int(w["pool_size"], "workload.pool_size", minimum=10),
-        max_consecutive_errors=_as_int(w["max_consecutive_errors"], "workload.max_consecutive_errors", minimum=1),
+        max_consecutive_errors=_as_int(
+            w["max_consecutive_errors"], "workload.max_consecutive_errors", minimum=1
+        ),
         mix=validate_mix(w["mix"]),
     )
     return Config(

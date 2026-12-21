@@ -8,7 +8,7 @@ import pytest
 
 from oltp_simulator.config import DEFAULT_MIX
 from oltp_simulator.rng import Rand
-from oltp_simulator.workload.context import POOL_QUERIES, Pool, Skip
+from oltp_simulator.workload.context import POOL_QUERIES, Pool, SkipScenarioError
 from oltp_simulator.workload.engine import MixPicker, RateLimiter, WorkloadStats
 from oltp_simulator.workload.scenarios import SCENARIOS
 
@@ -82,7 +82,7 @@ def test_pool_take_add_discard() -> None:
     rng = Rand(1, "pool")
     taken = sorted(pool.take(rng) for _ in range(3))
     assert taken == [1, 3, 4]
-    with pytest.raises(Skip):
+    with pytest.raises(SkipScenarioError):
         pool.take(rng)
 
 

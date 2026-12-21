@@ -58,6 +58,11 @@ class Totals:
         return self.subtotal - self.discount_total + self.shipping_total + self.tax_total
 
 
+MULTI_BUY_MIN_QUANTITY = 3
+NOVEMBER = 11
+INSTALLMENTS_MIN_AMOUNT_BRL = 150
+
+
 def order_number(order_id: int, placed_at: datetime) -> str:
     """The cross-database order key: ``ORD-2026-00001234``."""
     return f"ORD-{placed_at.year}-{order_id:08d}"
@@ -68,7 +73,7 @@ def build_lines(rng: Rand, products: list[PricedProduct]) -> list[Line]:
     for n, p in enumerate(products, start=1):
         qty = rng.pick(*QUANTITIES)
         discount = ZERO
-        if qty >= 3 and rng.chance(0.5):  # multi-buy promotion: 5% off the line
+        if qty >= MULTI_BUY_MIN_QUANTITY and rng.chance(0.5):  # multi-buy promotion: 5% off the line
             discount = money(p.unit_price * qty * Decimal("0.05"))
         lines.append(Line(n, p.product_id, p.sku, p.name.strip(), qty, p.unit_price, discount, p.weight_kg))
     return lines
@@ -81,7 +86,7 @@ def pick_coupon(rng: Rand, mess: Messifier, country: str, placed_at: datetime) -
     codes = [
         c
         for c, (_, _, only) in ref.COUPONS.items()
-        if (only is None or only == country) and (c != "BLACKFRIDAY20" or placed_at.month == 11)
+        if (only is None or only == country) and (c != "BLACKFRIDAY20" or placed_at.month == NOVEMBER)
     ]
     code = rng.pick(codes)
     stored = mess.text(code, 3) or code
@@ -126,7 +131,7 @@ def payment_details(rng: Rand, country: str, amount: Decimal, method: str | None
         brands = ref.CARD_BRANDS[country]
         card_brand = rng.pick([b for b, _ in brands], [w for _, w in brands])
         card_last4 = rng.digits(4)
-        if method == "credit_card" and country == "BR" and amount > 150:
+        if method == "credit_card" and country == "BR" and amount > INSTALLMENTS_MIN_AMOUNT_BRL:
             installments = rng.pick([1, 2, 3, 4, 5, 6, 10, 12], [30, 15, 15, 8, 8, 10, 9, 5])
     return PaymentDetails(method, provider, installments, card_brand, card_last4)
 
@@ -136,7 +141,7 @@ def provider_reference(rng: Rand, provider: str) -> str:
     return prefixes.get(provider, "GC") + rng.code(16)
 
 
-def payment_row(
+def payment_row(  # noqa: PLR0913, PLR0917 -- every argument is a column of the row
     payment_id: int,
     uuid_: Any,
     order_id: int,

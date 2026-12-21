@@ -19,7 +19,8 @@ def _pg_tables(cfg: Config) -> set[str]:
         return {
             f"{s}.{t}"
             for s, t in pg.execute(
-                "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('sales', 'crm')"
+                "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN "
+                "('sales', 'crm')"
             )
         }
 
@@ -39,8 +40,12 @@ def test_schema_apply_and_drop_are_idempotent(db_factory: Callable[..., Config])
     assert _pg_tables(cfg) == {t.name for t in PG_TABLES}
     assert _my_tables(cfg) == {t.name for t in MYSQL_TABLES}
     with connect_pg(cfg.postgres) as pg:
-        n_triggers = pg.execute("SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%_set_updated_at'").fetchone()[0]
-        pub = pg.execute("SELECT count(*) FROM pg_publication_tables WHERE pubname = 'dbz_commerce'").fetchone()[0]
+        n_triggers = pg.execute(
+            "SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%_set_updated_at'"
+        ).fetchone()[0]
+        pub = pg.execute(
+            "SELECT count(*) FROM pg_publication_tables WHERE pubname = 'dbz_commerce'"
+        ).fetchone()[0]
         full = pg.execute(
             "SELECT count(*) FROM pg_class WHERE relreplident = 'f' AND relnamespace::regnamespace::text "
             "IN ('sales', 'crm') AND relkind = 'r'"
@@ -81,7 +86,8 @@ def test_seeded_data_is_consistent_across_databases(seeded_db: Config) -> None:
     assert [r.name for r in results if not r.ok] == [], [r.problems[:3] for r in results if not r.ok]
     # explicit cross-db spot checks
     d = checks.from_databases(seeded_db)
-    assert d.shipments and all(d.orders[s[1]][0] == s[2] for s in d.shipments)
+    assert d.shipments
+    assert all(d.orders[s[1]][0] == s[2] for s in d.shipments)
     assert d.mysql_skus["inventory"] <= d.product_skus
 
 
@@ -95,13 +101,15 @@ def test_identity_sequences_continue_after_seed(seeded_db: Config) -> None:
 
 def test_updated_at_is_maintained_in_postgres(seeded_db: Config) -> None:
     with connect_pg(seeded_db.postgres, autocommit=True) as pg:
-        c0, u0 = pg.execute("SELECT created_at, updated_at FROM crm.customers WHERE customer_id = 1").fetchone()
+        c0, u0 = pg.execute(
+            "SELECT created_at, updated_at FROM crm.customers WHERE customer_id = 1"
+        ).fetchone()
         pg.execute("UPDATE crm.customers SET loyalty_points = loyalty_points WHERE customer_id = 1")  # no-op
         assert pg.execute("SELECT updated_at FROM crm.customers WHERE customer_id = 1").fetchone()[0] == u0
         pg.execute("UPDATE crm.customers SET loyalty_points = loyalty_points + 1 WHERE customer_id = 1")
-        c1, u1 = pg.execute("SELECT created_at, updated_at, now() FROM crm.customers WHERE customer_id = 1").fetchone()[
-            :2
-        ]
+        c1, u1 = pg.execute(
+            "SELECT created_at, updated_at, now() FROM crm.customers WHERE customer_id = 1"
+        ).fetchone()[:2]
     assert c1 == c0 and u1 > u0
 
 

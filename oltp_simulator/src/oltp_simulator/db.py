@@ -30,7 +30,7 @@ MySqlConnection = pymysql.connections.Connection  # type: ignore[type-arg]
 
 
 def connect_pg(cfg: DbConfig, database: str | None = None, autocommit: bool = False) -> PgConnection:
-    conn = psycopg.connect(
+    return psycopg.connect(
         host=cfg.host,
         port=cfg.port,
         dbname=database or cfg.database,
@@ -41,7 +41,6 @@ def connect_pg(cfg: DbConfig, database: str | None = None, autocommit: bool = Fa
         autocommit=autocommit,
         options="-c TimeZone=UTC",
     )
-    return conn
 
 
 def connect_mysql(
