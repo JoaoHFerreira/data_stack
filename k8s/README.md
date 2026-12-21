@@ -264,7 +264,7 @@ latency needs. No processing library is installed in Airflow.
 ```bash
 make -C k8s lint              # helm lint --strict + kubeconform -strict: 8 charts x 3 values files
 make -C k8s test-unit         # helm-unittest, no cluster
-make -C k8s test-integration  # kind: runtime + minio + oltp-simulator, contract checks
+make -C k8s test-integration  # kind: runtime + minio + oltp-simulator with seed and workload, contract checks
 ```
 
 kubeconform validates against Kubernetes 1.34.1 schemas and the Strimzi CRD schemas

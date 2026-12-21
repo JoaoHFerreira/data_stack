@@ -171,6 +171,8 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
+# The kind smoke test runs the simulator image: seed job and workload.
+depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
 
 [components.terraform]
