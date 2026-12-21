@@ -86,6 +86,7 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 
 ## Gotchas
 
+- `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).
 - Path patterns: last match wins; `!**/*.md` in `defaults.paths` drops docs, a component's

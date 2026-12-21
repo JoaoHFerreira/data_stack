@@ -51,10 +51,13 @@ my() { kubectl -n sources exec operations-mysql-0 -- sh -c "mysql -h 127.0.0.1 -
 [[ "$(pg 'SHOW wal_level')" == logical ]] || { echo "wal_level is not logical"; exit 1; }
 [[ "$(pg "SELECT rolreplication FROM pg_roles WHERE rolname='debezium'")" == t ]] || { echo "debezium has no REPLICATION"; exit 1; }
 [[ "$(my 'SELECT @@binlog_format, @@binlog_row_image, @@gtid_mode' | tr '\t' ' ')" == "ROW FULL ON" ]] || { echo "mysql binlog settings wrong"; exit 1; }
-my "SHOW GRANTS FOR 'debezium'@'%'" | grep -q 'REPLICATION SLAVE' || { echo "debezium grants missing"; exit 1; }
+# Output is captured before matching: `grep -q` closes the pipe at the first match, and with
+# pipefail a producer that is still printing (kubectl run --rm) then fails with SIGPIPE (141).
+[[ "$(my "SHOW GRANTS FOR 'debezium'@'%'")" == *'REPLICATION SLAVE'* ]] || { echo "debezium grants missing"; exit 1; }
 # a pod in data-pipelines reaches the database through the contract DNS name, as bronze_reader
-kubectl -n data-pipelines run pg-probe --rm -i --restart=Never --image=postgres:16 --image-pull-policy=Never \
+probe="$(kubectl -n data-pipelines run pg-probe --rm -i --restart=Never --image=postgres:16 --image-pull-policy=Never \
   --overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsUser":999,"runAsNonRoot":true}}}' \
   --env PGPASSWORD=bronze-dev-only -- \
-  psql -h commerce-postgres.sources.svc.cluster.local -U bronze_reader -d commerce -tAc 'select 1' | grep -q 1
+  psql -h commerce-postgres.sources.svc.cluster.local -U bronze_reader -d commerce -tAc 'select 1')"
+grep -qx 1 <<< "$probe" || { echo "pg-probe did not reach the database: $probe"; exit 1; }
 log "SMOKE OK"
