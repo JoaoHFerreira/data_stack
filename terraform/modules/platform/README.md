@@ -26,7 +26,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `role_arns` | IRSA role ARN per service account key (iam_workloads output role_arns; empty locally). | `map(string)` | `{}` |
 | `databases` | External database hosts (aws: RDS endpoints) for the oltp-simulator chart; null locally (StatefulSets). | `object(...)` | `null` |
 | `kafka` | External Kafka (MSK): bootstrap servers and protocol; null = Strimzi in the cluster. | `object(...)` | `null` |
-| `release_overrides` | Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase), merged last. | `map(any)` | `{}` |
+| `release_overrides` | Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase), merged last. | `any` | `{}` |
 | `wait` | Wait for releases to become ready (oltp-simulator never waits: its hook Jobs are the gate). | `bool` | `true` |
 | `timeout_seconds` | Helm timeout per release. | `number` | `900` |
 | `secrets_ready` | k8s_secrets output ready (aws): releases that read db-*/airflow/metabase Secrets wait for it. "none" locally (charts create their own). | `string` | `none` |

@@ -109,6 +109,34 @@ run "local_target" {
   }
 }
 
+run "release_overrides_are_merged_last" {
+  command = apply
+  variables {
+    release_overrides = {
+      oltp  = { seed = { enabled = false }, workload = { enabled = false } }
+      kafka = { replicas = 1 }
+    }
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.oltp[0].values[2]) == { seed = { enabled = false }, workload = { enabled = false } }
+    error_message = "the override of a release is its last values document"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.runtime.values[2]) == null
+    error_message = "a release without override gets an empty document"
+  }
+}
+
+run "rejects_unknown_release_override" {
+  command = plan
+  variables {
+    release_overrides = { oltp_simulator = { seed = { enabled = false } } }
+  }
+  expect_failures = [var.release_overrides]
+}
+
 run "rejects_unknown_target" {
   command = plan
   variables {

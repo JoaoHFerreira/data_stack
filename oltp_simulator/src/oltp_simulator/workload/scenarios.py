@@ -93,8 +93,9 @@ def _insert_customer(ctx: Context) -> tuple[int, str]:
 def _insert_address(ctx: Context, a: dict[str, object]) -> int:
     cols = [c for c in a if c not in ("address_id", "created_at", "updated_at")]
     cur = ctx.pg_exec(
-        f"INSERT INTO crm.addresses ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) RETURNING "
-        "address_id",
+        f"INSERT INTO crm.addresses ({', '.join(cols)}) "
+        f"VALUES ({', '.join(['%s'] * len(cols))}) "
+        "RETURNING address_id",
         [a[c] for c in cols],
         "crm.addresses",
         "insert",
@@ -105,7 +106,8 @@ def _insert_address(ctx: Context, a: dict[str, object]) -> int:
 def _customer(ctx: Context) -> tuple[int, str]:
     lo = ctx.random_id("customers")
     row = ctx.pg_one(
-        "SELECT customer_id, locale FROM crm.customers WHERE deleted_at IS NULL AND customer_id >= %s "
+        "SELECT customer_id, locale FROM crm.customers "
+        "WHERE deleted_at IS NULL AND customer_id >= %s "
         "ORDER BY customer_id LIMIT 1",
         (lo,),
     )
@@ -120,9 +122,9 @@ def _customer(ctx: Context) -> tuple[int, str]:
 def _lines_from_db(ctx: Context, order_id: int) -> list[tuple[int, commerce.Line]]:
     rows = ctx.pg_all(
         "SELECT oi.order_item_id, oi.line_number, oi.product_id, oi.sku, oi.product_name, oi.quantity, "
-        "oi.unit_price, "
-        "oi.discount_amount, p.unit_weight_kg FROM sales.order_items oi JOIN sales.products p USING "
-        "(product_id) "
+        "oi.unit_price, oi.discount_amount, p.unit_weight_kg "
+        "FROM sales.order_items oi "
+        "JOIN sales.products p USING (product_id) "
         "WHERE oi.order_id = %s ORDER BY oi.line_number",
         (order_id,),
     )
@@ -141,7 +143,8 @@ def _release_or_ship(ctx: Context, wh: int, items: list[dict[str, object]], ship
         sku, qty = str(it["sku"]), int(it["quantity"])  # type: ignore[call-overload]
         if not ship:
             ctx.my_exec(
-                "UPDATE inventory SET quantity_reserved = GREATEST(quantity_reserved - %s, 0) "
+                "UPDATE inventory "
+                "SET quantity_reserved = GREATEST(quantity_reserved - %s, 0) "
                 "WHERE warehouse_id = %s AND sku = %s",
                 (qty, wh, sku),
                 "inventory",
@@ -163,23 +166,25 @@ def _release_or_ship(ctx: Context, wh: int, items: list[dict[str, object]], ship
 def _movement(ctx: Context, change: StockChange) -> None:
     wh, sku, qty, reserved = change.warehouse_id, change.sku, change.quantity, change.reserved_delta
     ctx.my_exec(
-        f"INSERT INTO stock_movements (warehouse_id, sku, movement_type, quantity, reference_type, "
-        f"reference_code, note, occurred_at) VALUES (%s, %s, %s, %s, %s, %s, %s, {NOW_MY})",
+        "INSERT INTO stock_movements (warehouse_id, sku, movement_type, quantity, reference_type, "
+        "reference_code, note, occurred_at) "
+        f"VALUES (%s, %s, %s, %s, %s, %s, %s, {NOW_MY})",
         (wh, sku, change.movement_type, qty, change.reference_type, change.reference_code, change.note),
         "stock_movements",
         "insert",
     )
     cur = ctx.my_exec(
-        "UPDATE inventory SET quantity_on_hand = quantity_on_hand + %s, "
-        "quantity_reserved = quantity_reserved + %s WHERE warehouse_id = %s AND sku = %s",
+        "UPDATE inventory "
+        "SET quantity_on_hand = quantity_on_hand + %s, quantity_reserved = quantity_reserved + %s "
+        "WHERE warehouse_id = %s AND sku = %s",
         (qty, reserved, wh, sku),
         "inventory",
         "update",
     )
     if cur.rowcount == 0:  # first stock of this SKU in this warehouse (only positive movements get here)
         ctx.my_exec(
-            "INSERT INTO inventory (warehouse_id, sku, quantity_on_hand, quantity_reserved) VALUES (%s, %s, "
-            "%s, %s)",
+            "INSERT INTO inventory (warehouse_id, sku, quantity_on_hand, quantity_reserved) "
+            "VALUES (%s, %s, %s, %s)",
             (wh, sku, qty, max(reserved, 0)),
             "inventory",
             "insert",
@@ -205,8 +210,9 @@ def _event(ctx: Context, sid: int, event_type: str, place: EventPlace, carrier: 
     n = 2 if ctx.mess.hit(0.2) else 1  # carrier webhook retry: the same event twice
     for _ in range(n):
         ctx.my_exec(
-            f"INSERT INTO shipment_events (shipment_id, event_type, event_time, location, description, "
-            f"carrier_payload) VALUES (%s, %s, {NOW_MY}, %s, %s, %s)",
+            "INSERT INTO shipment_events (shipment_id, event_type, event_time, location, description, "
+            "carrier_payload) "
+            f"VALUES (%s, %s, {NOW_MY}, %s, %s, %s)",
             params,
             "shipment_events",
             "insert",
@@ -219,8 +225,9 @@ def new_order(ctx: Context) -> None:
     cid, locale = _insert_customer(ctx) if rng.chance(0.1) else _customer(ctx)
     country, currency = SUPPORTED_LOCALES[locale]
     addrs = ctx.pg_all(
-        "SELECT address_id, address_type, city, state_code, postal_code, country_code FROM crm.addresses "
-        "WHERE customer_id = %s ORDER BY is_default DESC, address_id",
+        "SELECT address_id, address_type, city, state_code, postal_code, country_code "
+        "FROM crm.addresses WHERE customer_id = %s "
+        "ORDER BY is_default DESC, address_id",
         (cid,),
     )
     ship = next((a for a in addrs if a[1] == "shipping"), addrs[0] if addrs else None)
@@ -233,12 +240,12 @@ def new_order(ctx: Context) -> None:
     t = commerce.compute_totals(lines, country, coupon[1] if coupon else None)
     channel = rng.pick([c for c, _ in ref.ORDER_CHANNELS], [w for _, w in ref.ORDER_CHANNELS])
     ctx.pg_exec(
-        "INSERT INTO sales.orders (order_id, order_number, customer_id, status, channel, currency, subtotal, "
-        "discount_total, shipping_total, tax_total, grand_total, coupon_code, shipping_address_id, "
-        "billing_address_id, "
-        "ship_to_city, ship_to_state, ship_to_postal_code, ship_to_country, placed_at, notes, metadata) "
-        "VALUES (%s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s, "
-        "%s)",
+        "INSERT INTO sales.orders (order_id, order_number, customer_id, status, channel, currency, "
+        "subtotal, discount_total, shipping_total, tax_total, grand_total, coupon_code, "
+        "shipping_address_id, billing_address_id, ship_to_city, ship_to_state, ship_to_postal_code, "
+        "ship_to_country, placed_at, notes, metadata) "
+        "VALUES (%s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), "
+        "%s, %s)",
         (
             oid,
             commerce.order_number(oid, now),
@@ -265,8 +272,8 @@ def new_order(ctx: Context) -> None:
     )
     ctx.pg_many(
         "INSERT INTO sales.order_items (order_id, line_number, product_id, sku, product_name, quantity, "
-        "unit_price, "
-        "discount_amount, line_total) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "unit_price, discount_amount, line_total) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
         [
             (
                 oid,
@@ -287,8 +294,8 @@ def new_order(ctx: Context) -> None:
     d = commerce.payment_details(rng, country, t.grand_total)
     pid = ctx.pg_exec(
         "INSERT INTO sales.payments (payment_uuid, order_id, attempt, method, status, amount, currency, "
-        "installments, "
-        "provider, card_brand, card_last4) VALUES (%s, %s, 1, %s, 'pending', %s, %s, %s, %s, %s, %s) "
+        "installments, provider, card_brand, card_last4) "
+        "VALUES (%s, %s, 1, %s, 'pending', %s, %s, %s, %s, %s, %s) "
         "RETURNING payment_id",
         (
             rng.uuid4(),
@@ -316,7 +323,8 @@ def payment_progress(ctx: Context) -> None:
     row = ctx.pg_one(
         "SELECT p.order_id, p.status, p.method, p.attempt, p.amount, p.currency, p.provider, o.status, "
         "c.country_code "
-        "FROM sales.payments p JOIN sales.orders o USING (order_id) JOIN crm.customers c USING (customer_id) "
+        "FROM sales.payments p JOIN sales.orders o USING (order_id) "
+        "JOIN crm.customers c USING (customer_id) "
         "WHERE p.payment_id = %s FOR UPDATE OF p, o",
         (pid,),
     )
@@ -366,9 +374,10 @@ def _authorize_or_fail(ctx: Context, payment: OpenPayment) -> bool:
         return False
     capture_now = payment.method != "credit_card"
     ctx.pg_exec(
-        "UPDATE sales.payments SET status = %s, authorized_at = now(), captured_at = CASE WHEN %s THEN "
-        "now() END, "
-        "provider_reference = %s WHERE payment_id = %s",
+        "UPDATE sales.payments "
+        "SET status = %s, authorized_at = now(), captured_at = CASE WHEN %s THEN now() END, "
+        "provider_reference = %s "
+        "WHERE payment_id = %s",
         (
             "captured" if capture_now else "authorized",
             capture_now,
@@ -389,7 +398,8 @@ def _fail_payment(ctx: Context, payment: OpenPayment) -> None:
         ref.PAYMENT_FAILURE_REASONS[:5]
     )
     ctx.pg_exec(
-        "UPDATE sales.payments SET status = 'failed', failed_at = now(), failure_reason = %s "
+        "UPDATE sales.payments "
+        "SET status = 'failed', failed_at = now(), failure_reason = %s "
         "WHERE payment_id = %s",
         (reason, payment.payment_id),
         "sales.payments",
@@ -399,8 +409,9 @@ def _fail_payment(ctx: Context, payment: OpenPayment) -> None:
         _retry_payment(ctx, payment)
         return
     ctx.pg_exec(
-        "UPDATE sales.orders SET status = 'cancelled', cancelled_at = now(), "
-        "cancel_reason = 'payment_failed' WHERE order_id = %s",
+        "UPDATE sales.orders "
+        "SET status = 'cancelled', cancelled_at = now(), cancel_reason = 'payment_failed' "
+        "WHERE order_id = %s",
         (payment.order_id,),
         "sales.orders",
         "update",
@@ -413,7 +424,8 @@ def _retry_payment(ctx: Context, payment: OpenPayment) -> None:
     new = ctx.pg_exec(
         "INSERT INTO sales.payments (payment_uuid, order_id, attempt, method, status, amount, currency, "
         "installments, provider, card_brand, card_last4) "
-        "VALUES (%s, %s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s) RETURNING payment_id",
+        "VALUES (%s, %s, %s, %s, 'pending', %s, %s, %s, %s, %s, %s) "
+        "RETURNING payment_id",
         (
             rng.uuid4(),
             payment.order_id,
@@ -463,7 +475,8 @@ def edit_order(ctx: Context) -> None:
             else commerce.ZERO
         )
         ctx.pg_exec(
-            "UPDATE sales.order_items SET quantity = %s, discount_amount = %s, line_total = %s "
+            "UPDATE sales.order_items "
+            "SET quantity = %s, discount_amount = %s, line_total = %s "
             "WHERE order_item_id = %s",
             (ln.quantity, ln.discount_amount, ln.line_total, item_id),
             "sales.order_items",
@@ -471,8 +484,9 @@ def edit_order(ctx: Context) -> None:
         )
     t = commerce.compute_totals([ln for _, ln in rows], o[1], _canonical_coupon(o[2]))
     ctx.pg_exec(
-        "UPDATE sales.orders SET subtotal = %s, discount_total = %s, shipping_total = %s, tax_total = %s, "
-        "grand_total = %s WHERE order_id = %s",
+        "UPDATE sales.orders "
+        "SET subtotal = %s, discount_total = %s, shipping_total = %s, tax_total = %s, grand_total = %s "
+        "WHERE order_id = %s",
         (t.subtotal, t.discount_total, t.shipping_total, t.tax_total, t.grand_total, oid),
         "sales.orders",
         "update",
@@ -497,7 +511,8 @@ def cancel_order(ctx: Context) -> None:
         raise SkipScenarioError("order not cancellable")
     ships = ctx.my_all(
         "SELECT shipment_id, status, warehouse_id, items, destination_city, destination_state, "
-        "destination_country, carrier FROM shipments WHERE order_id = %s FOR UPDATE",
+        "destination_country, carrier "
+        "FROM shipments WHERE order_id = %s FOR UPDATE",
         (oid,),
     )
     if any(s[1] in lg.SHIPPED_OR_LATER for s in ships):
@@ -512,15 +527,16 @@ def cancel_order(ctx: Context) -> None:
         _event(ctx, sid, "cancelled", EventPlace(w["city"], w["state_code"], country), carrier)
         _release_or_ship(ctx, wh, json.loads(items), False, "")
     ctx.pg_exec(
-        "UPDATE sales.orders SET status = 'cancelled', cancelled_at = now(), cancel_reason = %s WHERE "
-        "order_id = %s",
+        "UPDATE sales.orders "
+        "SET status = 'cancelled', cancelled_at = now(), cancel_reason = %s "
+        "WHERE order_id = %s",
         (rng.pick(ref.CANCEL_REASONS), oid),
         "sales.orders",
         "update",
     )
     for pid, status, amount in ctx.pg_all(
-        "SELECT payment_id, status, amount FROM sales.payments WHERE order_id = %s ORDER BY payment_id FOR "
-        "UPDATE",
+        "SELECT payment_id, status, amount FROM sales.payments "
+        "WHERE order_id = %s ORDER BY payment_id FOR UPDATE",
         (oid,),
     ):
         if status in ("pending", "authorized"):
@@ -533,14 +549,16 @@ def cancel_order(ctx: Context) -> None:
         elif status == "captured":
             ctx.pg_exec(
                 "INSERT INTO sales.refunds (order_id, payment_id, amount, reason, status, requested_at, "
-                "processed_at) VALUES (%s, %s, %s, 'cancelled_order', 'processed', now(), now())",
+                "processed_at) "
+                "VALUES (%s, %s, %s, 'cancelled_order', 'processed', now(), now())",
                 (oid, pid, amount),
                 "sales.refunds",
                 "insert",
             )
             ctx.pg_exec(
-                "UPDATE sales.payments SET status = 'refunded', refunded_amount = amount WHERE payment_id = "
-                "%s",
+                "UPDATE sales.payments "
+                "SET status = 'refunded', refunded_amount = amount "
+                "WHERE payment_id = %s",
                 (pid,),
                 "sales.payments",
                 "update",
@@ -564,8 +582,9 @@ def refund_request(ctx: Context) -> None:
     ):
         raise SkipScenarioError("not refundable")
     pay = ctx.pg_one(
-        "SELECT payment_id FROM sales.payments WHERE order_id = %s AND status = 'captured' ORDER BY "
-        "payment_id LIMIT 1",
+        "SELECT payment_id FROM sales.payments "
+        "WHERE order_id = %s AND status = 'captured' "
+        "ORDER BY payment_id LIMIT 1",
         (oid,),
     )
     if pay is None:
@@ -579,7 +598,8 @@ def refund_request(ctx: Context) -> None:
     notes = ctx.mess.text(rng.pick(ref.REFUND_NOTES), 2)
     cur = ctx.pg_exec(
         "INSERT INTO sales.refunds (order_id, payment_id, amount, reason, status, requested_at, notes) "
-        "VALUES (%s, %s, %s, %s, 'requested', now(), %s) RETURNING refund_id",
+        "VALUES (%s, %s, %s, %s, 'requested', now(), %s) "
+        "RETURNING refund_id",
         (oid, pay[0], amount, reason, notes),
         "sales.refunds",
         "insert",
@@ -594,7 +614,8 @@ def refund_progress(ctx: Context) -> None:
     r = ctx.pg_one(
         "SELECT r.status, r.amount, r.reason, r.payment_id, r.order_id, o.grand_total, o.order_number, "
         "o.status "
-        "FROM sales.refunds r JOIN sales.orders o USING (order_id) WHERE r.refund_id = %s FOR UPDATE OF r, o",
+        "FROM sales.refunds r JOIN sales.orders o USING (order_id) "
+        "WHERE r.refund_id = %s FOR UPDATE OF r, o",
         (rid,),
     )
     if r is None or r[0] not in ("requested", "approved"):
@@ -615,9 +636,11 @@ def refund_progress(ctx: Context) -> None:
         "update",
     )
     ctx.pg_exec(
-        "UPDATE sales.payments SET refunded_amount = LEAST(amount, refunded_amount + %s), "
+        "UPDATE sales.payments "
+        "SET refunded_amount = LEAST(amount, refunded_amount + %s), "
         "status = CASE WHEN refunded_amount + %s >= amount THEN 'refunded' ELSE 'partially_refunded' "
-        "END::sales.payment_status WHERE payment_id = %s",
+        "END::sales.payment_status "
+        "WHERE payment_id = %s",
         (amount, amount, pid),
         "sales.payments",
         "update",
@@ -641,8 +664,9 @@ def _restock_returned_items(ctx: Context, oid: int, number: str, amount: Decimal
     else:
         returned = {next((iid for iid, ln in lines if ln.line_total == amount), -1)}
     delivered = ctx.my_all(
-        "SELECT shipment_id, warehouse_id, items FROM shipments WHERE order_id = %s AND "
-        "status = 'delivered' ORDER BY shipment_id",
+        "SELECT shipment_id, warehouse_id, items FROM shipments "
+        "WHERE order_id = %s AND status = 'delivered' "
+        "ORDER BY shipment_id",
         (oid,),
     )
     items = [(wh, it) for _, wh, shipment_items in delivered for it in json.loads(shipment_items)]
@@ -662,8 +686,10 @@ def price_change(ctx: Context) -> None:
     entry = ctx.catalog[rng.randrange(len(ctx.catalog))]
     currency = rng.pick(("BRL", "USD"))
     cur = ctx.pg_one(
-        "SELECT price_id, list_price, sale_price FROM sales.product_prices WHERE product_id = %s AND "
-        "currency = %s AND valid_to IS NULL FOR UPDATE",
+        "SELECT price_id, list_price, sale_price "
+        "FROM sales.product_prices "
+        "WHERE product_id = %s AND currency = %s AND valid_to IS NULL "
+        "FOR UPDATE",
         (entry.product_id, currency),
     )
     if cur is None:
@@ -671,7 +697,8 @@ def price_change(ctx: Context) -> None:
     price_id, list_price, sale = cur
     list_price, sale = _next_price(ctx, currency, list_price, sale)
     switched = ctx.pg_exec(
-        "UPDATE sales.product_prices SET valid_to = GREATEST(now(), valid_from + interval '1 ms') "
+        "UPDATE sales.product_prices "
+        "SET valid_to = GREATEST(now(), valid_from + interval '1 ms') "
         "WHERE price_id = %s RETURNING valid_to",
         (price_id,),
         "sales.product_prices",
@@ -723,7 +750,8 @@ def catalog_update(ctx: Context) -> None:
         ctx.catalog_cum = cumulative(zipf_weights(len(ctx.catalog)))
         return
     ctx.pg_exec(
-        "UPDATE sales.products SET attributes = attributes || %s::jsonb, tags = array_append(tags, %s) "
+        "UPDATE sales.products "
+        "SET attributes = attributes || %s::jsonb, tags = array_append(tags, %s) "
         "WHERE product_id = %s",
         (json.dumps({"color": rng.pick(ref.COLORS)}), rng.pick(ref.PRODUCT_TAGS), entry.product_id),
         "sales.products",
@@ -784,8 +812,8 @@ def _change_newsletter(ctx: Context, cid: int, _locale: str) -> None:
 
 def _add_address(ctx: Context, cid: int, _locale: str) -> None:
     row = ctx.pg_one(
-        "SELECT customer_id, locale, country_code, first_name, last_name FROM crm.customers WHERE "
-        "customer_id = %s",
+        "SELECT customer_id, locale, country_code, first_name, last_name "
+        "FROM crm.customers WHERE customer_id = %s",
         (cid,),
     )
     cust = dict(zip(("customer_id", "locale", "country_code", "first_name", "last_name"), row, strict=True))
@@ -795,10 +823,10 @@ def _add_address(ctx: Context, cid: int, _locale: str) -> None:
 
 def _delete_spare_address(ctx: Context, cid: int, _locale: str) -> None:
     victim = ctx.pg_one(
-        "SELECT a.address_id FROM crm.addresses a WHERE a.customer_id = %s AND NOT a.is_default AND NOT "
-        "EXISTS "
-        "(SELECT 1 FROM sales.orders o WHERE o.shipping_address_id = a.address_id OR "
-        "o.billing_address_id = a.address_id) "
+        "SELECT a.address_id FROM crm.addresses a "
+        "WHERE a.customer_id = %s AND NOT a.is_default AND NOT EXISTS (SELECT 1 "
+        "FROM sales.orders o "
+        "WHERE o.shipping_address_id = a.address_id OR o.billing_address_id = a.address_id) "
         "ORDER BY a.address_id LIMIT 1",
         (cid,),
     )
@@ -844,9 +872,10 @@ def fulfil_order(ctx: Context) -> None:
     oid = ctx.pools["paid_orders"].take(rng)
     o = ctx.pg_one(
         "SELECT o.status, o.order_number, o.currency, o.ship_to_city, o.ship_to_state, "
-        "o.ship_to_postal_code, "
-        "o.ship_to_country, c.first_name, c.last_name FROM sales.orders o JOIN crm.customers c "
-        "USING (customer_id) WHERE o.order_id = %s FOR UPDATE OF o",
+        "o.ship_to_postal_code, o.ship_to_country, c.first_name, c.last_name "
+        "FROM sales.orders o "
+        "JOIN crm.customers c USING (customer_id) "
+        "WHERE o.order_id = %s FOR UPDATE OF o",
         (oid,),
     )
     if o is None or o[0] != "paid":
@@ -862,8 +891,8 @@ def fulfil_order(ctx: Context) -> None:
     carried = {
         (r[0], r[1])
         for r in ctx.my_all(
-            f"SELECT warehouse_id, sku FROM inventory WHERE sku IN ({', '.join(['%s'] * len(skus))}) ORDER "
-            "BY 1, 2",
+            "SELECT warehouse_id, sku FROM inventory "
+            f"WHERE sku IN ({', '.join(['%s'] * len(skus))}) ORDER BY 1, 2",
             skus,
         )
     }
@@ -872,10 +901,9 @@ def fulfil_order(ctx: Context) -> None:
         carrier, level = lg.pick_carrier(rng, country), lg.pick_service_level(rng)
         cur = ctx.my_exec(
             "INSERT INTO shipments (shipment_number, order_id, order_number, warehouse_id, carrier, "
-            "service_level, "
-            "status, recipient_name, destination_city, destination_state, destination_postal_code, "
-            "destination_country, "
-            "package_count, weight_kg, shipping_cost, currency, items, signature_required) "
+            "service_level, status, recipient_name, destination_city, destination_state, "
+            "destination_postal_code, destination_country, package_count, weight_kg, shipping_cost, "
+            "currency, items, signature_required) "
             "VALUES (%s, %s, %s, %s, %s, %s, 'created', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 lg.shipment_number(rng),
@@ -905,7 +933,8 @@ def fulfil_order(ctx: Context) -> None:
         for it in its:
             ctx.my_exec(
                 "INSERT INTO inventory (warehouse_id, sku, quantity_on_hand, quantity_reserved) "
-                "VALUES (%s, %s, 0, %s) ON DUPLICATE KEY UPDATE quantity_reserved = quantity_reserved + %s",
+                "VALUES (%s, %s, 0, %s) "
+                "ON DUPLICATE KEY UPDATE quantity_reserved = quantity_reserved + %s",
                 (wh, it.sku, it.quantity, it.quantity),
             )
             ctx.count_op("mysql", "inventory", "update", 1)
@@ -930,8 +959,8 @@ def shipment_progress(ctx: Context) -> None:
     sid = ctx.pools["active_shipments"].take(rng)
     s = ctx.my_one(
         "SELECT order_id, order_number, warehouse_id, carrier, service_level, status, items, "
-        "destination_city, destination_state, destination_country FROM shipments WHERE shipment_id = %s "
-        "FOR UPDATE",
+        "destination_city, destination_state, destination_country "
+        "FROM shipments WHERE shipment_id = %s FOR UPDATE",
         (sid,),
     )
     if s is None or s[5] in ("delivered", "cancelled"):
@@ -951,8 +980,9 @@ def shipment_progress(ctx: Context) -> None:
     _event(ctx, sid, new, _event_place(ctx, shipment, new, destination), shipment.carrier)
     if new == "shipped":
         ctx.pg_exec(
-            "UPDATE sales.orders SET status = 'shipped', shipped_at = now() WHERE order_id = %s "
-            "AND status = 'processing'",
+            "UPDATE sales.orders "
+            "SET status = 'shipped', shipped_at = now() "
+            "WHERE order_id = %s AND status = 'processing'",
             (shipment.order_id,),
             "sales.orders",
             "update",
@@ -992,8 +1022,10 @@ def _set_shipment_status(ctx: Context, shipment: ActiveShipment, new: str) -> No
     if new == "shipped":
         _release_or_ship(ctx, shipment.warehouse_id, json.loads(shipment.items), True, shipment.order_number)
         ctx.my_exec(
-            f"UPDATE shipments SET status = 'shipped', shipped_at = {NOW_MY}, tracking_code = %s, "
-            "estimated_delivery_on = DATE(UTC_TIMESTAMP() + INTERVAL %s DAY) WHERE shipment_id = %s",
+            "UPDATE shipments "
+            f"SET status = 'shipped', shipped_at = {NOW_MY}, tracking_code = %s, "
+            "estimated_delivery_on = DATE(UTC_TIMESTAMP() + INTERVAL %s DAY) "
+            "WHERE shipment_id = %s",
             (lg.tracking_code(rng, shipment.carrier), round(lg.transit_days(rng, shipment.level)), sid),
             "shipments",
             "update",
@@ -1021,15 +1053,16 @@ def _event_place(ctx: Context, shipment: ActiveShipment, new: str, destination: 
 def _deliver_order_if_complete(ctx: Context, shipment: ActiveShipment) -> None:
     oid = shipment.order_id
     still_open = ctx.my_one(
-        "SELECT count(*) FROM shipments WHERE order_id = %s AND shipment_id <> %s AND status NOT IN "
-        "('delivered', 'cancelled')",
+        "SELECT count(*) FROM shipments "
+        "WHERE order_id = %s AND shipment_id <> %s AND status NOT IN ('delivered', 'cancelled')",
         (oid, shipment.shipment_id),
     )[0]
     if still_open:
         return
     ctx.pg_exec(
-        "UPDATE sales.orders SET status = 'delivered', delivered_at = now() WHERE order_id = %s "
-        "AND status IN ('processing', 'shipped')",
+        "UPDATE sales.orders "
+        "SET status = 'delivered', delivered_at = now() "
+        "WHERE order_id = %s AND status IN ('processing', 'shipped')",
         (oid,),
         "sales.orders",
         "update",
@@ -1041,7 +1074,8 @@ def _deliver_order_if_complete(ctx: Context, shipment: ActiveShipment) -> None:
 def stock_adjustment(ctx: Context) -> None:
     rng = ctx.rng
     row = ctx.my_one(
-        "SELECT inventory_id, warehouse_id, sku, quantity_on_hand FROM inventory WHERE inventory_id >= %s "
+        "SELECT inventory_id, warehouse_id, sku, quantity_on_hand "
+        "FROM inventory WHERE inventory_id >= %s "
         "ORDER BY inventory_id LIMIT 1 FOR UPDATE",
         (ctx.random_id("inventory"),),
     )
@@ -1067,19 +1101,21 @@ def purchase_order(ctx: Context) -> None:
         raise SkipScenarioError("no warehouses")
     wh = rng.pick(sorted(ctx.warehouses))
     low = ctx.my_all(
-        "SELECT sku, reorder_quantity FROM inventory WHERE warehouse_id = %s ORDER BY "
-        "(quantity_on_hand - quantity_reserved - reorder_point), sku LIMIT 20",
+        "SELECT sku, reorder_quantity FROM inventory "
+        "WHERE warehouse_id = %s "
+        "ORDER BY (quantity_on_hand - quantity_reserved - reorder_point), sku "
+        "LIMIT 20",
         (wh,),
     )
     if not low:
         raise SkipScenarioError("nothing stocked")
     reorder = dict(low)
     offers = ctx.my_all(
-        "SELECT sp.supplier_id, sp.sku, sp.unit_cost, sp.currency, sp.min_order_qty FROM supplier_products "
-        "sp JOIN "
-        "suppliers s USING (supplier_id) WHERE s.is_deleted = 0 AND sp.sku IN "
-        f"({', '.join(['%s'] * len(reorder))}) "
-        f"ORDER BY sp.is_preferred DESC, sp.supplier_id, sp.sku",
+        "SELECT sp.supplier_id, sp.sku, sp.unit_cost, sp.currency, sp.min_order_qty "
+        "FROM supplier_products sp "
+        "JOIN suppliers s USING (supplier_id) "
+        f"WHERE s.is_deleted = 0 AND sp.sku IN ({', '.join(['%s'] * len(reorder))}) "
+        "ORDER BY sp.is_preferred DESC, sp.supplier_id, sp.sku",
         list(reorder),
     )
     if not offers:
@@ -1095,7 +1131,8 @@ def purchase_order(ctx: Context) -> None:
     ]
     total = sum((Decimal(q) * c for _, q, c in lines), Decimal("0"))  # type: ignore[misc,operator]
     cur = ctx.my_exec(
-        "INSERT INTO purchase_orders (po_number, supplier_id, warehouse_id, status, currency, total_amount) "
+        "INSERT INTO purchase_orders (po_number, supplier_id, warehouse_id, status, currency, "
+        "total_amount) "
         "VALUES (%s, %s, %s, 'draft', %s, %s)",
         (f"PO-{rng.code(10)}", sup, wh, chosen[0][3], commerce.money(total)),
         "purchase_orders",
@@ -1154,7 +1191,8 @@ def _confirm_or_cancel_po(ctx: Context, po_id: int, _number: str, _wh: int) -> b
     rng = ctx.rng
     new = "cancelled" if rng.chance(0.05) else "confirmed"
     ctx.my_exec(
-        "UPDATE purchase_orders SET status = %s, expected_on = DATE(UTC_TIMESTAMP() + INTERVAL %s DAY) "
+        "UPDATE purchase_orders "
+        "SET status = %s, expected_on = DATE(UTC_TIMESTAMP() + INTERVAL %s DAY) "
         "WHERE po_id = %s",
         (new, rng.randrange(3, 30), po_id),
         "purchase_orders",
@@ -1166,8 +1204,9 @@ def _confirm_or_cancel_po(ctx: Context, po_id: int, _number: str, _wh: int) -> b
 def _receive_po(ctx: Context, po_id: int, number: str, wh: int) -> bool:
     rng = ctx.rng
     for line_id, sku, qty in ctx.my_all(
-        "SELECT po_line_id, sku, quantity_ordered FROM purchase_order_lines WHERE po_id = %s ORDER BY "
-        "line_number",
+        "SELECT po_line_id, sku, quantity_ordered "
+        "FROM purchase_order_lines WHERE po_id = %s "
+        "ORDER BY line_number",
         (po_id,),
     ):
         got = qty if rng.chance(0.85) else max(1, int(qty * rng.uniform(0.8, 0.99)))

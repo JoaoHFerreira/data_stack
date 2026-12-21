@@ -41,6 +41,8 @@ def test_case(engine: str, case: Case) -> None:
     doc = run_case(case, eng)
     problems, _notes = check(case, engine, doc, golden)
     tail = "".join(
-        f"\n--- stderr of run {i}:\n{r['stderr_tail']}" for i, r in enumerate(doc["runs"]) if "stderr_tail" in r
+        f"\n--- stderr of run {i}:\n{r['stderr_tail']}"
+        for i, r in enumerate(doc["runs"])
+        if "stderr_tail" in r
     )
     assert not problems, f"{engine} differs from golden/{case.name}:\n  " + "\n  ".join(problems) + tail

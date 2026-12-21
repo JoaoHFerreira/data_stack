@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import Counter
 from decimal import Decimal
@@ -19,6 +20,27 @@ from tests.unit.conftest import REFERENCE, generate
 
 Tables = dict[str, list[dict[str, Any]]]
 
+PINNED_DIGESTS = {
+    "sales.categories": "52ebd7b9c46e209f",
+    "sales.products": "91687f2f9afb4501",
+    "sales.product_prices": "02c845ef952e1611",
+    "crm.customers": "d55bfd3dee7e8ea6",
+    "crm.addresses": "4bba57755c0695d4",
+    "warehouses": "f1604a1726d3eaf6",
+    "suppliers": "62ec912ca14bea06",
+    "supplier_products": "e91404084d35c5c1",
+    "stock_movements": "7b63de26f9ea7f41",
+    "purchase_orders": "ff11104d2a62fa53",
+    "purchase_order_lines": "ada6012ba1bd6c7f",
+    "sales.orders": "e49bcca2e459782b",
+    "sales.order_items": "275cff9c017bd83c",
+    "sales.payments": "cc217814dc7f67f0",
+    "sales.refunds": "cc5ee9b56b53e4a8",
+    "shipments": "4176f79b1e0231c2",
+    "shipment_events": "0e5753d6f73d4a1a",
+    "inventory": "f4af93422256bad1",
+}
+
 
 def test_derive_seed_is_stable_across_processes() -> None:
     # pinned value: a change here means every dataset changes
@@ -32,6 +54,16 @@ def test_same_seed_same_data(dataset: Tables) -> None:
     assert again.keys() == dataset.keys()
     for table in dataset:
         assert again[table] == dataset[table], table
+
+
+def table_digest(rows: list[dict[str, Any]]) -> str:
+    return hashlib.sha256("\n".join(map(repr, rows)).encode()).hexdigest()[:16]
+
+
+def test_seed_output_is_pinned(dataset: Tables) -> None:
+    # A refactor must not change these. After an intended change to the generated data (or a
+    # Faker upgrade), copy the new digests from the assertion diff and say so in the PR.
+    assert {table: table_digest(rows) for table, rows in dataset.items()} == PINNED_DIGESTS
 
 
 def test_different_seed_different_data(dataset: Tables) -> None:

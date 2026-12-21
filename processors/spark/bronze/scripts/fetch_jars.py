@@ -22,8 +22,11 @@ import os
 import ssl
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 
 _COORDINATE_PARTS = len(("group", "artifact", "version"))
@@ -31,6 +34,9 @@ _FIELDS_WITH_HASH = len(("coordinates", "sha256"))
 
 DEFAULT_REPOSITORY = "https://repo1.maven.org/maven2"
 CHUNK = 1 << 20
+MAX_ATTEMPTS = 5
+FIRST_DELAY_SECONDS = 5
+MAX_DELAY_SECONDS = 120
 
 
 @dataclass(frozen=True)
@@ -72,14 +78,43 @@ def sha256_of(path: Path) -> str:
 
 def download(url: str, destination: Path) -> None:
     context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
-    with (
-        urllib.request.urlopen(url, context=context, timeout=120) as response,
-        tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle,
-    ):
-        while chunk := response.read(CHUNK):
-            handle.write(chunk)
-    os.chmod(handle.name, 0o644)  # temp files are 0600; the image runs as another user
-    os.replace(handle.name, destination)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+        partial = Path(staging) / destination.name
+        with (
+            urllib.request.urlopen(url, context=context, timeout=120) as response,
+            partial.open("wb") as handle,
+        ):
+            while chunk := response.read(CHUNK):
+                handle.write(chunk)
+        partial.chmod(0o644)  # whatever the umask: the image runs as another user
+        partial.replace(destination)
+
+
+def is_transient(error: OSError) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == HTTPStatus.TOO_MANY_REQUESTS or error.code >= HTTPStatus.INTERNAL_SERVER_ERROR
+    return True
+
+
+def retry_delay(error: OSError, attempt: int) -> int:
+    requested = error.headers.get("Retry-After", "") if isinstance(error, urllib.error.HTTPError) else ""
+    delay = int(requested) if requested.isdecimal() else FIRST_DELAY_SECONDS * 2 ** (attempt - 1)
+    return min(delay, MAX_DELAY_SECONDS)
+
+
+def download_with_retries(url: str, destination: Path) -> None:
+    """Maven Central rate-limits shared CI addresses (HTTP 429), so transient errors are retried."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            download(url, destination)
+        except OSError as error:
+            if attempt == MAX_ATTEMPTS or not is_transient(error):
+                raise
+            delay = retry_delay(error, attempt)
+            print(f"retry   {url} in {delay}s ({error})", file=sys.stderr)
+            time.sleep(delay)
+        else:
+            return
 
 
 def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
@@ -88,7 +123,7 @@ def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
         print(f"ok      {artifact.file_name}", file=sys.stderr)
         return target
     print(f"fetch   {artifact.url(repository)}", file=sys.stderr)
-    download(artifact.url(repository), target)
+    download_with_retries(artifact.url(repository), target)
     actual = sha256_of(target)
     if artifact.sha256 and actual != artifact.sha256:
         target.unlink()

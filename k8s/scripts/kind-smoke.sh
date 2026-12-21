@@ -20,7 +20,7 @@ cfg="$(mktemp)"
 sed "s#REPO_ROOT#$(cd "$HERE/.." && pwd)#" "$HERE/kind/cluster.yaml" > "$cfg"
 log "creating kind cluster $CLUSTER"
 kind create cluster --name "$CLUSTER" --config "$cfg" --wait 120s
-for img in postgres:16 mysql:8.0 quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z; do
+for img in postgres:16 mysql:8.0 pgsty/minio:RELEASE.2026-08-04T00-00-00Z pgsty/mc:RELEASE.2026-12-16T00-00-00Z; do
   docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null
   kind load docker-image "$img" --name "$CLUSTER" >/dev/null
 done
@@ -51,10 +51,13 @@ my() { kubectl -n sources exec operations-mysql-0 -- sh -c "mysql -h 127.0.0.1 -
 [[ "$(pg 'SHOW wal_level')" == logical ]] || { echo "wal_level is not logical"; exit 1; }
 [[ "$(pg "SELECT rolreplication FROM pg_roles WHERE rolname='debezium'")" == t ]] || { echo "debezium has no REPLICATION"; exit 1; }
 [[ "$(my 'SELECT @@binlog_format, @@binlog_row_image, @@gtid_mode' | tr '\t' ' ')" == "ROW FULL ON" ]] || { echo "mysql binlog settings wrong"; exit 1; }
-my "SHOW GRANTS FOR 'debezium'@'%'" | grep -q 'REPLICATION SLAVE' || { echo "debezium grants missing"; exit 1; }
+# Output is captured before matching: `grep -q` closes the pipe at the first match, and with
+# pipefail a producer that is still printing (kubectl run --rm) then fails with SIGPIPE (141).
+[[ "$(my "SHOW GRANTS FOR 'debezium'@'%'")" == *'REPLICATION SLAVE'* ]] || { echo "debezium grants missing"; exit 1; }
 # a pod in data-pipelines reaches the database through the contract DNS name, as bronze_reader
-kubectl -n data-pipelines run pg-probe --rm -i --restart=Never --image=postgres:16 --image-pull-policy=Never \
+probe="$(kubectl -n data-pipelines run pg-probe --rm -i --restart=Never --image=postgres:16 --image-pull-policy=Never \
   --overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsUser":999,"runAsNonRoot":true}}}' \
   --env PGPASSWORD=bronze-dev-only -- \
-  psql -h commerce-postgres.sources.svc.cluster.local -U bronze_reader -d commerce -tAc 'select 1' | grep -q 1
+  psql -h commerce-postgres.sources.svc.cluster.local -U bronze_reader -d commerce -tAc 'select 1')"
+grep -qx 1 <<< "$probe" || { echo "pg-probe did not reach the database: $probe"; exit 1; }
 log "SMOKE OK"

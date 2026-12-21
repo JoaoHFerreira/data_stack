@@ -16,10 +16,7 @@ fn last_line(stdout: &[u8]) -> Value {
     serde_json::from_str(text.trim().lines().last().unwrap()).unwrap()
 }
 
-#[test]
-fn example_job_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let lake_dir = dir.path().join("lake");
+fn write_orders_bronze(lake_dir: &std::path::Path) {
     bronze(
         &lake_dir.join("bronze/erp/orders"),
         vec![
@@ -49,6 +46,13 @@ fn example_job_file() {
         "part-00000-a.parquet",
         Lineage::Default,
     );
+}
+
+#[test]
+fn example_job_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake_dir = dir.path().join("lake");
+    write_orders_bronze(&lake_dir);
     let example =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/orders.yaml"))
             .unwrap();

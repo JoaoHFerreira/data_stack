@@ -31,5 +31,5 @@ Shared settings: `max-complexity = 10`, `max-cognitive-complexity = 12`,
 `max-expression-complexity = 7`, `max-nested-blocks`(PLR1702) = 3, line length 110.
 Exceptions live in the component's `pyproject.toml` / `.flake8` with the reason next to them.
 
-Rust components use `cargo clippy -- -D warnings -W clippy::pedantic` with the same
-naming, comment and nesting rules.
+Rust components use `cargo clippy -- -D warnings`, with `pedantic` and its exceptions in
+`Cargo.toml [lints.clippy]`. The same naming, comment and nesting rules apply.

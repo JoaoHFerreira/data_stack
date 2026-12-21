@@ -33,33 +33,39 @@ ENGINE_OPTIONS: dict[str, Any] = {"spark": {"cores": 2, "driver_memory": "1g", "
 @dataclass(frozen=True)
 class Engine:
     name: str
-    argv: tuple[str, ...]  # command before `--job-json`
+    argv: tuple[str, ...]
     docker: bool = False
 
     def run(self, job: dict[str, Any], mount: str, timeout: float = 900) -> tuple[int, dict[str, Any], str]:
         """Run one job; return (exit code, parsed last stdout line, stderr)."""
-        payload = json.dumps(job)
-        argv = list(self.argv)
-        if self.docker:
-            uid = f"{os.getuid()}:{os.getgid()}"
-            image = argv.pop()
-            argv += ["--user", uid, "-e", "HOME=/tmp", "-v", f"{mount}:{mount}", image]
-        p = subprocess.run([*argv, "--job-json", payload], capture_output=True, text=True, timeout=timeout)
-        lines = [ln for ln in p.stdout.strip().splitlines() if ln.strip()]
-        try:
-            res = json.loads(lines[-1]) if lines else {}
-        except json.JSONDecodeError:
-            res = {"status": "unparsable", "stdout_tail": lines[-1][:200]}
-        if not isinstance(res, dict):
-            res = {"status": "unparsable"}
-        return p.returncode, res, p.stderr
+        command = [*self.command(mount), "--job-json", json.dumps(job)]
+        # A failing job is a result to compare (exit code + result line), not an error.
+        process = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        return process.returncode, parse_result_line(process.stdout), process.stderr
+
+    def command(self, mount: str) -> list[str]:
+        """The command line before `--job-json`; for docker, the lake is mounted at the same path."""
+        if not self.docker:
+            return list(self.argv)
+        *docker_run, image = self.argv
+        user = f"{os.getuid()}:{os.getgid()}"
+        return [*docker_run, "--user", user, "-e", "HOME=/tmp", "-v", f"{mount}:{mount}", image]
 
 
-def _first_executable(cands: list[str]) -> str | None:
-    for c in cands:
-        if c and os.path.isfile(c) and os.access(c, os.X_OK):
-            return c
-    return None
+def parse_result_line(stdout: str) -> dict[str, Any]:
+    """The last non-empty stdout line as JSON (spec: result line), or a status `unparsable`."""
+    lines = [ln for ln in stdout.strip().splitlines() if ln.strip()]
+    if not lines:
+        return {}
+    try:
+        result = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return {"status": "unparsable", "stdout_tail": lines[-1][:200]}
+    return result if isinstance(result, dict) else {"status": "unparsable"}
+
+
+def _first_executable(candidates: list[str]) -> str | None:
+    return next((c for c in candidates if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
 
 
 def _local(name: str) -> tuple[tuple[str, ...] | None, str]:
@@ -69,20 +75,30 @@ def _local(name: str) -> tuple[tuple[str, ...] | None, str]:
         if argv and (shutil.which(argv[0]) or os.access(argv[0], os.X_OK)):
             return argv, ""
         return None, f"{name.upper()}_SILVER_CMD={env!r} is not executable"
-    exe = f"{name}-silver"
-    cands = [os.path.join(PROCESSORS, name, "silver", ".venv", "bin", exe)]
-    if name == "rust":
-        tdirs = [os.environ.get("CARGO_TARGET_DIR", ""), os.path.join(PROCESSORS, "rust", "silver", "target")]
-        cands = [os.path.join(t, prof, exe) for t in tdirs if t for prof in ("release", "debug")]
-    found = _first_executable(cands) or shutil.which(exe)
+    executable = f"{name}-silver"
+    found = _first_executable(_local_candidates(name, executable)) or shutil.which(executable)
     if found:
         return (found,), ""
-    hint = {
-        "duckdb": "set DUCKDB_SILVER_CMD or `uv sync` in processors/duckdb/silver",
-        "spark": "set SPARK_SILVER_CMD or `make venv` in processors/spark/silver (needs a JRE 17+)",
-        "rust": "set RUST_SILVER_CMD or CARGO_TARGET_DIR, or `cargo build` in processors/rust/silver",
-    }[name]
-    return None, f"{name} engine not found ({hint})"
+    return None, f"{name} engine not found ({_INSTALL_HINTS[name]})"
+
+
+_INSTALL_HINTS = {
+    "duckdb": "set DUCKDB_SILVER_CMD or `uv sync` in processors/duckdb/silver",
+    "spark": "set SPARK_SILVER_CMD or `make venv` in processors/spark/silver (needs a JRE 17+)",
+    "rust": "set RUST_SILVER_CMD or CARGO_TARGET_DIR, or `cargo build` in processors/rust/silver",
+}
+
+
+def _local_candidates(name: str, executable: str) -> list[str]:
+    if name != "rust":
+        return [os.path.join(PROCESSORS, name, "silver", ".venv", "bin", executable)]
+    target_dirs = [
+        os.environ.get("CARGO_TARGET_DIR", ""),
+        os.path.join(PROCESSORS, "rust", "silver", "target"),
+    ]
+    return [
+        os.path.join(t, profile, executable) for t in target_dirs if t for profile in ("release", "debug")
+    ]
 
 
 def _docker(name: str) -> tuple[tuple[str, ...] | None, str]:
@@ -92,11 +108,14 @@ def _docker(name: str) -> tuple[tuple[str, ...] | None, str]:
         image = f"{reg + '/' if reg else ''}{name}-silver:{os.environ.get('IMAGE_TAG', 'dev')}"
     if not shutil.which("docker"):
         return None, "docker not installed"
-    p = subprocess.run(["docker", "image", "inspect", image], capture_output=True, text=True)
-    if p.returncode != 0:
-        why = "docker daemon not reachable" if "daemon" in p.stderr else f"image {image} not found (make image)"
-        return None, f"{name}: {why}"
-    return ("docker", "run", "--rm", image), ""
+    inspect = subprocess.run(
+        ["docker", "image", "inspect", image], capture_output=True, text=True, check=False
+    )
+    if inspect.returncode == 0:
+        return ("docker", "run", "--rm", image), ""
+    if "daemon" in inspect.stderr:
+        return None, f"{name}: docker daemon not reachable"
+    return None, f"{name}: image {image} not found (make image)"
 
 
 def resolve(name: str, runner: str | None = None) -> tuple[Engine | None, str]:

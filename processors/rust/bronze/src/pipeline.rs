@@ -73,17 +73,12 @@ pub async fn run(plan: Plan) -> Result<Summary> {
     let (rows, files) = match written {
         Ok(done) => done,
         Err(err) => {
-            if let Err(cleanup) = storage.remove_prefix(&staging).await {
-                warn!(error = %format!("{cleanup:#}"), staging = %staging, "could not remove the staging prefix");
-            }
+            discard_staging(&storage, &staging).await;
             return Err(err.into());
         }
     };
-
     if let Err(err) = storage.commit(&staging, &files, target.mode).await {
-        if let Err(cleanup) = storage.remove_prefix(&staging).await {
-            warn!(error = %format!("{cleanup:#}"), staging = %staging, "could not remove the staging prefix");
-        }
+        discard_staging(&storage, &staging).await;
         return Err(err.into());
     }
 
@@ -106,6 +101,13 @@ pub async fn run(plan: Plan) -> Result<Summary> {
         started_at: timestamp(started),
         finished_at: timestamp(finished),
     })
+}
+
+/// Best effort: a failed run must still report its own error, not the cleanup's.
+async fn discard_staging(storage: &Storage, staging: &Path) {
+    if let Err(cleanup) = storage.remove_prefix(staging).await {
+        warn!(error = %format!("{cleanup:#}"), staging = %staging, "could not remove the staging prefix");
+    }
 }
 
 async fn write_phase(
@@ -134,19 +136,8 @@ async fn write_phase(
         .as_ref()
         .map_or_else(|| source.schema.clone(), |m| m.schema().clone());
 
-    let kv = vec![
-        KeyValue::new("bronze.run_id".into(), run_id.to_string()),
-        KeyValue::new("bronze.source".into(), source_uri),
-        KeyValue::new(
-            "bronze.relation".into(),
-            match &plan.source.relation {
-                Relation::Table { raw, .. } => format!("table:{raw}"),
-                Relation::Query(_) => "query".to_string(),
-            },
-        ),
-        KeyValue::new("bronze.ingested_at".into(), timestamp(started)),
-    ];
-    let props = writer_properties(&plan.target, kv)?;
+    let key_values = parquet_key_values(plan, run_id, source_uri, started);
+    let props = writer_properties(&plan.target, key_values)?;
     let mut writer = DatasetWriter::new(
         storage,
         staging.clone(),
@@ -156,30 +147,7 @@ async fn write_phase(
         props,
     )?;
 
-    let result: anyhow::Result<()> = async {
-        let clock = Instant::now();
-        let mut last_report = Instant::now();
-        while let Some(batch) = source.next().await? {
-            let batch = match metadata.as_mut() {
-                Some(m) => m.apply(&batch)?,
-                None => batch,
-            };
-            writer.write(&batch).await?;
-            if last_report.elapsed().as_secs() >= 10 {
-                last_report = Instant::now();
-                let rate = writer.rows() as f64 / clock.elapsed().as_secs_f64().max(0.001);
-                info!(
-                    rows = writer.rows(),
-                    files = writer.files_started(),
-                    rows_per_sec = rate as u64,
-                    "progress"
-                );
-            }
-        }
-        Ok(())
-    }
-    .await;
-    if let Err(err) = result {
+    if let Err(err) = copy_batches(&mut source, metadata.as_mut(), &mut writer).await {
         writer.abort().await;
         return Err(err);
     }
@@ -191,14 +159,84 @@ async fn write_phase(
     Ok((rows, files))
 }
 
+/// Footer metadata that ties every file to its run and source.
+fn parquet_key_values(
+    plan: &Plan,
+    run_id: &str,
+    source_uri: String,
+    started: DateTime<Utc>,
+) -> Vec<KeyValue> {
+    let relation = match &plan.source.relation {
+        Relation::Table { raw, .. } => format!("table:{raw}"),
+        Relation::Query(_) => "query".to_string(),
+    };
+    vec![
+        KeyValue::new("bronze.run_id".into(), run_id.to_string()),
+        KeyValue::new("bronze.source".into(), source_uri),
+        KeyValue::new("bronze.relation".into(), relation),
+        KeyValue::new("bronze.ingested_at".into(), timestamp(started)),
+    ]
+}
+
+async fn copy_batches(
+    source: &mut sources::SourceStream,
+    mut metadata: Option<&mut MetadataColumns>,
+    writer: &mut DatasetWriter<'_>,
+) -> anyhow::Result<()> {
+    let mut progress = ProgressLog::new();
+    while let Some(batch) = source.next().await? {
+        let batch = match metadata.as_deref_mut() {
+            Some(m) => m.apply(&batch)?,
+            None => batch,
+        };
+        writer.write(&batch).await?;
+        progress.maybe_report(writer);
+    }
+    Ok(())
+}
+
+/// Logs a `progress` line at most every 10 seconds.
+struct ProgressLog {
+    clock: Instant,
+    last_report: Instant,
+}
+
+impl ProgressLog {
+    fn new() -> Self {
+        Self {
+            clock: Instant::now(),
+            last_report: Instant::now(),
+        }
+    }
+
+    fn maybe_report(&mut self, writer: &DatasetWriter<'_>) {
+        if self.last_report.elapsed().as_secs() < 10 {
+            return;
+        }
+        self.last_report = Instant::now();
+        let rate = writer.rows() as f64 / self.clock.elapsed().as_secs_f64().max(0.001);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a non-negative rate for a log line; `as` saturates"
+        )]
+        let rows_per_sec = rate as u64;
+        info!(
+            rows = writer.rows(),
+            files = writer.files_started(),
+            rows_per_sec,
+            "progress"
+        );
+    }
+}
+
 /// Resolves on SIGTERM (Kubernetes pod deletion) or SIGINT (Ctrl-C).
 async fn shutdown_signal() -> &'static str {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        let mut term = match signal(SignalKind::terminate()) {
-            Ok(s) => s,
-            Err(_) => return std::future::pending().await,
+        let Ok(mut term) = signal(SignalKind::terminate()) else {
+            return std::future::pending().await;
         };
         tokio::select! {
             _ = term.recv() => "SIGTERM",

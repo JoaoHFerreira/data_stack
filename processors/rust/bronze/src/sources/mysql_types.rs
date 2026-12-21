@@ -1,4 +1,4 @@
-//! MySQL type mapping and value decoding into Arrow builders.
+//! `MySQL` type mapping and value decoding into Arrow builders.
 //!
 //! Rows are read with the binary protocol (a prepared statement), so integers, floats and
 //! temporal values arrive typed (`Value::Int`, `Value::Date`, ...) and strings, decimals,
@@ -9,21 +9,22 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow, bail};
-use arrow_array::ArrayRef;
+use arrow_array::builder::PrimitiveBuilder;
 use arrow_array::builder::{
     ArrayBuilder, BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder,
     Decimal256Builder, Float32Builder, Float64Builder, Int8Builder, Int16Builder, Int32Builder,
     Int64Builder, StringBuilder, TimestampMicrosecondBuilder, UInt8Builder, UInt16Builder,
     UInt32Builder, UInt64Builder,
 };
+use arrow_array::{ArrayRef, ArrowPrimitiveType};
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use mysql_async::Value;
 use mysql_async::consts::{ColumnFlags, ColumnType};
 
-use crate::decimal::{fits_precision, parse_scaled};
+use crate::decimal::{DecimalInt, fits_precision, parse_scaled};
 
-/// MySQL's charset number for `binary` (BINARY, VARBINARY, BLOB, and JSON on the wire).
+/// `MySQL`'s charset number for `binary` (BINARY, VARBINARY, BLOB, and JSON on the wire).
 const BINARY_CHARSET: u16 = 63;
 
 /// The column metadata that the mapping needs (decoupled from `mysql_async::Column` so the
@@ -116,8 +117,21 @@ impl MyKind {
 }
 
 /// Decide how to decode a column.
+#[expect(
+    clippy::match_same_arms,
+    reason = "one arm per MySQL type family; the guarded arms depend on this order"
+)]
 pub fn classify(meta: &ColumnMeta, tinyint1_as_boolean: bool) -> MyKind {
-    use ColumnType::*;
+    use ColumnType::{
+        MYSQL_TYPE_BIT, MYSQL_TYPE_BLOB, MYSQL_TYPE_DATE, MYSQL_TYPE_DATETIME,
+        MYSQL_TYPE_DATETIME2, MYSQL_TYPE_DECIMAL, MYSQL_TYPE_DOUBLE, MYSQL_TYPE_ENUM,
+        MYSQL_TYPE_FLOAT, MYSQL_TYPE_GEOMETRY, MYSQL_TYPE_INT24, MYSQL_TYPE_JSON, MYSQL_TYPE_LONG,
+        MYSQL_TYPE_LONG_BLOB, MYSQL_TYPE_LONGLONG, MYSQL_TYPE_MEDIUM_BLOB, MYSQL_TYPE_NEWDATE,
+        MYSQL_TYPE_NEWDECIMAL, MYSQL_TYPE_NULL, MYSQL_TYPE_SET, MYSQL_TYPE_SHORT,
+        MYSQL_TYPE_STRING, MYSQL_TYPE_TIME, MYSQL_TYPE_TIME2, MYSQL_TYPE_TIMESTAMP,
+        MYSQL_TYPE_TIMESTAMP2, MYSQL_TYPE_TINY, MYSQL_TYPE_TINY_BLOB, MYSQL_TYPE_VAR_STRING,
+        MYSQL_TYPE_VARCHAR, MYSQL_TYPE_VECTOR, MYSQL_TYPE_YEAR,
+    };
     let unsigned = meta.unsigned();
     match meta.column_type {
         MYSQL_TYPE_TINY if tinyint1_as_boolean && meta.length == 1 && !unsigned => MyKind::Bool,
@@ -171,8 +185,8 @@ pub fn classify(meta: &ColumnMeta, tinyint1_as_boolean: bool) -> MyKind {
 
 /// DECIMAL(p, s): the column length is `p + (s > 0 ? 1 : 0) + (unsigned ? 0 : 1)`.
 fn decimal_kind(meta: &ColumnMeta) -> MyKind {
-    let scale = meta.decimals.min(38) as i64;
-    let mut precision = meta.length as i64;
+    let scale = i64::from(meta.decimals.min(38));
+    let mut precision = i64::from(meta.length);
     if scale > 0 {
         precision -= 1;
     }
@@ -181,14 +195,23 @@ fn decimal_kind(meta: &ColumnMeta) -> MyKind {
     }
     let precision = precision.clamp(scale.max(1), 76);
     MyKind::Decimal {
-        precision: precision as u8,
-        scale: scale as i8,
+        precision: u8::try_from(precision).expect("clamped to 1..=76"),
+        scale: i8::try_from(scale).expect("capped at 38"),
     }
 }
 
 /// Type name for the field metadata (`tinyint(1)`, `decimal(12,2)`, `bigint unsigned`, ...).
 pub fn type_label(meta: &ColumnMeta, kind: MyKind) -> String {
-    use ColumnType::*;
+    use ColumnType::{
+        MYSQL_TYPE_BIT, MYSQL_TYPE_BLOB, MYSQL_TYPE_DATE, MYSQL_TYPE_DATETIME,
+        MYSQL_TYPE_DATETIME2, MYSQL_TYPE_DECIMAL, MYSQL_TYPE_DOUBLE, MYSQL_TYPE_FLOAT,
+        MYSQL_TYPE_GEOMETRY, MYSQL_TYPE_INT24, MYSQL_TYPE_JSON, MYSQL_TYPE_LONG,
+        MYSQL_TYPE_LONG_BLOB, MYSQL_TYPE_LONGLONG, MYSQL_TYPE_MEDIUM_BLOB, MYSQL_TYPE_NEWDATE,
+        MYSQL_TYPE_NEWDECIMAL, MYSQL_TYPE_NULL, MYSQL_TYPE_SHORT, MYSQL_TYPE_STRING,
+        MYSQL_TYPE_TIME, MYSQL_TYPE_TIME2, MYSQL_TYPE_TIMESTAMP, MYSQL_TYPE_TIMESTAMP2,
+        MYSQL_TYPE_TINY, MYSQL_TYPE_TINY_BLOB, MYSQL_TYPE_VAR_STRING, MYSQL_TYPE_VARCHAR,
+        MYSQL_TYPE_VECTOR, MYSQL_TYPE_YEAR,
+    };
     let unsigned = if meta.unsigned() { " unsigned" } else { "" };
     let base = match meta.column_type {
         MYSQL_TYPE_TINY if meta.length == 1 => "tinyint(1)".to_string(),
@@ -340,7 +363,7 @@ impl MyColumn {
     }
 
     fn append_null(&mut self) {
-        each_builder!(&mut self.builder, b => b.append_null())
+        each_builder!(&mut self.builder, b => b.append_null());
     }
 
     /// Append one value; returns an estimate of its size in bytes (for batch sizing).
@@ -355,12 +378,9 @@ impl MyColumn {
             self.append_null();
             return Ok(1);
         }
-        let mut size = 8;
+        let nulled = &mut self.nulled_invalid;
         match &mut self.builder {
-            Builder::Bool(b) => b.append_value(match &value {
-                Value::Bytes(bits) => bits.iter().any(|byte| *byte != 0), // BIT(1)
-                _ => as_i128(&value)? != 0,
-            }),
+            Builder::Bool(b) => b.append_value(bool_value(&value)?),
             Builder::I8(b) => b.append_value(int(&value)?),
             Builder::I16(b) => b.append_value(int(&value)?),
             Builder::I32(b) => b.append_value(int(&value)?),
@@ -368,105 +388,148 @@ impl MyColumn {
             Builder::U8(b) => b.append_value(int(&value)?),
             Builder::U16(b) => b.append_value(int(&value)?),
             Builder::U32(b) => b.append_value(int(&value)?),
-            Builder::U64(b) => b.append_value(match &value {
-                Value::Bytes(bits) => bits_to_u64(bits)?, // BIT(n)
-                _ => int(&value)?,
-            }),
-            Builder::F32(b) => b.append_value(match value {
-                Value::Float(f) => f,
-                Value::Double(f) => f as f32,
-                other => text(&other)?.parse()?,
-            }),
-            Builder::F64(b) => b.append_value(match value {
-                Value::Double(f) => f,
-                Value::Float(f) => f as f64,
-                other => text(&other)?.parse()?,
-            }),
+            Builder::U64(b) => b.append_value(u64_value(&value)?),
+            Builder::F32(b) => b.append_value(f32_value(value)?),
+            Builder::F64(b) => b.append_value(f64_value(value)?),
             Builder::D128(b, precision, scale) => {
-                let s = text(&value)?;
-                size = s.len();
-                match parse_scaled::<i128>(&s, *scale) {
-                    Some(v) if fits_precision(v, *precision) => b.append_value(v),
-                    _ => bail!("value {s} does not fit decimal({precision},{scale})"),
-                }
+                let (decimal, size) = decimal_value::<i128>(&value, *precision, *scale)?;
+                b.append_value(decimal);
+                return Ok(size);
             }
             Builder::D256(b, precision, scale) => {
-                let s = text(&value)?;
-                size = s.len();
-                match parse_scaled::<i256>(&s, *scale) {
-                    Some(v) if fits_precision(v, *precision) => b.append_value(v),
-                    _ => bail!("value {s} does not fit decimal({precision},{scale})"),
-                }
+                let (decimal, size) = decimal_value::<i256>(&value, *precision, *scale)?;
+                b.append_value(decimal);
+                return Ok(size);
             }
-            Builder::Str(b) => match (&value, self.kind) {
-                (Value::Bytes(bytes), _) => {
-                    size = bytes.len();
-                    b.append_value(
-                        std::str::from_utf8(bytes)
-                            .map_err(|err| anyhow!("invalid UTF-8 text: {err}"))?,
-                    );
-                }
-                (
-                    Value::Time(neg, days, hours, minutes, seconds, micros),
-                    MyKind::Time { decimals },
-                ) => {
-                    self.scratch.clear();
-                    format_time(
-                        *neg,
-                        *days,
-                        *hours,
-                        *minutes,
-                        *seconds,
-                        *micros,
-                        decimals,
-                        &mut self.scratch,
-                    );
-                    b.append_value(&self.scratch);
-                }
-                (other, _) => b.append_value(text(other)?),
-            },
-            Builder::Bin(b) => match &value {
-                Value::Bytes(bytes) => {
-                    size = bytes.len();
-                    b.append_value(bytes);
-                }
-                other => b.append_value(text(other)?.as_bytes()),
-            },
-            Builder::Date(b) => match value {
-                Value::Date(y, m, d, ..) => match days_from_civil(y, m, d) {
-                    Some(days) => b.append_value(days as i32),
-                    None => {
-                        b.append_null();
-                        self.nulled_invalid += 1;
-                    }
-                },
-                other => bail!("expected a date, got {other:?}"),
-            },
-            Builder::Ts(b) => match value {
-                Value::Date(y, m, d, hh, mm, ss, us) => match days_from_civil(y, m, d) {
-                    Some(days) => b.append_value(
-                        days * 86_400_000_000
-                            + hh as i64 * 3_600_000_000
-                            + mm as i64 * 60_000_000
-                            + ss as i64 * 1_000_000
-                            + us as i64,
-                    ),
-                    None => {
-                        b.append_null();
-                        self.nulled_invalid += 1;
-                    }
-                },
-                other => bail!("expected a datetime, got {other:?}"),
-            },
+            Builder::Str(b) => return append_text(b, &value, self.kind, &mut self.scratch),
+            Builder::Bin(b) => return append_binary(b, &value),
+            Builder::Date(b) => append_or_count(b, date_days(value)?, nulled),
+            Builder::Ts(b) => append_or_count(b, datetime_micros(value)?, nulled),
         }
-        Ok(size)
+        Ok(8)
+    }
+}
+
+/// `None` marks an invalid date such as `0000-00-00`: it becomes NULL and is counted.
+fn append_or_count<T: ArrowPrimitiveType>(
+    builder: &mut PrimitiveBuilder<T>,
+    value: Option<T::Native>,
+    nulled_invalid: &mut u64,
+) {
+    if let Some(value) = value {
+        builder.append_value(value);
+    } else {
+        builder.append_null();
+        *nulled_invalid += 1;
+    }
+}
+
+fn bool_value(value: &Value) -> anyhow::Result<bool> {
+    match value {
+        Value::Bytes(bits) => Ok(bits.iter().any(|byte| *byte != 0)), // BIT(1)
+        _ => Ok(as_i128(value)? != 0),
+    }
+}
+
+fn u64_value(value: &Value) -> anyhow::Result<u64> {
+    match value {
+        Value::Bytes(bits) => bits_to_u64(bits), // BIT(n)
+        _ => int(value),
+    }
+}
+
+fn f32_value(value: Value) -> anyhow::Result<f32> {
+    Ok(match value {
+        Value::Float(f) => f,
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a FLOAT column sent as a double: narrowing back is the column's own precision"
+        )]
+        Value::Double(f) => f as f32,
+        other => text(&other)?.parse()?,
+    })
+}
+
+fn f64_value(value: Value) -> anyhow::Result<f64> {
+    Ok(match value {
+        Value::Double(f) => f,
+        Value::Float(f) => f64::from(f),
+        other => text(&other)?.parse()?,
+    })
+}
+
+/// The scaled decimal and the size of its text (for batch sizing).
+fn decimal_value<T: DecimalInt>(
+    value: &Value,
+    precision: u8,
+    scale: i8,
+) -> anyhow::Result<(T, usize)> {
+    let s = text(value)?;
+    match parse_scaled::<T>(&s, scale) {
+        Some(v) if fits_precision(v, precision) => Ok((v, s.len())),
+        _ => bail!("value {s} does not fit decimal({precision},{scale})"),
+    }
+}
+
+fn append_text(
+    builder: &mut StringBuilder,
+    value: &Value,
+    kind: MyKind,
+    scratch: &mut String,
+) -> anyhow::Result<usize> {
+    match (value, kind) {
+        (Value::Bytes(bytes), _) => {
+            builder.append_value(
+                std::str::from_utf8(bytes).map_err(|err| anyhow!("invalid UTF-8 text: {err}"))?,
+            );
+            return Ok(bytes.len());
+        }
+        (Value::Time(neg, days, hours, minutes, seconds, micros), MyKind::Time { decimals }) => {
+            scratch.clear();
+            format_time(
+                *neg, *days, *hours, *minutes, *seconds, *micros, decimals, scratch,
+            );
+            builder.append_value(&*scratch);
+        }
+        (other, _) => builder.append_value(text(other)?),
+    }
+    Ok(8)
+}
+
+fn append_binary(builder: &mut BinaryBuilder, value: &Value) -> anyhow::Result<usize> {
+    if let Value::Bytes(bytes) = value {
+        builder.append_value(bytes);
+        return Ok(bytes.len());
+    }
+    builder.append_value(text(value)?.as_bytes());
+    Ok(8)
+}
+
+fn date_days(value: Value) -> anyhow::Result<Option<i32>> {
+    match value {
+        Value::Date(y, m, d, ..) => Ok(days_from_civil(y, m, d)
+            .map(|days| i32::try_from(days).expect("a u16 year keeps the day number within i32"))),
+        other => bail!("expected a date, got {other:?}"),
+    }
+}
+
+fn datetime_micros(value: Value) -> anyhow::Result<Option<i64>> {
+    match value {
+        Value::Date(y, m, d, hh, mm, ss, us) => Ok(days_from_civil(y, m, d).map(|days| {
+            days * 86_400_000_000
+                + i64::from(hh) * 3_600_000_000
+                + i64::from(mm) * 60_000_000
+                + i64::from(ss) * 1_000_000
+                + i64::from(us)
+        })),
+        other => bail!("expected a datetime, got {other:?}"),
     }
 }
 
 fn as_i128(value: &Value) -> anyhow::Result<i128> {
     Ok(match value {
-        Value::Int(v) => *v as i128,
-        Value::UInt(v) => *v as i128,
+        Value::Int(v) => i128::from(*v),
+        Value::UInt(v) => i128::from(*v),
         other => text(other)?.trim().parse()?,
     })
 }
@@ -482,7 +545,7 @@ fn bits_to_u64(bits: &[u8]) -> anyhow::Result<u64> {
     }
     Ok(bits
         .iter()
-        .fold(0u64, |acc, byte| (acc << 8) | *byte as u64))
+        .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte)))
 }
 
 /// Text form of a value (bytes as UTF-8, numbers formatted).
@@ -515,7 +578,7 @@ pub fn format_time(
     if negative {
         out.push('-');
     }
-    let hours = days as u64 * 24 + hours as u64;
+    let hours = u64::from(days) * 24 + u64::from(hours);
     let _ = write!(out, "{hours:02}:{minutes:02}:{seconds:02}");
     let digits = if decimals <= 6 {
         decimals as usize
@@ -537,11 +600,11 @@ pub fn days_from_civil(year: u16, month: u8, day: u8) -> Option<i64> {
         return None;
     }
     // Howard Hinnant's algorithm
-    let y = year as i64 - if month <= 2 { 1 } else { 0 };
+    let y = i64::from(year) - i64::from(month <= 2);
     let era = (if y >= 0 { y } else { y - 399 }) / 400;
     let yoe = y - era * 400;
-    let m = month as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as i64 - 1;
+    let m = i64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     Some(era * 146_097 + doe - 719_468)
 }
@@ -670,93 +733,63 @@ mod tests {
     #[test]
     fn strings_versus_binary() {
         let none = ColumnFlags::empty();
-        assert_eq!(
-            classify(
-                &meta(ColumnType::MYSQL_TYPE_VAR_STRING, none, 400, 0, UTF8MB4),
-                true
+        let binary = ColumnFlags::BINARY_FLAG;
+        let cases = [
+            (
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                none,
+                400,
+                UTF8MB4,
+                MyKind::Utf8,
             ),
-            MyKind::Utf8
-        );
-        assert_eq!(
-            classify(
-                &meta(
-                    ColumnType::MYSQL_TYPE_VAR_STRING,
-                    ColumnFlags::BINARY_FLAG,
-                    16,
-                    0,
-                    63
-                ),
-                true
+            (
+                ColumnType::MYSQL_TYPE_VAR_STRING,
+                binary,
+                16,
+                63,
+                MyKind::Binary,
             ),
-            MyKind::Binary
-        );
-        assert_eq!(
-            classify(
-                &meta(ColumnType::MYSQL_TYPE_BLOB, none, 65535, 0, UTF8MB4),
-                true
+            (
+                ColumnType::MYSQL_TYPE_BLOB,
+                none,
+                65535,
+                UTF8MB4,
+                MyKind::Utf8,
             ),
-            MyKind::Utf8
-        );
-        assert_eq!(
-            classify(
-                &meta(
-                    ColumnType::MYSQL_TYPE_BLOB,
-                    ColumnFlags::BINARY_FLAG,
-                    65535,
-                    0,
-                    63
-                ),
-                true
+            (
+                ColumnType::MYSQL_TYPE_BLOB,
+                binary,
+                65535,
+                63,
+                MyKind::Binary,
             ),
-            MyKind::Binary
-        );
-        assert_eq!(
-            classify(
-                &meta(
-                    ColumnType::MYSQL_TYPE_JSON,
-                    ColumnFlags::BINARY_FLAG,
-                    0,
-                    0,
-                    63
-                ),
-                true
+            (ColumnType::MYSQL_TYPE_JSON, binary, 0, 63, MyKind::Utf8),
+            (
+                ColumnType::MYSQL_TYPE_STRING,
+                ColumnFlags::ENUM_FLAG,
+                4,
+                UTF8MB4,
+                MyKind::Utf8,
             ),
-            MyKind::Utf8
+            (ColumnType::MYSQL_TYPE_BIT, none, 1, 63, MyKind::Bool),
+            (ColumnType::MYSQL_TYPE_BIT, none, 12, 63, MyKind::Bits),
+        ];
+        for (column_type, flags, length, charset, expected) in cases {
+            let column = meta(column_type, flags, length, 0, charset);
+            assert_eq!(
+                classify(&column, true),
+                expected,
+                "{column_type:?} {flags:?}"
+            );
+        }
+        let enum_column = meta(
+            ColumnType::MYSQL_TYPE_STRING,
+            ColumnFlags::ENUM_FLAG,
+            4,
+            0,
+            UTF8MB4,
         );
-        assert_eq!(
-            classify(
-                &meta(
-                    ColumnType::MYSQL_TYPE_STRING,
-                    ColumnFlags::ENUM_FLAG,
-                    4,
-                    0,
-                    UTF8MB4
-                ),
-                true
-            ),
-            MyKind::Utf8
-        );
-        assert_eq!(
-            type_label(
-                &meta(
-                    ColumnType::MYSQL_TYPE_STRING,
-                    ColumnFlags::ENUM_FLAG,
-                    4,
-                    0,
-                    UTF8MB4
-                ),
-                MyKind::Utf8
-            ),
-            "enum"
-        );
-        assert_eq!(
-            classify(&meta(ColumnType::MYSQL_TYPE_BIT, none, 1, 0, 63), true),
-            MyKind::Bool
-        );
-        assert_eq!(
-            classify(&meta(ColumnType::MYSQL_TYPE_BIT, none, 12, 0, 63), true),
-            MyKind::Bits
-        );
+        assert_eq!(type_label(&enum_column, MyKind::Utf8), "enum");
     }
 
     #[test]
@@ -789,21 +822,22 @@ mod tests {
 
     #[test]
     fn values_decode() {
-        let mut ts = MyColumn::new("ts", MyKind::Timestamp, 2).unwrap();
-        ts.append(Value::Date(2024, 1, 2, 3, 4, 5, 123_456))
+        let mut timestamps = MyColumn::new("ts", MyKind::Timestamp, 2).unwrap();
+        timestamps
+            .append(Value::Date(2024, 1, 2, 3, 4, 5, 123_456))
             .unwrap();
-        ts.append(Value::Date(0, 0, 0, 0, 0, 0, 0)).unwrap();
-        let a = ts.finish();
-        let a = a
+        timestamps.append(Value::Date(0, 0, 0, 0, 0, 0, 0)).unwrap();
+        let array = timestamps.finish();
+        let array = array
             .as_any()
             .downcast_ref::<TimestampMicrosecondArray>()
             .unwrap();
-        assert_eq!(a.value(0), 1_704_164_645_123_456);
-        assert!(a.is_null(1));
-        assert_eq!(a.timezone(), Some("UTC"));
-        assert_eq!(ts.nulled_invalid, 1);
+        assert_eq!(array.value(0), 1_704_164_645_123_456);
+        assert!(array.is_null(1));
+        assert_eq!(array.timezone(), Some("UTC"));
+        assert_eq!(timestamps.nulled_invalid, 1);
 
-        let mut d = MyColumn::new(
+        let mut decimals = MyColumn::new(
             "d",
             MyKind::Decimal {
                 precision: 12,
@@ -812,35 +846,42 @@ mod tests {
             2,
         )
         .unwrap();
-        d.append(Value::Bytes(b"-1234.50".to_vec())).unwrap();
-        d.append(Value::NULL).unwrap();
-        let a = d.finish();
-        let a = a.as_any().downcast_ref::<Decimal128Array>().unwrap();
-        assert_eq!(a.value(0), -123_450);
-        assert!(a.is_null(1));
+        decimals.append(Value::Bytes(b"-1234.50".to_vec())).unwrap();
+        decimals.append(Value::NULL).unwrap();
+        let array = decimals.finish();
+        let array = array.as_any().downcast_ref::<Decimal128Array>().unwrap();
+        assert_eq!(array.value(0), -123_450);
+        assert!(array.is_null(1));
 
-        let mut t = MyColumn::new("t", MyKind::Time { decimals: 3 }, 1).unwrap();
-        t.append(Value::Time(true, 1, 2, 3, 4, 500_000)).unwrap();
-        let a = t.finish();
+        let mut times = MyColumn::new("t", MyKind::Time { decimals: 3 }, 1).unwrap();
+        times
+            .append(Value::Time(true, 1, 2, 3, 4, 500_000))
+            .unwrap();
+        let array = times.finish();
         assert_eq!(
-            a.as_any().downcast_ref::<StringArray>().unwrap().value(0),
+            array
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap()
+                .value(0),
             "-26:03:04.500"
         );
 
-        let mut b = MyColumn::new("b", MyKind::Bits, 1).unwrap();
-        b.append(Value::Bytes(vec![0x01, 0x02])).unwrap();
-        let a = b.finish();
+        let mut bits = MyColumn::new("b", MyKind::Bits, 1).unwrap();
+        bits.append(Value::Bytes(vec![0x01, 0x02])).unwrap();
+        let array = bits.finish();
         assert_eq!(
-            a.as_any()
+            array
+                .as_any()
                 .downcast_ref::<arrow_array::UInt64Array>()
                 .unwrap()
                 .value(0),
             258
         );
 
-        let mut i = MyColumn::new("i", MyKind::Int8, 1).unwrap();
-        assert!(i.append(Value::Int(300)).is_err());
-        let mut u = MyColumn::new("u", MyKind::UInt64, 1).unwrap();
-        u.append(Value::UInt(u64::MAX)).unwrap();
+        let mut tiny = MyColumn::new("i", MyKind::Int8, 1).unwrap();
+        assert!(tiny.append(Value::Int(300)).is_err());
+        let mut unsigned = MyColumn::new("u", MyKind::UInt64, 1).unwrap();
+        unsigned.append(Value::UInt(u64::MAX)).unwrap();
     }
 }

@@ -1,4 +1,4 @@
-//! Silver-layer processor (SILVER_JOB_SPEC.md v1): curate one bronze Parquet dataset into
+//! Silver-layer processor (`SILVER_JOB_SPEC.md` v1): curate one bronze Parquet dataset into
 //! a silver Parquet dataset on local disk or S3. See README.md and AGENTS.md.
 
 #[macro_use]
