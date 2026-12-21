@@ -86,7 +86,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 - **No query engine on the lake.** Metabase reads the source databases.
 - **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
 
-Everything else that is open is in [CHECKLIST.md](CHECKLIST.md#open-points).
+What comes next is in [ROADMAP.md](ROADMAP.md); open points of what exists are in
+[CHECKLIST.md](CHECKLIST.md#open-points).
 
 ## Glossary
 
