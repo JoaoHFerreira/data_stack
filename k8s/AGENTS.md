@@ -96,6 +96,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
 
 ## Gotchas
 
+- `my`/`pg` in `kind-smoke.sh` must show the database's errors: name the database in MySQL queries
+  (`operations.<table>`), and never discard stderr, or a failed query ends the script without a message.
 - `kind-smoke.sh` builds `oltp-simulator:dev` only when it is missing: after changing the simulator, rebuild it
   (`make -C oltp_simulator image`) before a local smoke run.
 - `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the

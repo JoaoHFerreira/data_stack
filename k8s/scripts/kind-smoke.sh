@@ -46,7 +46,7 @@ if kubectl auth can-i create pods -n sources --as system:serviceaccount:airflow:
   echo "airflow-worker must not create pods outside data-pipelines"; exit 1
 fi
 pg() { kubectl -n sources exec commerce-postgres-0 -- env PGPASSWORD=admin-dev-only psql -h 127.0.0.1 -U postgres -d commerce -tAc "$1"; }
-my() { kubectl -n sources exec operations-mysql-0 -- sh -c "mysql -h 127.0.0.1 -uroot -padmin-dev-only -N -e \"$1\" 2>/dev/null"; }
+my() { kubectl -n sources exec operations-mysql-0 -- env MYSQL_PWD=admin-dev-only mysql -h 127.0.0.1 -uroot -N -e "$1"; }
 [[ "$(pg 'SHOW wal_level')" == logical ]] || { echo "wal_level is not logical"; exit 1; }
 [[ "$(pg "SELECT rolreplication FROM pg_roles WHERE rolname='debezium'")" == t ]] || { echo "debezium has no REPLICATION"; exit 1; }
 [[ "$(my 'SELECT @@binlog_format, @@binlog_row_image, @@gtid_mode' | tr '\t' ' ')" == "ROW FULL ON" ]] || { echo "mysql binlog settings wrong"; exit 1; }
@@ -61,7 +61,7 @@ probe="$(kubectl -n data-pipelines run pg-probe --rm -i --restart=Never --image=
 grep -qx 1 <<< "$probe" || { echo "pg-probe did not reach the database: $probe"; exit 1; }
 # the seed hook filled both databases, and the workload keeps adding orders
 seeded="$(pg 'SELECT count(*) FROM sales.orders')"
-shipments="$(my 'SELECT count(*) FROM shipments')"
+shipments="$(my 'SELECT count(*) FROM operations.shipments')"
 ((seeded > 0 && shipments > 0)) || { echo "seed left empty tables: orders=$seeded shipments=$shipments"; exit 1; }
 for _ in $(seq 30); do
   current="$(pg 'SELECT count(*) FROM sales.orders')"
