@@ -11,6 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
+import boto3
 import pytest
 
 MOTO_PORT = int(os.environ.get("SILVER_MOTO_PORT", "9104"))
@@ -60,8 +61,6 @@ def aws_env():
 
 @pytest.fixture
 def bucket(s3_endpoint, aws_env, monkeypatch):
-    import boto3
-
     for key, value in aws_env.items():
         monkeypatch.setenv(key, value)
     client = boto3.client(

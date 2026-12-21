@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +19,7 @@ import duckdb
 import pyarrow as pa
 
 from . import sqlgen as q
-from .errors import JobRuntimeError, QualityGateFailed
+from .errors import JobRuntimeError, QualityGateError
 from .plan import (
     BINARY,
     BOOLEAN,
@@ -29,13 +30,14 @@ from .plan import (
     OTHER,
     STRING,
     TIMESTAMP,
+    Column,
     InputColumn,
     Plan,
     build_plan,
 )
 from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job, options_validator
 from .storage import Storage
-from .writer import DatasetWriter, WriteResult, check_error_if_exists, commit, existing_files
+from .writer import DatasetWriter, FileOptions, WriteResult, check_error_if_exists, commit, existing_files
 
 log = logging.getLogger(__name__)
 
@@ -62,26 +64,105 @@ class Counts:
     rows_out: int = 0
 
 
+_CATEGORY_TESTS = (
+    (STRING, (pa.types.is_string, pa.types.is_large_string, pa.types.is_string_view)),
+    (INTEGER, (pa.types.is_integer,)),
+    (FLOAT, (pa.types.is_floating,)),
+    (DECIMAL, (pa.types.is_decimal,)),
+    (BOOLEAN, (pa.types.is_boolean,)),
+    (DATE, (pa.types.is_date,)),
+    (TIMESTAMP, (pa.types.is_timestamp,)),
+    (BINARY, (pa.types.is_binary, pa.types.is_large_binary, pa.types.is_fixed_size_binary)),
+)
+
+
 def input_column(field: pa.Field) -> InputColumn:
-    t = field.type
-    detail = str(t)
-    if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_string_view(t):
-        return InputColumn(field.name, STRING, detail=detail)
-    if pa.types.is_integer(t):
-        return InputColumn(field.name, INTEGER, detail=detail)
-    if pa.types.is_floating(t):
-        return InputColumn(field.name, FLOAT, detail=detail)
-    if pa.types.is_decimal(t):
-        return InputColumn(field.name, DECIMAL, t.precision, t.scale, detail=detail)
-    if pa.types.is_boolean(t):
-        return InputColumn(field.name, BOOLEAN, detail=detail)
-    if pa.types.is_date(t):
-        return InputColumn(field.name, DATE, detail=detail)
-    if pa.types.is_timestamp(t):
-        return InputColumn(field.name, TIMESTAMP, detail=detail)
-    if pa.types.is_binary(t) or pa.types.is_large_binary(t) or pa.types.is_fixed_size_binary(t):
-        return InputColumn(field.name, BINARY, detail=detail)
-    return InputColumn(field.name, OTHER, detail=detail)
+    arrow_type = field.type
+    category = next(
+        (name for name, tests in _CATEGORY_TESTS if any(test(arrow_type) for test in tests)), OTHER
+    )
+    if category == DECIMAL:
+        return InputColumn(
+            field.name, DECIMAL, arrow_type.precision, arrow_type.scale, detail=str(arrow_type)
+        )
+    return InputColumn(field.name, category, detail=str(arrow_type))
+
+
+def _count_true(condition: str) -> str:
+    return f"sum(CASE WHEN {condition} THEN 1 ELSE 0 END)"
+
+
+class StageQuery:
+    """Steps 1-5 as three nested SELECTs: clean, then cast, then defaults and cast-failure flags."""
+
+    def __init__(self, job: Job, plan: Plan, inputs: dict[str, InputColumn]):
+        self.job = job
+        self.plan = plan
+        self.inputs = inputs
+        self.cast_level: list[str] = []
+        self.default_level: list[str] = []
+
+    def sql(self) -> str:
+        for index, column in enumerate(self.plan.columns):
+            self._add_column(index, column)
+        lineage = [q.ident(n) for n in self.plan.lineage]
+        cast_level = ", ".join(self.cast_level + lineage)
+        default_level = ", ".join(self.default_level + lineage)
+        clean_level = ", ".join(self._clean_level())
+        return (
+            f"SELECT {default_level} FROM (SELECT {cast_level} "
+            f"FROM (SELECT {clean_level} FROM ({self._source()})))"
+        )
+
+    def _source(self) -> str:
+        source = "SELECT * FROM __s_bronze"
+        if self.job.source.where:
+            source += f" WHERE ({self.job.source.where})"
+        return source
+
+    def _clean_level(self) -> list[str]:
+        nulls = self.job.transform.null_values
+        cleaned = [
+            f"{q.clean(q.ident(c.source), c.name, self.plan, nulls)} AS {q.ident(c.name)}"
+            for c in self.plan.columns
+        ]
+        return cleaned + [f"{self._lineage_value(name)} AS {q.ident(name)}" for name in self.plan.lineage]
+
+    def _lineage_value(self, name: str) -> str:
+        if name == "_ingested_at" and self.inputs[name].category == TIMESTAMP:
+            return f"CAST({q.ident(name)} AS TIMESTAMPTZ)"
+        return q.ident(name)
+
+    def _default_sql(self, column: Column) -> str | None:
+        default = self.plan.defaults.get(column.name)
+        if default is None or column.silver_type is None:
+            return None
+        return q.literal(default, column.silver_type)
+
+    def _add_column(self, index: int, column: Column) -> None:
+        name = q.ident(column.name)
+        default_sql = self._default_sql(column)
+        if column.cast is None:
+            self.cast_level.append(f"{q.passthrough(column, name)} AS {name}")
+            value = name if default_sql is None else f"coalesce({name}, {default_sql})"
+            self.default_level.append(f"{value} AS {name}")
+            return
+        typed, raw = f"__s_v{index}", f"__s_r{index}"
+        self.cast_level += [f"{q.cast(column, name)} AS {typed}", f"{name} AS {raw}"]
+        failed = f"({raw} IS NOT NULL AND {typed} IS NULL)"
+        self.default_level += [
+            f"{self._cast_value(typed, failed, default_sql)} AS {name}",
+            f"{failed} AS __s_cf{index}",
+        ]
+
+    def _cast_value(self, typed: str, failed: str, default_sql: str | None) -> str:
+        if default_sql is None:
+            return typed
+        filled = f"coalesce({typed}, {default_sql})"
+        # A default never hides a cast failure unless the policy turns failures into NULL.
+        if self.job.quality.on_cast_error == "null":
+            return filled
+        return f"CASE WHEN {failed} THEN NULL ELSE {filled} END"
 
 
 class Pipeline:
@@ -93,8 +174,6 @@ class Pipeline:
         self.counts = Counts()
         self.quality: list[dict[str, Any]] = []
         self.con = self._connect()
-
-    # -------------------------------------------------------------------- setup
 
     def _connect(self) -> duckdb.DuckDBPyConnection:
         config = {}
@@ -108,7 +187,7 @@ class Pipeline:
         con.execute("SET TimeZone = 'UTC'")
         return con
 
-    def sql(self, statement: str):
+    def sql(self, statement: str) -> duckdb.DuckDBPyConnection:
         try:
             return self.con.execute(statement)
         except duckdb.Error as exc:
@@ -116,8 +195,6 @@ class Pipeline:
 
     def scalar(self, statement: str) -> Any:
         return self.sql(statement).fetchall()[0][0]
-
-    # ---------------------------------------------------------------------- run
 
     def run(self) -> dict[str, Any]:
         job = self.job
@@ -139,56 +216,10 @@ class Pipeline:
         self._gates()
         return self._write(plan)
 
-    # --------------------------------------------------- steps 1-5: stage table
-
     def _stage(self, plan: Plan, inputs: dict[str, InputColumn]) -> None:
-        job = self.job
-        source = "SELECT * FROM __s_bronze"
-        if job.source.where:
-            source += f" WHERE ({job.source.where})"
-        nulls = job.transform.null_values
-
-        level1 = [f"{q.clean(q.ident(c.source), c.name, plan, nulls)} AS {q.ident(c.name)}" for c in plan.columns]
-        for name in plan.lineage:
-            expr = q.ident(name)
-            if name == "_ingested_at" and inputs[name].category == TIMESTAMP:
-                expr = f"CAST({expr} AS TIMESTAMPTZ)"
-            level1.append(f"{expr} AS {q.ident(name)}")
-
-        level2, level3 = [], []
-        policy = job.quality.on_cast_error
-        for i, c in enumerate(plan.columns):
-            name = q.ident(c.name)
-            default = plan.defaults.get(c.name)
-            default_sql = None if default is None or c.silver_type is None else q.literal(default, c.silver_type)
-            if c.cast is not None:
-                level2 += [f"{q.cast(c, name)} AS __s_v{i}", f"{name} AS __s_r{i}"]
-                failed = f"(__s_r{i} IS NOT NULL AND __s_v{i} IS NULL)"
-                value = f"__s_v{i}"
-                if default_sql is not None:
-                    filled = f"coalesce(__s_v{i}, {default_sql})"
-                    value = filled if policy == "null" else f"CASE WHEN {failed} THEN NULL ELSE {filled} END"
-                level3 += [f"{value} AS {name}", f"{failed} AS __s_cf{i}"]
-            else:
-                level2.append(f"{q.passthrough(c, name)} AS {name}")
-                value = name if default_sql is None else f"coalesce({name}, {default_sql})"
-                level3.append(f"{value} AS {name}")
-        level2 += [q.ident(n) for n in plan.lineage]
-        level3 += [q.ident(n) for n in plan.lineage]
-
-        self.sql(
-            "CREATE TEMP TABLE __s_stage AS SELECT "
-            + ", ".join(level3)
-            + " FROM (SELECT "
-            + ", ".join(level2)
-            + " FROM (SELECT "
-            + ", ".join(level1)
-            + f" FROM ({source})))"
-        )
+        self.sql(f"CREATE TEMP TABLE __s_stage AS {StageQuery(self.job, plan, inputs).sql()}")
         self.counts.rows_in = self.scalar("SELECT count(*) FROM __s_stage")
         log.info("read %d row(s)", self.counts.rows_in)
-
-    # ----------------------------------------------- steps 6-7: filters, row rules
 
     def _evaluate(self, plan: Plan) -> None:
         job = self.job
@@ -209,30 +240,26 @@ class Pipeline:
         flags = cast_flags + [f"__s_rv{j}" for j in range(len(job.quality.row_rules))]
         self.row_flags = list(zip(flags, names, actions, strict=False))
 
-        inner = "SELECT *" + "".join(", " + e for e in rule_exprs) + f" FROM __s_stage WHERE {condition}"
+        selected = ", ".join(["*", *rule_exprs])
+        inner = f"SELECT {selected} FROM __s_stage WHERE {condition}"
         self.sql(
             f"CREATE TEMP TABLE __s_eval AS SELECT *, {q.severity(flags, actions)} AS __s_sev, "
             f"{q.reasons(flags, names)} AS __s_reason FROM ({inner})"
         )
-        sums = [f"sum(CASE WHEN {flag} THEN 1 ELSE 0 END)" for flag in flags]
-        row = self.sql(
-            "SELECT count(*), sum(CASE WHEN __s_sev IN (2, 3) THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev = 3 THEN 1 ELSE 0 END)" + "".join(", " + s for s in sums) + " FROM __s_eval"
-        ).fetchall()[0]
+        totals = ["count(*)", _count_true("__s_sev IN (2, 3)"), _count_true("__s_sev = 3")]
+        totals += [_count_true(flag) for flag in flags]
+        row = self._totals(totals, "__s_eval")
         evaluated = row[0]
         self.counts.rows_filtered = self.counts.rows_in - evaluated
         self.counts.rows_rejected = int(row[1] or 0)
         self.counts.rows_quarantined = int(row[2] or 0)
-        for (_flag, name, action), count in zip(self.row_flags, row[3:], strict=False):
-            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
+        self._record_violations(self.row_flags, row[3:])
         log.info(
             "filters removed %d row(s); row rules rejected %d (%d quarantined)",
             self.counts.rows_filtered,
             self.counts.rows_rejected,
             self.counts.rows_quarantined,
         )
-
-    # -------------------------------------------------------- step 8: deduplicate
 
     def _deduplicate(self, plan: Plan) -> None:
         dedup = self.job.deduplicate
@@ -253,12 +280,13 @@ class Pipeline:
         self.counts.rows_deduplicated = before - after
         log.info("deduplicate removed %d row(s)", self.counts.rows_deduplicated)
 
-    # ------------------------------------------------------- step 9: unique rules
-
     def _unique(self, plan: Plan) -> None:
         rules = self.job.quality.unique_rules
         if not rules:
-            self.sql("CREATE TEMP VIEW __s_final AS SELECT *, 0 AS __s_sev2, __s_reason AS __s_reason2 FROM __s_dedup")
+            self.sql(
+                "CREATE TEMP VIEW __s_final AS "
+                "SELECT *, 0 AS __s_sev2, __s_reason AS __s_reason2 FROM __s_dedup"
+            )
             self.unique_flags = []
         else:
             exprs = [f"{q.unique_violation(rule)} AS __s_u{k}" for k, rule in enumerate(rules)]
@@ -271,38 +299,40 @@ class Pipeline:
                 f"{q.reasons(flags, names, prefix='__s_reason')} AS __s_reason2 "
                 f"FROM (SELECT *, {', '.join(exprs)} FROM __s_dedup)"
             )
-        sums = [f"sum(CASE WHEN {flag} THEN 1 ELSE 0 END)" for flag, _, _ in self.unique_flags]
-        row = self.sql(
-            "SELECT sum(CASE WHEN __s_sev2 IN (2, 3) THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev2 = 3 THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev2 NOT IN (2, 3) THEN 1 ELSE 0 END)"
-            + "".join(", " + s for s in sums)
-            + " FROM __s_final"
-        ).fetchall()[0]
+        totals = [_count_true("__s_sev2 IN (2, 3)"), _count_true("__s_sev2 = 3")]
+        totals.append(_count_true("__s_sev2 NOT IN (2, 3)"))
+        totals += [_count_true(flag) for flag, _, _ in self.unique_flags]
+        row = self._totals(totals, "__s_final")
         self.counts.rows_rejected += int(row[0] or 0)
         self.counts.rows_quarantined += int(row[1] or 0)
         self.counts.rows_out = int(row[2] or 0)
-        for (_flag, name, action), count in zip(self.unique_flags, row[3:], strict=False):
-            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
+        self._record_violations(self.unique_flags, row[3:])
 
-    # ---------------------------------------------------------- step 10: gates
+    def _totals(self, aggregates: list[str], table: str) -> tuple[Any, ...]:
+        return self.sql(f"SELECT {', '.join(aggregates)} FROM {table}").fetchall()[0]
+
+    def _record_violations(self, flags: list[tuple[str, str, str]], counts: Sequence[Any]) -> None:
+        for (_flag, name, action), count in zip(flags, counts, strict=False):
+            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
 
     def _gates(self) -> None:
         quality = self.job.quality
         failing = [e for e in self.quality if e["action"] == "fail" and e["violations"] > 0]
         if failing:
             detail = "; ".join(f"{e['rule']} (action fail): {e['violations']} violation(s)" for e in failing)
-            raise QualityGateFailed(f"quality gate failed: {detail}", self.report())
+            raise QualityGateError(f"quality gate failed: {detail}", self.report())
         rejected, rows_in = self.counts.rows_rejected, self.counts.rows_in
         if quality.max_rejected_rows is not None and rejected > quality.max_rejected_rows:
-            raise QualityGateFailed(
-                f"quality gate failed: {rejected} rejected row(s) > max_rejected_rows {quality.max_rejected_rows}",
+            raise QualityGateError(
+                f"quality gate failed: {rejected} rejected row(s) > "
+                f"max_rejected_rows {quality.max_rejected_rows}",
                 self.report(),
             )
         ratio = rejected / rows_in if rows_in else 0.0
         if quality.max_rejected_ratio is not None and ratio > quality.max_rejected_ratio:
-            raise QualityGateFailed(
-                f"quality gate failed: rejected ratio {ratio:.4f} > max_rejected_ratio {quality.max_rejected_ratio}",
+            raise QualityGateError(
+                f"quality gate failed: rejected ratio {ratio:.4f} > "
+                f"max_rejected_ratio {quality.max_rejected_ratio}",
                 self.report(),
             )
 
@@ -311,23 +341,20 @@ class Pipeline:
         out["quality"] = list(self.quality)
         return out
 
-    # ---------------------------------------------------------- step 11: write
-
     def _output_columns(self, plan: Plan) -> list[str]:
         job = self.job
         cols = [q.ident(n) for n in plan.business_names]
         if plan.keep_lineage:
             cols += [q.ident(n) for n in plan.lineage]
         if job.audit.processed_at:
-            stamp = self.started_at.astimezone(_dt.timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+            stamp = self.started_at.astimezone(_dt.UTC).replace(tzinfo=None).isoformat(sep=" ")
             cols.append(f"CAST(TIMESTAMP {q.lit(stamp)} AS TIMESTAMPTZ) AS {q.ident(PROCESSED_AT)}")
         if job.audit.record_hash:
             cols.append(f"{q.record_hash(plan)} AS {q.ident(RECORD_HASH)}")
         return cols
 
     def _write(self, plan: Plan) -> dict[str, Any]:
-        job = self.job
-        target = job.target
+        target = self.job.target
         cols = ", ".join(self._output_columns(plan))
         output_sql = f"SELECT {cols} FROM __s_final WHERE __s_sev2 NOT IN (2, 3)"
         quarantine_sql = (
@@ -338,66 +365,88 @@ class Pipeline:
         if target.mode == "error_if_exists":
             check_error_if_exists(storage)
         old = existing_files(storage) if target.mode in ("overwrite", "overwrite_partitions", "merge") else []
+        result, rows_total, quarantine_result = self._write_new_files(
+            plan, storage, output_sql, quarantine_sql
+        )
+        commit(storage, target.mode, old, result)
+        self._commit_quarantine(quarantine_result)
+        return self._final_report(result, rows_total, quarantine_result)
 
-        rows_total: int | None = None
+    def _write_new_files(
+        self, plan: Plan, storage: Storage, output_sql: str, quarantine_sql: str
+    ) -> tuple[WriteResult, int | None, tuple[Storage, WriteResult] | None]:
+        """Writes target then quarantine; on any failure deletes what this run wrote."""
         written: list[tuple[Storage, WriteResult]] = []
         try:
-            if target.mode == "merge":
-                result, rows_total = self._merge(plan, storage, output_sql)
-            else:
-                empty_file = target.mode in ("overwrite", "error_if_exists")
-                result = self._write_sql(storage, output_sql, target.partition_by, empty_file)
-                if target.mode == "overwrite":
-                    rows_total = result.rows
+            result, rows_total = self._write_target(plan, storage, output_sql)
             written.append((storage, result))
             quarantine_result = self._write_quarantine(quarantine_sql)
             if quarantine_result is not None:
                 written.append(quarantine_result)
         except Exception:
-            for store, res in written:
-                store.delete(res.files)
+            for store, partial in written:
+                store.delete(partial.files)
             raise
+        return result, rows_total, quarantine_result
 
-        commit(storage, target.mode, old, result)
-        if quarantine_result is not None and job.quality.quarantine and job.quality.quarantine.mode == "overwrite":
-            q_store, q_res = quarantine_result
-            commit(q_store, "overwrite", self._quarantine_old, q_res)
+    def _write_target(self, plan: Plan, storage: Storage, output_sql: str) -> tuple[WriteResult, int | None]:
+        target = self.job.target
+        if target.mode == "merge":
+            return self._merge(plan, storage, output_sql)
+        empty_file = target.mode in ("overwrite", "error_if_exists")
+        result = self._write_sql(storage, output_sql, target.partition_by, empty_file)
+        return result, result.rows if target.mode == "overwrite" else None
 
+    def _commit_quarantine(self, quarantine_result: tuple[Storage, WriteResult] | None) -> None:
+        quarantine = self.job.quality.quarantine
+        if quarantine_result is None or quarantine is None or quarantine.mode != "overwrite":
+            return
+        store, result = quarantine_result
+        commit(store, "overwrite", self._quarantine_old, result)
+
+    def _final_report(
+        self,
+        result: WriteResult,
+        rows_total: int | None,
+        quarantine_result: tuple[Storage, WriteResult] | None,
+    ) -> dict[str, Any]:
+        job = self.job
+        quarantine = None
+        if job.quality.quarantine is not None:
+            quarantine = {
+                "path": job.quality.quarantine.location.uri,
+                "files": quarantine_result[1].files if quarantine_result else [],
+            }
         report = self.report()
         report.update(
             rows_total=rows_total,
             source=job.source.location.uri,
-            target=target.location.uri,
+            target=job.target.location.uri,
             files=result.files,
-            quarantine=None
-            if job.quality.quarantine is None
-            else {
-                "path": job.quality.quarantine.location.uri,
-                "files": quarantine_result[1].files if quarantine_result else [],
-            },
+            quarantine=quarantine,
         )
         return report
 
-    def _write_sql(self, storage: Storage, sql: str, partition_by, empty_file: bool) -> WriteResult:
+    def _write_sql(
+        self, storage: Storage, sql: str, partition_by: Sequence[str], empty_file: bool
+    ) -> WriteResult:
         if partition_by:
             sql += " ORDER BY " + ", ".join(f"{q.ident(c)} NULLS FIRST" for c in partition_by)
         try:
-            reader = self.con.sql(sql).to_arrow_reader(BATCH_ROWS)  # streams, no full copy
+            reader = self.con.sql(sql).to_arrow_reader(BATCH_ROWS)
         except duckdb.Error as exc:
             raise JobRuntimeError(f"DuckDB: {exc}".split("\nLINE")[0]) from exc
-        writer = DatasetWriter(
-            storage,
-            self.run_id,
-            partition_by,
+        options = FileOptions(
             self.job.target.compression,
             self.options.get("max_rows_per_file"),
             self.options.get("row_group_size"),
         )
+        writer = DatasetWriter(storage, self.run_id, partition_by, options)
         result = writer.write_reader(reader, empty_file=empty_file)
         log.info("wrote %d row(s) in %d file(s) to %s", result.rows, len(result.files), storage.location.uri)
         return result
 
-    def _write_quarantine(self, sql: str):
+    def _write_quarantine(self, sql: str) -> tuple[Storage, WriteResult] | None:
         quarantine = self.job.quality.quarantine
         self._quarantine_old: list[str] = []
         if quarantine is None:

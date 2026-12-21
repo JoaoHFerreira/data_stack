@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
-from .errors import InvalidJob
+from .errors import InvalidJobError
 
 KINDS = ("string", "int", "bigint", "double", "decimal", "boolean", "date", "timestamp")
 NUMERIC_KINDS = ("int", "bigint", "double", "decimal")
@@ -31,6 +33,10 @@ DOUBLE_PATTERN = r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$"
 DECIMAL_PATTERN = r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$"
 ZONE_PATTERN = r"(Z|[+-][0-9]{2}(?::?[0-9]{2})?)"
 
+MAX_DECIMAL_PRECISION = 38
+MAX_HOUR, MAX_MINUTE, MAX_SECOND = 23, 59, 59
+MAX_ZONE_OFFSET_MINUTES = 18 * 60
+
 _DECIMAL_RE = re.compile(r"^decimal\(\s*(\d+)\s*,\s*(\d+)\s*\)$")
 
 
@@ -48,24 +54,25 @@ class SilverType:
 
 def parse_type(text: object, where: str) -> SilverType:
     if not isinstance(text, str):
-        raise InvalidJob(f"{where}: type must be a string such as 'bigint' or 'decimal(12,2)'")
+        raise InvalidJobError(f"{where}: type must be a string such as 'bigint' or 'decimal(12,2)'")
     value = text.strip()
     if value in KINDS and value != "decimal":
         return SilverType(value)
     match = _DECIMAL_RE.match(value)
-    if match:
-        precision, scale = int(match.group(1)), int(match.group(2))
-        if not 1 <= precision <= 38:
-            raise InvalidJob(f"{where}: decimal precision must be 1..38, got {precision}")
-        if not 0 <= scale <= precision:
-            raise InvalidJob(f"{where}: decimal scale must be 0..{precision}, got {scale}")
-        return SilverType("decimal", precision, scale)
-    raise InvalidJob(
-        f"{where}: unknown type {text!r}; use string, int, bigint, double, decimal(p,s), boolean, date or timestamp"
-    )
+    if not match:
+        raise InvalidJobError(
+            f"{where}: unknown type {text!r}; use string, int, bigint, double, decimal(p,s), "
+            "boolean, date or timestamp"
+        )
+    precision, scale = int(match.group(1)), int(match.group(2))
+    if not 1 <= precision <= MAX_DECIMAL_PRECISION:
+        raise InvalidJobError(
+            f"{where}: decimal precision must be 1..{MAX_DECIMAL_PRECISION}, got {precision}"
+        )
+    if not 0 <= scale <= precision:
+        raise InvalidJobError(f"{where}: decimal scale must be 0..{precision}, got {scale}")
+    return SilverType("decimal", precision, scale)
 
-
-# ------------------------------------------------------------------ date/time grammars
 
 # Group names in the order the engines use them.
 PARTS = ("Y", "m", "d", "H", "M", "S", "f", "z")
@@ -105,46 +112,60 @@ DEFAULT_TIMESTAMP = DatePattern(
 )
 
 
+class FormatCompiler:
+    """Turns a strftime-style format into an anchored regex (see the spec's table)."""
+
+    def __init__(self, fmt: str, kind: str, where: str):
+        self.fmt = fmt
+        self.kind = kind
+        self.where = where
+        self.regex: list[str] = ["^"]
+        self.groups: dict[str, int] = {}
+
+    def compile(self) -> DatePattern:
+        if not isinstance(self.fmt, str) or not self.fmt:
+            raise InvalidJobError(f"{self.where}: format must be a non-empty string")
+        position = 0
+        while position < len(self.fmt):
+            position = self._consume(position)
+        self.regex.append("$")
+        if "Y" not in self.groups:
+            raise InvalidJobError(f"{self.where}: format must contain %Y")
+        return DatePattern("".join(self.regex), tuple((part, self.groups.get(part)) for part in PARTS))
+
+    def _consume(self, position: int) -> int:
+        char = self.fmt[position]
+        if char != "%":
+            self.regex.append("\\" + char if char in _REGEX_META else char)
+            return position + 1
+        if position + 1 >= len(self.fmt):
+            raise InvalidJobError(f"{self.where}: format ends with a lone '%'")
+        self._add_directive(self.fmt[position + 1])
+        return position + 2
+
+    def _add_directive(self, directive: str) -> None:
+        if directive == "%":
+            self.regex.append("%")
+            return
+        if directive not in _DIRECTIVE_REGEX:
+            raise InvalidJobError(
+                f"{self.where}: unknown directive %{directive}; use %Y %m %d %H %M %S %f %z %%"
+            )
+        if self.kind == "date" and directive in _TIME_DIRECTIVES:
+            raise InvalidJobError(f"{self.where}: %{directive} is only allowed for timestamps")
+        if directive in self.groups:
+            raise InvalidJobError(f"{self.where}: %{directive} appears twice")
+        self.groups[directive] = len(self.groups) + 1
+        self.regex.append(_DIRECTIVE_REGEX[directive])
+
+
 def compile_format(fmt: str, kind: str, where: str) -> DatePattern:
-    """Turn a strftime-style format into an anchored regex (see the spec's table)."""
-    if not isinstance(fmt, str) or not fmt:
-        raise InvalidJob(f"{where}: format must be a non-empty string")
-    regex: list[str] = ["^"]
-    groups: dict[str, int] = {}
-    index = 0
-    i = 0
-    while i < len(fmt):
-        ch = fmt[i]
-        if ch == "%":
-            if i + 1 >= len(fmt):
-                raise InvalidJob(f"{where}: format ends with a lone '%'")
-            directive = fmt[i + 1]
-            i += 2
-            if directive == "%":
-                regex.append("%")
-                continue
-            if directive not in _DIRECTIVE_REGEX:
-                raise InvalidJob(f"{where}: unknown directive %{directive}; use %Y %m %d %H %M %S %f %z %%")
-            if kind == "date" and directive in _TIME_DIRECTIVES:
-                raise InvalidJob(f"{where}: %{directive} is only allowed for timestamps")
-            if directive in groups:
-                raise InvalidJob(f"{where}: %{directive} appears twice")
-            index += 1
-            groups[directive] = index
-            regex.append(_DIRECTIVE_REGEX[directive])
-            continue
-        regex.append("\\" + ch if ch in _REGEX_META else ch)
-        i += 1
-    regex.append("$")
-    if "Y" not in groups:
-        raise InvalidJob(f"{where}: format must contain %Y")
-    return DatePattern("".join(regex), tuple((part, groups.get(part)) for part in PARTS))
+    return FormatCompiler(fmt, kind, where).compile()
 
 
-# ---------------------------------------------------- reference conversions (literals)
-#
-# Used for literals of the job file (defaults, accepted_values, range bounds), and by the
-# unit tests as the executable form of the spec. Engines apply the same rules to columns.
+# Reference conversions: used for literals of the job file (defaults, accepted_values,
+# range bounds), and by the unit tests as the executable form of the spec. Engines apply
+# the same rules to columns.
 
 
 class LiteralError(ValueError):
@@ -168,56 +189,82 @@ def strip_ws(text: str) -> str:
     return text.strip(WS_CHARS)
 
 
-def convert_literal(value: object, target: SilverType):
-    """Convert a job-file scalar to ``target`` with the cast-from-string rules."""
-    text = strip_ws(literal_text(value))
-    kind = target.kind
-    if kind == "string":
-        return literal_text(value)
-    if kind in INT_RANGES:
-        if not re.match(INT_PATTERN, text):
-            raise LiteralError(f"{value!r} is not an integer")
-        number = int(text)
-        low, high = INT_RANGES[kind]
+class LiteralConverter:
+    """Converts a job-file scalar to a silver type with the cast-from-string rules."""
+
+    def __init__(self, value: object, target: SilverType):
+        self.value = value
+        self.target = target
+        self.text = strip_ws(literal_text(value))
+
+    def convert(self) -> Any:
+        converters: dict[str, Callable[[], Any]] = {
+            "string": lambda: literal_text(self.value),
+            "int": self._to_integer,
+            "bigint": self._to_integer,
+            "double": self._to_double,
+            "decimal": self._to_decimal,
+            "boolean": self._to_boolean,
+            "date": self._to_date,
+            "timestamp": self._to_timestamp,
+        }
+        return converters[self.target.kind]()
+
+    def _require(self, pattern: str, message: str) -> None:
+        if not re.match(pattern, self.text):
+            raise LiteralError(f"{self.value!r} {message}")
+
+    def _to_integer(self) -> int:
+        self._require(INT_PATTERN, "is not an integer")
+        number = int(self.text)
+        low, high = INT_RANGES[self.target.kind]
         if not low <= number <= high:
-            raise LiteralError(f"{value!r} is out of range for {kind}")
+            raise LiteralError(f"{self.value!r} is out of range for {self.target.kind}")
         return number
-    if kind == "double":
-        if not re.match(DOUBLE_PATTERN, text):
-            raise LiteralError(f"{value!r} is not a number")
-        real = float(text)
+
+    def _to_double(self) -> float:
+        self._require(DOUBLE_PATTERN, "is not a number")
+        real = float(self.text)
         if real in (float("inf"), float("-inf")):
-            raise LiteralError(f"{value!r} overflows a double")
+            raise LiteralError(f"{self.value!r} overflows a double")
         return real
-    if kind == "decimal":
-        if not re.match(DECIMAL_PATTERN, text):
-            raise LiteralError(f"{value!r} is not a decimal number")
-        assert target.precision is not None and target.scale is not None
+
+    def _to_decimal(self) -> Decimal:
+        self._require(DECIMAL_PATTERN, "is not a decimal number")
+        precision, scale = self.target.precision, self.target.scale
+        assert precision is not None
+        assert scale is not None
         try:
-            exact = Decimal(text).quantize(Decimal(1).scaleb(-target.scale), rounding=ROUND_HALF_UP)
+            exact = Decimal(self.text).quantize(Decimal(1).scaleb(-scale), rounding=ROUND_HALF_UP)
         except InvalidOperation as exc:  # pragma: no cover - quantize of huge values
-            raise LiteralError(f"{value!r} does not fit {target}") from exc
-        if len(exact.as_tuple().digits) > target.precision and exact != 0:
-            raise LiteralError(f"{value!r} does not fit {target}")
+            raise LiteralError(f"{self.value!r} does not fit {self.target}") from exc
+        if len(exact.as_tuple().digits) > precision and exact != 0:
+            raise LiteralError(f"{self.value!r} does not fit {self.target}")
         return exact
-    if kind == "boolean":
-        lowered = text.lower()
+
+    def _to_boolean(self) -> bool:
+        lowered = self.text.lower()
         if lowered in DEFAULT_TRUE:
             return True
         if lowered in DEFAULT_FALSE:
             return False
-        raise LiteralError(f"{value!r} is not a boolean")
-    if kind == "date":
-        parsed = parse_datetime(text, DEFAULT_DATE)
+        raise LiteralError(f"{self.value!r} is not a boolean")
+
+    def _to_date(self) -> _dt.date:
+        parsed = parse_datetime(self.text, DEFAULT_DATE)
         if parsed is None:
-            raise LiteralError(f"{value!r} is not a date (YYYY-MM-DD)")
+            raise LiteralError(f"{self.value!r} is not a date (YYYY-MM-DD)")
         return parsed.date()
-    if kind == "timestamp":
-        parsed = parse_datetime(text, DEFAULT_TIMESTAMP)
+
+    def _to_timestamp(self) -> _dt.datetime:
+        parsed = parse_datetime(self.text, DEFAULT_TIMESTAMP)
         if parsed is None:
-            raise LiteralError(f"{value!r} is not a timestamp")
+            raise LiteralError(f"{self.value!r} is not a timestamp")
         return parsed
-    raise LiteralError(f"cannot convert to {target}")  # pragma: no cover
+
+
+def convert_literal(value: object, target: SilverType) -> Any:
+    return LiteralConverter(value, target).convert()
 
 
 def parse_datetime(text: str, pattern: DatePattern) -> _dt.datetime | None:
@@ -234,10 +281,10 @@ def parse_datetime(text: str, pattern: DatePattern) -> _dt.datetime | None:
     year, month, day = int(part("Y", "1")), int(part("m", "1")), int(part("d", "1"))
     hour, minute, second = int(part("H", "0")), int(part("M", "0")), int(part("S", "0"))
     micros = int((part("f", "0") + "000000")[:6])
-    if year < 1 or hour > 23 or minute > 59 or second > 59:
+    if year < 1 or hour > MAX_HOUR or minute > MAX_MINUTE or second > MAX_SECOND:
         return None
     try:
-        value = _dt.datetime(year, month, day, hour, minute, second, micros, tzinfo=_dt.timezone.utc)
+        value = _dt.datetime(year, month, day, hour, minute, second, micros, tzinfo=_dt.UTC)
     except ValueError:
         return None
     offset = zone_minutes(part("z", ""))
@@ -252,7 +299,7 @@ def zone_minutes(zone: str) -> int | None:
         return 0
     sign = -1 if zone[0] == "-" else 1
     hours = int(zone[1:3])
-    minutes = int(zone[-2:]) if len(zone) > 3 else 0
-    if minutes > 59 or hours * 60 + minutes > 18 * 60:
+    minutes = int(zone[-2:]) if len(zone) > len("+HH") else 0
+    if minutes > MAX_MINUTE or hours * 60 + minutes > MAX_ZONE_OFFSET_MINUTES:
         return None
     return sign * (hours * 60 + minutes)

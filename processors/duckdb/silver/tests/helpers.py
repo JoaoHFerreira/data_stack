@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 
 from silver_duckdb.cli import main
 
-T0 = dt.datetime(2026, 12, 19, 10, 0, tzinfo=dt.timezone.utc)
+T0 = dt.datetime(2026, 12, 19, 10, 0, tzinfo=dt.UTC)
 SOURCE = "postgres://db:5432/app/orders"
 
 
@@ -56,7 +56,9 @@ def job(src: Path, dst: Path, **sections: Any) -> dict[str, Any]:
 
 def read(path: Path, sort: list[str] | None = None) -> pa.Table:
     partitioning = ds.partitioning(flavor="hive")
-    table = ds.dataset(str(path), format="parquet", partitioning=partitioning, ignore_prefixes=["_", "."]).to_table()
+    table = ds.dataset(
+        str(path), format="parquet", partitioning=partitioning, ignore_prefixes=["_", "."]
+    ).to_table()
     if sort:
         table = table.sort_by([(c, "ascending") for c in sort])
     return table

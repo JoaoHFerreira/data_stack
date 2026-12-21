@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from silver_duckdb.errors import InvalidJob
+from silver_duckdb.errors import InvalidJobError
 from silver_duckdb.silver_types import (
     DEFAULT_DATE,
     DEFAULT_TIMESTAMP,
@@ -15,14 +15,14 @@ from silver_duckdb.silver_types import (
     parse_type,
 )
 
-UTC = dt.timezone.utc
+UTC = dt.UTC
 
 
 def test_parse_type():
     assert parse_type("decimal( 12 , 2 )", "x") == SilverType("decimal", 12, 2)
     assert str(parse_type("bigint", "x")) == "bigint"
     for bad in ("integer", "decimal(39,2)", "decimal(5,6)", 3):
-        with pytest.raises(InvalidJob):
+        with pytest.raises(InvalidJobError):
             parse_type(bad, "x")
 
 
@@ -60,7 +60,7 @@ def test_compile_format():
 
 @pytest.mark.parametrize("fmt", ["%d/%m", "%Y %q", "%Y %Y", "%Y %H", "%Y%"])
 def test_compile_format_errors(fmt):
-    with pytest.raises(InvalidJob):
+    with pytest.raises(InvalidJobError):
         compile_format(fmt, "date", "f")
 
 

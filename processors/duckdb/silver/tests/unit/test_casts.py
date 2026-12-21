@@ -7,10 +7,23 @@ import duckdb
 import pytest
 
 from silver_duckdb import sqlgen as q
-from silver_duckdb.plan import BOOLEAN, DECIMAL, FLOAT, INTEGER, STRING, TIMESTAMP, Column, InputColumn, output_kind
+from silver_duckdb.plan import (
+    BOOLEAN,
+    DECIMAL,
+    FLOAT,
+    INTEGER,
+    STRING,
+    TIMESTAMP,
+    Column,
+    InputColumn,
+    output_kind,
+)
 from silver_duckdb.spec import _parse_cast
 
-UTC = dt.timezone.utc
+UTC = dt.UTC
+
+
+STRING_INPUT = InputColumn("x", STRING)
 
 
 @pytest.fixture(scope="module")
@@ -21,9 +34,8 @@ def con():
     c.close()
 
 
-def cast_values(con, spec, values, category=STRING, sql_type="VARCHAR", precision=None, scale=None):
+def cast_values(con, spec, values, column=STRING_INPUT, sql_type="VARCHAR"):
     cast = _parse_cast("x", spec)
-    column = InputColumn("x", category, precision, scale)
     kind, silver_type = output_kind(column, cast)
     col = Column("x", "x", column, cast, kind, silver_type)
     expr = q.cast(col, "x")
@@ -95,7 +107,9 @@ def test_boolean(con):
 
 
 def test_date(con):
-    assert cast_values(con, "date", ["2026-12-19", "2026-02-30", "0000-01-01", "2026-1-1", " 2026-01-01 "]) == [
+    assert cast_values(
+        con, "date", ["2026-12-19", "2026-02-30", "0000-01-01", "2026-1-1", " 2026-01-01 "]
+    ) == [
         dt.date(2026, 12, 19),
         None,
         None,
@@ -143,15 +157,23 @@ def test_timestamp_format(con):
 
 
 def test_numeric_sources(con):
-    assert cast_values(con, "int", [42.0, 42.5, 3e10], FLOAT, "DOUBLE") == [42, None, None]
-    assert cast_values(con, "int", ["42.00", "42.50"], DECIMAL, "DECIMAL(10,2)", 10, 2) == [42, None]
-    assert cast_values(con, "boolean", [1, 0, 2], INTEGER, "BIGINT") == [True, False, None]
-    assert cast_values(con, "decimal(4,1)", [123, 12345], INTEGER, "BIGINT") == [Decimal("123.0"), None]
-    assert cast_values(con, "string", ["-0.50"], DECIMAL, "DECIMAL(10,2)", 10, 2) == ["-0.50"]
-    assert cast_values(con, "int", [True, False], BOOLEAN, "BOOLEAN") == [1, 0]
-    assert cast_values(con, "string", ["2026-01-02 03:04:05.5+00"], TIMESTAMP, "TIMESTAMPTZ") == [
-        "2026-01-02T03:04:05.500000Z"
+    assert cast_values(con, "int", [42.0, 42.5, 3e10], InputColumn("x", FLOAT), "DOUBLE") == [42, None, None]
+    assert cast_values(con, "int", ["42.00", "42.50"], InputColumn("x", DECIMAL, 10, 2), "DECIMAL(10,2)") == [
+        42,
+        None,
     ]
+    assert cast_values(con, "boolean", [1, 0, 2], InputColumn("x", INTEGER), "BIGINT") == [True, False, None]
+    assert cast_values(con, "decimal(4,1)", [123, 12345], InputColumn("x", INTEGER), "BIGINT") == [
+        Decimal("123.0"),
+        None,
+    ]
+    assert cast_values(con, "string", ["-0.50"], InputColumn("x", DECIMAL, 10, 2), "DECIMAL(10,2)") == [
+        "-0.50"
+    ]
+    assert cast_values(con, "int", [True, False], InputColumn("x", BOOLEAN), "BOOLEAN") == [1, 0]
+    assert cast_values(
+        con, "string", ["2026-01-02 03:04:05.5+00"], InputColumn("x", TIMESTAMP), "TIMESTAMPTZ"
+    ) == ["2026-01-02T03:04:05.500000Z"]
 
 
 @pytest.mark.parametrize(
@@ -170,11 +192,10 @@ def test_numeric_sources(con):
     ],
 )
 def test_canonical_double(con, value, expected):
-    assert (
-        con.execute(f"SELECT {q.canonical_double('x')} FROM (SELECT CAST(? AS DOUBLE) AS x)", [value]).fetchone()[0]
-        == expected
-    )
+    query = f"SELECT {q.canonical_double('x')} FROM (SELECT CAST(? AS DOUBLE) AS x)"
+    assert con.execute(query, [value]).fetchone()[0] == expected
 
 
 def test_trim_whitespace_set(con):
-    assert con.execute(f"SELECT {q.trim_ws('x')} FROM (SELECT ? AS x)", ["\t\u00a0 a b \n\r"]).fetchone()[0] == "a b"
+    query = f"SELECT {q.trim_ws('x')} FROM (SELECT ? AS x)"
+    assert con.execute(query, ["\t\u00a0 a b \n\r"]).fetchone()[0] == "a b"

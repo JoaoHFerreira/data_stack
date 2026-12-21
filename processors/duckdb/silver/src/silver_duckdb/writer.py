@@ -43,31 +43,28 @@ class WriteResult:
     directories: set = field(default_factory=set)
 
 
+@dataclass(frozen=True)
+class FileOptions:
+    compression: str
+    max_rows_per_file: int | None = None
+    row_group_size: int | None = None
+
+
 class DatasetWriter:
     """Streams batches into files. Batches must arrive sorted by the partition columns."""
 
-    def __init__(
-        self,
-        storage: Storage,
-        run_id: str,
-        partition_by: Sequence[str],
-        compression: str,
-        max_rows_per_file: int | None = None,
-        row_group_size: int | None = None,
-    ):
+    def __init__(self, storage: Storage, run_id: str, partition_by: Sequence[str], options: FileOptions):
         self.storage = storage
         self.run_id = run_id
         self.partition_by = list(partition_by)
-        self.compression = compression
-        self.max_rows = max_rows_per_file
-        self.row_group_size = row_group_size
+        self.compression = options.compression
+        self.max_rows = options.max_rows_per_file
+        self.row_group_size = options.row_group_size
         self.result = WriteResult()
         self._writer = None
         self._key: tuple | None = None
         self._rows_in_file = 0
         self._file_schema: pa.Schema | None = None
-
-    # ----------------------------------------------------------------- public
 
     def write_reader(self, reader: pa.RecordBatchReader, empty_file: bool) -> WriteResult:
         schema = normalise_schema(reader.schema)
@@ -82,8 +79,6 @@ class DatasetWriter:
             self._close()
         return self.result
 
-    # ---------------------------------------------------------------- private
-
     def _write_batch(self, batch: pa.RecordBatch) -> None:
         if not self.partition_by:
             self._write_slice((), batch)
@@ -96,7 +91,7 @@ class DatasetWriter:
     def _write_slice(self, key: tuple, piece: pa.RecordBatch) -> None:
         offset = 0
         while offset < piece.num_rows:
-            if self._writer is None or key != self._key or (self.max_rows and self._rows_in_file >= self.max_rows):
+            if self._needs_new_file(key):
                 self._close()
                 self._open(key)
             room = piece.num_rows - offset
@@ -108,6 +103,11 @@ class DatasetWriter:
             self._rows_in_file += chunk.num_rows
             self.result.rows += chunk.num_rows
             offset += room
+
+    def _needs_new_file(self, key: tuple) -> bool:
+        if self._writer is None or key != self._key:
+            return True
+        return bool(self.max_rows) and self._rows_in_file >= (self.max_rows or 0)
 
     def _open(self, key: tuple) -> None:
         directory = "/".join(partition_segment(c, v) for c, v in zip(self.partition_by, key, strict=False))
@@ -145,9 +145,6 @@ def _runs(batch: pa.RecordBatch, columns: Sequence[str]) -> Iterable[tuple[int, 
     for boundary in [*boundaries, n]:
         yield start, boundary
         start = boundary
-
-
-# -------------------------------------------------------------------------- commit
 
 
 def existing_files(storage: Storage) -> list[str]:

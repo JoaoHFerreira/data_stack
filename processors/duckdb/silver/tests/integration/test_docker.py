@@ -18,30 +18,51 @@ IMAGE = os.environ.get("SILVER_IMAGE", "duckdb-silver:dev")
 def _image_available():
     if not shutil.which("docker"):
         return False
-    return subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
+    return (
+        subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False).returncode
+        == 0
+    )
 
 
 @pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_end_to_end(tmp_path):
     lake = tmp_path / "lake"
-    bronze(lake / "bronze" / "orders" / "ingest_date=2026-12-19", {"OrderID": ["1", "2", "2"], "Qty": ["3", "4", "x"]})
+    bronze(
+        lake / "bronze" / "orders" / "ingest_date=2026-12-19",
+        {"OrderID": ["1", "2", "2"], "Qty": ["3", "4", "x"]},
+    )
     os.chmod(tmp_path, 0o777)
     for path in [lake, *lake.rglob("*")]:
         os.chmod(path, 0o777)
     job = {
         "version": 1,
         "source": {"path": "/data/bronze/orders", "where": "ingest_date = '2026-12-19'"},
-        "transform": {"snake_case": True, "cast": {"order_id": "bigint", "qty": "int", "ingest_date": "date"}},
+        "transform": {
+            "snake_case": True,
+            "cast": {"order_id": "bigint", "qty": "int", "ingest_date": "date"},
+        },
         "deduplicate": {"keys": ["order_id"]},
         "quality": {"on_cast_error": "drop"},
         "audit": {"record_hash": True},
         "target": {"path": "/data/silver/orders", "partition_by": ["ingest_date"]},
     }
     proc = subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", "-v", f"{lake}:/data", IMAGE, "--job-json", json.dumps(job)],
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "-v",
+            f"{lake}:/data",
+            IMAGE,
+            "--job-json",
+            json.dumps(job),
+        ],
         capture_output=True,
         text=True,
         timeout=300,
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])

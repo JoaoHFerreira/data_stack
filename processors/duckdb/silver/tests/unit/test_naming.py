@@ -1,3 +1,5 @@
+import datetime as dt
+
 import pytest
 
 from silver_duckdb.naming import (
@@ -38,8 +40,6 @@ def test_partition_escape_roundtrip():
 
 
 def test_partition_segment_values():
-    import datetime as dt
-
     assert partition_segment("d", dt.date(2026, 1, 2)) == "d=2026-01-02"
     assert partition_segment("b", True) == "b=true"
     assert partition_segment("s", None) == "s=__HIVE_DEFAULT_PARTITION__"

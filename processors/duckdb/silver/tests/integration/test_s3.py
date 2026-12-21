@@ -35,6 +35,7 @@ def run_cli(job, env):
         text=True,
         env=full_env,
         timeout=300,
+        check=False,
     )
     return proc.returncode, json.loads(proc.stdout.strip().splitlines()[-1]), proc.stderr
 
@@ -52,7 +53,10 @@ def read_s3(client, bucket, prefix):
 def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
     name, client = bucket
     put_bronze(
-        client, name, "bronze/orders/part-00000-a.parquet", {"OrderID": ["1", "2", "x"], "Amount": ["10.5", "20", "3"]}
+        client,
+        name,
+        "bronze/orders/part-00000-a.parquet",
+        {"OrderID": ["1", "2", "x"], "Amount": ["10.5", "20", "3"]},
     )
     s3 = {"endpoint_url": s3_endpoint, "allow_http": s3_endpoint.startswith("http://")}
     job = {
@@ -84,7 +88,8 @@ def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
     merged = {r["order_id"]: str(r["amount"]) for r in silver[0][1].to_pylist()}
     assert merged == {1: "10.50", 2: "21.00", 3: "30.00"}
     quarantine = read_s3(client, name, "quarantine/orders/")
-    assert len(quarantine) == 1 and quarantine[0][1].column("_rejection_reason").to_pylist() == ["cast_failed:order_id"]
+    assert len(quarantine) == 1
+    assert quarantine[0][1].column("_rejection_reason").to_pylist() == ["cast_failed:order_id"]
 
 
 def test_s3_partitioned_overwrite(bucket, s3_endpoint, aws_env):
@@ -95,7 +100,12 @@ def test_s3_partitioned_overwrite(bucket, s3_endpoint, aws_env):
     job = {
         "version": 1,
         "source": {"path": f"s3://{name}/bronze/c", "s3": s3},
-        "target": {"path": f"s3://{name}/silver/c", "partition_by": ["country"], "compression": "zstd", "s3": s3},
+        "target": {
+            "path": f"s3://{name}/silver/c",
+            "partition_by": ["country"],
+            "compression": "zstd",
+            "s3": s3,
+        },
     }
     code, result, stderr = run_cli(job, aws_env)
     assert code == 0, (result, stderr)

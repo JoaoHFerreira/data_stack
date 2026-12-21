@@ -35,6 +35,10 @@ class DataFile:
     relative: str
     partitions: tuple[tuple[str, str | None], ...]
 
+    @property
+    def partition_keys(self) -> tuple[str, ...]:
+        return tuple(key for key, _ in self.partitions)
+
 
 class Storage:
     """One dataset root on one filesystem."""
@@ -44,16 +48,12 @@ class Storage:
         self.fs = make_filesystem(location, s3)
         self.root = location.path
 
-    # ------------------------------------------------------------------ paths
-
     def full(self, relative: str) -> str:
         return posixpath.join(self.root, relative) if relative else self.root
 
     def exists(self) -> bool:
         info = self.fs.get_file_info(self.root)
         return info.type != pafs.FileType.NotFound
-
-    # ---------------------------------------------------------------- listing
 
     def list_files(self) -> list[str]:
         """Every file under the root (relative paths), sorted; hidden entries skipped."""
@@ -75,31 +75,36 @@ class Storage:
 
     def list_data_files(self) -> list[DataFile]:
         """The dataset's Parquet files with their hive partition values."""
-        files = []
-        keys: tuple[str, ...] | None = None
-        for relative in self.list_files():
-            if not relative.endswith(".parquet"):
-                continue
-            parts = []
-            for segment in relative.split("/")[:-1]:
-                parsed = parse_partition_segment(segment)
-                if parsed is None:
-                    raise JobRuntimeError(
-                        f"{self.location.uri}: directory {segment!r} in {relative} is not a col=value partition"
-                    )
-                parts.append(parsed)
-            these = tuple(k for k, _ in parts)
-            if keys is None:
-                keys = these
-            elif these != keys:
-                raise JobRuntimeError(
-                    f"{self.location.uri}: inconsistent partition directories ({'/'.join(keys) or 'none'} "
-                    f"vs {'/'.join(these) or 'none'} in {relative})"
-                )
-            files.append(DataFile(relative, tuple(parts)))
+        files = [
+            DataFile(relative, self._partition_values(relative))
+            for relative in self.list_files()
+            if relative.endswith(".parquet")
+        ]
+        self._check_same_partition_keys(files)
         return files
 
-    # ---------------------------------------------------------------- reading
+    def _partition_values(self, relative: str) -> tuple[tuple[str, str | None], ...]:
+        values = []
+        for segment in relative.split("/")[:-1]:
+            parsed = parse_partition_segment(segment)
+            if parsed is None:
+                raise JobRuntimeError(
+                    f"{self.location.uri}: directory {segment!r} in {relative} is not a col=value partition"
+                )
+            values.append(parsed)
+        return tuple(values)
+
+    def _check_same_partition_keys(self, files: list[DataFile]) -> None:
+        if not files:
+            return
+        expected = files[0].partition_keys
+        for data_file in files:
+            if data_file.partition_keys != expected:
+                raise JobRuntimeError(
+                    f"{self.location.uri}: inconsistent partition directories "
+                    f"({'/'.join(expected) or 'none'} vs {'/'.join(data_file.partition_keys) or 'none'} "
+                    f"in {data_file.relative})"
+                )
 
     def dataset(self, files: Sequence[DataFile]) -> tuple[ds.Dataset, pa.Schema, tuple[str, ...]]:
         """A pyarrow dataset over ``files``: union schema, partition columns as strings."""
@@ -111,7 +116,7 @@ class Storage:
             except (OSError, pa.ArrowException) as exc:
                 raise JobRuntimeError(f"cannot read {data_file.relative}: {exc}") from exc
         file_schema = union_schema(schemas, [f.relative for f in files])
-        partition_keys = tuple(k for k, _ in files[0].partitions) if files else ()
+        partition_keys = files[0].partition_keys if files else ()
         clash = [k for k in partition_keys if k in file_schema.names]
         if clash:
             raise JobRuntimeError(f"partition column(s) {', '.join(clash)} also stored inside the files")
@@ -126,8 +131,6 @@ class Storage:
             partition_base_dir=self.root if partition_keys else None,
         )
         return dataset, full_schema, partition_keys
-
-    # ---------------------------------------------------------------- writing
 
     def open_writer(self, relative: str, schema: pa.Schema, compression: str) -> pq.ParquetWriter:
         path = self.full(relative)
@@ -172,7 +175,9 @@ def union_schema(schemas: Sequence[pa.Schema], names: Sequence[str]) -> pa.Schem
             if seen is None:
                 fields[item.name] = item.with_metadata(None).with_nullable(True)
             elif not _same_type(seen.type, item.type):
-                raise JobRuntimeError(f"column {item.name} has type {seen.type} in one file and {item.type} in {name}")
+                raise JobRuntimeError(
+                    f"column {item.name} has type {seen.type} in one file and {item.type} in {name}"
+                )
     extra = sorted(n for n in fields if n not in first)
     return pa.schema([fields[n] for n in first + extra])
 

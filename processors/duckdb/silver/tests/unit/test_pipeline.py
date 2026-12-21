@@ -10,7 +10,7 @@ import pytest
 
 from helpers import SOURCE, T0, bronze, job, read, rows, run
 
-UTC = dt.timezone.utc
+UTC = dt.UTC
 T1 = T0 + dt.timedelta(hours=1)
 
 
@@ -28,7 +28,9 @@ def lake(tmp_path):
 def test_select_rename_snake_case_and_column_order(lake):
     src, dst, _ = lake
     bronze(src, {"OrderID": ["1"], "customerName": ["a"], "Junk": ["x"]})
-    code, result = run(job(src, dst, transform={"exclude": ["Junk"], "rename": {"OrderID": "id"}, "snake_case": True}))
+    code, result = run(
+        job(src, dst, transform={"exclude": ["Junk"], "rename": {"OrderID": "id"}, "snake_case": True})
+    )
     assert code == 0, result
     table = read(dst)
     assert table.column_names == ["id", "customer_name", "_ingested_at", "_source", "_silver_processed_at"]
@@ -39,10 +41,21 @@ def test_select_rename_snake_case_and_column_order(lake):
 def test_cleaning_steps(lake):
     src, dst, _ = lake
     bronze(src, {"a": ["  x  ", "", "N/A", "\tMiXed\u00a0"], "b": [" keep ", "", "N/A", "Up"]})
-    spec = {"trim": ["a"], "empty_to_null": True, "null_values": ["N/A"], "lowercase": ["a"], "uppercase": ["b"]}
+    spec = {
+        "trim": ["a"],
+        "empty_to_null": True,
+        "null_values": ["N/A"],
+        "lowercase": ["a"],
+        "uppercase": ["b"],
+    }
     code, result = run(job(src, dst, transform=spec))
     assert code == 0, result
-    assert [(r["a"], r["b"]) for r in rows(dst)] == [("x", " KEEP "), (None, None), (None, None), ("mixed", "UP")]
+    assert [(r["a"], r["b"]) for r in rows(dst)] == [
+        ("x", " KEEP "),
+        (None, None),
+        (None, None),
+        ("mixed", "UP"),
+    ]
 
 
 def test_cast_failures_quarantined_and_bypass_filters(lake):
@@ -78,7 +91,12 @@ def test_null_policy_and_defaults(lake):
     src, dst, _ = lake
     bronze(src, {"n": ["5", "x", None]})
     code, result = run(
-        job(src, dst, transform={"cast": {"n": "int"}, "defaults": {"n": 0}}, quality={"on_cast_error": "null"})
+        job(
+            src,
+            dst,
+            transform={"cast": {"n": "int"}, "defaults": {"n": 0}},
+            quality={"on_cast_error": "null"},
+        )
     )
     assert code == 0, result
     assert sorted(r["n"] for r in rows(dst)) == [0, 0, 5]
@@ -112,7 +130,14 @@ def test_rules_actions_and_reasons(lake):
     )
     rules = [
         {"type": "accepted_values", "column": "status", "values": ["new", "paid"], "action": "drop"},
-        {"type": "range", "column": "amount", "min": 0, "max": 100, "inclusive": False, "action": "quarantine"},
+        {
+            "type": "range",
+            "column": "amount",
+            "min": 0,
+            "max": 100,
+            "inclusive": False,
+            "action": "quarantine",
+        },
         {"type": "regex", "column": "email", "pattern": "^[^@]+@[a-z]+[.]com$", "action": "quarantine"},
         {"type": "expression", "name": "big", "expression": "amount < 50", "action": "warn"},
     ]
@@ -141,7 +166,9 @@ def test_fail_rule_reports_every_rule(lake):
 def test_unique_drop_removes_whole_group(lake):
     src, dst, _ = lake
     bronze(src, {"id": [1, 2, 3], "email": ["a", "a", None]})
-    code, result = run(job(src, dst, quality={"rules": [{"type": "unique", "columns": ["email"], "action": "drop"}]}))
+    code, result = run(
+        job(src, dst, quality={"rules": [{"type": "unique", "columns": ["email"], "action": "drop"}]})
+    )
     assert code == 0 and [r["id"] for r in rows(dst)] == [3]
     invariant(result)
 
@@ -149,7 +176,10 @@ def test_unique_drop_removes_whole_group(lake):
 def test_thresholds(lake):
     src, dst, _ = lake
     bronze(src, {"id": [1, None, None, 4]})
-    quality = {"rules": [{"type": "not_null", "columns": ["id"], "action": "drop"}], "max_rejected_ratio": 0.25}
+    quality = {
+        "rules": [{"type": "not_null", "columns": ["id"], "action": "drop"}],
+        "max_rejected_ratio": 0.25,
+    }
     code, result = run(job(src, dst, quality=quality))
     assert code == 1 and "max_rejected_ratio" in result["error"]
     quality = {"rules": quality["rules"], "max_rejected_rows": 2}
@@ -180,7 +210,13 @@ def test_dedup_keeps_latest_valid_row(lake):
     src, dst, _ = lake
     bronze(src, {"k": [1, 1], "n": ["5", "bad"]}, ingested=[T0, T1])
     code, _ = run(
-        job(src, dst, transform={"cast": {"n": "int"}}, deduplicate={"keys": ["k"]}, quality={"on_cast_error": "drop"})
+        job(
+            src,
+            dst,
+            transform={"cast": {"n": "int"}},
+            deduplicate={"keys": ["k"]},
+            quality={"on_cast_error": "drop"},
+        )
     )
     assert code == 0 and rows(dst)[0]["n"] == 5
 
@@ -211,11 +247,17 @@ def test_schema_union_across_files(lake):
 def test_partitioned_output_and_escaping(lake):
     src, dst, _ = lake
     bronze(src, {"id": [1, 2, 3, 4], "city": ["São Paulo", "a/b", None, ""], "d": ["2026-01-01"] * 4})
-    code, result = run(job(src, dst, transform={"cast": {"d": "date"}}, target={"partition_by": ["d", "city"]}))
+    code, result = run(
+        job(src, dst, transform={"cast": {"d": "date"}}, target={"partition_by": ["d", "city"]})
+    )
     assert code == 0, result
     dirs = sorted({f.rsplit("/", 1)[0] for f in result["files"]})
     assert dirs == sorted(
-        ["d=2026-01-01/city=__HIVE_DEFAULT_PARTITION__", "d=2026-01-01/city=S\u00e3o Paulo", "d=2026-01-01/city=a%2Fb"]
+        [
+            "d=2026-01-01/city=__HIVE_DEFAULT_PARTITION__",
+            "d=2026-01-01/city=S\u00e3o Paulo",
+            "d=2026-01-01/city=a%2Fb",
+        ]
     )
     assert all(f.split("/")[-1].startswith("part-") for f in result["files"])
 

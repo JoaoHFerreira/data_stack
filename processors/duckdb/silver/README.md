@@ -384,7 +384,7 @@ job (overwrite and merge are idempotent; append is not).
 ## Development
 
 ```bash
-make lint               # ruff check, ruff format --check, mypy
+make lint               # ruff check, ruff format --check, mypy, flake8 complexity (docs/code-style.md)
 make test-unit          # 108 tests: every step, cast and rule on small local data; no S3, no Docker, no network
 make test-integration   # S3 (TEST_S3_ENDPOINT, else moto on port 9104), the CLI as a process, and the image end-to-end if built
 make image              # duckdb-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)

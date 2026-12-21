@@ -53,7 +53,7 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.1 | Kaggle CLI (`src/`, `main.py`) + airflow factory | 7 | 2 | ⬜ |
 | 15.2 | processors/duckdb/bronze | 3 | 2 | ⬜ |
 | 15.3 | processors/spark/bronze | 7 | 2 | ⬜ |
-| 15.4 | processors/duckdb/silver | 23 | 18 | ⬜ |
+| 15.4 | processors/duckdb/silver | 23 | 18 | ✅ 284 findings under the full config → 0; ruff + flake8 in `make lint`; classes TransformParser, RuleParser, PlanBuilder, StageQuery, SilverCommand…; errors renamed `InvalidJobError`/`QualityGateError`; 114 unit + 6 integration + conformance (duckdb) pass |
 | 15.5 | processors/spark/silver | 22 | 26 | ⬜ |
 | 15.6 | processors/silver_conformance | 5 | 8 | ⬜ |
 | 15.7 | oltp_simulator | 36 | 19 | ⬜ |

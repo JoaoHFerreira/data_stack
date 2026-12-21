@@ -1,6 +1,6 @@
 import pytest
 
-from silver_duckdb.errors import InvalidJob
+from silver_duckdb.errors import InvalidJobError
 from silver_duckdb.pipeline import ENGINE, OPTIONS
 from silver_duckdb.spec import parse_job
 
@@ -57,10 +57,17 @@ def test_full_job_parses():
         ({"transform": {"cast": {"a": {"type": "int", "format": "%Y"}}}}, "only valid"),
         ({"transform": {"cast": {"a": {"type": "boolean", "true_values": [True]}}}}, "quote"),
         (
-            {"transform": {"cast": {"a": {"type": "double", "decimal_separator": ",", "thousands_separator": ","}}}},
+            {
+                "transform": {
+                    "cast": {"a": {"type": "double", "decimal_separator": ",", "thousands_separator": ","}}
+                }
+            },
             "differ",
         ),
-        ({"quality": {"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]}}, "quarantine.path"),
+        (
+            {"quality": {"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]}},
+            "quarantine.path",
+        ),
         ({"quality": {"rules": [{"type": "expression", "expression": "a"}]}}, "name"),
         ({"quality": {"rules": [{"type": "range", "column": "a"}]}}, "min, max"),
         (
@@ -88,7 +95,7 @@ def test_full_job_parses():
 )
 def test_invalid(extra, message):
     raw = {**BASE, **extra}
-    with pytest.raises(InvalidJob, match=message):
+    with pytest.raises(InvalidJobError, match=message):
         parse_job(raw, ENGINE, OPTIONS)
 
 
