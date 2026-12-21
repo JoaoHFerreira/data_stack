@@ -28,6 +28,7 @@ its own `README.md` and `AGENTS.md`; read them before editing it.
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |
+| `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `main.py`, `src/`, `tests/` | Kaggle downloader CLI (root Python project) |
 

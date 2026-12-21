@@ -41,7 +41,8 @@ services after a restart.
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
 | Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | local disk only, no S3 case |
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table |
-| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka or Airflow |
+| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
+| End-to-end test | `e2e/` | 🟡 | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | first run in CI pending; one batch pipeline, no CDC, no AWS |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 | Kaggle CLI | `main.py`, `src/`, `tests/` | ✅ | The original downloader, also run by Airflow | — |

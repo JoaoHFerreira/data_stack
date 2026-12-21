@@ -1,0 +1,104 @@
+"""Compare bronze and silver with the source tables, key by key."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import psycopg
+import pyarrow.dataset as ds
+import pymysql
+from pyarrow.fs import S3FileSystem
+
+from pipeline_e2e.datasets import DATASETS, Dataset, key_differences
+
+
+class KeySource(Protocol):
+    def keys(self, dataset: Dataset, condition: str) -> list[Any]: ...
+
+
+class KeyLake(Protocol):
+    def keys(self, layer: str, dataset: Dataset) -> list[Any]: ...
+
+
+class SourceDatabases:
+    """The two source databases, read as `bronze_reader` like the bronze jobs do."""
+
+    def __init__(self, environment: Mapping[str, str]) -> None:
+        host = environment.get("SOURCE_HOST", "127.0.0.1")
+        self._connections: dict[str, Any] = {
+            "commerce": psycopg.connect(
+                host=host,
+                port=int(environment["COMMERCE_PORT"]),
+                dbname="commerce",
+                user="bronze_reader",
+                password=environment["COMMERCE_PASSWORD"],
+            ),
+            "operations": pymysql.connect(
+                host=host,
+                port=int(environment["OPERATIONS_PORT"]),
+                database="operations",
+                user="bronze_reader",
+                password=environment["OPERATIONS_PASSWORD"],
+            ),
+        }
+
+    def keys(self, dataset: Dataset, condition: str) -> list[Any]:
+        with self._connections[dataset.database].cursor() as cursor:
+            cursor.execute(f"SELECT {dataset.key} FROM {dataset.table} WHERE {condition}")
+            return [key for (key,) in cursor.fetchall()]
+
+
+class Lake:
+    """The Parquet datasets of the lake, addressed by layer."""
+
+    def __init__(self, environment: Mapping[str, str]) -> None:
+        self._bucket = environment["LAKE_BUCKET"]
+        self._files = S3FileSystem(
+            endpoint_override=environment["AWS_ENDPOINT_URL_S3"],
+            access_key=environment["AWS_ACCESS_KEY_ID"],
+            secret_key=environment["AWS_SECRET_ACCESS_KEY"],
+            region=environment.get("AWS_REGION", "us-east-1"),
+        )
+
+    def keys(self, layer: str, dataset: Dataset) -> list[Any]:
+        path = f"{self._bucket}/{layer}/commerce/{dataset.name}"
+        table = ds.dataset(path, filesystem=self._files, format="parquet").to_table(columns=[dataset.key])
+        return table.column(dataset.key).to_pylist()
+
+
+@dataclass(frozen=True)
+class LayerResult:
+    dataset: str
+    layer: str
+    rows: int
+    problem: str | None
+
+
+def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
+    """Bronze must hold every source row, silver every row its rules do not drop."""
+    for dataset in DATASETS:
+        for layer, condition in (("bronze", "TRUE"), ("silver", dataset.kept_in_silver)):
+            yield _compare_layer(source, lake, dataset, layer, condition)
+
+
+def _compare_layer(
+    source: KeySource, lake: KeyLake, dataset: Dataset, layer: str, condition: str
+) -> LayerResult:
+    try:
+        found = lake.keys(layer, dataset)
+    except FileNotFoundError as error:
+        return LayerResult(dataset.name, layer, 0, f"no dataset in the lake: {error}")
+    return LayerResult(
+        dataset.name, layer, len(found), key_differences(source.keys(dataset, condition), found)
+    )
+
+
+def check_lake() -> bool:
+    """Print one line per dataset and layer; True when all of them are complete."""
+    results = list(compare_layers(SourceDatabases(os.environ), Lake(os.environ)))
+    for result in results:
+        print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.rows} rows'}")
+    return not any(result.problem for result in results)

@@ -1,0 +1,59 @@
+# AGENTS.md — e2e/
+
+For AI coding agents. Human docs, with what is checked and why: [README.md](README.md).
+
+## Layout
+
+```
+e2e/
+├── Makefile                      # contract targets; test-integration = tools and deps of k8s/, then the script
+├── values-airflow.yaml           # on top of k8s/charts/airflow/values-local.yaml
+├── scripts/kind-e2e.sh           # cluster, images, charts, DAG run, diagnostics
+├── src/pipeline_e2e/
+│   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
+│   ├── datasets.py               # the tables, their keys, and the rows silver keeps
+│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer
+│   └── cli.py                    # pipeline-e2e images | check-lake
+└── tests/unit/                   # the comparison, and that it still matches the pipeline
+```
+
+## Commands
+
+```bash
+make -C e2e lint              # ruff, flake8, mypy, shellcheck
+make -C e2e test-unit         # no cluster
+make -C e2e test-integration  # kind; not possible in the sandbox, where kind does not start
+```
+
+## Invariants — do not break
+
+1. The DAG and the charts run as they are. Only sizes, the seed scale and the workload switch may
+   differ, in the script or in `values-airflow.yaml`. A security default is never relaxed here.
+2. The data check compares keys with the source. Do not replace it with a row count or `> 0`.
+3. No retries: a task in `up_for_retry` fails the test.
+4. Every component whose image or configuration the pipeline uses is in `depends_on` of `e2e` in
+   `ci/components.toml` (a unit test checks it).
+5. Passwords are read from the cluster's Secrets, never written in the script.
+
+## How to
+
+- **The pipeline gets a table or changes a `drop` rule**: the unit tests fail; update `DATASETS`.
+  A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
+- **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
+
+## Decisions and gotchas
+
+- Separate from `k8s/scripts/kind-smoke.sh`: the smoke test needs one image and a few minutes, and
+  runs for every chart change. This one builds the processor images and runs a DAG.
+- The DAG is unpaused, not triggered. Unpausing starts the latest daily run at once; `dags trigger`
+  would add a second run, which rewrites the lake while it is being compared.
+- Task states come from the metadata database with SQL. The Airflow CLI would start a second
+  interpreter inside the scheduler's memory limit at every poll.
+- Images are always built, never reused because the tag exists: a `:dev` image from another day
+  tests other code. Locally Docker's layer cache makes this cheap. In CI the build reads the cache
+  that each component's `image` job writes (`scope=<component>`), and never writes it.
+- Disk is the tightest resource in CI. The `docker` toolchain removes preinstalled SDKs, and the
+  script deletes each image and the build cache after loading it, only on GitHub Actions.
+- Two tasks at a time: the whole DAG asks for more CPU than a 4 CPU node has left.
+- The processor pods are deleted by Airflow when they finish; their logs are in the task pods, kept
+  by `delete_worker_pods: "False"`.

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-TOOLCHAINS = frozenset({"python", "rust", "java", "terraform", "helm"})
+TOOLCHAINS = frozenset({"python", "rust", "java", "terraform", "helm", "docker"})
 SERVICES = frozenset({"postgres", "mysql", "s3"})
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*[a-z0-9]$")
 IMAGE_RE = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")

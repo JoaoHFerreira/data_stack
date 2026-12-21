@@ -102,6 +102,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
   (`make -C oltp_simulator image`) before a local smoke run.
 - `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the
   pipe early and fails with exit 141 (SIGPIPE).
+- `kind-smoke.sh` stays fast and does not install Airflow. The airflow chart and a whole pipeline run in
+  [e2e/](../e2e/AGENTS.md), which uses these charts and `kind/cluster.yaml`.
 - `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
 - helm-unittest paths with `["..."]` must be quoted in flow mappings.
 - `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
