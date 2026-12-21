@@ -107,7 +107,9 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
   C901 ≤ 10, PLR1702 ≤ 3), flake8 CCR001 ≤ 12 / ECE001 ≤ 7 and mypy must pass. Exceptions are inline `noqa` with
   the reason, or in `pyproject.toml` with a comment (TRY003 globally, PLR2004 in tests).
 - The order of `Rand` calls in `seed/` and `generators/` is part of the seed contract: a refactor must keep the
-  draw sequence, so the same seed still yields byte-identical rows (compare the dataset before/after).
+  draw sequence, so the same seed still yields byte-identical rows. `PINNED_DIGESTS` in `tests/unit/test_generators.py` holds one
+  digest per table and fails otherwise. Update it only for an intended data change or a Faker upgrade, and say why
+  in the PR.
 - All randomness goes through `rng.derive_seed(base_seed, *labels)` / `Rand`. Never use the global `random` or an
   unseeded Faker.
 - Config values come from YAML with `${VAR:-default}`. Passwords are only ever read from env vars.
@@ -118,7 +120,7 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 
 ## Invariants (do not break)
 
-1. **Determinism**: same seed + scale + Faker version gives identical data (unit tests check fingerprints). The
+1. **Determinism**: same seed + scale + Faker version gives identical data (`test_seed_output_is_pinned`). The
    workload salts its RNG with the DB start state (max ids), so repeated runs never collide on uuids or codes.
 2. **Cross-db keys only**: MySQL references PG by business keys (`sku`, `order_number`), never by FK. Every SKU in
    MySQL exists in `sales.products`. Every shipment references an existing order, and its items match the order lines.
