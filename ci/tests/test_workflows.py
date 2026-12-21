@@ -108,3 +108,11 @@ def test_jobs_log_in_to_the_registry_before_pushing_attestations():
             logins = [i for i, step in enumerate(steps) if "docker/login-action" in step.get("uses", "")]
             assert logins and logins[0] < pushes[0], f"{path.name}:{job_id}: registry login after the push"
             assert "if" not in steps[logins[0]], f"{path.name}:{job_id}: the registry login is conditional"
+
+
+def test_cache_paths_do_not_use_inputs():
+    """`inputs` is empty when a nested composite action saves its cache after the job."""
+    for path in ACTIONS:
+        for step in load(path)["runs"]["steps"]:
+            if step.get("uses", "").startswith("actions/cache@"):
+                assert "inputs." not in step["with"]["path"], f"{path.parent.name}: cache path uses inputs"
