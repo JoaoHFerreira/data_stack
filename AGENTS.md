@@ -10,6 +10,8 @@ applies everywhere.
 1. New to the repository: read [docs/architecture.md](docs/architecture.md) (flow, decisions,
    what does not exist yet, glossary). Then the open points in
    [docs/CHECKLIST.md](docs/CHECKLIST.md#open-points): pick or confirm your task there.
+   [docs/ROADMAP.md](docs/ROADMAP.md) lists future topics: do not start a chapter before the
+   owner has discussed it.
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
