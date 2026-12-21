@@ -153,7 +153,7 @@ The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
-├── docs/                     architecture.md, CHECKLIST.md, component-contract.md, code-style.md
+├── docs/                     architecture.md, ROADMAP.md, CHECKLIST.md, component-contract.md, code-style.md
 └── Makefile                  delegates lint/test-unit/test-integration/image/clean
 ```
 
@@ -161,7 +161,7 @@ The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
 
 | Area | For people | For agents |
 |------|-----------|------------|
-| Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points) | [AGENTS.md](AGENTS.md) |
+| Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
