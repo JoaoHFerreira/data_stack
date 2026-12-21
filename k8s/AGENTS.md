@@ -96,6 +96,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
 
 ## Gotchas
 
+- `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the
+  pipe early and fails with exit 141 (SIGPIPE).
 - `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
 - helm-unittest paths with `["..."]` must be quoted in flow mappings.
 - `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
