@@ -56,13 +56,13 @@ scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoint
 # Kaggle CLI
 uv sync                             # install dependencies
 python main.py                      # interactive menu
-pytest                              # root tests (tests/; Kaggle tests need credentials)
+pytest                              # root tests (tests/; dummy Kaggle credentials via tests/conftest.py)
 pytest --cov                        # with coverage
 
 # Airflow DAG factory
-make -C airflow airflow-venv        # once: Airflow 2.7.3 / Python 3.8 venv
+make -C airflow airflow-venv        # once: Airflow 2.11.0 / Python 3.12 venv
 make -C airflow test-unit           # YAML validation + DAG building
-make -C airflow test-integration    # parse DAGs inside apache/airflow:2.7.3
+make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 ```
 
 ## Rules (summary of AGENTS.md)
