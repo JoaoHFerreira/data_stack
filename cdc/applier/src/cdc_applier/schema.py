@@ -13,7 +13,7 @@ boolean                                                bool
 string (also Json, Uuid, Enum, EnumSet, Xml, ...)      string
 bytes, io.debezium.data.Bits                           binary                       base64 in JSON
 org.apache.kafka.connect.data.Decimal (precise mode)   decimal128(p, s)             string if p > 38
-io.debezium.data.VariableScaleDecimal                  string                       Postgres numeric without (p,s)
+io.debezium.data.VariableScaleDecimal                  string                       Postgres numeric, no (p,s)
 io.debezium.time.Date, connect Date                    date32                       days since epoch
 io.debezium.time.Timestamp / MicroTimestamp / Nano     timestamp(us, UTC)           wall clock taken as UTC
 io.debezium.time.ZonedTimestamp                        timestamp(us, UTC)           ISO-8601 string
@@ -112,7 +112,9 @@ class RowSchema:
 def row_schema_from_envelope(envelope_schema: dict[str, Any]) -> RowSchema:
     """Extract the table row schema (the ``after``/``before`` struct) from an envelope schema."""
     if not isinstance(envelope_schema, dict) or envelope_schema.get("type") != "struct":
-        raise SchemaError("message has no Connect schema: the applier needs value.converter.schemas.enable=true")
+        raise SchemaError(
+            "message has no Connect schema: the applier needs value.converter.schemas.enable=true"
+        )
     fields = {f.get("field"): f for f in envelope_schema.get("fields", [])}
     row = fields.get("after") or fields.get("before")
     if row is None or row.get("type") != "struct":
@@ -126,49 +128,64 @@ def column_for(field_schema: dict[str, Any]) -> Column:
     return Column(name=name, arrow_type=arrow_type, kind=kind, to_py=to_py, binary_like=binary_like)
 
 
-def _mapping(schema: dict[str, Any]):
-    ctype = schema.get("type")
-    sname = schema.get("name")
-    params = schema.get("parameters") or {}
+TypeMapping = tuple[
+    pa.DataType, str, Callable[[Any], Any] | None, bool
+]  # arrow type, kind, to_py, binary_like
+MAX_DECIMAL128_PRECISION = 38
+DECIMAL = "org.apache.kafka.connect.data.Decimal"
+_FIXED_LOGICAL_TYPES: dict[str, TypeMapping] = {
+    **{name: (TIMESTAMP, "ts_millis", None, False) for name in _TS_MILLIS},
+    **{name: (TIMESTAMP, "ts_micros", None, False) for name in _TS_MICROS},
+    **{name: (TIMESTAMP, "ts_nanos", None, False) for name in _TS_NANOS},
+    **{name: (pa.date32(), "date", None, False) for name in _DATES},
+    "io.debezium.time.Year": (pa.int32(), "identity", None, False),
+}
 
-    if sname == "org.apache.kafka.connect.data.Decimal":
-        scale = int(params.get("scale", 0))
-        precision = int(params.get("connect.decimal.precision", 38))
-        if precision <= 38 and scale <= precision:
-            return pa.decimal128(precision, scale), "py", _decimal_converter(scale), False
-        return pa.string(), "py", lambda v: str(_decode_decimal(v, scale)), False
-    if sname == "io.debezium.data.VariableScaleDecimal":
+
+def _mapping(schema: dict[str, Any]) -> TypeMapping:
+    logical = _logical_type_mapping(schema.get("name"), schema.get("parameters") or {})
+    return logical if logical is not None else _connect_type_mapping(schema)
+
+
+def _logical_type_mapping(semantic_name: str | None, params: dict[str, Any]) -> TypeMapping | None:
+    if semantic_name == DECIMAL:
+        return _decimal_mapping(params)
+    if semantic_name == "io.debezium.data.VariableScaleDecimal":
         return pa.string(), "py", _variable_scale_decimal, False
-    if sname in _TS_MILLIS:
-        return TIMESTAMP, "ts_millis", None, False
-    if sname in _TS_MICROS:
-        return TIMESTAMP, "ts_micros", None, False
-    if sname in _TS_NANOS:
-        return TIMESTAMP, "ts_nanos", None, False
-    if sname == "io.debezium.time.ZonedTimestamp":
+    if semantic_name == "io.debezium.time.ZonedTimestamp":
         return TIMESTAMP, "py", parse_zoned_timestamp, False
-    if sname in _DATES:
-        return pa.date32(), "date", None, False
-    if sname in _TIME_UNITS:
-        factor = _TIME_UNITS[sname]
+    if semantic_name in _TIME_UNITS:
+        factor = _TIME_UNITS[semantic_name]
         return pa.string(), "py", lambda v, f=factor: format_time_micros(int(v * f)), False
-    if sname == "io.debezium.time.Year":
-        return pa.int32(), "identity", None, False
+    return _FIXED_LOGICAL_TYPES.get(semantic_name or "")
 
-    if ctype in _PRIMITIVES:
-        return _PRIMITIVES[ctype], "identity", None, False
-    if ctype == "bytes":
+
+def _decimal_mapping(params: dict[str, Any]) -> TypeMapping:
+    scale = int(params.get("scale", 0))
+    precision = int(params.get("connect.decimal.precision", MAX_DECIMAL128_PRECISION))
+    if precision <= MAX_DECIMAL128_PRECISION and scale <= precision:
+        return pa.decimal128(precision, scale), "py", _decimal_converter(scale), False
+    return pa.string(), "py", lambda v: str(_decode_decimal(v, scale)), False
+
+
+def _connect_type_mapping(schema: dict[str, Any]) -> TypeMapping:
+    connect_type = schema.get("type")
+    if connect_type in _PRIMITIVES:
+        return _PRIMITIVES[connect_type], "identity", None, False
+    if connect_type == "bytes":
         return pa.binary(), "py", _b64decode, True
-    if ctype == "array":
+    if connect_type == "array":
         item_type, item_kind, item_py, _ = _mapping(schema.get("items") or {"type": "string"})
         item_convert = _value_converter(item_type, item_kind, item_py)
         return pa.list_(item_type), "py", lambda v: [None if i is None else item_convert(i) for i in v], False
-    if ctype in ("struct", "map"):
+    if connect_type in ("struct", "map"):
         return pa.string(), "py", lambda v: orjson.dumps(v, option=orjson.OPT_SORT_KEYS).decode(), False
-    raise SchemaError(f"unsupported Connect type {ctype!r} (field {schema.get('field')!r})")
+    raise SchemaError(f"unsupported Connect type {connect_type!r} (field {schema.get('field')!r})")
 
 
-def _value_converter(arrow_type: pa.DataType, kind: str, to_py: Callable[[Any], Any] | None) -> Callable[[Any], Any]:
+def _value_converter(
+    arrow_type: pa.DataType, kind: str, to_py: Callable[[Any], Any] | None
+) -> Callable[[Any], Any]:
     """Per-value converter (used for array items)."""
     if kind == "identity":
         return lambda v: v
@@ -231,7 +248,7 @@ def format_time_micros(micros: int) -> str:
 def is_unavailable(value: Any) -> bool:
     """Debezium's placeholder for unchanged TOASTed values (Postgres REPLICA IDENTITY DEFAULT)."""
     if isinstance(value, str):
-        return value == UNAVAILABLE or value == _UNAVAILABLE_B64
+        return value in (UNAVAILABLE, _UNAVAILABLE_B64)
     if isinstance(value, list) and len(value) == 1:
         return is_unavailable(value[0])
     return False

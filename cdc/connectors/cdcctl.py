@@ -56,6 +56,8 @@ TEMPLATES_DIR = HERE / "templates"
 PLACEHOLDER = re.compile(r"\{\{\s*([A-Z][A-Z0-9_]*)\s*\}\}")
 CONFIG_PREFIX = "config."
 DEFAULT_URL = "http://localhost:8083"
+HTTP_NOT_FOUND = 404
+QUOTES = "'\""
 
 
 class UsageError(Exception):
@@ -64,9 +66,6 @@ class UsageError(Exception):
 
 class ConnectError(Exception):
     """The Connect REST API answered with an error (exit 1)."""
-
-
-# --------------------------------------------------------------------------- rendering
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -79,15 +78,19 @@ def parse_env_file(path: Path) -> dict[str, str]:
         if "=" not in line:
             raise UsageError(f"{path}:{number}: expected KEY=VALUE, got {raw!r}")
         key, value = line.split("=", 1)
-        key, value = key.strip(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
+        key, value = key.strip(), _unquote(value.strip())
         if not key:
             raise UsageError(f"{path}:{number}: empty key")
         if key in values:
             raise UsageError(f"{path}:{number}: {key} is set twice")
         values[key] = value
     return values
+
+
+def _unquote(value: str) -> str:
+    if len(value) > 1 and value[0] == value[-1] and value[0] in QUOTES:
+        return value[1:-1]
+    return value
 
 
 def _resolve(variables: dict[str, str], where: str) -> dict[str, str]:
@@ -100,7 +103,9 @@ def _resolve(variables: dict[str, str], where: str) -> dict[str, str]:
         if name in stack:
             raise UsageError(f"{where}: cyclic reference {' -> '.join(stack + (name,))}")
         if name not in variables:
-            raise UsageError(f"{where}: unknown variable {{{{{name}}}}} in {stack[-1] if stack else 'template'}")
+            raise UsageError(
+                f"{where}: unknown variable {{{{{name}}}}} in {stack[-1] if stack else 'template'}"
+            )
         value = PLACEHOLDER.sub(lambda m: expand(m.group(1), stack + (name,)), variables[name])
         resolved[name] = value
         return value
@@ -112,48 +117,67 @@ def _resolve(variables: dict[str, str], where: str) -> dict[str, str]:
 
 def render(instance_path: Path, overrides: dict[str, str] | None = None) -> dict[str, Any]:
     """Render an instance file into the connector JSON accepted by the Connect REST API."""
-    instance_path = Path(instance_path)
-    instance = parse_env_file(instance_path)
-    instance.update(overrides or {})
-    template_name = instance.pop("TEMPLATE", None)
-    if not template_name:
-        raise UsageError(f"{instance_path}: TEMPLATE is required (one of: {', '.join(available_templates())})")
-    template_path = TEMPLATES_DIR / f"{template_name}.json"
-    defaults_path = TEMPLATES_DIR / f"{template_name}.defaults.env"
-    if not template_path.exists() or not defaults_path.exists():
-        raise UsageError(
-            f"{instance_path}: unknown TEMPLATE {template_name!r} (one of: {', '.join(available_templates())})"
-        )
+    return InstanceRenderer(Path(instance_path), overrides or {}).render()
 
-    defaults = parse_env_file(defaults_path)
-    extra_config = {k[len(CONFIG_PREFIX) :]: v for k, v in instance.items() if k.startswith(CONFIG_PREFIX)}
-    variables = {k: v for k, v in instance.items() if not k.startswith(CONFIG_PREFIX)}
 
-    unknown = sorted(set(variables) - set(defaults))
-    if unknown:
-        raise UsageError(
-            f"{instance_path}: unknown variable(s) {', '.join(unknown)} for template {template_name!r}; "
-            f"use config.<property>=... to set a connector property directly"
-        )
-    merged = dict(defaults)
-    merged.update(variables)
-    missing = sorted(k for k, v in merged.items() if v == "")
-    if missing:
-        raise UsageError(f"{instance_path}: required variable(s) not set: {', '.join(missing)}")
-    resolved = _resolve(merged, str(instance_path))
+class InstanceRenderer:
+    def __init__(self, instance_path: Path, overrides: dict[str, str]) -> None:
+        self.instance_path = instance_path
+        self.instance = parse_env_file(instance_path)
+        self.instance.update(overrides)
+        self.template_name = self._template_name()
+        self.template_path = TEMPLATES_DIR / f"{self.template_name}.json"
+        self.defaults_path = TEMPLATES_DIR / f"{self.template_name}.defaults.env"
 
-    text = template_path.read_text(encoding="utf-8")
-    used = set(PLACEHOLDER.findall(text))
-    undefined = sorted(used - set(resolved))
-    if undefined:
-        raise UsageError(f"{template_path}: placeholder(s) without a default: {', '.join(undefined)}")
-    # substitute inside the parsed JSON so values are always valid JSON strings
-    document = json.loads(text)
-    config = {key: PLACEHOLDER.sub(lambda m: resolved[m.group(1)], value) for key, value in document["config"].items()}
-    for key, value in extra_config.items():
-        config[key] = PLACEHOLDER.sub(lambda m: resolved.get(m.group(1), m.group(0)), value)
-    name = PLACEHOLDER.sub(lambda m: resolved[m.group(1)], document["name"])
-    return {"name": name, "config": config, "_variables": resolved, "_template": template_name}
+    def render(self) -> dict[str, Any]:
+        if not self.template_path.exists() or not self.defaults_path.exists():
+            raise UsageError(
+                f"{self.instance_path}: unknown TEMPLATE {self.template_name!r} "
+                f"(one of: {', '.join(available_templates())})"
+            )
+        extra_config = {
+            k[len(CONFIG_PREFIX) :]: v for k, v in self.instance.items() if k.startswith(CONFIG_PREFIX)
+        }
+        resolved = self._resolved_variables()
+        text = self.template_path.read_text(encoding="utf-8")
+        undefined = sorted(set(PLACEHOLDER.findall(text)) - set(resolved))
+        if undefined:
+            raise UsageError(
+                f"{self.template_path}: placeholder(s) without a default: {', '.join(undefined)}"
+            )
+        # substitute inside the parsed JSON so values are always valid JSON strings
+        document = json.loads(text)
+        config = {
+            key: PLACEHOLDER.sub(lambda m: resolved[m.group(1)], value)
+            for key, value in document["config"].items()
+        }
+        for key, value in extra_config.items():
+            config[key] = PLACEHOLDER.sub(lambda m: resolved.get(m.group(1), m.group(0)), value)
+        name = PLACEHOLDER.sub(lambda m: resolved[m.group(1)], document["name"])
+        return {"name": name, "config": config, "_variables": resolved, "_template": self.template_name}
+
+    def _template_name(self) -> str:
+        template_name = self.instance.pop("TEMPLATE", None)
+        if not template_name:
+            raise UsageError(
+                f"{self.instance_path}: TEMPLATE is required (one of: {', '.join(available_templates())})"
+            )
+        return template_name
+
+    def _resolved_variables(self) -> dict[str, str]:
+        defaults = parse_env_file(self.defaults_path)
+        variables = {k: v for k, v in self.instance.items() if not k.startswith(CONFIG_PREFIX)}
+        unknown = sorted(set(variables) - set(defaults))
+        if unknown:
+            raise UsageError(
+                f"{self.instance_path}: unknown variable(s) {', '.join(unknown)} for template "
+                f"{self.template_name!r}; use config.<property>=... to set a connector property directly"
+            )
+        merged = {**defaults, **variables}
+        missing = sorted(k for k, v in merged.items() if v == "")
+        if missing:
+            raise UsageError(f"{self.instance_path}: required variable(s) not set: {', '.join(missing)}")
+        return _resolve(merged, str(self.instance_path))
 
 
 def available_templates() -> list[str]:
@@ -163,9 +187,6 @@ def available_templates() -> list[str]:
 def public(document: dict[str, Any]) -> dict[str, Any]:
     """The connector JSON without cdcctl's private keys."""
     return {"name": document["name"], "config": document["config"]}
-
-
-# ----------------------------------------------------------------------------- REST API
 
 
 class Connect:
@@ -185,26 +206,29 @@ class Connect:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
-            if ok_missing and exc.code == 404:
+            if ok_missing and exc.code == HTTP_NOT_FOUND:
                 return None
-            detail = exc.read().decode(errors="replace")
-            try:
-                detail = json.loads(detail).get("message", detail)
-            except ValueError:
-                pass
-            raise ConnectError(f"{method} {path}: HTTP {exc.code}: {detail}") from None
+            raise ConnectError(f"{method} {path}: HTTP {exc.code}: {_error_detail(exc)}") from None
         except urllib.error.URLError as exc:
             raise ConnectError(f"{method} {self.url}{path}: {exc.reason}") from None
         return json.loads(raw) if raw else None
 
     def status(self, name: str) -> dict[str, Any] | None:
-        return self.request("GET", f"/connectors/{_q(name)}/status", ok_missing=True)
+        return self.request("GET", f"/connectors/{_url_quote(name)}/status", ok_missing=True)
 
     def names(self) -> list[str]:
         return sorted(self.request("GET", "/connectors"))
 
 
-def _q(name: str) -> str:
+def _error_detail(exc: urllib.error.HTTPError) -> str:
+    detail = exc.read().decode(errors="replace")
+    try:
+        return json.loads(detail).get("message", detail)
+    except ValueError:
+        return detail
+
+
+def _url_quote(name: str) -> str:
     return urllib.parse.quote(name, safe="")
 
 
@@ -218,14 +242,13 @@ def unhealthy(status: dict[str, Any] | None) -> list[str]:
     tasks = status.get("tasks") or []
     if not tasks:
         problems.append("no tasks")
-    for task in tasks:
-        if task["state"] != "RUNNING":
-            trace = (task.get("trace") or "").strip().splitlines()
-            problems.append(f"task {task['id']} {task['state']}" + (f": {trace[0]}" if trace else ""))
+    problems.extend(_task_problem(task) for task in tasks if task["state"] != "RUNNING")
     return problems
 
 
-# ------------------------------------------------------------------------------ commands
+def _task_problem(task: dict[str, Any]) -> str:
+    trace = (task.get("trace") or "").strip().splitlines()
+    return f"task {task['id']} {task['state']}" + (f": {trace[0]}" if trace else "")
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -265,20 +288,24 @@ def cmd_apply(args: argparse.Namespace) -> int:
             print(json.dumps(public(doc), indent=2))
             continue
         existed = connect.status(name) is not None
-        connect.request("PUT", f"/connectors/{_q(name)}/config", doc["config"])
+        connect.request("PUT", f"/connectors/{_url_quote(name)}/config", doc["config"])
         print(f"{name}: {'updated' if existed else 'created'}")
-        if args.wait:
-            deadline = time.monotonic() + args.wait
-            while True:
-                problems = unhealthy(connect.status(name))
-                if not problems:
-                    print(f"{name}: RUNNING")
-                    break
-                if time.monotonic() > deadline:
-                    print(f"{name}: not running after {args.wait}s: {'; '.join(problems)}", file=sys.stderr)
-                    return 1
-                time.sleep(1)
+        if args.wait and not _wait_until_running(connect, name, args.wait):
+            return 1
     return 0
+
+
+def _wait_until_running(connect: Connect, name: str, seconds: int) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        problems = unhealthy(connect.status(name))
+        if not problems:
+            print(f"{name}: RUNNING")
+            return True
+        if time.monotonic() > deadline:
+            print(f"{name}: not running after {seconds}s: {'; '.join(problems)}", file=sys.stderr)
+            return False
+        time.sleep(1)
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -313,7 +340,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     for name in names:
         problems = unhealthy(connect.status(name))
         if problems and args.restart_failed and problems != ["not found"]:
-            connect.request("POST", f"/connectors/{_q(name)}/restart?includeTasks=true&onlyFailed=true")
+            connect.request(
+                "POST", f"/connectors/{_url_quote(name)}/restart?includeTasks=true&onlyFailed=true"
+            )
             print(f"{name}: restarted failed instances ({'; '.join(problems)})", file=sys.stderr)
         if problems:
             bad += 1
@@ -325,14 +354,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_restart(args: argparse.Namespace) -> int:
     query = "includeTasks=true" + ("&onlyFailed=true" if args.failed_only else "")
-    Connect(args.url).request("POST", f"/connectors/{_q(args.name)}/restart?{query}")
+    Connect(args.url).request("POST", f"/connectors/{_url_quote(args.name)}/restart?{query}")
     print(f"{args.name}: restart requested")
     return 0
 
 
 def _lifecycle(verb: str):
     def run(args: argparse.Namespace) -> int:
-        Connect(args.url).request("PUT", f"/connectors/{_q(args.name)}/{verb}")
+        Connect(args.url).request("PUT", f"/connectors/{_url_quote(args.name)}/{verb}")
         print(f"{args.name}: {verb} requested")
         return 0
 
@@ -341,11 +370,11 @@ def _lifecycle(verb: str):
 
 def cmd_delete(args: argparse.Namespace) -> int:
     connect = Connect(args.url)
-    config = connect.request("GET", f"/connectors/{_q(args.name)}/config", ok_missing=True)
+    config = connect.request("GET", f"/connectors/{_url_quote(args.name)}/config", ok_missing=True)
     if config is None:
         print(f"{args.name}: not found")
         return 0
-    connect.request("DELETE", f"/connectors/{_q(args.name)}")
+    connect.request("DELETE", f"/connectors/{_url_quote(args.name)}")
     print(f"{args.name}: deleted")
     if config.get("connector.class", "").endswith("PostgresConnector"):
         slot = config.get("slot.name", "debezium")
@@ -361,7 +390,9 @@ def cmd_delete(args: argparse.Namespace) -> int:
 
 
 def cmd_offsets(args: argparse.Namespace) -> int:
-    print(json.dumps(Connect(args.url).request("GET", f"/connectors/{_q(args.name)}/offsets"), indent=2))
+    print(
+        json.dumps(Connect(args.url).request("GET", f"/connectors/{_url_quote(args.name)}/offsets"), indent=2)
+    )
     return 0
 
 
@@ -377,7 +408,7 @@ def cmd_reset_offsets(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    connect.request("DELETE", f"/connectors/{_q(args.name)}/offsets")
+    connect.request("DELETE", f"/connectors/{_url_quote(args.name)}/offsets")
     print(f"{args.name}: offsets deleted; 'cdcctl resume {args.name}' starts over according to snapshot.mode")
     return 0
 
@@ -415,31 +446,39 @@ def _overrides(args: argparse.Namespace) -> dict[str, str]:
     return overrides
 
 
-# ---------------------------------------------------------------------------------- main
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cdcctl", description=__doc__.split("\n\n")[0])
-    parser.add_argument("--url", default=os.environ.get("CONNECT_URL", DEFAULT_URL), help="Kafka Connect REST URL")
+    parser.add_argument(
+        "--url", default=os.environ.get("CONNECT_URL", DEFAULT_URL), help="Kafka Connect REST URL"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
+    _add_instance_commands(sub)
+    _add_connector_commands(sub)
+    return parser
 
-    def with_instances(p: argparse.ArgumentParser) -> None:
-        p.add_argument("instances", nargs="+", type=Path, help="instance .env file(s)")
-        p.add_argument("--set", action="append", metavar="KEY=VALUE", help="override a variable (repeatable)")
 
+def _with_instances(p: argparse.ArgumentParser) -> None:
+    p.add_argument("instances", nargs="+", type=Path, help="instance .env file(s)")
+    p.add_argument("--set", action="append", metavar="KEY=VALUE", help="override a variable (repeatable)")
+
+
+def _add_instance_commands(sub: Any) -> None:
     p = sub.add_parser("render", help="print the rendered connector JSON")
-    with_instances(p)
+    _with_instances(p)
     p.set_defaults(func=cmd_render)
 
     p = sub.add_parser("validate", help="validate rendered configs with the connector plugin")
-    with_instances(p)
+    _with_instances(p)
     p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser("apply", help="create or update connectors (idempotent)")
-    with_instances(p)
+    _with_instances(p)
     p.add_argument("--dry-run", action="store_true", help="print what would be sent")
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="wait until RUNNING")
     p.set_defaults(func=cmd_apply)
+
+
+def _add_connector_commands(sub: Any) -> None:
 
     p = sub.add_parser("list", help="connectors and their states")
     p.add_argument("--json", action="store_true")
@@ -487,7 +526,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("plugins", help="installed connector plugins")
     p.set_defaults(func=cmd_plugins)
-    return parser
 
 
 def main(argv: list[str] | None = None) -> int:

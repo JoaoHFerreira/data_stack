@@ -14,7 +14,9 @@ from conftest import Factory
 
 
 def run_cli(*args):
-    proc = subprocess.run([sys.executable, "-m", "cdc_applier", *args], capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(
+        [sys.executable, "-m", "cdc_applier", *args], capture_output=True, text=True, timeout=60, check=False
+    )
     return proc.returncode, json.loads(proc.stdout.strip().splitlines()[-1]), proc.stderr
 
 
@@ -31,7 +33,8 @@ def test_validate_ok():
         "tables": [{"name": "a", "topic": "t", "target": {"path": "/tmp/x"}}],
     }
     code, line, _ = run_cli("--job-json", json.dumps(job), "--validate")
-    assert code == 0 and line["status"] == "ok" and line["tables"] == ["a"] and line["engine"] == "cdc-applier"
+    assert code == 0 and line["status"] == "ok"
+    assert line["tables"] == ["a"] and line["engine"] == "cdc-applier"
 
 
 def test_changelog_writes_raw_events(tmp_path):
@@ -43,4 +46,5 @@ def test_changelog_writes_raw_events(tmp_path):
     table = pq.read_table(tmp_path / "log" / relative)
     assert table.column("op").to_pylist() == ["c", "tombstone"]
     assert table.column("_offset").to_pylist() == [0, 1]
-    assert json.loads(table.column("value")[0].as_py())["payload"]["after"]["name"] == "a"
+    first_value = json.loads(table.column("value")[0].as_py())
+    assert first_value["payload"]["after"]["name"] == "a"

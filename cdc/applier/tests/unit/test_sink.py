@@ -6,10 +6,10 @@ from decimal import Decimal
 import pytest
 from deltalake import DeltaTable
 
-from cdc_applier import config as C
 from cdc_applier.batch import prepare
+from cdc_applier.config import EngineOptions, TableConfig
 from cdc_applier.schema import UNAVAILABLE
-from cdc_applier.sink import DeltaSink
+from cdc_applier.sink import DeltaSink, SchemaChangeError
 
 from conftest import Factory
 
@@ -17,8 +17,8 @@ NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
 def make_sink(path, delete_mode="hard", guard=True):
-    table = C.TableConfig(name="t", topic="cdc.t", path=str(path), delete_mode=delete_mode)
-    return DeltaSink(table, str(path), {}, C.EngineOptions(), guard)
+    table = TableConfig(name="t", topic="cdc.t", path=str(path), delete_mode=delete_mode)
+    return DeltaSink(table, str(path), {}, EngineOptions(), guard)
 
 
 def apply(sink, events, offsets=None, mode=None):
@@ -124,8 +124,6 @@ def test_new_nullable_column_is_added(tmp_path):
 
 
 def test_incompatible_type_change_fails(tmp_path):
-    from cdc_applier.sink import SchemaChangeError
-
     base = Factory()
     f = Factory(fields=base.fields + [{"type": "int32", "optional": True, "field": "tier"}])
     sink = make_sink(tmp_path / "t")

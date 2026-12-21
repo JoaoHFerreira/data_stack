@@ -2,7 +2,7 @@
 
 import pytest
 
-from cdc_applier.events import EventError, EventParser, mysql_position, postgres_position
+from cdc_applier.events import EventError, EventParser, KafkaRecord, mysql_position, postgres_position
 
 from conftest import parse_fixture
 
@@ -64,24 +64,26 @@ def test_tombstone_and_missing_key(factory):
     parser = EventParser("postgres")
     good = factory.record("c", 1, {"name": "a"})
     with pytest.raises(EventError, match="without a key"):
-        parser.parse("t", 0, 0, None, None, good["value"])
+        parser.parse(KafkaRecord("t", 0, 0, None, None, good["value"]))
 
 
 def test_primary_key_override_uses_row_values(factory):
     record = factory.record("c", 1, {"name": "x"})
-    event = EventParser("postgres", primary_key=("name",)).parse("t", 0, 0, None, record["key"], record["value"])
+    event = EventParser("postgres", primary_key=("name",)).parse(
+        KafkaRecord("t", 0, 0, None, record["key"], record["value"])
+    )
     assert event.key == ("x",)
 
 
 def test_rejects_messages_without_schema():
     parser = EventParser("postgres")
     with pytest.raises(EventError, match="schemas.enable=true"):
-        parser.parse("t", 0, 0, None, b'{"id": 1}', b'{"op": "c", "after": {"id": 1}}')
+        parser.parse(KafkaRecord("t", 0, 0, None, b'{"id": 1}', b'{"op": "c", "after": {"id": 1}}'))
 
 
 def test_schema_is_parsed_once_per_version(factory):
     parser = EventParser("postgres")
     for i in range(5):
         r = factory.record("c", i, {"name": "n"})
-        parser.parse(r["topic"], 0, i, None, r["key"], r["value"])
+        parser.parse(KafkaRecord(r["topic"], 0, i, None, r["key"], r["value"]))
     assert len(parser._schemas) == 1

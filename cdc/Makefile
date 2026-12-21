@@ -10,12 +10,14 @@ RUFF              := --config applier/pyproject.toml
 PY_PATHS          := applier/src applier/tests connectors tests
 PYTEST_ARGS       ?= -q -p no:cacheprovider
 COMPOSE           := docker compose -f infra/docker-compose.yml
+FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
 .PHONY: lint test-unit test-integration image infra-up infra-down plugin-checksums clean
 
 lint:  ## ruff + mypy + shell/JSON syntax; nothing external
 	$(UV) ruff check $(RUFF) $(PY_PATHS)
 	$(UV) ruff format $(RUFF) --check $(PY_PATHS)
+	$(FLAKE8) $(PY_PATHS)
 	$(UV) mypy --config-file applier/pyproject.toml applier/src
 	bash -n infra/connect/entrypoint.sh
 	for f in connectors/templates/*.json; do python3 -m json.tool $$f > /dev/null || exit 1; done

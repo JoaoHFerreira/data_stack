@@ -16,11 +16,17 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
+import boto3
 import pytest
+from confluent_kafka import Consumer, TopicPartition
+from confluent_kafka.admin import AdminClient
+from deltalake import DeltaTable
 
 CDC = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CDC / "connectors"))
@@ -92,8 +98,6 @@ def s3_endpoint(tmp_path_factory):
             if _port_open(f"127.0.0.1:{port}"):
                 break
             time.sleep(0.2)
-    import boto3
-
     bucket = f"cdc-it-{uuid.uuid4().hex[:8]}"
     boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1").create_bucket(Bucket=bucket)
     yield endpoint, bucket
@@ -105,22 +109,21 @@ def s3_endpoint(tmp_path_factory):
 # ------------------------------------------------------------------------ the applier
 
 
-def run_applier(job: Dict[str, Any], *args: str, env: Optional[Dict[str, str]] = None, timeout: int = 180):
+def run_applier(job: dict[str, Any], *args: str, env: dict[str, str] | None = None, timeout: int = 180):
     proc = subprocess.run(
         [sys.executable, "-m", "cdc_applier", "--job-json", json.dumps(job), *args],
         capture_output=True,
         text=True,
         timeout=timeout,
         env=dict(os.environ, **(env or {})),
+        check=False,
     )
     lines = proc.stdout.strip().splitlines()
     result = json.loads(lines[-1]) if lines else {}
     return proc.returncode, result, proc.stderr
 
 
-def read_delta(path: str, storage_options: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
-    from deltalake import DeltaTable
-
+def read_delta(path: str, storage_options: dict[str, str] | None = None) -> list[dict[str, Any]]:
     return DeltaTable(path, storage_options=storage_options).to_pyarrow_dataset().to_table().to_pylist()
 
 
@@ -141,9 +144,12 @@ def norm(value: Any, json_column: bool = False) -> Any:
     return value
 
 
-def comparable(rows: List[Dict[str, Any]], columns: List[str], json_columns=()) -> Dict[Any, Dict[str, Any]]:
+def comparable(rows: list[dict[str, Any]], columns: list[str], json_columns=()) -> dict[Any, dict[str, Any]]:
     key = columns[0]
-    return {r[key] if len(columns) else None: {c: norm(r.get(c), c in json_columns) for c in columns} for r in rows}
+    return {
+        r[key] if len(columns) else None: {c: norm(r.get(c), c in json_columns) for c in columns}
+        for r in rows
+    }
 
 
 class Source:
@@ -159,11 +165,11 @@ class Source:
 
     # implemented per engine
     def execute(self, *statements: str) -> None: ...
-    def query(self, sql: str) -> List[Dict[str, Any]]: ...
+    def query(self, sql: str) -> list[dict[str, Any]]: ...
 
     def topic(self, table: str) -> str: ...
 
-    def register(self, overrides: Dict[str, str]) -> None:
+    def register(self, overrides: dict[str, str]) -> None:
         template = cdcctl.TEMPLATES_DIR / f"{'postgres' if self.kind == 'pg' else 'mysql'}.defaults.env"
         assert template.exists()
         path = Path(f"/tmp/{self.name}-{uuid.uuid4().hex}.env")
@@ -178,15 +184,23 @@ class Source:
         # create STOPPED, clear offsets a previous connector of the same name left behind
         # in Connect's offsets topic, then start: a guaranteed fresh initial snapshot
         self.connect.request(
-            "POST", "/connectors", {"name": self.connector, "config": doc["config"], "initial_state": "STOPPED"}
+            "POST",
+            "/connectors",
+            {"name": self.connector, "config": doc["config"], "initial_state": "STOPPED"},
         )
         self.connect.request("DELETE", f"/connectors/{self.connector}/offsets")
         self.connect.request("PUT", f"/connectors/{self.connector}/resume")
         deadline = time.monotonic() + 120
         while cdcctl.unhealthy(self.connect.status(self.connector)):
             if time.monotonic() > deadline:
-                raise RuntimeError(f"{self.connector}: {cdcctl.unhealthy(self.connect.status(self.connector))}")
+                raise RuntimeError(
+                    f"{self.connector}: {cdcctl.unhealthy(self.connect.status(self.connector))}"
+                )
             time.sleep(1)
+
+    def _connector_state(self, name: str) -> str | None:
+        status = self.connect.status(name) or {}
+        return status.get("connector", {}).get("state")
 
     def unregister(self) -> None:
         """Delete the connector AND its source offsets (else a new connector with the same
@@ -196,7 +210,7 @@ class Source:
             return
         self.connect.request("PUT", f"/connectors/{name}/stop")
         wait_until(
-            lambda: (self.connect.status(name) or {}).get("connector", {}).get("state") == "STOPPED",
+            lambda: self._connector_state(name) == "STOPPED",
             timeout=60,
             interval=0.5,
             what=f"{name} stopped",
@@ -208,35 +222,35 @@ class Source:
 
 def reset_kafka(topic_prefix: str, group_prefix: str) -> None:
     """Delete the test's topics (data, heartbeat, schema history) and consumer groups."""
-    from confluent_kafka.admin import AdminClient
-
     admin = AdminClient({"bootstrap.servers": KAFKA})
     names = [
-        t for t in admin.list_topics(timeout=10).topics if t.startswith(topic_prefix) or topic_prefix.rstrip(".") in t
+        t
+        for t in admin.list_topics(timeout=10).topics
+        if t.startswith(topic_prefix) or topic_prefix.rstrip(".") in t
     ]
     if names:
-        for future in admin.delete_topics(names, operation_timeout=30).values():
-            try:
-                future.result()
-            except Exception:  # noqa: BLE001 - already gone
-                pass
+        _wait_ignoring_errors(admin.delete_topics(names, operation_timeout=30).values())
     groups = [
-        g.group_id for g in admin.list_consumer_groups().result(timeout=10).valid if g.group_id.startswith(group_prefix)
+        g.group_id
+        for g in admin.list_consumer_groups().result(timeout=10).valid
+        if g.group_id.startswith(group_prefix)
     ]
     if groups:
-        for future in admin.delete_consumer_groups(groups).values():
-            try:
-                future.result()
-            except Exception:  # noqa: BLE001
-                pass
+        _wait_ignoring_errors(admin.delete_consumer_groups(groups).values())
     deadline = time.monotonic() + 30
-    while names and time.monotonic() < deadline:
-        if not set(names) & set(admin.list_topics(timeout=10).topics):
-            break
+    while names and time.monotonic() < deadline and set(names) & set(admin.list_topics(timeout=10).topics):
         time.sleep(0.5)
 
 
-def wait_until(check: Callable[[], bool], timeout: float = 90, interval: float = 1.0, what: str = "condition"):
+def _wait_ignoring_errors(futures: Iterable[Any]) -> None:
+    for future in futures:
+        with suppress(Exception):  # already gone
+            future.result()
+
+
+def wait_until(
+    check: Callable[[], bool], timeout: float = 90, interval: float = 1.0, what: str = "condition"
+):
     deadline = time.monotonic() + timeout
     while True:
         if check():
@@ -246,27 +260,25 @@ def wait_until(check: Callable[[], bool], timeout: float = 90, interval: float =
         time.sleep(interval)
 
 
-def topic_ends(topics: List[str]) -> Dict[str, int]:
-    from confluent_kafka import Consumer, TopicPartition
-
+def topic_ends(topics: list[str]) -> dict[str, int]:
     consumer = Consumer({"bootstrap.servers": KAFKA, "group.id": "cdc-it-probe"})
     try:
-        md = consumer.list_topics(timeout=10)
+        metadata = consumer.list_topics(timeout=10)
         ends = {}
         for topic in topics:
-            if topic not in md.topics:
+            if topic not in metadata.topics:
                 ends[topic] = -1
                 continue
             ends[topic] = sum(
                 consumer.get_watermark_offsets(TopicPartition(topic, p), timeout=10)[1]
-                for p in md.topics[topic].partitions
+                for p in metadata.topics[topic].partitions
             )
         return ends
     finally:
         consumer.close()
 
 
-def wait_settled(topics: List[str], quiet: float = 3.0, timeout: float = 90) -> None:
+def wait_settled(topics: list[str], quiet: float = 3.0, timeout: float = 90) -> None:
     """Wait until Debezium has published everything: topic ends unchanged for `quiet` s."""
     deadline = time.monotonic() + timeout
     last, since = None, time.monotonic()

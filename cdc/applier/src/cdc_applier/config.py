@@ -1,7 +1,7 @@
 """Job file of the CDC applier (spec: cdc/CDC_SPEC.md).
 
 Validation is strict and happens before any I/O: an unknown key, a missing field or a bad
-value raises :class:`InvalidJob` (exit code 2). The only lenient place is
+value raises :class:`InvalidJobError` (exit code 2). The only lenient place is
 ``engine_options``: this engine validates its own entry (``cdc-applier``) and ignores the
 others, so one job file can carry tuning for several engines.
 """
@@ -58,7 +58,7 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
 
 
-class InvalidJob(ValueError):
+class InvalidJobError(ValueError):
     """The job file is invalid (exit code 2)."""
 
 
@@ -135,27 +135,24 @@ class Job:
         raise KeyError(topic)
 
 
-# ------------------------------------------------------------------------------ loading
-
-
 def load_job(path: str | None = None, text: str | None = None) -> Job:
     """Read a job from a YAML/JSON file or from a JSON string and validate it."""
     if (path is None) == (text is None):
-        raise InvalidJob("exactly one of --job / --job-json is required")
+        raise InvalidJobError("exactly one of --job / --job-json is required")
     if path is not None:
         try:
             raw_text = Path(path).read_text(encoding="utf-8")
         except OSError as exc:
-            raise InvalidJob(f"cannot read job file {path}: {exc.strerror}") from None
+            raise InvalidJobError(f"cannot read job file {path}: {exc.strerror}") from None
         try:
             raw = yaml.safe_load(raw_text)
         except yaml.YAMLError as exc:
-            raise InvalidJob(f"{path}: invalid YAML: {exc}") from None
+            raise InvalidJobError(f"{path}: invalid YAML: {exc}") from None
     else:
         try:
             raw = json.loads(text or "")
         except ValueError as exc:
-            raise InvalidJob(f"--job-json: invalid JSON: {exc}") from None
+            raise InvalidJobError(f"--job-json: invalid JSON: {exc}") from None
     return parse_job(raw)
 
 
@@ -168,7 +165,7 @@ def parse_job(raw: Any) -> Job:
         optional=("apply", "maintenance", "s3", "engine_options"),
     )
     if root["version"] != 1 or isinstance(root["version"], bool):
-        raise InvalidJob(f"version: must be 1, got {root['version']!r}")
+        raise InvalidJobError(f"version: must be 1, got {root['version']!r}")
 
     source = _mapping(root["source"], "source")
     _keys(source, "source", required=("connector",))
@@ -209,16 +206,20 @@ def _parse_kafka(raw: Any) -> KafkaConfig:
     properties = _mapping(kafka.get("properties") or {}, "kafka.properties")
     for key, value in properties.items():
         if key in PROTECTED_KAFKA_PROPERTIES:
-            raise InvalidJob(f"kafka.properties: {key!r} is managed by the applier and cannot be overridden")
+            raise InvalidJobError(
+                f"kafka.properties: {key!r} is managed by the applier and cannot be overridden"
+            )
         if not isinstance(value, (str, int, float, bool)):
-            raise InvalidJob(f"kafka.properties.{key}: must be a scalar")
+            raise InvalidJobError(f"kafka.properties.{key}: must be a scalar")
     sasl_mechanism = _opt_str(kafka.get("sasl_mechanism"), "kafka.sasl_mechanism")
     if sasl_mechanism and not (kafka.get("sasl_username_env") and kafka.get("sasl_password_env")):
-        raise InvalidJob("kafka.sasl_mechanism needs sasl_username_env and sasl_password_env")
+        raise InvalidJobError("kafka.sasl_mechanism needs sasl_username_env and sasl_password_env")
     return KafkaConfig(
         bootstrap_servers=_str(kafka["bootstrap_servers"], "kafka.bootstrap_servers"),
         group_id=_str(kafka["group_id"], "kafka.group_id"),
-        auto_offset_reset=_choice(kafka.get("auto_offset_reset", "earliest"), OFFSET_RESETS, "kafka.auto_offset_reset"),
+        auto_offset_reset=_choice(
+            kafka.get("auto_offset_reset", "earliest"), OFFSET_RESETS, "kafka.auto_offset_reset"
+        ),
         security_protocol=_opt_str(kafka.get("security_protocol"), "kafka.security_protocol"),
         sasl_mechanism=sasl_mechanism,
         sasl_username_env=_opt_str(kafka.get("sasl_username_env"), "kafka.sasl_username_env"),
@@ -229,24 +230,36 @@ def _parse_kafka(raw: Any) -> KafkaConfig:
 
 def _parse_apply(raw: Any) -> ApplyConfig:
     apply = _mapping(raw or {}, "apply")
-    _keys(apply, "apply", optional=("delete_mode", "max_batch_messages", "max_batch_seconds", "position_guard"))
+    _keys(
+        apply, "apply", optional=("delete_mode", "max_batch_messages", "max_batch_seconds", "position_guard")
+    )
     return ApplyConfig(
         delete_mode=_choice(apply.get("delete_mode", "hard"), DELETE_MODES, "apply.delete_mode"),
-        max_batch_messages=_int(apply.get("max_batch_messages", 10000), "apply.max_batch_messages", minimum=1),
-        max_batch_seconds=_number(apply.get("max_batch_seconds", 5.0), "apply.max_batch_seconds", minimum=0.05),
+        max_batch_messages=_int(
+            apply.get("max_batch_messages", 10000), "apply.max_batch_messages", minimum=1
+        ),
+        max_batch_seconds=_number(
+            apply.get("max_batch_seconds", 5.0), "apply.max_batch_seconds", minimum=0.05
+        ),
         position_guard=_bool(apply.get("position_guard", True), "apply.position_guard"),
     )
 
 
 def _parse_tables(raw: Any, default_delete_mode: str) -> tuple[TableConfig, ...]:
     if not isinstance(raw, list) or not raw:
-        raise InvalidJob("tables: must be a non-empty list")
-    tables: list[TableConfig] = []
-    names: set = set()
-    topics: set = set()
-    paths: set = set()
-    for index, item in enumerate(raw):
-        where = f"tables[{index}]"
+        raise InvalidJobError("tables: must be a non-empty list")
+    parser = _TableParser(default_delete_mode)
+    return tuple(parser.parse(item, f"tables[{index}]") for index, item in enumerate(raw))
+
+
+class _TableParser:
+    """Parses the ``tables`` entries; names, topics and target paths must be unique across them."""
+
+    def __init__(self, default_delete_mode: str) -> None:
+        self.default_delete_mode = default_delete_mode
+        self.seen: dict[str, set[str]] = {"name": set(), "topic": set(), "target.path": set()}
+
+    def parse(self, item: Any, where: str) -> TableConfig:
         table = _mapping(item, where)
         _keys(
             table,
@@ -256,47 +269,52 @@ def _parse_tables(raw: Any, default_delete_mode: str) -> tuple[TableConfig, ...]
         )
         name = _str(table["name"], f"{where}.name")
         if not _NAME_RE.match(name):
-            raise InvalidJob(f"{where}.name: {name!r} may only use letters, digits, '_' and '-'")
+            raise InvalidJobError(f"{where}.name: {name!r} may only use letters, digits, '_' and '-'")
         topic = _str(table["topic"], f"{where}.topic")
         target = _mapping(table["target"], f"{where}.target")
         _keys(target, f"{where}.target", required=("path",), optional=("partition_by", "table_properties"))
         path = _path(target["path"], f"{where}.target.path")
-        changelog_path = None
-        if table.get("changelog") is not None:
-            changelog = _mapping(table["changelog"], f"{where}.changelog")
-            _keys(changelog, f"{where}.changelog", required=("path",))
-            changelog_path = _path(changelog["path"], f"{where}.changelog.path")
-            if changelog_path.rstrip("/") == path.rstrip("/"):
-                raise InvalidJob(f"{where}.changelog.path: must differ from target.path")
-        for kind, value, seen in (
-            ("name", name, names),
-            ("topic", topic, topics),
-            ("target.path", path, paths),
-        ):
-            if value in seen:
-                raise InvalidJob(f"{where}.{kind}: {value!r} is used by another table")
-            seen.add(value)
+        changelog_path = self._changelog_path(table.get("changelog"), where, path)
+        for kind, value in (("name", name), ("topic", topic), ("target.path", path)):
+            self._claim(kind, value, where)
         primary_key = _str_list(table.get("primary_key") or [], f"{where}.primary_key")
         partition_by = _str_list(target.get("partition_by") or [], f"{where}.target.partition_by")
-        for column in primary_key + partition_by:
-            if column in RESERVED_COLUMNS:
-                raise InvalidJob(f"{where}: {column!r} is a reserved metadata column")
+        _reject_reserved(primary_key + partition_by, where)
         properties = _mapping(target.get("table_properties") or {}, f"{where}.target.table_properties")
-        tables.append(
-            TableConfig(
-                name=name,
-                topic=topic,
-                path=path,
-                delete_mode=_choice(
-                    table.get("delete_mode", default_delete_mode), DELETE_MODES, f"{where}.delete_mode"
-                ),
-                primary_key=tuple(primary_key),
-                partition_by=tuple(partition_by),
-                table_properties={str(k): str(v) for k, v in properties.items()},
-                changelog_path=changelog_path,
-            )
+        return TableConfig(
+            name=name,
+            topic=topic,
+            path=path,
+            delete_mode=_choice(
+                table.get("delete_mode", self.default_delete_mode), DELETE_MODES, f"{where}.delete_mode"
+            ),
+            primary_key=tuple(primary_key),
+            partition_by=tuple(partition_by),
+            table_properties={str(k): str(v) for k, v in properties.items()},
+            changelog_path=changelog_path,
         )
-    return tuple(tables)
+
+    @staticmethod
+    def _changelog_path(raw: Any, where: str, target_path: str) -> str | None:
+        if raw is None:
+            return None
+        changelog = _mapping(raw, f"{where}.changelog")
+        _keys(changelog, f"{where}.changelog", required=("path",))
+        path = _path(changelog["path"], f"{where}.changelog.path")
+        if path.rstrip("/") == target_path.rstrip("/"):
+            raise InvalidJobError(f"{where}.changelog.path: must differ from target.path")
+        return path
+
+    def _claim(self, kind: str, value: str, where: str) -> None:
+        if value in self.seen[kind]:
+            raise InvalidJobError(f"{where}.{kind}: {value!r} is used by another table")
+        self.seen[kind].add(value)
+
+
+def _reject_reserved(columns: list[str], where: str) -> None:
+    for column in columns:
+        if column in RESERVED_COLUMNS:
+            raise InvalidJobError(f"{where}: {column!r} is a reserved metadata column")
 
 
 def _parse_maintenance(raw: Any) -> MaintenanceConfig:
@@ -318,7 +336,9 @@ def _parse_maintenance(raw: Any) -> MaintenanceConfig:
         vacuum_retention_hours=_int(
             maint.get("vacuum_retention_hours", 168), "maintenance.vacuum_retention_hours", minimum=0
         ),
-        target_file_size_mb=_int(maint.get("target_file_size_mb", 128), "maintenance.target_file_size_mb", minimum=1),
+        target_file_size_mb=_int(
+            maint.get("target_file_size_mb", 128), "maintenance.target_file_size_mb", minimum=1
+        ),
         strategy=_choice(maint.get("strategy", "compact"), MAINTENANCE_STRATEGIES, "maintenance.strategy"),
     )
 
@@ -347,29 +367,29 @@ def _parse_engine_options(raw: Any) -> EngineOptions:
     )
 
 
-# ------------------------------------------------------------------------------ helpers
-
-
 def _mapping(value: Any, where: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise InvalidJob(f"{where}: must be a mapping")
+        raise InvalidJobError(f"{where}: must be a mapping")
     return value
 
 
-def _keys(value: dict[str, Any], where: str, required: tuple[str, ...] = (), optional: tuple[str, ...] = ()) -> None:
+def _keys(
+    value: dict[str, Any], where: str, required: tuple[str, ...] = (), optional: tuple[str, ...] = ()
+) -> None:
     unknown = sorted(set(value) - set(required) - set(optional))
     if unknown:
-        raise InvalidJob(
-            f"{where}: unknown key(s) {', '.join(map(repr, unknown))}; allowed: {', '.join(required + optional)}"
+        raise InvalidJobError(
+            f"{where}: unknown key(s) {', '.join(map(repr, unknown))}; "
+            f"allowed: {', '.join(required + optional)}"
         )
     missing = [key for key in required if value.get(key) is None]
     if missing:
-        raise InvalidJob(f"{where}: missing required key(s) {', '.join(map(repr, missing))}")
+        raise InvalidJobError(f"{where}: missing required key(s) {', '.join(map(repr, missing))}")
 
 
 def _str(value: Any, where: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise InvalidJob(f"{where}: must be a non-empty string")
+        raise InvalidJobError(f"{where}: must be a non-empty string")
     return value
 
 
@@ -379,37 +399,37 @@ def _opt_str(value: Any, where: str) -> str | None:
 
 def _str_list(value: Any, where: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
-        raise InvalidJob(f"{where}: must be a list of column names")
+        raise InvalidJobError(f"{where}: must be a list of column names")
     if len(set(value)) != len(value):
-        raise InvalidJob(f"{where}: duplicate column names")
+        raise InvalidJobError(f"{where}: duplicate column names")
     return list(value)
 
 
 def _choice(value: Any, choices: tuple[str, ...], where: str) -> str:
     if value not in choices:
-        raise InvalidJob(f"{where}: must be one of {', '.join(choices)}, got {value!r}")
+        raise InvalidJobError(f"{where}: must be one of {', '.join(choices)}, got {value!r}")
     return value
 
 
 def _bool(value: Any, where: str) -> bool:
     if not isinstance(value, bool):
-        raise InvalidJob(f"{where}: must be true or false")
+        raise InvalidJobError(f"{where}: must be true or false")
     return value
 
 
 def _int(value: Any, where: str, minimum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise InvalidJob(f"{where}: must be an integer")
+        raise InvalidJobError(f"{where}: must be an integer")
     if minimum is not None and value < minimum:
-        raise InvalidJob(f"{where}: must be >= {minimum}")
+        raise InvalidJobError(f"{where}: must be >= {minimum}")
     return value
 
 
 def _number(value: Any, where: str, minimum: float | None = None) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise InvalidJob(f"{where}: must be a number")
+        raise InvalidJobError(f"{where}: must be a number")
     if minimum is not None and value < minimum:
-        raise InvalidJob(f"{where}: must be >= {minimum}")
+        raise InvalidJobError(f"{where}: must be >= {minimum}")
     return float(value)
 
 
@@ -418,15 +438,17 @@ def _duration(value: Any, where: str) -> int | None:
     if value is None or value == 0:
         return None
     if isinstance(value, bool):
-        raise InvalidJob(f"{where}: {value!r} is not a duration")
+        raise InvalidJobError(f"{where}: {value!r} is not a duration")
     if isinstance(value, (int, float)):
         if value < 0:
-            raise InvalidJob(f"{where}: must not be negative")
+            raise InvalidJobError(f"{where}: must not be negative")
         return int(value)
     text = str(value).strip()
     match = _DURATION_RE.match(text)
     if not text or not match:
-        raise InvalidJob(f"{where}: {value!r} is not a duration (use e.g. 90, '30s', '5m', '1h', '2d', or null)")
+        raise InvalidJobError(
+            f"{where}: {value!r} is not a duration (use e.g. 90, '30s', '5m', '1h', '2d', or null)"
+        )
     days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
     total = days * 86400 + hours * 3600 + minutes * 60 + seconds
     return total or None
@@ -437,9 +459,11 @@ def _path(value: Any, where: str) -> str:
     if "://" in text:
         scheme = text.split("://", 1)[0]
         if scheme not in ("s3", "file"):
-            raise InvalidJob(f"{where}: unsupported scheme {scheme!r} (use a local path, file:// or s3://)")
+            raise InvalidJobError(
+                f"{where}: unsupported scheme {scheme!r} (use a local path, file:// or s3://)"
+            )
         if scheme == "s3" and len(text) <= len("s3://") or text.startswith("s3:///"):
-            raise InvalidJob(f"{where}: s3:// path needs a bucket")
+            raise InvalidJobError(f"{where}: s3:// path needs a bucket")
     return text
 
 
@@ -449,5 +473,5 @@ def secret_from_env(name: str | None) -> str | None:
         return None
     value = os.environ.get(name)
     if value is None:
-        raise InvalidJob(f"environment variable {name} is not set")
+        raise InvalidJobError(f"environment variable {name} is not set")
     return value

@@ -30,12 +30,21 @@ packages = ["src/cdc_applier"]
 markers = ["integration: needs Kafka/Connect, Postgres, MySQL and S3"]
 
 [tool.ruff]
-line-length = 120
+line-length = 110
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
-ignore = ["UP006", "UP007", "UP035", "UP045", "B008"]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: the message is the user-facing contract (result line "error", CDC_SPEC.md exit codes);
+# one exception class per exit code is the spec's model, not one class per message.
+ignore = ["TRY003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
 
 [tool.mypy]
 python_version = "3.12"
@@ -44,7 +53,10 @@ check_untyped_defs = false
 warn_unused_ignores = false
 
 [tool.ruff.lint.per-file-ignores]
+# cdcctl is a stdlib script next to its tests, imported after a sys.path insert.
 "**/connectors/tests/*.py" = ["E402"]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"**/tests/**" = ["PLR2004"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["cdc_applier"]

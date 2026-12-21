@@ -16,6 +16,7 @@ and deployed once. The applier runs continuously or as `--once` pods from Airflo
 ```
 cdc/
 ├── AGENTS.md / README.md / CDC_SPEC.md
+├── .flake8                     # complexity plugins (docs/code-style.md)
 ├── Makefile                    # lint, test-unit, test-integration, image, clean (+ infra-up/down, plugin-checksums)
 ├── .dockerignore               # build context is cdc/ for BOTH images: a whitelist
 ├── docs/{design,runbook}.md
@@ -39,7 +40,7 @@ cdc/
 
 ```bash
 export UV_CACHE_DIR=/tmp/<scratch>/uvcache        # optional
-make lint               # ruff check/format (config: applier/pyproject.toml), mypy, bash -n, JSON syntax
+make lint               # ruff check/format (config: applier/pyproject.toml), flake8 (.flake8), mypy, bash -n, JSON syntax
 make test-unit          # 80 tests, ~2 s, nothing external
 make image              # cdc-connect:<tag> + cdc-applier:<tag>; IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
 make test-integration   # builds images first; 19 passed + 1 skipped (TOAST is PG only), ~2 min
@@ -55,6 +56,8 @@ Integration env: `TEST_PG_*`, `TEST_MYSQL_*` (defaults localhost, test/test), `T
 `CDC_IT_RESULTS=<file>` (latency samples), `CDC_APPLIER_IMAGE`.
 
 Always pass `--config applier/pyproject.toml` to ruff when calling it by hand from cdc/.
+Python style (applier, cdcctl, tests): [../docs/code-style.md](../docs/code-style.md), enforced by
+`make lint`; refactor instead of adding ignores.
 Otherwise it picks up the repo root config.
 
 ## Invariants: do not break

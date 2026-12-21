@@ -5,14 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from cdc_applier.config import InvalidJob, load_job, parse_job
+from cdc_applier.config import InvalidJobError, load_job, parse_job
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 BASE = {
     "version": 1,
     "source": {"connector": "postgres"},
     "kafka": {"bootstrap_servers": "k:9092", "group_id": "g"},
-    "tables": [{"name": "orders", "topic": "cdc.s.pg.public.orders", "target": {"path": "s3://lake/silver/orders"}}],
+    "tables": [
+        {"name": "orders", "topic": "cdc.s.pg.public.orders", "target": {"path": "s3://lake/silver/orders"}}
+    ],
 }
 
 
@@ -55,7 +57,7 @@ def test_examples_are_valid(path):
 def test_invalid(mutate, message):
     raw = job()
     mutate(raw)
-    with pytest.raises(InvalidJob, match=message):
+    with pytest.raises(InvalidJobError, match=message):
         parse_job(raw)
 
 
@@ -65,11 +67,13 @@ def test_other_engines_options_are_ignored():
 
 def test_durations_and_disable():
     parsed = parse_job(job(maintenance={"optimize_every": "1h30m", "vacuum_every": None}))
-    assert parsed.maintenance.optimize_every_seconds == 5400 and parsed.maintenance.vacuum_every_seconds is None
+    assert (
+        parsed.maintenance.optimize_every_seconds == 5400 and parsed.maintenance.vacuum_every_seconds is None
+    )
 
 
 def test_json_and_file_errors(tmp_path):
-    with pytest.raises(InvalidJob, match="invalid JSON"):
+    with pytest.raises(InvalidJobError, match="invalid JSON"):
         load_job(text="{nope")
-    with pytest.raises(InvalidJob, match="cannot read"):
+    with pytest.raises(InvalidJobError, match="cannot read"):
         load_job(path=str(tmp_path / "missing.yaml"))

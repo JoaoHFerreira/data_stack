@@ -109,7 +109,7 @@ Per [docs/component-contract.md](../docs/component-contract.md); CI calls `make 
 
 | Target | Does | Needs |
 |--------|------|-------|
-| `make lint` | ruff check + format check, mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
+| `make lint` | ruff check + format check, flake8 complexity plugins ([code style](../docs/code-style.md)), mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
 | `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (80 tests, ~2 s) |
 | `make test-integration` | builds both images, then the end-to-end suite (20 tests, ~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
 | `make image` | `cdc-connect` and `cdc-applier`, context `cdc/` | Docker; `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |

@@ -18,20 +18,26 @@ import logging
 import os
 import signal
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
 from confluent_kafka import OFFSET_BEGINNING, OFFSET_END, Consumer, KafkaError, KafkaException, TopicPartition
 
-from cdc_applier import config as C
 from cdc_applier.batch import prepare
 from cdc_applier.changelog import ChangeLogWriter
-from cdc_applier.events import DERIVED_SUFFIX, ChangeEvent, EventParser
-from cdc_applier.sink import DeltaSink
+from cdc_applier.config import Job, TableConfig, secret_from_env
+from cdc_applier.events import DERIVED_SUFFIX, ChangeEvent, EventParser, KafkaRecord
+from cdc_applier.sink import ApplyResult, DeltaSink
 from cdc_applier.storage import delta_storage_options, normalize
 
 log = logging.getLogger(__name__)
 FAULT_ENV = "CDC_APPLIER_FAULT"  # test hook: "after_table_commit" fails before the Kafka commit
+KAFKA_TIMEOUT_SECONDS = 30
+METADATA_REFRESH_SECONDS = 30
+POLL_SECONDS = 0.2
+MAX_MESSAGES_PER_CONSUME = 1000
+NO_COMMITTED_OFFSET = -1001
 
 
 def utcnow() -> dt.datetime:
@@ -58,22 +64,79 @@ class TableStats:
     def as_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
 
+    def add_merge(self, result: ApplyResult, events: list[ChangeEvent]) -> None:
+        self.inserted += result.inserted
+        self.updated += result.updated
+        self.deleted += result.deleted
+        self.unchanged += result.unchanged
+        self.commits += 0 if result.skipped else 1
+        self.version = result.version
+        lag = [int(time.time() * 1000) - e.source_ts_ms for e in events if e.source_ts_ms]
+        if lag:
+            self.max_lag_ms = max(self.max_lag_ms or 0, *lag)
+
+
+class PendingBatch:
+    def __init__(self) -> None:
+        self.messages: list[Any] = []
+        self.started = 0.0
+
+    def __len__(self) -> int:
+        return len(self.messages)
+
+    def add(self, message: Any) -> None:
+        if not self.messages:
+            self.started = time.monotonic()
+        self.messages.append(message)
+
+    def age_seconds(self) -> float:
+        return time.monotonic() - self.started
+
+
+class PartitionPositions:
+    """Last real source position per partition; gives incremental-snapshot rows a derived one."""
+
+    def __init__(self, last: dict[int, str]) -> None:
+        self.last = last
+
+    def derive(self, events: list[ChangeEvent]) -> None:
+        for event in events:  # offset order within each partition
+            if event.position:
+                self.last[event.partition] = max(self.last.get(event.partition, ""), event.position)
+            elif event.op == "r":
+                self._derive_snapshot_position(event)
+
+    def _derive_snapshot_position(self, event: ChangeEvent) -> None:
+        last = self.last.get(event.partition)
+        if last is None:
+            log.warning(
+                "%s[%d]@%d: snapshot row before any positioned event of the partition; "
+                "it is only inserted if missing",
+                event.topic,
+                event.partition,
+                event.offset,
+            )
+            return
+        event.position = last.rstrip(DERIVED_SUFFIX) + DERIVED_SUFFIX
+
 
 class TableState:
-    def __init__(self, job: C.Job, table: C.TableConfig):
+    def __init__(self, job: Job, table: TableConfig):
         self.cfg = table
         uri = normalize(table.path)
-        self.sink = DeltaSink(table, uri, delta_storage_options(uri, job.s3), job.engine, job.apply.position_guard)
+        self.sink = DeltaSink(
+            table, uri, delta_storage_options(uri, job.s3), job.engine, job.apply.position_guard
+        )
         self.parser = EventParser(job.connector, table.primary_key)
         self.changelog = ChangeLogWriter(table.changelog_path, job.s3) if table.changelog_path else None
         self.applied: dict[int, int] = {}  # partition -> last applied offset (from Delta txn)
-        self.positions: dict[int, str] = self.sink.last_positions()  # partition -> last real position
+        self.positions = PartitionPositions(self.sink.last_positions())
         self.key_columns: tuple[str, ...] = tuple(table.primary_key)
         self.stats = TableStats(target=table.path)
 
 
 class Applier:
-    def __init__(self, job: C.Job, once: bool = False, reset_offsets: str | None = None):
+    def __init__(self, job: Job, once: bool = False, reset_offsets: str | None = None):
         self.job = job
         self.once = once
         self.reset_offsets = reset_offsets
@@ -86,49 +149,38 @@ class Applier:
         self.consumer: Consumer | None = None
         self._last_optimize = time.monotonic()
         self._last_vacuum = time.monotonic()
-
-    # ------------------------------------------------------------------ kafka setup
+        self._last_metadata = time.monotonic()
 
     def _consumer_config(self) -> dict[str, Any]:
-        k = self.job.kafka
+        kafka = self.job.kafka
         conf: dict[str, Any] = {
-            "bootstrap.servers": k.bootstrap_servers,
-            "group.id": k.group_id,
-            "client.id": f"cdc-applier-{k.group_id}",
+            "bootstrap.servers": kafka.bootstrap_servers,
+            "group.id": kafka.group_id,
+            "client.id": f"cdc-applier-{kafka.group_id}",
             "enable.auto.commit": False,
             "enable.auto.offset.store": False,
             "enable.partition.eof": True,
             "isolation.level": "read_committed",
-            "auto.offset.reset": k.auto_offset_reset,
+            "auto.offset.reset": kafka.auto_offset_reset,
             "fetch.wait.max.ms": 100,
             "queued.max.messages.kbytes": 65536,
             "error_cb": lambda err: log.warning("kafka: %s", err),
         }
-        if k.security_protocol:
-            conf["security.protocol"] = k.security_protocol
-        if k.sasl_mechanism:
-            conf["sasl.mechanism"] = k.sasl_mechanism
-            conf["sasl.username"] = C.secret_from_env(k.sasl_username_env)
-            conf["sasl.password"] = C.secret_from_env(k.sasl_password_env)
-        conf.update(k.properties)
+        if kafka.security_protocol:
+            conf["security.protocol"] = kafka.security_protocol
+        if kafka.sasl_mechanism:
+            conf["sasl.mechanism"] = kafka.sasl_mechanism
+            conf["sasl.username"] = secret_from_env(kafka.sasl_username_env)
+            conf["sasl.password"] = secret_from_env(kafka.sasl_password_env)
+        conf.update(kafka.properties)
         return conf
 
     def _assign(self) -> None:
         assert self.consumer is not None
-        metadata = self.consumer.list_topics(timeout=30)
+        metadata = self.consumer.list_topics(timeout=KAFKA_TIMEOUT_SECONDS)
         if metadata.brokers == {}:
             raise KafkaException(f"no broker reachable at {self.job.kafka.bootstrap_servers}")
-        wanted: list[TopicPartition] = []
-        self.missing_topics = []
-        for topic in self.tables:
-            info = metadata.topics.get(topic)
-            if info is None or info.error is not None:
-                self.missing_topics.append(topic)
-                continue
-            for partition in sorted(info.partitions):
-                if (topic, partition) in self.partitions:
-                    continue
-                wanted.append(TopicPartition(topic, partition))
+        wanted = self._new_partitions(metadata)
         if self.missing_topics:
             log.warning(
                 "topic(s) not found yet (connector not deployed or no snapshot yet): %s",
@@ -136,100 +188,145 @@ class Applier:
             )
         if not wanted:
             return
-        committed = {(tp.topic, tp.partition): tp.offset for tp in self.consumer.committed(wanted, timeout=30)}
-        assignment = []
-        for tp in wanted:
-            state = self.tables[tp.topic]
-            table_offset = state.sink.applied_offset(tp.partition)
-            if table_offset is not None:
-                state.applied[tp.partition] = table_offset
-            group_offset = committed.get((tp.topic, tp.partition), -1001)
-            low, high = self.consumer.get_watermark_offsets(tp, timeout=30)
-            if self.reset_offsets == "earliest":
-                start, why = OFFSET_BEGINNING, "reset to earliest"
-                state.applied.pop(tp.partition, None)
-            elif table_offset is not None:
-                start = max(table_offset + 1, max(group_offset, 0))
-                why = f"table offset {table_offset}"
-                if table_offset + 1 > high:
-                    log.error(
-                        "%s[%d]: table offset %d is beyond the topic end %d: was the topic recreated? "
-                        "Rebuild the table (see README, failure scenarios)",
-                        tp.topic,
-                        tp.partition,
-                        table_offset,
-                        high,
-                    )
-            elif group_offset >= 0:
-                start, why = group_offset, "group offset"
-            else:
-                start = OFFSET_BEGINNING if self.job.kafka.auto_offset_reset == "earliest" else OFFSET_END
-                why = f"auto_offset_reset={self.job.kafka.auto_offset_reset}"
-            assignment.append(TopicPartition(tp.topic, tp.partition, start))
-            begin = low if start in (OFFSET_BEGINNING,) else (high if start == OFFSET_END else start)
-            self.partitions[(tp.topic, tp.partition)] = begin
-            if self.once:
-                self.drain_targets[(tp.topic, tp.partition)] = high
-            log.info("%s[%d]: start at %s (%s), watermarks %d..%d", tp.topic, tp.partition, begin, why, low, high)
-        current = self.consumer.assignment()
-        self.consumer.assign(current + assignment)
+        committed = {
+            (tp.topic, tp.partition): tp.offset
+            for tp in self.consumer.committed(wanted, timeout=KAFKA_TIMEOUT_SECONDS)
+        }
+        assignment = [
+            self._assign_partition(tp, committed.get((tp.topic, tp.partition), NO_COMMITTED_OFFSET))
+            for tp in wanted
+        ]
+        self.consumer.assign(self.consumer.assignment() + assignment)
+
+    def _new_partitions(self, metadata: Any) -> list[TopicPartition]:
+        self.missing_topics = []
+        wanted: list[TopicPartition] = []
+        for topic in self.tables:
+            topic_metadata = metadata.topics.get(topic)
+            if topic_metadata is None or topic_metadata.error is not None:
+                self.missing_topics.append(topic)
+                continue
+            wanted.extend(
+                TopicPartition(topic, partition)
+                for partition in sorted(topic_metadata.partitions)
+                if (topic, partition) not in self.partitions
+            )
+        return wanted
+
+    def _assign_partition(self, tp: TopicPartition, group_offset: int) -> TopicPartition:
+        assert self.consumer is not None
+        state = self.tables[tp.topic]
+        table_offset = state.sink.applied_offset(tp.partition)
+        if table_offset is not None:
+            state.applied[tp.partition] = table_offset
+        low, high = self.consumer.get_watermark_offsets(tp, timeout=KAFKA_TIMEOUT_SECONDS)
+        start, reason = self._start_offset(tp, table_offset, group_offset, high)
+        begin = low if start == OFFSET_BEGINNING else (high if start == OFFSET_END else start)
+        self.partitions[(tp.topic, tp.partition)] = begin
+        if self.once:
+            self.drain_targets[(tp.topic, tp.partition)] = high
+        log.info(
+            "%s[%d]: start at %s (%s), watermarks %d..%d", tp.topic, tp.partition, begin, reason, low, high
+        )
+        return TopicPartition(tp.topic, tp.partition, start)
+
+    def _start_offset(
+        self, tp: TopicPartition, table_offset: int | None, group_offset: int, high: int
+    ) -> tuple[int, str]:
+        if self.reset_offsets == "earliest":
+            self.tables[tp.topic].applied.pop(tp.partition, None)
+            return OFFSET_BEGINNING, "reset to earliest"
+        if table_offset is not None:
+            if table_offset + 1 > high:
+                log.error(
+                    "%s[%d]: table offset %d is beyond the topic end %d: was the topic recreated? "
+                    "Rebuild the table (see README, failure scenarios)",
+                    tp.topic,
+                    tp.partition,
+                    table_offset,
+                    high,
+                )
+            return max(table_offset + 1, group_offset, 0), f"table offset {table_offset}"
+        if group_offset >= 0:
+            return group_offset, "group offset"
+        auto_reset = self.job.kafka.auto_offset_reset
+        return (
+            OFFSET_BEGINNING if auto_reset == "earliest" else OFFSET_END
+        ), f"auto_offset_reset={auto_reset}"
 
     def _drained(self) -> bool:
         return all(self.partitions.get(tp, 0) >= high for tp, high in self.drain_targets.items())
-
-    # --------------------------------------------------------------------- the loop
 
     def run(self) -> dict[str, Any]:
         self.consumer = Consumer(self._consumer_config())
         self._install_signal_handlers()
         try:
             self._assign()
-            last_metadata = time.monotonic()
-            batch: list[Any] = []
-            batch_started = 0.0
-            max_messages = self.job.apply.max_batch_messages
-            max_seconds = self.job.apply.max_batch_seconds
-            while True:
-                if self.once and not batch and self._drained():
-                    break
-                if self.stop_requested and not batch:
-                    break
-                wait = 0.2 if not batch else max(0.0, min(0.2, max_seconds - (time.monotonic() - batch_started)))
-                for message in self.consumer.consume(
-                    num_messages=min(1000, max_messages - len(batch)) or 1, timeout=wait
-                ):
-                    error = message.error()
-                    if error is not None:
-                        if error.code() == KafkaError._PARTITION_EOF:
-                            key = (str(message.topic()), int(message.partition() or 0))
-                            self.partitions[key] = max(self.partitions.get(key, 0), int(message.offset() or 0))
-                            continue
-                        if error.fatal() or not error.retriable():
-                            raise KafkaException(error)
-                        log.warning("kafka: %s", error)
-                        continue
-                    if not batch:
-                        batch_started = time.monotonic()
-                    batch.append(message)
-                    self.partitions[(str(message.topic()), int(message.partition() or 0))] = (
-                        int(message.offset() or 0) + 1
-                    )
-                full = len(batch) >= max_messages
-                due = bool(batch) and time.monotonic() - batch_started >= max_seconds
-                if batch and (full or due or self.stop_requested or (self.once and self._drained())):
-                    self._flush(batch)
-                    batch = []
-                if not self.once:
-                    if time.monotonic() - last_metadata > 30:
-                        self._assign()  # new partitions / topics that appeared since
-                        last_metadata = time.monotonic()
-                    self._scheduled_maintenance()
+            self._last_metadata = time.monotonic()
+            self._consume_until_stopped()
         finally:
             try:
                 self.consumer.close()
             except Exception:
                 log.debug("consumer close failed", exc_info=True)
         return self._result()
+
+    def _consume_until_stopped(self) -> None:
+        assert self.consumer is not None
+        max_messages = self.job.apply.max_batch_messages
+        batch = PendingBatch()
+        while batch or not self._finished():
+            messages = self.consumer.consume(
+                num_messages=min(MAX_MESSAGES_PER_CONSUME, max_messages - len(batch)) or 1,
+                timeout=self._poll_timeout(batch),
+            )
+            for message in messages:
+                self._accept(message, batch)
+            if self._is_ready(batch):
+                self._flush(batch.messages)
+                batch = PendingBatch()
+            if not self.once:
+                self._refresh_assignment_when_due()
+                self._scheduled_maintenance()
+
+    def _finished(self) -> bool:
+        return (self.once and self._drained()) or self.stop_requested
+
+    def _poll_timeout(self, batch: PendingBatch) -> float:
+        if not batch:
+            return POLL_SECONDS
+        return max(0.0, min(POLL_SECONDS, self.job.apply.max_batch_seconds - batch.age_seconds()))
+
+    def _accept(self, message: Any, batch: PendingBatch) -> None:
+        error = message.error()
+        if error is not None:
+            self._on_consume_error(message, error)
+            return
+        batch.add(message)
+        self.partitions[(str(message.topic()), int(message.partition() or 0))] = (
+            int(message.offset() or 0) + 1
+        )
+
+    def _on_consume_error(self, message: Any, error: KafkaError) -> None:
+        if error.code() == KafkaError._PARTITION_EOF:
+            key = (str(message.topic()), int(message.partition() or 0))
+            self.partitions[key] = max(self.partitions.get(key, 0), int(message.offset() or 0))
+            return
+        if error.fatal() or not error.retriable():
+            raise KafkaException(error)
+        log.warning("kafka: %s", error)
+
+    def _is_ready(self, batch: PendingBatch) -> bool:
+        if not batch:
+            return False
+        full = len(batch) >= self.job.apply.max_batch_messages
+        due = batch.age_seconds() >= self.job.apply.max_batch_seconds
+        return full or due or self.stop_requested or (self.once and self._drained())
+
+    def _refresh_assignment_when_due(self) -> None:
+        if time.monotonic() - self._last_metadata > METADATA_REFRESH_SECONDS:
+            self._assign()  # new partitions / topics that appeared since
+            self._last_metadata = time.monotonic()
 
     def _flush(self, messages: list[Any]) -> None:
         started = time.monotonic()
@@ -240,60 +337,9 @@ class Applier:
         commit_offsets: dict[tuple[str, int], int] = {}
         summary = []
         for topic, records in by_topic.items():
-            state = self.tables[topic]
-            stats = state.stats
-            stats.messages += len(records)
-            offsets: dict[int, int] = {}
-            fresh: list[ChangeEvent] = []
-            for record in records:
-                partition, offset = record.partition(), record.offset()
-                commit_offsets[(topic, partition)] = max(commit_offsets.get((topic, partition), -1), offset)
-                if offset <= state.applied.get(partition, -1):
-                    stats.replayed_skipped += 1
-                    continue
-                offsets[partition] = max(offsets.get(partition, -1), offset)
-                timestamp_type, timestamp = record.timestamp()
-                fresh.append(
-                    state.parser.parse(
-                        topic,
-                        partition,
-                        offset,
-                        timestamp if timestamp_type else None,
-                        record.key(),
-                        record.value(),
-                    )
-                )
-            if not fresh:
-                continue
-            self._derive_positions(state, fresh)
-            if not state.key_columns:
-                for event in fresh:
-                    if event.key_values:
-                        state.key_columns = state.parser.key_columns(event)
-                        break
-            if state.changelog is not None:
-                stats.changelog_files.append(state.changelog.write(fresh, processed_at))
-            prepared = prepare(fresh, self.job.connector, state.key_columns, state.cfg.delete_mode, processed_at)
-            for key in ("tombstones", "skipped_ops", "deduplicated"):
-                setattr(stats, key, getattr(stats, key) + prepared.stats[key])
-            if prepared.table is not None:
-                result = state.sink.apply(prepared, offsets, state.positions)
-                stats.inserted += result.inserted
-                stats.updated += result.updated
-                stats.deleted += result.deleted
-                stats.unchanged += result.unchanged
-                stats.commits += 0 if result.skipped else 1
-                stats.version = result.version
-                lag = [int(time.time() * 1000) - e.source_ts_ms for e in fresh if e.source_ts_ms]
-                if lag:
-                    stats.max_lag_ms = max(stats.max_lag_ms or 0, max(lag))
-                summary.append(
-                    f"{state.cfg.name}: +{result.inserted} ~{result.updated} -{result.deleted} "
-                    f"={result.unchanged} v{result.version}"
-                )
-            for partition, offset in offsets.items():
-                state.applied[partition] = max(state.applied.get(partition, -1), offset)
-
+            line = self._apply_topic(self.tables[topic], records, processed_at, commit_offsets)
+            if line:
+                summary.append(line)
         if os.environ.get(FAULT_ENV) == "after_table_commit":
             raise RuntimeError(f"{FAULT_ENV}=after_table_commit: simulated crash before the Kafka commit")
         assert self.consumer is not None
@@ -309,41 +355,91 @@ class Applier:
             "; ".join(summary) or "nothing to apply",
         )
 
-    def _derive_positions(self, state: TableState, events: list[ChangeEvent]) -> None:
-        """Give incremental-snapshot rows the position of their place in the partition."""
-        for event in events:  # offset order within each partition
-            if event.position:
-                if event.position > state.positions.get(event.partition, ""):
-                    state.positions[event.partition] = event.position
-            elif event.op == "r":
-                last = state.positions.get(event.partition)
-                if last is None:
-                    log.warning(
-                        "%s[%d]@%d: snapshot row before any positioned event of the partition; "
-                        "it is only inserted if missing",
-                        event.topic,
-                        event.partition,
-                        event.offset,
-                    )
-                else:
-                    event.position = last.rstrip(DERIVED_SUFFIX) + DERIVED_SUFFIX
+    def _apply_topic(
+        self,
+        state: TableState,
+        records: list[Any],
+        processed_at: dt.datetime,
+        commit_offsets: dict[tuple[str, int], int],
+    ) -> str | None:
+        """Apply one topic's records; returns the batch log summary of its MERGE, if any."""
+        state.stats.messages += len(records)
+        offsets: dict[int, int] = {}
+        fresh = self._fresh_events(state, records, offsets, commit_offsets)
+        if not fresh:
+            return None
+        state.positions.derive(fresh)
+        if not state.key_columns:
+            state.key_columns = next(
+                (state.parser.key_columns(e) for e in fresh if e.key_values), state.key_columns
+            )
+        if state.changelog is not None:
+            state.stats.changelog_files.append(state.changelog.write(fresh, processed_at))
+        prepared = prepare(fresh, self.job.connector, state.key_columns, state.cfg.delete_mode, processed_at)
+        for key in ("tombstones", "skipped_ops", "deduplicated"):
+            setattr(state.stats, key, getattr(state.stats, key) + prepared.stats[key])
+        summary = None
+        if prepared.table is not None:
+            result = state.sink.apply(prepared, offsets, state.positions.last)
+            state.stats.add_merge(result, fresh)
+            summary = (
+                f"{state.cfg.name}: +{result.inserted} ~{result.updated} -{result.deleted} "
+                f"={result.unchanged} v{result.version}"
+            )
+        for partition, offset in offsets.items():
+            state.applied[partition] = max(state.applied.get(partition, -1), offset)
+        return summary
 
-    # ------------------------------------------------------------------ maintenance
+    def _fresh_events(
+        self,
+        state: TableState,
+        records: list[Any],
+        offsets: dict[int, int],
+        commit_offsets: dict[tuple[str, int], int],
+    ) -> list[ChangeEvent]:
+        fresh: list[ChangeEvent] = []
+        for record in records:
+            key = (record.topic(), record.partition())
+            commit_offsets[key] = max(commit_offsets.get(key, -1), record.offset())
+            if record.offset() <= state.applied.get(record.partition(), -1):
+                state.stats.replayed_skipped += 1
+                continue
+            offsets[record.partition()] = max(offsets.get(record.partition(), -1), record.offset())
+            fresh.append(state.parser.parse(self._kafka_record(record)))
+        return fresh
+
+    @staticmethod
+    def _kafka_record(message: Any) -> KafkaRecord:
+        timestamp_type, timestamp = message.timestamp()
+        return KafkaRecord(
+            message.topic(),
+            message.partition(),
+            message.offset(),
+            timestamp if timestamp_type else None,
+            message.key(),
+            message.value(),
+        )
 
     def _scheduled_maintenance(self) -> None:
-        m = self.job.maintenance
+        maintenance = self.job.maintenance
         now = time.monotonic()
-        optimize = m.optimize_every_seconds is not None and now - self._last_optimize >= m.optimize_every_seconds
-        vacuum = m.vacuum_every_seconds is not None and now - self._last_vacuum >= m.vacuum_every_seconds
+        optimize = (
+            maintenance.optimize_every_seconds is not None
+            and now - self._last_optimize >= maintenance.optimize_every_seconds
+        )
+        vacuum = (
+            maintenance.vacuum_every_seconds is not None
+            and now - self._last_vacuum >= maintenance.vacuum_every_seconds
+        )
         if not (optimize or vacuum):
             return
         for state in self.tables.values():
             try:
                 result = state.sink.maintain(
-                    m.strategy,
-                    m.target_file_size_mb,
+                    maintenance.strategy,
+                    maintenance.target_file_size_mb,
                     state.key_columns,
-                    m.vacuum_retention_hours if vacuum else None,
+                    maintenance.vacuum_retention_hours if vacuum else None,
                     optimize=optimize,
                 )
                 log.info("maintenance %s: %s", state.cfg.name, result)
@@ -362,10 +458,8 @@ class Applier:
             self.stop_requested = True
 
         for sig in (signal.SIGTERM, signal.SIGINT):
-            try:
+            with suppress(ValueError):  # not in the main thread (tests)
                 signal.signal(sig, handler)
-            except ValueError:  # not in the main thread (tests)
-                pass
 
     def _result(self) -> dict[str, Any]:
         totals = {
@@ -380,13 +474,18 @@ class Applier:
         }
 
 
-def run_maintenance(job: C.Job) -> dict[str, Any]:
-    m = job.maintenance
+def run_maintenance(job: Job) -> dict[str, Any]:
+    maintenance = job.maintenance
     results = {}
     for table in job.tables:
         uri = normalize(table.path)
         sink = DeltaSink(table, uri, delta_storage_options(uri, job.s3), job.engine, job.apply.position_guard)
         # z-order needs the key columns: from primary_key in the job (else plain compaction)
         key_columns = tuple(table.primary_key)
-        results[table.name] = sink.maintain(m.strategy, m.target_file_size_mb, key_columns, m.vacuum_retention_hours)
+        results[table.name] = sink.maintain(
+            maintenance.strategy,
+            maintenance.target_file_size_mb,
+            key_columns,
+            maintenance.vacuum_retention_hours,
+        )
     return {"tables": results}

@@ -68,7 +68,7 @@ offset breaks ties between events with an equal position.
 
 ## MERGE plan
 
-`plan_merge()` in `sink.py` builds the predicate and clauses. It is pure, so it is unit-tested.
+`MergePlanner.plan()` in `sink.py` builds the predicate and clauses. It is pure, so it is unit-tested.
 
 | Mode | matched + op d | matched + other op | not matched |
 |------|----------------|--------------------|-------------|

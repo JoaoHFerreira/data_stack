@@ -6,6 +6,7 @@ The tests of one engine run in order and build on each other (one connector per 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import signal
 import statistics
@@ -13,10 +14,19 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
+import boto3
+import psycopg
+import pyarrow as pa
+import pyarrow.fs as pafs
+import pyarrow.parquet as pq
+import pymysql
 import pytest
+from deltalake import DeltaTable
+from psycopg.rows import dict_row
 
+import cdcctl
 from conftest import (
     KAFKA,
     MY,
@@ -30,7 +40,18 @@ from conftest import (
     wait_until,
 )
 
-CUSTOMERS = ["id", "name", "email", "balance", "active", "birth_date", "created_at", "updated_at", "profile", "note"]
+CUSTOMERS = [
+    "id",
+    "name",
+    "email",
+    "balance",
+    "active",
+    "birth_date",
+    "created_at",
+    "updated_at",
+    "profile",
+    "note",
+]
 ITEMS = ["order_id", "line_no", "sku", "qty"]
 
 
@@ -44,9 +65,6 @@ class PgSource(Source):
     columns = CUSTOMERS + ["tags"]
 
     def _conn(self, dbname: str, autocommit: bool = False):
-        import psycopg
-        from psycopg.rows import dict_row
-
         return psycopg.connect(
             host=PG["host"],
             port=PG["port"],
@@ -62,9 +80,11 @@ class PgSource(Source):
             conn.execute(f"DROP DATABASE IF EXISTS {self.db} WITH (FORCE)")
             conn.execute(f"CREATE DATABASE {self.db}")
         self.execute(
-            "CREATE TABLE public.debezium_signal (id varchar(64) PRIMARY KEY, type varchar(32) NOT NULL, data text)",
+            "CREATE TABLE public.debezium_signal "
+            "(id varchar(64) PRIMARY KEY, type varchar(32) NOT NULL, data text)",
             """CREATE TABLE public.customers (id int PRIMARY KEY, name text NOT NULL, email varchar(200),
-               balance numeric(12,2), active boolean, birth_date date, created_at timestamptz NOT NULL DEFAULT now(),
+               balance numeric(12,2), active boolean, birth_date date,
+               created_at timestamptz NOT NULL DEFAULT now(),
                updated_at timestamp(6), tags text[], profile jsonb, note text)""",
             """CREATE TABLE public.order_items (order_id bigint, line_no int, sku text, qty int,
                PRIMARY KEY (order_id, line_no))""",
@@ -76,7 +96,7 @@ class PgSource(Source):
                 conn.execute(statement)
             conn.commit()
 
-    def query(self, sql: str) -> List[Dict[str, Any]]:
+    def query(self, sql: str) -> list[dict[str, Any]]:
         with self._conn(self.db) as conn:
             return list(conn.execute(sql).fetchall())
 
@@ -85,11 +105,12 @@ class PgSource(Source):
 
     def customer_values(self, i: int, name: str) -> str:
         return (
-            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {'true' if i % 2 else 'false'}, '1990-01-{i % 28 + 1:02d}',"
+            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {'true' if i % 2 else 'false'}, "
+            f"'1990-01-{i % 28 + 1:02d}',"
             f" now(), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}', ARRAY['t{i}', 'x'])"
         )
 
-    def connector_vars(self) -> Dict[str, str]:
+    def connector_vars(self) -> dict[str, str]:
         return {
             "TEMPLATE": "postgres",
             "DOMAIN": "it",
@@ -128,8 +149,6 @@ class MySource(Source):
     columns = CUSTOMERS
 
     def _conn(self, database=None):
-        import pymysql
-
         return pymysql.connect(
             host=MY["host"],
             port=int(MY["port"]),
@@ -166,7 +185,7 @@ class MySource(Source):
         finally:
             conn.close()
 
-    def query(self, sql: str) -> List[Dict[str, Any]]:
+    def query(self, sql: str) -> list[dict[str, Any]]:
         conn = self._conn(self.db)
         try:
             with conn.cursor() as cur:
@@ -184,7 +203,7 @@ class MySource(Source):
             f" CURRENT_TIMESTAMP(6), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}')"
         )
 
-    def connector_vars(self) -> Dict[str, str]:
+    def connector_vars(self) -> dict[str, str]:
         return {
             "TEMPLATE": "mysql",
             "DOMAIN": "it",
@@ -230,7 +249,7 @@ def src(request, stack, tmp_path_factory):
 # ---------------------------------------------------------------------------- helpers
 
 
-def job(src: Source, variant: str, delete_mode: str, base: str | None = None, **extra) -> Dict[str, Any]:
+def job(src: Source, variant: str, delete_mode: str, base: str | None = None, **extra) -> dict[str, Any]:
     root = base or str(src.lake / variant)
     tables = []
     for table in ("customers", "order_items"):
@@ -250,23 +269,29 @@ def job(src: Source, variant: str, delete_mode: str, base: str | None = None, **
     return document
 
 
-def source_rows(src: Source, table: str) -> Dict[Any, Dict[str, Any]]:
-    columns = src.columns + (["tier"] if getattr(src, "has_tier", False) else []) if table == "customers" else ITEMS
+def source_rows(src: Source, table: str) -> dict[Any, dict[str, Any]]:
+    columns = (
+        src.columns + (["tier"] if getattr(src, "has_tier", False) else []) if table == "customers" else ITEMS
+    )
     keys = ["id"] if table == "customers" else ["order_id", "line_no"]
     rows = src.query(f"SELECT {', '.join(columns)} FROM {table}")
     return {tuple(r[k] for k in keys): {c: norm(r[c], c in src.json_columns) for c in columns} for r in rows}
 
 
 def silver_rows(src: Source, path: str, table: str, soft: bool = False, storage_options=None):
-    columns = src.columns + (["tier"] if getattr(src, "has_tier", False) else []) if table == "customers" else ITEMS
+    columns = (
+        src.columns + (["tier"] if getattr(src, "has_tier", False) else []) if table == "customers" else ITEMS
+    )
     keys = ["id"] if table == "customers" else ["order_id", "line_no"]
     rows = read_delta(path, storage_options)
     if soft:
         rows = [r for r in rows if not r["_deleted"]]
-    return {tuple(r[k] for k in keys): {c: norm(r.get(c), c in src.json_columns) for c in columns} for r in rows}
+    return {
+        tuple(r[k] for k in keys): {c: norm(r.get(c), c in src.json_columns) for c in columns} for r in rows
+    }
 
 
-def assert_equal(src: Source, document: Dict[str, Any], soft: bool = False, storage_options=None):
+def assert_equal(src: Source, document: dict[str, Any], soft: bool = False, storage_options=None):
     for entry in document["tables"]:
         expected = source_rows(src, entry["name"])
         actual = silver_rows(src, entry["target"]["path"], entry["name"], soft, storage_options)
@@ -275,15 +300,24 @@ def assert_equal(src: Source, document: Dict[str, Any], soft: bool = False, stor
             assert actual[key] == expected[key], f"{entry['name']} {key}"
 
 
+def first_target_path(document: dict[str, Any]) -> str:
+    return document["tables"][0]["target"]["path"]
+
+
+def last_json_line(stdout: str) -> dict[str, Any]:
+    return json.loads(stdout.strip().splitlines()[-1])
+
+
 def apply_until_equal(src, document, soft=False, storage_options=None, timeout=90):
     def check():
         code, result, stderr = run_applier(document, "--once")
         assert code == 0, stderr[-3000:]
         try:
             assert_equal(src, document, soft, storage_options)
-            return True
-        except (AssertionError, Exception):
+        except Exception:
+            logging.getLogger(__name__).debug("silver not equal to the source yet", exc_info=True)
             return False
+        return True
 
     wait_until(check, timeout=timeout, interval=1, what="silver == source")
 
@@ -313,7 +347,9 @@ def test_01_snapshot_streaming_hard_and_soft(src):
         "DELETE FROM customers WHERE id = 5",
         f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(5, 'five again')}",
     )
-    src.execute(*(f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(i, f'new{i}')}" for i in range(31, 41)))
+    src.execute(
+        *(f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {v(i, f'new{i}')}" for i in range(31, 41))
+    )
     src.execute("UPDATE customers SET name = concat(name, '!') WHERE id BETWEEN 31 AND 35")
     src.execute("UPDATE customers SET id = 1006 WHERE id = 6")  # primary key change: d + c
     src.execute("UPDATE customers SET email = NULL, profile = NULL, birth_date = NULL WHERE id = 7")
@@ -334,7 +370,7 @@ def test_01_snapshot_streaming_hard_and_soft(src):
     code, result, stderr = run_applier(soft, "--once")
     assert code == 0, stderr
     assert_equal(src, soft, soft=True)
-    rows = {r["id"]: r for r in read_delta(soft["tables"][0]["target"]["path"])}
+    rows = {r["id"]: r for r in read_delta(first_target_path(soft))}
     assert rows[3]["_deleted"] is True and rows[3]["_deleted_at"] is not None
     assert rows[6]["_deleted"] is True and rows[1006]["_deleted"] is False
     assert rows[4]["_deleted"] is False and rows[4]["name"] == "four again" and rows[4]["_deleted_at"] is None
@@ -362,7 +398,7 @@ def test_02_crash_after_table_commit_is_replayed_without_effect(src):
 def test_03_full_replay_from_earliest_is_idempotent(src):
     for variant in ("hard", "soft"):
         document = src.jobs[variant]
-        path = document["tables"][0]["target"]["path"]
+        path = first_target_path(document)
         apply_until_equal(src, document, soft=variant == "soft")  # catch up first
         before = sorted((r["id"], r["_cdc_position"], r["name"]) for r in read_delta(path))
         code, result, stderr = run_applier(document, "--once", "--reset-offsets", "earliest")
@@ -391,21 +427,20 @@ def test_05_unchanged_toast_values_are_kept(src):
     if src.kind != "pg":
         pytest.skip("TOAST placeholders are a Postgres (REPLICA IDENTITY DEFAULT) behaviour")
     src.execute(
-        "UPDATE customers SET note = (SELECT string_agg(md5(random()::text), '') FROM generate_series(1, 800)) "
-        "WHERE id = 8"
+        "UPDATE customers SET note = "
+        "(SELECT string_agg(md5(random()::text), '') FROM generate_series(1, 800)) WHERE id = 8"
     )
     wait_settled(topics(src))
     apply_until_equal(src, src.jobs["hard"])
     src.execute("UPDATE customers SET balance = 1 WHERE id = 8")  # note unchanged -> placeholder in the event
     wait_settled(topics(src))
     apply_until_equal(src, src.jobs["hard"])
-    note = [r["note"] for r in read_delta(src.jobs["hard"]["tables"][0]["target"]["path"]) if r["id"] == 8][0]
+    silver = read_delta(first_target_path(src.jobs["hard"]))
+    note = next(r["note"] for r in silver if r["id"] == 8)
     assert len(note) == 800 * 32
 
 
 def test_06_incremental_snapshot_signal(src):
-    import cdcctl
-
     vars_ = src.connector_vars()
     if src.kind == "pg":
         vars_["SIGNAL_DATA_COLLECTION"] = "public.debezium_signal"
@@ -443,9 +478,6 @@ def test_07_s3_target_with_bronze_change_log(src, s3_endpoint):
     document = job(src, "s3", "hard", base=f"s3://{bucket}/{src.kind}", changelog=True, s3=s3)
     options = {"AWS_ENDPOINT_URL": endpoint, "AWS_REGION": "us-east-1", "AWS_ALLOW_HTTP": "true"}
     apply_until_equal(src, document, storage_options=options)
-    import boto3
-    import pyarrow.fs as pafs
-
     keys = [
         o["Key"]
         for o in boto3.client("s3", endpoint_url=endpoint).list_objects_v2(
@@ -454,9 +486,6 @@ def test_07_s3_target_with_bronze_change_log(src, s3_endpoint):
     ]
     assert keys and all("/_ingest_date=" in k and k.endswith(".parquet") for k in keys)
     fs = pafs.S3FileSystem(endpoint_override=endpoint.split("//")[1], scheme="http", region="us-east-1")
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     log = pa.concat_tables(pq.read_table(f"{bucket}/{key}", filesystem=fs) for key in keys)
     assert log.num_rows >= 50
     assert set(log.column("op").to_pylist()) >= {"r", "c", "u", "d", "tombstone"}
@@ -482,12 +511,13 @@ def test_08_docker_image_once(src, tmp_path):
             json.dumps(document),
             "--once",
         ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=300,
     )
     assert proc.returncode == 0, proc.stderr[-3000:]
-    result = json.loads(proc.stdout.strip().splitlines()[-1])
+    result = last_json_line(proc.stdout)
     assert result["status"] == "ok"
     local = job(src, "docker", "hard", base=str(lake))
     assert_equal(src, local)
@@ -500,12 +530,8 @@ def test_09_maintenance(src):
     assert code == 0, stderr
     customers = result["tables"]["customers"]
     assert customers["files_vacuumed"] >= 1  # files replaced by earlier MERGEs are gone
-    from deltalake import DeltaTable
-
-    path = document["tables"][0]["target"]["path"]
-    import pathlib
-
-    on_disk = [p for p in pathlib.Path(path).glob("*.parquet")]
+    path = first_target_path(document)
+    on_disk = [p for p in Path(path).glob("*.parquet")]
     assert len(on_disk) == len(DeltaTable(path).file_uris())
     assert_equal(src, document)
 
@@ -522,15 +548,15 @@ def test_10_latency_continuous(src):
         stderr=subprocess.PIPE,
         text=True,
     )
-    from deltalake import DeltaTable
-
-    path = document["tables"][0]["target"]["path"]
+    path = first_target_path(document)
     latencies = []
     try:
         time.sleep(3)
         for n in range(8):
             key = 7000 + n
-            src.execute(f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {src.customer_values(key, 'lat')}")
+            src.execute(
+                f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {src.customer_values(key, 'lat')}"
+            )
             committed = time.monotonic()
             table = DeltaTable(path)
 
@@ -545,8 +571,9 @@ def test_10_latency_continuous(src):
         proc.send_signal(signal.SIGTERM)
         out, err = proc.communicate(timeout=60)
     assert proc.returncode == 0, err[-3000:]
-    assert json.loads(out.strip().splitlines()[-1])["status"] == "ok"
-    stats = {"samples_ms": latencies, "p50_ms": statistics.median(latencies), "max_ms": max(latencies)}
+    assert last_json_line(out)["status"] == "ok"
+    p50_ms = statistics.median(latencies)
+    stats = {"samples_ms": latencies, "p50_ms": p50_ms, "max_ms": max(latencies)}
     record_result(f"latency_{src.kind}", stats)
     print(f"\n{src.kind} end-to-end latency (commit -> visible in Delta): {stats}")
     assert stats["p50_ms"] < 15000

@@ -40,8 +40,12 @@ SCHEMA = pa.schema(
 )
 
 
-def _ms(values):
+def _utc_millis(values: list[int | None]) -> pa.Array:
     return pa.array(values, pa.int64()).cast(pa.timestamp("ms", tz="UTC")).cast(TIMESTAMP)
+
+
+def _decoded(raw: bytes | None) -> str | None:
+    return raw.decode() if raw else None
 
 
 class ChangeLogWriter:
@@ -55,14 +59,14 @@ class ChangeLogWriter:
                 pa.array([e.topic for e in events], pa.string()),
                 pa.array([e.partition for e in events], pa.int32()),
                 pa.array([e.offset for e in events], pa.int64()),
-                _ms([e.kafka_ts_ms for e in events]),
+                _utc_millis([e.kafka_ts_ms for e in events]),
                 pa.array([e.op for e in events], pa.string()),
                 pa.array([e.position or None for e in events], pa.string()),
-                _ms([e.source_ts_ms for e in events]),
+                _utc_millis([e.source_ts_ms for e in events]),
                 pa.array([e.source.get("gtid") for e in events], pa.string()),
                 pa.array([e.source.get("lsn") for e in events], pa.int64()),
-                pa.array([e.raw_key.decode() if e.raw_key else None for e in events], pa.string()),
-                pa.array([e.raw_value.decode() if e.raw_value else None for e in events], pa.string()),
+                pa.array([_decoded(e.raw_key) for e in events], pa.string()),
+                pa.array([_decoded(e.raw_value) for e in events], pa.string()),
                 pa.array([ingested_at] * len(events), TIMESTAMP),
             ],
             schema=SCHEMA,

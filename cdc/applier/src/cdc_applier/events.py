@@ -43,6 +43,16 @@ _PAYLOAD_MARK = b',"payload":'
 _SCHEMA_CACHE_LIMIT = 256
 
 
+@dataclass(frozen=True)
+class KafkaRecord:
+    topic: str
+    partition: int
+    offset: int
+    kafka_ts_ms: int | None
+    key: bytes | None
+    value: bytes | None
+
+
 class EventError(ValueError):
     """A message is not a Debezium change event the applier can apply."""
 
@@ -77,9 +87,6 @@ class ChangeEvent:
         return (self.position, self.offset)
 
 
-# ----------------------------------------------------------------------------- positions
-
-
 def postgres_position(source: dict[str, Any]) -> str:
     lsn = source.get("lsn")
     if lsn is None:
@@ -104,9 +111,6 @@ POSITIONS: dict[str, Callable[[dict[str, Any]], str]] = {
 }
 
 
-# -------------------------------------------------------------------------------- parser
-
-
 def _hashable(value: Any) -> Any:
     if isinstance(value, (dict, list)):
         return orjson.dumps(value, option=orjson.OPT_SORT_KEYS)
@@ -128,87 +132,76 @@ class EventParser:
         self.primary_key = tuple(primary_key)
         self._schemas: dict[bytes, RowSchema] = {}
 
-    # -- public
-
-    def parse(
-        self,
-        topic: str,
-        partition: int,
-        offset: int,
-        kafka_ts_ms: int | None,
-        key: bytes | None,
-        value: bytes | None,
-    ) -> ChangeEvent:
-        key_values = self._key_values(key, topic, offset)
-        if value is None:
-            return ChangeEvent(
-                topic,
-                partition,
-                offset,
-                kafka_ts_ms,
-                self._key_tuple(key_values, None, topic, offset),
-                key_values,
-                OP_TOMBSTONE,
-                None,
-                None,
-                "",
-                None,
-                None,
-                {},
-                key,
-                None,
-            )
-
-        schema_bytes, payload = self._split(value, topic, offset)
+    def parse(self, record: KafkaRecord) -> ChangeEvent:
+        key_values = self._key_values(record.key, record.topic, record.offset)
+        if record.value is None:
+            return self._tombstone(record, key_values)
+        schema_bytes, payload = self._split(record.value, record.topic, record.offset)
         if not isinstance(payload, dict) or "op" not in payload:
-            raise EventError(f"{topic}@{partition}:{offset}: not a Debezium change event (no 'op')")
+            raise EventError(
+                f"{record.topic}@{record.partition}:{record.offset}: not a Debezium change event (no 'op')"
+            )
         op = payload["op"]
         source = payload.get("source") or {}
         row: dict[str, Any] | None = None
         schema: RowSchema | None = None
         if op in OPS_WITH_AFTER or op == OP_DELETE:
-            row = payload.get("after") if op != OP_DELETE else payload.get("before")
-            schema = self._schema(schema_bytes, topic, offset)
-            if op == "r" and source.get("snapshot") == "incremental":
-                # incremental snapshot rows carry no log position (Postgres: lsn null); the
-                # runner derives one from their place in the partition (see DERIVED_SUFFIX)
-                position = ""
-            else:
-                position = self._position(source)
-        else:  # t (truncate), m (logical message): carried for counting only
-            position = self._position(source) if source else ""
+            row = payload.get("before") if op == OP_DELETE else payload.get("after")
+            schema = self._schema(schema_bytes, record.topic, record.offset)
         return ChangeEvent(
-            topic=topic,
-            partition=partition,
-            offset=offset,
-            kafka_ts_ms=kafka_ts_ms,
-            key=self._key_tuple(key_values, row, topic, offset),
+            topic=record.topic,
+            partition=record.partition,
+            offset=record.offset,
+            kafka_ts_ms=record.kafka_ts_ms,
+            key=self._key_tuple(key_values, row, record.topic, record.offset),
             key_values=key_values,
             op=op,
             row=row,
             schema=schema,
-            position=position,
+            position=self._event_position(op, source),
             source_ts_ms=source.get("ts_ms"),
             ts_ms=payload.get("ts_ms"),
             source=source,
-            raw_key=key,
-            raw_value=value,
+            raw_key=record.key,
+            raw_value=record.value,
         )
 
     def key_columns(self, event: ChangeEvent) -> tuple[str, ...]:
         return self.primary_key or tuple(event.key_values)
 
-    # -- internals
+    def _tombstone(self, record: KafkaRecord, key_values: dict[str, Any]) -> ChangeEvent:
+        return ChangeEvent(
+            topic=record.topic,
+            partition=record.partition,
+            offset=record.offset,
+            kafka_ts_ms=record.kafka_ts_ms,
+            key=self._key_tuple(key_values, None, record.topic, record.offset),
+            key_values=key_values,
+            op=OP_TOMBSTONE,
+            row=None,
+            schema=None,
+            position="",
+            source_ts_ms=None,
+            ts_ms=None,
+            source={},
+            raw_key=record.key,
+            raw_value=None,
+        )
+
+    def _event_position(self, op: str, source: dict[str, Any]) -> str:
+        if op == "r" and source.get("snapshot") == "incremental":
+            # incremental snapshot rows carry no log position (Postgres: lsn null); the
+            # runner derives one from their place in the partition (see DERIVED_SUFFIX)
+            return ""
+        if op in OPS_WITH_AFTER or op == OP_DELETE or source:
+            return self._position(source)
+        return ""  # t (truncate), m (logical message) without source: carried for counting only
 
     def _split(self, value: bytes, topic: str, offset: int) -> tuple[bytes | None, Any]:
         """Return (raw schema bytes, parsed payload) without parsing the schema JSON."""
-        if value.startswith(_SCHEMA_PREFIX) and value.endswith(b"}"):
-            mark = value.find(_PAYLOAD_MARK)
-            if mark > 0:
-                try:
-                    return value[len(_SCHEMA_PREFIX) : mark], orjson.loads(value[mark + len(_PAYLOAD_MARK) : -1])
-                except orjson.JSONDecodeError:
-                    pass
+        fast = self._split_without_schema_parse(value)
+        if fast is not None:
+            return fast
         try:
             document = orjson.loads(value)
         except orjson.JSONDecodeError as exc:
@@ -219,6 +212,18 @@ class EventParser:
                 "the connector must use JsonConverter with value.converter.schemas.enable=true"
             )
         return orjson.dumps(document["schema"]), document["payload"]
+
+    @staticmethod
+    def _split_without_schema_parse(value: bytes) -> tuple[bytes, Any] | None:
+        if not (value.startswith(_SCHEMA_PREFIX) and value.endswith(b"}")):
+            return None
+        mark = value.find(_PAYLOAD_MARK)
+        if mark <= 0:
+            return None
+        try:
+            return value[len(_SCHEMA_PREFIX) : mark], orjson.loads(value[mark + len(_PAYLOAD_MARK) : -1])
+        except orjson.JSONDecodeError:
+            return None  # e.g. a schema containing the payload mark: fall back to a full parse
 
     def _schema(self, schema_bytes: bytes | None, topic: str, offset: int) -> RowSchema:
         if schema_bytes is None:

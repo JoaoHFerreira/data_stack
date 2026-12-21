@@ -81,12 +81,16 @@ def test_signal_sql(tmp_path, capsys):
     code = cdcctl.main(["signal-sql", str(write(tmp_path, PG)), "--tables", "public.t", "--id", "s1"])
     assert code == 0
     sql = capsys.readouterr().out
-    assert sql.startswith("INSERT INTO public.debezium_signal (id, type, data) VALUES ('s1', 'execute-snapshot'")
+    assert sql.startswith(
+        "INSERT INTO public.debezium_signal (id, type, data) VALUES ('s1', 'execute-snapshot'"
+    )
     assert '"data-collections": ["public.t"]' in sql
 
 
 def test_unhealthy_detection():
-    assert cdcctl.unhealthy({"connector": {"state": "RUNNING"}, "tasks": [{"id": 0, "state": "RUNNING"}]}) == []
+    assert (
+        cdcctl.unhealthy({"connector": {"state": "RUNNING"}, "tasks": [{"id": 0, "state": "RUNNING"}]}) == []
+    )
     problems = cdcctl.unhealthy(
         {"connector": {"state": "RUNNING"}, "tasks": [{"id": 0, "state": "FAILED", "trace": "boom\nat x"}]}
     )

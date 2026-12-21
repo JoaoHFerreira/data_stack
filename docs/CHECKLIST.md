@@ -57,7 +57,7 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.5 | processors/spark/silver | 22 | 26 | ⬜ |
 | 15.6 | processors/silver_conformance | 5 | 8 | ⬜ |
 | 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass. Follow-up: unit test pinning the dataset hash |
-| 15.8 | cdc/applier | 24 | 12 | ⬜ |
+| 15.8 | cdc/applier | 24 | 12 | ✅ 279 findings → 0; ruff + flake8 in `make lint`; MergeSourceBuilder, MergePlanner, PartitionPositions, KafkaRecord, ApplierCommand, InstanceRenderer; `InvalidJobError`; 80 unit + 19 integration (+1 skip) pass; cdc-connect rebuild only verifiable in CI (Alpine CDN blocked here) |
 | 15.9 | ci/scripts | 9 | 6 | ⬜ |
 | 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ⬜ |
 | 15.11 | Final full test run | | | ⬜ |

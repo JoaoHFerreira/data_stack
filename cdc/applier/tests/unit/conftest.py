@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from cdc_applier.events import ChangeEvent, EventParser
+from cdc_applier.events import ChangeEvent, EventParser, KafkaRecord
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -28,9 +30,6 @@ FIELDS = [
 
 
 def decimal_b64(value: str) -> str:
-    import base64
-    from decimal import Decimal
-
     unscaled = int(Decimal(value).scaleb(2))
     length = max(1, (unscaled.bit_length() + 8) // 8)
     return base64.b64encode(unscaled.to_bytes(length, "big", signed=True)).decode()
@@ -70,36 +69,30 @@ class Factory:
         }
 
     def record(
-        self,
-        op: str,
-        key: int,
-        row: dict[str, Any] | None = None,
-        pos: int = 1,
-        ts: int = 1_700_000_000_000,
-        partition: int = 0,
-        offset: int | None = None,
+        self, op: str, key: int, row: dict[str, Any] | None = None, pos: int = 1, ts: int = 1_700_000_000_000
     ) -> dict[str, Any]:
-        if offset is None:
-            offset = self.offset
-            self.offset += 1
-        key_bytes = json.dumps(
-            {
-                "schema": {"type": "struct", "fields": [self.fields[0]], "optional": False},
-                "payload": {"id": key},
-            }
-        ).encode()
-        if op == "tombstone":
-            return {
-                "topic": "cdc.t",
-                "partition": partition,
-                "offset": offset,
-                "kafka_ts_ms": ts,
-                "key": key_bytes,
-                "value": None,
-            }
+        """Next record of partition 0; set ``self.offset`` first to place it at a given offset."""
+        offset = self.offset
+        self.offset += 1
+        value = None if op == "tombstone" else self._value(op, key, row, self.source(pos, ts))
+        return {
+            "topic": "cdc.t",
+            "partition": 0,
+            "offset": offset,
+            "kafka_ts_ms": ts,
+            "key": self._key(key),
+            "value": value,
+        }
+
+    def _key(self, key: int) -> bytes:
+        key_schema = {"type": "struct", "fields": [self.fields[0]], "optional": False}
+        return json.dumps({"schema": key_schema, "payload": {"id": key}}).encode()
+
+    def _value(self, op: str, key: int, row: dict[str, Any] | None, source: dict[str, Any]) -> bytes:
         full = {"id": key, **(row or {})}
-        if "balance" in full and full["balance"] is not None and not str(full["balance"]).endswith("="):
-            full["balance"] = decimal_b64(str(full["balance"]))
+        balance = full.get("balance")
+        if balance is not None and not str(balance).endswith("="):
+            full["balance"] = decimal_b64(str(balance))
         row_schema = {"type": "struct", "fields": self.fields, "optional": True, "name": "cdc.t.Value"}
         schema = {
             "type": "struct",
@@ -114,26 +107,15 @@ class Factory:
         payload = {
             "before": full if op == "d" else None,
             "after": None if op == "d" else full,
-            "source": self.source(pos, ts),
+            "source": source,
             "op": op,
-            "ts_ms": ts + 5,
+            "ts_ms": source["ts_ms"] + 5,
         }
-        value = json.dumps({"schema": schema, "payload": payload}, separators=(",", ":")).encode()
-        return {
-            "topic": "cdc.t",
-            "partition": partition,
-            "offset": offset,
-            "kafka_ts_ms": ts,
-            "key": key_bytes,
-            "value": value,
-        }
+        return json.dumps({"schema": schema, "payload": payload}, separators=(",", ":")).encode()
 
     def events(self, records: list[dict[str, Any]]) -> list[ChangeEvent]:
         parser = EventParser(self.connector)
-        return [
-            parser.parse(r["topic"], r["partition"], r["offset"], r["kafka_ts_ms"], r["key"], r["value"])
-            for r in records
-        ]
+        return [parser.parse(KafkaRecord(**r)) for r in records]
 
 
 @pytest.fixture
@@ -147,16 +129,12 @@ def load_fixture(name: str) -> list[dict[str, Any]]:
 
 def parse_fixture(name: str, connector: str) -> list[ChangeEvent]:
     parser = EventParser(connector)
-    out = []
-    for m in load_fixture(name):
-        out.append(
-            parser.parse(
-                m["topic"],
-                m["partition"],
-                m["offset"],
-                m["timestamp"],
-                m["key"].encode() if m["key"] else None,
-                m["value"].encode() if m["value"] is not None else None,
-            )
-        )
-    return out
+    return [parser.parse(_fixture_record(m)) for m in load_fixture(name)]
+
+
+def _fixture_record(message: dict[str, Any]) -> KafkaRecord:
+    key = message["key"].encode() if message["key"] else None
+    value = message["value"].encode() if message["value"] is not None else None
+    return KafkaRecord(
+        message["topic"], message["partition"], message["offset"], message["timestamp"], key, value
+    )

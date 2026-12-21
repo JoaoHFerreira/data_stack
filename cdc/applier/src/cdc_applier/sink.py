@@ -26,8 +26,18 @@ from deltalake import CommitProperties, DeltaTable, Transaction, WriterPropertie
 from deltalake.exceptions import CommitFailedError, TableNotFoundError
 from deltalake.schema import Schema as DeltaSchema
 
-from cdc_applier import config as C
 from cdc_applier.batch import FLAG_PREFIX, Prepared
+from cdc_applier.config import (
+    META_DELETED,
+    META_DELETED_AT,
+    META_OP,
+    META_POSITION,
+    META_PROCESSED_AT,
+    META_SOURCE,
+    META_SOURCE_TS,
+    EngineOptions,
+    TableConfig,
+)
 
 log = logging.getLogger(__name__)
 
@@ -38,13 +48,23 @@ DEFAULT_TABLE_PROPERTIES = {
     "delta.deletedFileRetentionDuration": "interval 1 days",
     "delta.checkpointInterval": "50",
 }
+SOFT_DELETE_COLUMNS = (
+    META_DELETED,
+    META_DELETED_AT,
+    META_OP,
+    META_POSITION,
+    META_SOURCE_TS,
+    META_PROCESSED_AT,
+    META_SOURCE,
+)
+HISTORY_DEPTH = 100
 
 
 class SchemaChangeError(RuntimeError):
     """An incoming column type cannot be stored in the existing table column."""
 
 
-def q(name: str) -> str:
+def quote_identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -52,7 +72,8 @@ def app_id(topic: str, partition: int) -> str:
     return f"kafka/{topic}/{partition}"
 
 
-# -------------------------------------------------------------------------- merge plan
+def _offset_or_none_seen(value: int | None) -> int:
+    return -1 if value is None else value
 
 
 @dataclass(frozen=True)
@@ -68,67 +89,66 @@ class MergePlan:
     clauses: tuple[Clause, ...]
 
 
-def plan_merge(
-    key_columns: Sequence[str],
-    partition_by: Sequence[str],
-    source_columns: Sequence[str],
-    flagged: Iterable[str],
-    delete_mode: str,
-    position_guard: bool,
-) -> MergePlan:
-    """Build the MERGE statement (pure function, unit tested).
+@dataclass(frozen=True)
+class MergePlanner:
+    """Builds the MERGE statement of one table (pure SQL generation, unit tested)."""
 
-    ``source_columns``: the columns of the MERGE source that exist in the target
-    (business + metadata, without the ``__unavailable__`` flags).
-    """
-    if not key_columns:
-        raise ValueError("a MERGE needs at least one key column")
-    flagged = set(flagged)
-    on = " AND ".join(
-        f"t.{q(c)} = s.{q(c)}" for c in list(key_columns) + [p for p in partition_by if p not in key_columns]
-    )
-    is_delete = f"s.{q(C.META_OP)} = 'd'"
-    not_delete = f"s.{q(C.META_OP)} <> 'd'"
-    guard = f"(t.{q(C.META_POSITION)} IS NULL OR s.{q(C.META_POSITION)} > t.{q(C.META_POSITION)})"
+    key_columns: Sequence[str]
+    partition_by: Sequence[str]
+    delete_mode: str
+    position_guard: bool
 
-    def both(a: str) -> str:
-        return f"{a} AND {guard}" if position_guard else a
-
-    def value(column: str) -> str:
-        if column in flagged:
-            return f"CASE WHEN s.{q(FLAG_PREFIX + column)} THEN t.{q(column)} ELSE s.{q(column)} END"
-        return f"s.{q(column)}"
-
-    upsert = {q(c): value(c) for c in source_columns if c not in key_columns}
-    insert = {q(c): f"s.{q(c)}" for c in source_columns}
-    if delete_mode == "hard":
-        clauses = (
-            Clause("delete", both(is_delete)),
-            Clause("update", both(not_delete), upsert),
-            Clause("insert", not_delete, insert),
-        )
-    else:
-        tombstone = {
-            q(c): f"s.{q(c)}"
-            for c in (
-                C.META_DELETED,
-                C.META_DELETED_AT,
-                C.META_OP,
-                C.META_POSITION,
-                C.META_SOURCE_TS,
-                C.META_PROCESSED_AT,
-                C.META_SOURCE,
-            )
+    def plan(self, source_columns: Sequence[str], flagged: Iterable[str]) -> MergePlan:
+        """``source_columns``: MERGE source columns that exist in the target (no flag columns)."""
+        if not self.key_columns:
+            raise ValueError("a MERGE needs at least one key column")
+        flagged = set(flagged)
+        upsert = {
+            quote_identifier(c): self._upsert_value(c, flagged)
+            for c in source_columns
+            if c not in self.key_columns
         }
-        clauses = (
-            Clause("update", both(is_delete), tombstone),
-            Clause("update", both(not_delete), upsert),
-            Clause("insert", None, insert),
-        )
-    return MergePlan(on, clauses)
+        insert = {quote_identifier(c): self._source(c) for c in source_columns}
+        if self.delete_mode == "hard":
+            clauses = (
+                Clause("delete", self._guarded(self._is_delete())),
+                Clause("update", self._guarded(self._is_not_delete()), upsert),
+                Clause("insert", self._is_not_delete(), insert),
+            )
+        else:
+            tombstone = {quote_identifier(c): self._source(c) for c in SOFT_DELETE_COLUMNS}
+            clauses = (
+                Clause("update", self._guarded(self._is_delete()), tombstone),
+                Clause("update", self._guarded(self._is_not_delete()), upsert),
+                Clause("insert", None, insert),
+            )
+        return MergePlan(self._join_predicate(), clauses)
 
+    def _join_predicate(self) -> str:
+        columns = list(self.key_columns) + [p for p in self.partition_by if p not in self.key_columns]
+        return " AND ".join(f"t.{quote_identifier(c)} = {self._source(c)}" for c in columns)
 
-# --------------------------------------------------------------------------------- sink
+    @staticmethod
+    def _source(column: str) -> str:
+        return f"s.{quote_identifier(column)}"
+
+    def _is_delete(self) -> str:
+        return f"{self._source(META_OP)} = 'd'"
+
+    def _is_not_delete(self) -> str:
+        return f"{self._source(META_OP)} <> 'd'"
+
+    def _guarded(self, predicate: str) -> str:
+        if not self.position_guard:
+            return predicate
+        target = f"t.{quote_identifier(META_POSITION)}"
+        return f"{predicate} AND ({target} IS NULL OR {self._source(META_POSITION)} > {target})"
+
+    def _upsert_value(self, column: str, flagged: set[str]) -> str:
+        if column not in flagged:
+            return self._source(column)
+        flag = self._source(FLAG_PREFIX + column)
+        return f"CASE WHEN {flag} THEN t.{quote_identifier(column)} ELSE {self._source(column)} END"
 
 
 @dataclass
@@ -144,10 +164,10 @@ class ApplyResult:
 class DeltaSink:
     def __init__(
         self,
-        table: C.TableConfig,
+        table: TableConfig,
         uri: str,
         storage_options: dict[str, str],
-        engine: C.EngineOptions,
+        engine: EngineOptions,
         position_guard: bool,
     ):
         self.cfg = table
@@ -155,45 +175,45 @@ class DeltaSink:
         self.storage_options = storage_options
         self.engine = engine
         self.position_guard = position_guard
-        self.dt: DeltaTable | None = None
+        self.delta_table: DeltaTable | None = None
         self.load()
-
-    # -- table state
 
     def load(self) -> None:
         try:
-            self.dt = DeltaTable(self.uri, storage_options=self.storage_options or None)
+            self.delta_table = DeltaTable(self.uri, storage_options=self.storage_options or None)
         except TableNotFoundError:
-            self.dt = None
+            self.delta_table = None
 
     def applied_offset(self, partition: int) -> int | None:
-        if self.dt is None:
+        if self.delta_table is None:
             return None
-        return self.dt.transaction_version(app_id(self.cfg.topic, partition))
+        return self.delta_table.transaction_version(app_id(self.cfg.topic, partition))
 
     def last_positions(self) -> dict[int, str]:
         """Per-partition last source position recorded by the latest applier commit."""
-        if self.dt is None:
+        if self.delta_table is None:
             return {}
-        for commit in self.dt.history(100):
-            if POSITIONS_KEY in commit:
-                try:
-                    return {int(p): v for p, v in json.loads(commit[POSITIONS_KEY]).items()}
-                except (ValueError, TypeError):
-                    return {}
-        return {}
+        commit = next((c for c in self.delta_table.history(HISTORY_DEPTH) if POSITIONS_KEY in c), None)
+        if commit is None:
+            return {}
+        try:
+            return {int(p): v for p, v in json.loads(commit[POSITIONS_KEY]).items()}
+        except (ValueError, TypeError):
+            return {}
 
     def version(self) -> int | None:
-        return None if self.dt is None else self.dt.version()
-
-    # -- writes
+        return None if self.delta_table is None else self.delta_table.version()
 
     def _writer_properties(self) -> WriterProperties:
-        compression: Any = "UNCOMPRESSED" if self.engine.compression == "none" else self.engine.compression.upper()
+        compression: Any = (
+            "UNCOMPRESSED" if self.engine.compression == "none" else self.engine.compression.upper()
+        )
         return WriterProperties(compression=compression, compression_level=self.engine.compression_level)
 
     def _create(self, schema: pa.Schema) -> None:
-        fields = [pa.field(f.name, f.type, nullable=True) for f in schema if not f.name.startswith(FLAG_PREFIX)]
+        fields = [
+            pa.field(f.name, f.type, nullable=True) for f in schema if not f.name.startswith(FLAG_PREFIX)
+        ]
         properties = dict(DEFAULT_TABLE_PROPERTIES)
         properties.update(self.cfg.table_properties)
         DeltaTable.create(
@@ -210,104 +230,127 @@ class DeltaSink:
 
     def _conform(self, source: pa.Table) -> pa.Table:
         """Add new columns to the table (nullable) and cast source columns to the table types."""
-        assert self.dt is not None
-        target = pa.schema(self.dt.schema().to_arrow())
+        target = self._add_new_columns(source.schema)
+        for index, field in enumerate(source.schema):
+            if field.name in target.names and field.type != target.field(field.name).type:
+                source = self._cast_column(source, index, field, target.field(field.name).type)
+        return source
+
+    def _add_new_columns(self, source_schema: pa.Schema) -> pa.Schema:
+        assert self.delta_table is not None
+        target = pa.schema(self.delta_table.schema().to_arrow())
         new = [
             pa.field(f.name, f.type, nullable=True)
-            for f in source.schema
+            for f in source_schema
             if f.name not in target.names and not f.name.startswith(FLAG_PREFIX)
         ]
-        if new:
-            log.warning("table %s: adding column(s) %s", self.cfg.name, ", ".join(f"{f.name} {f.type}" for f in new))
-            self.dt.alter.add_columns(list(DeltaSchema.from_arrow(pa.schema(new)).fields))
-            self.dt.update_incremental()
-            target = pa.schema(self.dt.schema().to_arrow())
-        for index, f in enumerate(source.schema):
-            if f.name in target.names:
-                wanted = target.field(f.name).type
-                if f.type != wanted:
-                    try:
-                        source = source.set_column(index, f.name, source[f.name].cast(wanted, safe=True))
-                    except (pa.ArrowInvalid, pa.ArrowNotImplementedError) as exc:
-                        raise SchemaChangeError(
-                            f"table {self.cfg.name}: column {f.name!r} arrives as {f.type} but the table has {wanted} "
-                            f"({exc}); rebuild the table (new path + resnapshot) after an incompatible type change"
-                        ) from None
-        return source
+        if not new:
+            return target
+        log.warning(
+            "table %s: adding column(s) %s", self.cfg.name, ", ".join(f"{f.name} {f.type}" for f in new)
+        )
+        self.delta_table.alter.add_columns(list(DeltaSchema.from_arrow(pa.schema(new)).fields))
+        self.delta_table.update_incremental()
+        return pa.schema(self.delta_table.schema().to_arrow())
+
+    def _cast_column(self, source: pa.Table, index: int, field: pa.Field, wanted: pa.DataType) -> pa.Table:
+        try:
+            return source.set_column(index, field.name, source[field.name].cast(wanted, safe=True))
+        except (pa.ArrowInvalid, pa.ArrowNotImplementedError) as exc:
+            raise SchemaChangeError(
+                f"table {self.cfg.name}: column {field.name!r} arrives as {field.type} but the table has "
+                f"{wanted} ({exc}); rebuild the table (new path + resnapshot) "
+                "after an incompatible type change"
+            ) from None
 
     def apply(
         self, prepared: Prepared, offsets: dict[int, int], positions: dict[int, str] | None = None
     ) -> ApplyResult:
         source = prepared.table
         assert source is not None and source.num_rows > 0
-        if self.dt is None:
+        if self.delta_table is None:
             self._create(source.schema)
         source = self._conform(source)
-        target_columns = [c for c in source.column_names if not c.startswith(FLAG_PREFIX)]
-        plan = plan_merge(
-            prepared.key_columns,
-            self.cfg.partition_by,
-            target_columns,
-            prepared.flagged,
-            self.cfg.delete_mode,
-            self.position_guard,
+        planner = MergePlanner(
+            prepared.key_columns, self.cfg.partition_by, self.cfg.delete_mode, self.position_guard
         )
-
+        plan = planner.plan(
+            [c for c in source.column_names if not c.startswith(FLAG_PREFIX)], prepared.flagged
+        )
         attempts = self.engine.commit_retries + 1
         for attempt in range(1, attempts + 1):
-            assert self.dt is not None
-            versions = {p: max(o, _or(self.applied_offset(p), -1)) for p, o in offsets.items()}
-            commit = CommitProperties(
-                app_transactions=[
-                    Transaction(app_id=app_id(self.cfg.topic, p), version=v) for p, v in versions.items()
-                ],
-                custom_metadata={
-                    "cdc_applier.table": self.cfg.name,
-                    "cdc_applier.rows": str(source.num_rows),
-                    POSITIONS_KEY: json.dumps({str(p): v for p, v in (positions or {}).items()}),
-                },
-            )
-            merger = self.dt.merge(
-                source,
-                predicate=plan.predicate,
-                source_alias="s",
-                target_alias="t",
-                writer_properties=self._writer_properties(),
-                streamed_exec=self.engine.streamed_exec,
-                commit_properties=commit,
-            )
-            for clause in plan.clauses:
-                if clause.kind == "delete":
-                    merger = merger.when_matched_delete(predicate=clause.predicate)
-                elif clause.kind == "update":
-                    merger = merger.when_matched_update(clause.assignments or {}, predicate=clause.predicate)
-                else:
-                    merger = merger.when_not_matched_insert(clause.assignments or {}, predicate=clause.predicate)
             try:
-                metrics = merger.execute()
+                return self._merge(source, plan, offsets, positions or {})
             except CommitFailedError as exc:
                 if attempt == attempts:
                     raise
-                log.warning("table %s: commit conflict (%s), retry %d/%d", self.cfg.name, exc, attempt, attempts - 1)
-                time.sleep(min(0.2 * attempt, 2.0))
-                self.dt.update_incremental()
-                if all(_or(self.applied_offset(p), -1) >= o for p, o in offsets.items()):
-                    return ApplyResult(skipped=True, version=self.dt.version())
-                continue
-            self.dt.update_incremental()
-            inserted = metrics.get("num_target_rows_inserted", 0)
-            updated = metrics.get("num_target_rows_updated", 0)
-            deleted = metrics.get("num_target_rows_deleted", 0)
-            return ApplyResult(
-                inserted=inserted,
-                updated=updated,
-                deleted=deleted,
-                unchanged=metrics.get("num_source_rows", source.num_rows) - inserted - updated - deleted,
-                version=self.dt.version(),
-            )
+                log.warning(
+                    "table %s: commit conflict (%s), retry %d/%d", self.cfg.name, exc, attempt, attempts - 1
+                )
+            skipped = self._skipped_after_conflict(attempt, offsets)
+            if skipped is not None:
+                return skipped
         raise AssertionError("unreachable")
 
-    # -- maintenance
+    def _skipped_after_conflict(self, attempt: int, offsets: dict[int, int]) -> ApplyResult | None:
+        """After a conflict: another writer may already have committed these offsets."""
+        assert self.delta_table is not None
+        time.sleep(min(0.2 * attempt, 2.0))
+        self.delta_table.update_incremental()
+        if all(_offset_or_none_seen(self.applied_offset(p)) >= o for p, o in offsets.items()):
+            return ApplyResult(skipped=True, version=self.delta_table.version())
+        return None
+
+    def _merge(
+        self, source: pa.Table, plan: MergePlan, offsets: dict[int, int], positions: dict[int, str]
+    ) -> ApplyResult:
+        assert self.delta_table is not None
+        merger = self.delta_table.merge(
+            source,
+            predicate=plan.predicate,
+            source_alias="s",
+            target_alias="t",
+            writer_properties=self._writer_properties(),
+            streamed_exec=self.engine.streamed_exec,
+            commit_properties=self._commit_properties(source.num_rows, offsets, positions),
+        )
+        for clause in plan.clauses:
+            merger = self._add_clause(merger, clause)
+        metrics = merger.execute()
+        self.delta_table.update_incremental()
+        inserted = metrics.get("num_target_rows_inserted", 0)
+        updated = metrics.get("num_target_rows_updated", 0)
+        deleted = metrics.get("num_target_rows_deleted", 0)
+        return ApplyResult(
+            inserted=inserted,
+            updated=updated,
+            deleted=deleted,
+            unchanged=metrics.get("num_source_rows", source.num_rows) - inserted - updated - deleted,
+            version=self.delta_table.version(),
+        )
+
+    def _commit_properties(
+        self, rows: int, offsets: dict[int, int], positions: dict[int, str]
+    ) -> CommitProperties:
+        versions = {p: max(o, _offset_or_none_seen(self.applied_offset(p))) for p, o in offsets.items()}
+        return CommitProperties(
+            app_transactions=[
+                Transaction(app_id=app_id(self.cfg.topic, p), version=v) for p, v in versions.items()
+            ],
+            custom_metadata={
+                "cdc_applier.table": self.cfg.name,
+                "cdc_applier.rows": str(rows),
+                POSITIONS_KEY: json.dumps({str(p): v for p, v in positions.items()}),
+            },
+        )
+
+    @staticmethod
+    def _add_clause(merger: Any, clause: Clause) -> Any:
+        if clause.kind == "delete":
+            return merger.when_matched_delete(predicate=clause.predicate)
+        if clause.kind == "update":
+            return merger.when_matched_update(clause.assignments or {}, predicate=clause.predicate)
+        return merger.when_not_matched_insert(clause.assignments or {}, predicate=clause.predicate)
 
     def maintain(
         self,
@@ -317,34 +360,30 @@ class DeltaSink:
         vacuum_retention_hours: int | None,
         optimize: bool = True,
     ) -> dict[str, Any]:
-        if self.dt is None:
+        if self.delta_table is None:
             return {"skipped": "table does not exist"}
         result: dict[str, Any] = {}
         if optimize:
-            target_size = target_size_mb * 1024 * 1024
-            if strategy == "zorder" and key_columns:
-                metrics = self.dt.optimize.z_order(
-                    list(key_columns), target_size=target_size, writer_properties=self._writer_properties()
-                )
-            else:
-                metrics = self.dt.optimize.compact(target_size=target_size, writer_properties=self._writer_properties())
+            metrics = self._optimize(strategy, target_size_mb * 1024 * 1024, key_columns)
             result["files_added"] = metrics.get("numFilesAdded", 0)
             result["files_removed"] = metrics.get("numFilesRemoved", 0)
         if vacuum_retention_hours is not None:
-            removed = self.dt.vacuum(
+            removed = self.delta_table.vacuum(
                 retention_hours=vacuum_retention_hours, dry_run=False, enforce_retention_duration=False
             )
             result["files_vacuumed"] = len(removed)
-        self.dt.create_checkpoint()
-        self.dt.cleanup_metadata()
-        self.dt.update_incremental()
-        result["version"] = self.dt.version()
+        self.delta_table.create_checkpoint()
+        self.delta_table.cleanup_metadata()
+        self.delta_table.update_incremental()
+        result["version"] = self.delta_table.version()
         return result
 
-
-def _or(value: int | None, default: int) -> int:
-    return default if value is None else value
-
-
-def key_columns_of(table: C.TableConfig, discovered: list[str]) -> tuple[str, ...]:
-    return tuple(table.primary_key) or tuple(discovered)
+    def _optimize(self, strategy: str, target_size: int, key_columns: Sequence[str]) -> dict[str, Any]:
+        assert self.delta_table is not None
+        if strategy == "zorder" and key_columns:
+            return self.delta_table.optimize.z_order(
+                list(key_columns), target_size=target_size, writer_properties=self._writer_properties()
+            )
+        return self.delta_table.optimize.compact(
+            target_size=target_size, writer_properties=self._writer_properties()
+        )

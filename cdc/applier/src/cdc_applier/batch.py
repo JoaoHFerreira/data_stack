@@ -15,11 +15,21 @@ from typing import Any
 
 import pyarrow as pa
 
-from cdc_applier import config as C
+from cdc_applier.config import (
+    META_DELETED,
+    META_DELETED_AT,
+    META_OP,
+    META_POSITION,
+    META_PROCESSED_AT,
+    META_SOURCE,
+    META_SOURCE_TS,
+    RESERVED_COLUMNS,
+)
 from cdc_applier.events import ChangeEvent
-from cdc_applier.schema import TIMESTAMP, is_unavailable
+from cdc_applier.schema import TIMESTAMP, Column, RowSchema, is_unavailable
 
 FLAG_PREFIX = "__unavailable__"
+APPLIED_OPS = ("c", "u", "r", "d")
 
 
 @dataclass
@@ -33,39 +43,41 @@ class Prepared:
 
 def latest_per_key(events: Sequence[ChangeEvent]) -> list[ChangeEvent]:
     """One event per key: the latest by source position, then Kafka offset."""
-    groups: dict[tuple[Any, ...], list[ChangeEvent]] = {}
+    chains: dict[tuple[Any, ...], list[ChangeEvent]] = {}
     for event in events:
-        groups.setdefault(event.key, []).append(event)
-    winners = []
-    for chain in groups.values():
-        chain.sort(key=ChangeEvent.sort_key)
-        winner = chain[-1]
-        if not winner.is_delete and winner.row and any(is_unavailable(v) for v in winner.row.values()):
-            winner = _carry_forward(chain)
-        winners.append(winner)
-    return winners
+        chains.setdefault(event.key, []).append(event)
+    return [_chain_winner(chain) for chain in chains.values()]
 
 
-def _carry_forward(chain: list[ChangeEvent]) -> ChangeEvent:
+def _chain_winner(chain: list[ChangeEvent]) -> ChangeEvent:
+    chain.sort(key=ChangeEvent.sort_key)
     winner = chain[-1]
-    row = dict(winner.row or {})
-    for name, value in list(row.items()):
-        if not is_unavailable(value):
-            continue
-        for earlier in reversed(chain[:-1]):
-            if earlier.is_delete or earlier.row is None:
-                break
-            candidate = earlier.row.get(name)
-            if not is_unavailable(candidate) and name in earlier.row:
-                row[name] = candidate
-                break
-    copy = ChangeEvent(**{**winner.__dict__, "row": row})
-    return copy
+    if winner.is_delete or not winner.row or not any(is_unavailable(v) for v in winner.row.values()):
+        return winner
+    row = dict(winner.row)
+    for name, value in row.items():
+        if is_unavailable(value):
+            row[name] = _earlier_available_value(chain, name, value)
+    return ChangeEvent(**{**winner.__dict__, "row": row})
+
+
+def _earlier_available_value(chain: list[ChangeEvent], name: str, unavailable: Any) -> Any:
+    for earlier in reversed(chain[:-1]):
+        if earlier.is_delete or earlier.row is None:
+            return unavailable
+        candidate = earlier.row.get(name)
+        if name in earlier.row and not is_unavailable(candidate):
+            return candidate
+    return unavailable
 
 
 def source_label(connector: str, source: dict[str, Any]) -> str:
     table = f"{source['schema']}.{source['table']}" if source.get("schema") else source.get("table", "")
     return f"{connector}://{source.get('name', '')}/{source.get('db', '')}/{table}"
+
+
+def _utc_timestamps(epoch_ms: list[int | None]) -> pa.Array:
+    return pa.array(epoch_ms, pa.int64()).cast(pa.timestamp("ms", tz="UTC")).cast(TIMESTAMP)
 
 
 def prepare(
@@ -76,84 +88,100 @@ def prepare(
     processed_at: dt.datetime,
 ) -> Prepared:
     """Events of ONE table (already filtered of replays) -> MERGE source table."""
-    stats = {"events": len(events), "tombstones": 0, "skipped_ops": 0}
-    data = []
-    for event in events:
-        if event.is_tombstone:
-            stats["tombstones"] += 1
-        elif event.op in ("c", "u", "r", "d"):
-            data.append(event)
-        else:
-            stats["skipped_ops"] += 1
-    winners = latest_per_key(data)
-    stats["deduplicated"] = len(data) - len(winners)
-    if not winners:
-        return Prepared(None, key_columns, (), (), stats)
+    return MergeSourceBuilder(connector, key_columns, delete_mode, processed_at).build(events)
 
-    by_schema: dict[int, list[ChangeEvent]] = {}
-    schemas = {}
-    for event in winners:
-        by_schema.setdefault(id(event.schema), []).append(event)
-        schemas[id(event.schema)] = event.schema
 
-    parts, flagged, business = [], set(), []
-    for schema_id, group in by_schema.items():
-        schema = schemas[schema_id]
-        assert schema is not None
-        arrays, names = [], []
+class MergeSourceBuilder:
+    def __init__(
+        self, connector: str, key_columns: tuple[str, ...], delete_mode: str, processed_at: dt.datetime
+    ) -> None:
+        self.connector = connector
+        self.key_columns = key_columns
+        self.delete_mode = delete_mode
+        self.processed_at = processed_at
+        self.flagged: set[str] = set()
+        self.business_columns: list[str] = []
+
+    def build(self, events: Sequence[ChangeEvent]) -> Prepared:
+        stats = {"events": len(events), "tombstones": 0, "skipped_ops": 0}
+        applicable = []
+        for event in events:
+            if event.is_tombstone:
+                stats["tombstones"] += 1
+            elif event.op in APPLIED_OPS:
+                applicable.append(event)
+            else:
+                stats["skipped_ops"] += 1
+        winners = latest_per_key(applicable)
+        stats["deduplicated"] = len(applicable) - len(winners)
+        if not winners:
+            return Prepared(None, self.key_columns, (), (), stats)
+        table = self._fill_missing_flags(self._concat(self._tables_per_schema(winners)))
+        missing = [c for c in self.key_columns if c not in table.column_names]
+        if missing:
+            raise ValueError(f"primary key column(s) {missing} are not columns of the table")
+        return Prepared(
+            table, self.key_columns, tuple(sorted(self.flagged)), tuple(self.business_columns), stats
+        )
+
+    def _tables_per_schema(self, winners: list[ChangeEvent]) -> list[pa.Table]:
+        groups: dict[int, list[ChangeEvent]] = {}
+        for event in winners:
+            groups.setdefault(id(event.schema), []).append(event)
+        return [self._group_table(group) for group in groups.values()]
+
+    def _group_table(self, group: list[ChangeEvent]) -> pa.Table:
+        schema = group[0].schema
+        assert isinstance(schema, RowSchema)
+        columns: dict[str, pa.Array] = {}
         for column in schema.columns:
-            if column.name in C.RESERVED_COLUMNS:
-                raise ValueError(f"source column {column.name!r} collides with an applier metadata column")
-            if column.name not in business:
-                business.append(column.name)
-            values, flags = [], []
-            for event in group:
-                row = event.row or {}
-                if event.is_delete and column.name not in key_columns:
-                    value = None  # before-images of deletes are not reliable (REPLICA IDENTITY DEFAULT)
-                elif event.is_delete and column.name not in row:
-                    value = event.key_values.get(column.name)
-                else:
-                    value = row.get(column.name)
-                if is_unavailable(value):
-                    flags.append(True)
-                    value = None
-                else:
-                    flags.append(False)
-                values.append(value)
-            arrays.append(column.build(values))
-            names.append(column.name)
-            if any(flags):
-                flagged.add(column.name)
-                arrays.append(pa.array(flags, type=pa.bool_()))
-                names.append(FLAG_PREFIX + column.name)
-        n = len(group)
-        source_ts = [e.source_ts_ms for e in group]
-        meta = {
-            C.META_SOURCE: pa.array([source_label(connector, e.source) for e in group], pa.string()),
-            C.META_PROCESSED_AT: pa.array([processed_at] * n, TIMESTAMP),
-            C.META_OP: pa.array([e.op for e in group], pa.string()),
-            C.META_POSITION: pa.array([e.position for e in group], pa.string()),
-            C.META_SOURCE_TS: pa.array(source_ts, pa.int64()).cast(pa.timestamp("ms", tz="UTC")).cast(TIMESTAMP),
-        }
-        if delete_mode == "soft":
-            meta[C.META_DELETED] = pa.array([e.is_delete for e in group], pa.bool_())
-            meta[C.META_DELETED_AT] = (
-                pa.array([ts if e.is_delete else None for e, ts in zip(group, source_ts, strict=True)], pa.int64())
-                .cast(pa.timestamp("ms", tz="UTC"))
-                .cast(TIMESTAMP)
-            )
-        for name, array in meta.items():
-            names.append(name)
-            arrays.append(array)
-        parts.append(pa.Table.from_arrays(arrays, names=names))
+            columns.update(self._business_arrays(column, group))
+        columns.update(self._metadata_arrays(group))
+        return pa.Table.from_arrays(list(columns.values()), names=list(columns))
 
-    table = parts[0] if len(parts) == 1 else pa.concat_tables(parts, promote_options="permissive")
-    for name in flagged:  # groups without the flag column got NULLs
-        flag = FLAG_PREFIX + name
-        index = table.schema.get_field_index(flag)
-        table = table.set_column(index, flag, table[flag].fill_null(False))
-    missing = [c for c in key_columns if c not in table.column_names]
-    if missing:
-        raise ValueError(f"primary key column(s) {missing} are not columns of the table")
-    return Prepared(table, key_columns, tuple(sorted(flagged)), tuple(business), stats)
+    def _business_arrays(self, column: Column, group: list[ChangeEvent]) -> dict[str, pa.Array]:
+        if column.name in RESERVED_COLUMNS:
+            raise ValueError(f"source column {column.name!r} collides with an applier metadata column")
+        if column.name not in self.business_columns:
+            self.business_columns.append(column.name)
+        raw = [self._column_value(event, column.name) for event in group]
+        flags = [is_unavailable(value) for value in raw]
+        values = [None if flag else value for value, flag in zip(raw, flags, strict=True)]
+        arrays = {column.name: column.build(values)}
+        if any(flags):
+            self.flagged.add(column.name)
+            arrays[FLAG_PREFIX + column.name] = pa.array(flags, type=pa.bool_())
+        return arrays
+
+    def _column_value(self, event: ChangeEvent, name: str) -> Any:
+        row = event.row or {}
+        if not event.is_delete:
+            return row.get(name)
+        if name not in self.key_columns:
+            return None  # before-images of deletes are not reliable (REPLICA IDENTITY DEFAULT)
+        return row[name] if name in row else event.key_values.get(name)
+
+    def _metadata_arrays(self, group: list[ChangeEvent]) -> dict[str, pa.Array]:
+        source_ts = [e.source_ts_ms for e in group]
+        arrays = {
+            META_SOURCE: pa.array([source_label(self.connector, e.source) for e in group], pa.string()),
+            META_PROCESSED_AT: pa.array([self.processed_at] * len(group), TIMESTAMP),
+            META_OP: pa.array([e.op for e in group], pa.string()),
+            META_POSITION: pa.array([e.position for e in group], pa.string()),
+            META_SOURCE_TS: _utc_timestamps(source_ts),
+        }
+        if self.delete_mode == "soft":
+            deleted_at = [ts if e.is_delete else None for e, ts in zip(group, source_ts, strict=True)]
+            arrays[META_DELETED] = pa.array([e.is_delete for e in group], pa.bool_())
+            arrays[META_DELETED_AT] = _utc_timestamps(deleted_at)
+        return arrays
+
+    @staticmethod
+    def _concat(parts: list[pa.Table]) -> pa.Table:
+        return parts[0] if len(parts) == 1 else pa.concat_tables(parts, promote_options="permissive")
+
+    def _fill_missing_flags(self, table: pa.Table) -> pa.Table:
+        for name in self.flagged:  # groups without the flag column got NULLs
+            flag = FLAG_PREFIX + name
+            table = table.set_column(table.schema.get_field_index(flag), flag, table[flag].fill_null(False))
+        return table

@@ -1,6 +1,7 @@
 """Connect schema -> Arrow mapping and value conversion."""
 
 import datetime as dt
+import json
 from decimal import Decimal
 
 import pyarrow as pa
@@ -55,11 +56,14 @@ def test_temporal_types():
         {"type": "string", "name": "io.debezium.time.ZonedTimestamp"},
         ["2024-01-02T03:04:05.123456Z", "2024-01-02T05:04:05+02:00"],
     ) == [dt.datetime(2024, 1, 2, 3, 4, 5, 123456, tzinfo=utc), dt.datetime(2024, 1, 2, 3, 4, 5, tzinfo=utc)]
-    assert build({"type": "int64", "name": "io.debezium.time.MicroTime"}, [27000500000]) == ["07:30:00.500000"]
+    assert build({"type": "int64", "name": "io.debezium.time.MicroTime"}, [27000500000]) == [
+        "07:30:00.500000"
+    ]
     assert build({"type": "int32", "name": "io.debezium.time.Time"}, [1000]) == ["00:00:01.000000"]
     assert format_time_micros(86_400_000_000) == "24:00:00.000000"
     assert (
-        column_for({"type": "int64", "name": "io.debezium.time.MicroTimestamp", "field": "c"}).arrow_type == TIMESTAMP
+        column_for({"type": "int64", "name": "io.debezium.time.MicroTimestamp", "field": "c"}).arrow_type
+        == TIMESTAMP
     )
 
 
@@ -81,8 +85,6 @@ def test_unavailable_placeholder_detection():
 
 
 def test_every_fixture_column_maps():
-    import json
-
     for name in ("postgres_messages.json", "mysql_messages.json"):
         for message in load_fixture(name):
             if message["value"]:
