@@ -94,3 +94,17 @@ def test_local_actions_exist():
                 assert (ROOT / ref / "action.yml").is_file(), ref
             elif ref.startswith("./.github/workflows/"):
                 assert (ROOT / ref).is_file(), ref
+
+
+def test_jobs_log_in_to_the_registry_before_pushing_attestations():
+    for path in WORKFLOWS:
+        for job_id, job in load(path)["jobs"].items():
+            steps = job.get("steps", [])
+            pushes = [
+                i for i, step in enumerate(steps) if step.get("with", {}).get("push-to-registry") == "true"
+            ]
+            if not pushes:
+                continue
+            logins = [i for i, step in enumerate(steps) if "docker/login-action" in step.get("uses", "")]
+            assert logins and logins[0] < pushes[0], f"{path.name}:{job_id}: registry login after the push"
+            assert "if" not in steps[logins[0]], f"{path.name}:{job_id}: the registry login is conditional"

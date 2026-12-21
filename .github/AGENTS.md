@@ -53,6 +53,8 @@ make -C ci lint test-unit
 
 ## Gotchas
 
+- Each job has its own Docker credentials: a job that pushes to GHCR, attestations included
+  (`push-to-registry`), logs in itself, before those steps (tested).
 - `services:` is not used: service containers cannot take server arguments (WAL/GTID flags).
 - `vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)]` relies on case-insensitive lookup.
 - Fork PRs get no terraform plan (no OIDC token for forks).
