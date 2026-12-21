@@ -59,7 +59,8 @@ version of one image, set `IMAGE_TAGS_JSON` (e.g. `{"cdc-applier":"1.2.0"}`), wh
 `-var image_tags=…` and wins over `image_tag` for that image. Before applying, the deploy
 job copies every image into the environment's ECR **by digest** (`promote-images.sh`):
 `ghcr/<image>:<sha>` when that commit rebuilt it, else `ghcr/<image>:main`. A deploy
-therefore always converges the whole stack, so a superseded queued deploy loses nothing.
+therefore always converges the whole stack. CD builds every image that changed since its last
+**successful** run, so a run that failed or was superseded in the queue loses nothing.
 `deploy.yml` (manual) redeploys any existing tag: that is the rollback.
 
 ## Workflows
@@ -67,7 +68,7 @@ therefore always converges the whole stack, so a superseded queued deploy loses 
 | File | Trigger | Does |
 |------|---------|------|
 | `ci.yml` | PR, merge queue, push main, weekdays 04:23 UTC, manual (`components`) | docs; changes → component matrix, airflow, root-python, terraform-plan → `ci-success` |
-| `cd.yml` | push main, manual | publish changed images (`<sha>`, `main`) → deploy aws-dev → aws-prod (approval) |
+| `cd.yml` | push main, manual | publish the images changed since the last successful run (`<sha>`, `main`) → deploy aws-dev → aws-prod (approval) |
 | `release.yml` | tag `<component>/vX.Y.Z[-pre]` | semver images, SBOM, provenance, cosign, GitHub Release |
 | `deploy.yml` | manual (environment, image-tag) | plan + apply one environment (rollback) |
 | `_component.yml` | `workflow_call` | lint, test-unit, test-integration, image of one component |
