@@ -52,7 +52,7 @@ terraform/
 ```bash
 make -C terraform tools            # pinned tools into terraform/.bin
 make -C terraform lint             # fmt-check, docs-check, validate (lockfile=readonly), tflint, trivy
-make -C terraform test-unit        # terraform test everywhere, mocked providers (66 runs)
+make -C terraform test-unit        # terraform test everywhere, mocked providers
 make -C terraform test-integration # local apply + destroy (Docker, kind)
 make -C terraform lock             # after changing a provider version or constraint
 make -C terraform docs             # after changing variables/outputs
@@ -110,6 +110,10 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 
 ## Gotchas
 
+- `release_overrides` is `any` and is not read with `lookup(map, key, {})`: values differ in shape per release, and
+  Terraform rejects a default of another type. Keys are the release names (`oltp`, not `oltp_simulator`).
+- Local images are never pulled: a release that needs one waits until the Helm timeout (15 min) if it was not
+  loaded with `kind load`. `make test-integration` therefore turns off the OLTP seed and workload (`LOCAL_VARS`).
 - `terraform test` cannot mock or override **ephemeral resources** (their values are random):
   k8s_secrets has `strict_json` (default true) which tests set to false; aws_stack/env tests
   run with `enable_platform = false`.

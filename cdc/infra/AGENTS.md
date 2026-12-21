@@ -6,7 +6,7 @@ Human docs: [README.md](README.md). Parent: [../AGENTS.md](../AGENTS.md).
 
 - `docker-compose.yml`: project `cdc`, every service `network_mode: host`. Kafka 19092/19093,
   Connect 18083, UI 18080 (profile `ui`), applier (profile `applier`). Volume `kafka-data`.
-- `connect/Dockerfile`: `apache/kafka` + Debezium plugins (BuildKit `ADD --checksum`). Context = `cdc/`.
+- `connect/Dockerfile`: `apache/kafka` + Debezium plugins (`connect/fetch-plugin.sh`, SHA-256 pinned, with retries). Context = `cdc/`.
 - `connect/entrypoint.sh`: `CONNECT_*` env → worker properties, then `connect-distributed.sh`.
 - `connect/log4j2.yaml`: stdout only.
 
@@ -33,8 +33,9 @@ bash -n cdc/infra/connect/entrypoint.sh   # part of make lint
 ## Gotchas
 
 - quay.io is blocked here: do not switch the base to `quay.io/debezium/connect`.
-- busybox `wget` in the image has no CA option. Downloads happen via `ADD` at build time,
-  never at run time.
+- busybox `wget` has no CA option, but it honours `SSL_CERT_FILE`: the build secret `ca` is passed that way behind a
+  TLS-inspecting proxy. Maven Central rate-limits CI with HTTP 429 or with a page in place of the file, so a wrong
+  checksum is retried, never accepted.
 - `CLUSTER_ID` is fixed (`Y2RjLWxvY2FsLWthZmthMQ`), so the volume can be reused. After a
   `down -v` the cluster is new: connectors and their offsets are gone, but replication
   slots in the source DBs are not.

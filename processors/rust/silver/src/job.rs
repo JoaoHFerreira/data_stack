@@ -1,8 +1,8 @@
-//! Parse and validate a silver job (SILVER_JOB_SPEC.md) into plain structs.
+//! Parse and validate a silver job (`SILVER_JOB_SPEC.md`) into plain structs.
 //!
 //! Validation is strict and happens before any I/O: an unknown key, a wrong type or an
 //! inconsistent option is [`Error::Invalid`] (exit 2). Checks that need the bronze schema
-//! happen in `plan.rs` and are runtime errors (exit 1). Port of `spec.py` of the DuckDB
+//! happen in `plan.rs` and are runtime errors (exit 1). Port of `spec.py` of the `DuckDB`
 //! and Spark engines, with the same messages where possible.
 
 use std::path::{Component, PathBuf};
@@ -387,7 +387,10 @@ fn names(
                     "{place} is required and must be a non-empty list"
                 )));
             }
-            return Ok(default.iter().map(|s| s.to_string()).collect());
+            return Ok(default
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect());
         }
         Some(Value::Array(items)) => items,
         Some(_) => {
@@ -419,7 +422,7 @@ fn names(
 
 fn scope(value: Option<&Value>, place: &str) -> Result<Scope> {
     match value {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(Scope::None),
+        None | Some(Value::Null | Value::Bool(false)) => Ok(Scope::None),
         Some(Value::Bool(true)) => Ok(Scope::All),
         other => {
             let cols = names(other, place, false, &[])?;
@@ -438,9 +441,9 @@ fn scalar(value: &Value, place: &str) -> Result<Scalar> {
         Value::Bool(b) => Ok(Scalar::Bool(*b)),
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
-                Ok(Scalar::Int(i as i128))
+                Ok(Scalar::Int(i128::from(i)))
             } else if let Some(u) = n.as_u64() {
-                Ok(Scalar::Int(u as i128))
+                Ok(Scalar::Int(i128::from(u)))
             } else {
                 Ok(Scalar::Float(n.as_f64().unwrap_or(f64::NAN)))
             }
@@ -506,7 +509,7 @@ fn location(value: &Value, place: &str) -> Result<Location> {
     Ok(Location::Local(normalise_local(local)))
 }
 
-/// `AWS_ALLOW_HTTP` when the job leaves `allow_http` out (SILVER_JOB_SPEC: S3 settings
+/// `AWS_ALLOW_HTTP` when the job leaves `allow_http` out (`SILVER_JOB_SPEC`: S3 settings
 /// from the environment). Unset or empty means false; anything but true/false is invalid.
 fn env_allow_http(value: Option<&str>) -> Result<bool> {
     match value.map(str::trim) {
@@ -624,8 +627,34 @@ fn object_or_empty(value: Option<&Value>, message: &str) -> Result<Map<String, V
     }
 }
 
+type Section = Map<String, Value>;
+
 fn parse_transform(value: Option<&Value>) -> Result<Transform> {
     let data = mapping(value, "transform", &TRANSFORM_KEYS, &[])?;
+    let (select, exclude) = parse_select_exclude(&data)?;
+    let rename = parse_rename(&data, select.as_deref(), &exclude)?;
+    let null_values = parse_null_values(&data)?;
+    let (lowercase, uppercase) = parse_case_lists(&data)?;
+    let cast = parse_casts(&data)?;
+    let defaults = parse_defaults(&data)?;
+    let filters = parse_filters(&data)?;
+    Ok(Transform {
+        select,
+        exclude,
+        rename,
+        snake_case: boolean(data.get("snake_case"), "transform.snake_case", false)?,
+        trim: scope(data.get("trim"), "transform.trim")?,
+        empty_to_null: scope(data.get("empty_to_null"), "transform.empty_to_null")?,
+        null_values,
+        lowercase,
+        uppercase,
+        cast,
+        defaults,
+        filters,
+    })
+}
+
+fn parse_select_exclude(data: &Section) -> Result<(Option<Vec<String>>, Vec<String>)> {
     let select = if is_null(data.get("select")) {
         None
     } else {
@@ -637,7 +666,14 @@ fn parse_transform(value: Option<&Value>) -> Result<Transform> {
             "transform.select and transform.exclude cannot be used together",
         ));
     }
+    Ok((select, exclude))
+}
 
+fn parse_rename(
+    data: &Section,
+    select: Option<&[String]>,
+    exclude: &[String],
+) -> Result<Vec<(String, String)>> {
     let rename_raw = object_or_empty(
         data.get("rename"),
         "transform.rename must be a mapping of bronze name -> silver name",
@@ -662,60 +698,70 @@ fn parse_transform(value: Option<&Value>) -> Result<Transform> {
     }
     let keys: Vec<String> = rename.iter().map(|(k, _)| k.clone()).collect();
     for (place, list) in [
-        ("select", select.clone().unwrap_or_default()),
-        ("exclude", exclude.clone()),
-        ("rename", keys),
+        ("select", select.unwrap_or_default()),
+        ("exclude", exclude),
+        ("rename", &keys),
     ] {
-        for name in list {
-            if AUDIT_COLUMNS.contains(&name.as_str()) {
-                return Err(Error::invalid(format!(
-                    "transform.{place} names {name}; lineage and audit columns are controlled by the audit block"
-                )));
-            }
-        }
-    }
-    for (_, new) in &rename {
-        if AUDIT_COLUMNS.contains(&new.as_str()) || new.starts_with(HIDDEN_PREFIX) {
+        if let Some(name) = list.iter().find(|n| AUDIT_COLUMNS.contains(&n.as_str())) {
             return Err(Error::invalid(format!(
-                "transform.rename: '{new}' is a reserved column name"
+                "transform.{place} names {name}; lineage and audit columns are controlled by the audit block"
             )));
         }
     }
-
-    let null_values = match data.get("null_values") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) if items.iter().all(Value::is_string) => items
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect(),
-        Some(_) => {
-            return Err(Error::invalid(
-                "transform.null_values must be a list of strings (quote YAML yes/no/on/off/null)",
-            ));
-        }
-    };
-
-    let lowercase = names(data.get("lowercase"), "transform.lowercase", false, &[])?;
-    let uppercase = names(data.get("uppercase"), "transform.uppercase", false, &[])?;
-    let mut both: Vec<&String> = lowercase.iter().filter(|c| uppercase.contains(c)).collect();
-    both.sort();
-    if !both.is_empty() {
-        let list: Vec<&str> = both.iter().map(|s| s.as_str()).collect();
+    if let Some((_, new)) = rename
+        .iter()
+        .find(|(_, new)| AUDIT_COLUMNS.contains(&new.as_str()) || new.starts_with(HIDDEN_PREFIX))
+    {
         return Err(Error::invalid(format!(
-            "transform.lowercase and transform.uppercase both list {}",
-            list.join(", ")
+            "transform.rename: '{new}' is a reserved column name"
         )));
     }
+    Ok(rename)
+}
 
+fn parse_null_values(data: &Section) -> Result<Vec<String>> {
+    match data.get("null_values") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => Ok(items
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect()),
+        Some(_) => Err(Error::invalid(
+            "transform.null_values must be a list of strings (quote YAML yes/no/on/off/null)",
+        )),
+    }
+}
+
+fn parse_case_lists(data: &Section) -> Result<(Vec<String>, Vec<String>)> {
+    let lowercase = names(data.get("lowercase"), "transform.lowercase", false, &[])?;
+    let uppercase = names(data.get("uppercase"), "transform.uppercase", false, &[])?;
+    let mut both: Vec<&str> = lowercase
+        .iter()
+        .filter(|c| uppercase.contains(c))
+        .map(String::as_str)
+        .collect();
+    both.sort_unstable();
+    if !both.is_empty() {
+        return Err(Error::invalid(format!(
+            "transform.lowercase and transform.uppercase both list {}",
+            both.join(", ")
+        )));
+    }
+    Ok((lowercase, uppercase))
+}
+
+fn parse_casts(data: &Section) -> Result<Vec<CastSpec>> {
     let casts_raw = object_or_empty(
         data.get("cast"),
         "transform.cast must be a mapping of column -> type",
     )?;
-    let mut cast = Vec::new();
-    for (column, spec) in &casts_raw {
-        cast.push(parse_cast(column, spec)?);
-    }
+    casts_raw
+        .iter()
+        .map(|(column, spec)| parse_cast(column, spec))
+        .collect()
+}
 
+fn parse_defaults(data: &Section) -> Result<Vec<(String, Scalar)>> {
     let defaults_raw = object_or_empty(
         data.get("defaults"),
         "transform.defaults must be a mapping of column -> value",
@@ -735,35 +781,21 @@ fn parse_transform(value: Option<&Value>) -> Result<Transform> {
             scalar(default, &format!("transform.defaults.{column}"))?,
         ));
     }
+    Ok(defaults)
+}
 
-    let filters = match data.get("filters") {
-        None | Some(Value::Null) => Vec::new(),
+fn parse_filters(data: &Section) -> Result<Vec<String>> {
+    match data.get("filters") {
+        None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => items
             .iter()
             .enumerate()
             .map(|(i, v)| string(v, &format!("transform.filters[{i}]")))
-            .collect::<Result<_>>()?,
-        Some(_) => {
-            return Err(Error::invalid(
-                "transform.filters must be a list of SQL expressions",
-            ));
-        }
-    };
-
-    Ok(Transform {
-        select,
-        exclude,
-        rename,
-        snake_case: boolean(data.get("snake_case"), "transform.snake_case", false)?,
-        trim: scope(data.get("trim"), "transform.trim")?,
-        empty_to_null: scope(data.get("empty_to_null"), "transform.empty_to_null")?,
-        null_values,
-        lowercase,
-        uppercase,
-        cast,
-        defaults,
-        filters,
-    })
+            .collect(),
+        Some(_) => Err(Error::invalid(
+            "transform.filters must be a list of SQL expressions",
+        )),
+    }
 }
 
 const CAST_KEYS: [&str; 6] = [
@@ -780,40 +812,20 @@ pub fn parse_cast(column: &str, spec: &Value) -> Result<CastSpec> {
     if column.trim().is_empty() {
         return Err(Error::invalid("transform.cast key must not be empty"));
     }
-    let wrapped;
-    let spec = if let Value::String(_) = spec {
-        let mut m = Map::new();
-        m.insert("type".into(), spec.clone());
-        wrapped = Value::Object(m);
-        &wrapped
-    } else {
-        spec
+    // The short form `column: bigint` is `column: {type: bigint}`.
+    let spec = match spec {
+        Value::String(_) => Value::Object(Map::from_iter([("type".to_string(), spec.clone())])),
+        other => other.clone(),
     };
-    let data = mapping(Some(spec), &place, &CAST_KEYS, &["type"])?;
-    let type_text = match &data["type"] {
-        Value::String(s) => s.clone(),
-        _ => {
-            return Err(Error::invalid(format!(
-                "{place}.type: type must be a string such as 'bigint' or 'decimal(12,2)'"
-            )));
-        }
+    let data = mapping(Some(&spec), &place, &CAST_KEYS, &["type"])?;
+    let Value::String(type_text) = &data["type"] else {
+        return Err(Error::invalid(format!(
+            "{place}.type: type must be a string such as 'bigint' or 'decimal(12,2)'"
+        )));
     };
-    let silver_type = parse_type(&type_text, &format!("{place}.type"))?;
+    let silver_type = parse_type(type_text, &format!("{place}.type"))?;
+    check_cast_keys(&data, &place, silver_type)?;
     let kind = silver_type.kind();
-    let only_for = |key: &str, kinds: &[&str]| -> Result<()> {
-        if !is_null(data.get(key)) && !kinds.contains(&kind) {
-            return Err(Error::invalid(format!(
-                "{place}.{key} is only valid for {} (type is {silver_type})",
-                kinds.join(", ")
-            )));
-        }
-        Ok(())
-    };
-    only_for("format", &["date", "timestamp"])?;
-    only_for("decimal_separator", &crate::types::NUMERIC_KINDS)?;
-    only_for("thousands_separator", &crate::types::NUMERIC_KINDS)?;
-    only_for("true_values", &["boolean"])?;
-    only_for("false_values", &["boolean"])?;
 
     let format = opt_string(data.get("format"), &format!("{place}.format"))?;
     let pattern = match (kind, &format) {
@@ -825,63 +837,27 @@ pub fn parse_cast(column: &str, spec: &Value) -> Result<CastSpec> {
         _ => None,
     };
 
-    let separator = |key: &str| -> Result<Option<char>> {
-        match data.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => {
-                let mut chars = s.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(c), None) if !c.is_numeric() && c != '+' && c != '-' => Ok(Some(c)),
-                    _ => Err(Error::invalid(format!(
-                        "{place}.{key} must be one non-digit character"
-                    ))),
-                }
-            }
-            Some(_) => Err(Error::invalid(format!(
-                "{place}.{key} must be one non-digit character"
-            ))),
-        }
-    };
-    let decimal_separator = separator("decimal_separator")?.unwrap_or('.');
-    let thousands_separator = separator("thousands_separator")?;
+    let decimal_separator = separator(&data, &place, "decimal_separator")?.unwrap_or('.');
+    let thousands_separator = separator(&data, &place, "thousands_separator")?;
     if thousands_separator == Some(decimal_separator) && matches!(kind, "double" | "decimal") {
         return Err(Error::invalid(format!(
             "{place}: thousands_separator and decimal_separator must differ"
         )));
     }
 
-    let tokens = |key: &str, default: &[&str]| -> Result<Vec<String>> {
-        match data.get(key) {
-            None | Some(Value::Null) => Ok(default.iter().map(|s| s.to_string()).collect()),
-            Some(Value::Array(items))
-                if !items.is_empty()
-                    && items
-                        .iter()
-                        .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty())) =>
-            {
-                Ok(items
-                    .iter()
-                    .map(|v| v.as_str().unwrap().trim().to_lowercase())
-                    .collect())
-            }
-            Some(_) => Err(Error::invalid(format!(
-                "{place}.{key} must be a non-empty list of strings (quote YAML yes/no/on/off)"
-            ))),
-        }
-    };
-    let true_values = tokens("true_values", &DEFAULT_TRUE)?;
-    let false_values = tokens("false_values", &DEFAULT_FALSE)?;
-    let mut overlap: Vec<&String> = true_values
+    let true_values = boolean_tokens(&data, &place, "true_values", &DEFAULT_TRUE)?;
+    let false_values = boolean_tokens(&data, &place, "false_values", &DEFAULT_FALSE)?;
+    let mut overlap: Vec<&str> = true_values
         .iter()
         .filter(|v| false_values.contains(v))
+        .map(String::as_str)
         .collect();
-    overlap.sort();
+    overlap.sort_unstable();
     overlap.dedup();
     if !overlap.is_empty() {
-        let list: Vec<&str> = overlap.iter().map(|s| s.as_str()).collect();
         return Err(Error::invalid(format!(
             "{place}: {} is both a true and a false value",
-            list.join(", ")
+            overlap.join(", ")
         )));
     }
     Ok(CastSpec {
@@ -894,6 +870,66 @@ pub fn parse_cast(column: &str, spec: &Value) -> Result<CastSpec> {
         true_values,
         false_values,
     })
+}
+
+/// Options that only make sense for some target types.
+fn check_cast_keys(data: &Section, place: &str, silver_type: SilverType) -> Result<()> {
+    let kind = silver_type.kind();
+    let restricted: [(&str, &[&str]); 5] = [
+        ("format", &["date", "timestamp"]),
+        ("decimal_separator", &crate::types::NUMERIC_KINDS),
+        ("thousands_separator", &crate::types::NUMERIC_KINDS),
+        ("true_values", &["boolean"]),
+        ("false_values", &["boolean"]),
+    ];
+    match restricted
+        .iter()
+        .find(|(key, kinds)| !is_null(data.get(*key)) && !kinds.contains(&kind))
+    {
+        Some((key, kinds)) => Err(Error::invalid(format!(
+            "{place}.{key} is only valid for {} (type is {silver_type})",
+            kinds.join(", ")
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn separator(data: &Section, place: &str, key: &str) -> Result<Option<char>> {
+    let invalid = || Error::invalid(format!("{place}.{key} must be one non-digit character"));
+    match data.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => {
+            let mut chars = s.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if !c.is_numeric() && c != '+' && c != '-' => Ok(Some(c)),
+                _ => Err(invalid()),
+            }
+        }
+        Some(_) => Err(invalid()),
+    }
+}
+
+fn boolean_tokens(data: &Section, place: &str, key: &str, default: &[&str]) -> Result<Vec<String>> {
+    match data.get(key) {
+        None | Some(Value::Null) => Ok(default
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect()),
+        Some(Value::Array(items))
+            if !items.is_empty()
+                && items
+                    .iter()
+                    .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty())) =>
+        {
+            Ok(items
+                .iter()
+                .map(|v| v.as_str().unwrap().trim().to_lowercase())
+                .collect())
+        }
+        Some(_) => Err(Error::invalid(format!(
+            "{place}.{key} must be a non-empty list of strings (quote YAML yes/no/on/off)"
+        ))),
+    }
 }
 
 fn parse_dedup(value: Option<&Value>) -> Result<Option<Deduplicate>> {
@@ -956,58 +992,9 @@ fn parse_quality(value: Option<&Value>) -> Result<Quality> {
         &CAST_ERROR_ACTIONS,
         "fail",
     )?;
-    let rules_raw = match data.get("rules") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items.clone(),
-        Some(_) => return Err(Error::invalid("quality.rules must be a list")),
-    };
-    let mut rules = Vec::new();
-    for (index, item) in rules_raw.iter().enumerate() {
-        rules.extend(parse_rule(item, &format!("quality.rules[{index}]"))?);
-    }
-    let mut duplicated: Vec<&str> = rules
-        .iter()
-        .filter(|r| rules.iter().filter(|o| o.name == r.name).count() > 1)
-        .map(|r| r.name.as_str())
-        .collect();
-    duplicated.sort();
-    duplicated.dedup();
-    if !duplicated.is_empty() {
-        return Err(Error::invalid(format!(
-            "quality.rules: duplicate rule name(s) {}",
-            duplicated.join(", ")
-        )));
-    }
-    let ratio = match data.get("max_rejected_ratio") {
-        None | Some(Value::Null) => None,
-        Some(Value::Number(n)) if n.as_f64().is_some_and(|r| (0.0..=1.0).contains(&r)) => {
-            n.as_f64()
-        }
-        Some(_) => {
-            return Err(Error::invalid(
-                "quality.max_rejected_ratio must be a number between 0 and 1",
-            ));
-        }
-    };
-    let quarantine = if is_null(data.get("quarantine")) {
-        None
-    } else {
-        let q = mapping(
-            data.get("quarantine"),
-            "quality.quarantine",
-            &["path", "mode"],
-            &["path"],
-        )?;
-        Some(Quarantine {
-            location: location(&q["path"], "quality.quarantine.path")?,
-            overwrite: choice(
-                q.get("mode"),
-                "quality.quarantine.mode",
-                &["append", "overwrite"],
-                "append",
-            )? == "overwrite",
-        })
-    };
+    let rules = parse_rules(&data)?;
+    let ratio = parse_rejected_ratio(&data)?;
+    let quarantine = parse_quarantine(&data)?;
     let uses_quarantine =
         on_cast_error == "quarantine" || rules.iter().any(|r| r.action == "quarantine");
     if uses_quarantine && quarantine.is_none() {
@@ -1028,22 +1015,67 @@ fn parse_quality(value: Option<&Value>) -> Result<Quality> {
     })
 }
 
-fn parse_rule(value: &Value, place: &str) -> Result<Vec<Rule>> {
-    let Some(obj) = value.as_object().filter(|o| o.contains_key("type")) else {
+fn parse_rules(data: &Section) -> Result<Vec<Rule>> {
+    let rules_raw = match data.get("rules") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items.clone(),
+        Some(_) => return Err(Error::invalid("quality.rules must be a list")),
+    };
+    let mut rules = Vec::new();
+    for (index, item) in rules_raw.iter().enumerate() {
+        rules.extend(parse_rule(item, &format!("quality.rules[{index}]"))?);
+    }
+    let mut duplicated: Vec<&str> = rules
+        .iter()
+        .filter(|r| rules.iter().filter(|o| o.name == r.name).count() > 1)
+        .map(|r| r.name.as_str())
+        .collect();
+    duplicated.sort_unstable();
+    duplicated.dedup();
+    if !duplicated.is_empty() {
         return Err(Error::invalid(format!(
-            "{place} must be a mapping with a 'type'"
+            "quality.rules: duplicate rule name(s) {}",
+            duplicated.join(", ")
         )));
-    };
-    let rule_type = match obj.get("type") {
-        Some(Value::String(t)) if RULE_TYPES.contains(&t.as_str()) => t.clone(),
-        other => {
-            return Err(Error::invalid(format!(
-                "{place}.type must be one of {}; got {}",
-                RULE_TYPES.join(", "),
-                other.cloned().unwrap_or(Value::Null)
-            )));
+    }
+    Ok(rules)
+}
+
+fn parse_rejected_ratio(data: &Section) -> Result<Option<f64>> {
+    match data.get("max_rejected_ratio") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) if n.as_f64().is_some_and(|r| (0.0..=1.0).contains(&r)) => {
+            Ok(n.as_f64())
         }
-    };
+        Some(_) => Err(Error::invalid(
+            "quality.max_rejected_ratio must be a number between 0 and 1",
+        )),
+    }
+}
+
+fn parse_quarantine(data: &Section) -> Result<Option<Quarantine>> {
+    if is_null(data.get("quarantine")) {
+        return Ok(None);
+    }
+    let q = mapping(
+        data.get("quarantine"),
+        "quality.quarantine",
+        &["path", "mode"],
+        &["path"],
+    )?;
+    Ok(Some(Quarantine {
+        location: location(&q["path"], "quality.quarantine.path")?,
+        overwrite: choice(
+            q.get("mode"),
+            "quality.quarantine.mode",
+            &["append", "overwrite"],
+            "append",
+        )? == "overwrite",
+    }))
+}
+
+fn parse_rule(value: &Value, place: &str) -> Result<Vec<Rule>> {
+    let rule_type = rule_type_of(value, place)?;
     let mut allowed = vec!["type", "name", "action"];
     allowed.extend_from_slice(rule_keys(&rule_type));
     let data = mapping(Some(value), place, &allowed, &[])?;
@@ -1054,73 +1086,115 @@ fn parse_rule(value: &Value, place: &str) -> Result<Vec<Rule>> {
         "fail",
     )?;
     let name = opt_string(data.get("name"), &format!("{place}.name"))?;
+    match rule_type.as_str() {
+        "not_null" | "unique" => parse_columns_rule(&data, place, &rule_type, name, action),
+        "expression" => parse_expression_rule(&data, place, name, action),
+        _ => {
+            let column = match data.get("column") {
+                None | Some(Value::Null) => {
+                    return Err(Error::invalid(format!("{place}.column is required")));
+                }
+                Some(v) => string(v, &format!("{place}.column"))?,
+            };
+            let name = name.unwrap_or_else(|| format!("{rule_type}:{column}"));
+            Ok(vec![Rule {
+                kind: column_rule_kind(&data, place, &rule_type)?,
+                name,
+                action,
+                columns: vec![column],
+            }])
+        }
+    }
+}
 
-    if rule_type == "not_null" || rule_type == "unique" {
-        let columns = names(data.get("columns"), &format!("{place}.columns"), true, &[])?;
-        if rule_type == "not_null" && name.is_none() {
-            return Ok(columns
-                .into_iter()
-                .map(|c| Rule {
-                    kind: RuleKind::NotNull,
-                    name: format!("not_null:{c}"),
-                    action: action.clone(),
-                    columns: vec![c],
-                })
-                .collect());
-        }
-        let kind = if rule_type == "unique" {
-            RuleKind::Unique
-        } else {
-            RuleKind::NotNull
-        };
-        let name = name.unwrap_or_else(|| format!("{rule_type}:{}", columns.join(",")));
-        return Ok(vec![Rule {
-            kind,
-            name,
-            action,
-            columns,
-        }]);
-    }
-    if rule_type == "expression" {
-        let Some(name) = name else {
-            return Err(Error::invalid(format!(
-                "{place}.name is required for expression rules"
-            )));
-        };
-        let Some(expression) = opt_string(data.get("expression"), &format!("{place}.expression"))?
-        else {
-            return Err(Error::invalid(format!("{place}.expression is required")));
-        };
-        return Ok(vec![Rule {
-            kind: RuleKind::Expression(expression),
-            name,
-            action,
-            columns: vec![],
-        }]);
-    }
-    let column = match data.get("column") {
-        None | Some(Value::Null) => {
-            return Err(Error::invalid(format!("{place}.column is required")));
-        }
-        Some(v) => string(v, &format!("{place}.column"))?,
+fn rule_type_of(value: &Value, place: &str) -> Result<String> {
+    let Some(obj) = value.as_object().filter(|o| o.contains_key("type")) else {
+        return Err(Error::invalid(format!(
+            "{place} must be a mapping with a 'type'"
+        )));
     };
-    let name = name.unwrap_or_else(|| format!("{rule_type}:{column}"));
-    let kind = match rule_type.as_str() {
-        "accepted_values" => {
-            let values = match data.get("values") {
-                Some(Value::Array(items)) if !items.is_empty() => items
+    match obj.get("type") {
+        Some(Value::String(t)) if RULE_TYPES.contains(&t.as_str()) => Ok(t.clone()),
+        other => Err(Error::invalid(format!(
+            "{place}.type must be one of {}; got {}",
+            RULE_TYPES.join(", "),
+            other.cloned().unwrap_or(Value::Null)
+        ))),
+    }
+}
+
+/// `not_null` without a name expands to one rule per column.
+fn parse_columns_rule(
+    data: &Section,
+    place: &str,
+    rule_type: &str,
+    name: Option<String>,
+    action: String,
+) -> Result<Vec<Rule>> {
+    let columns = names(data.get("columns"), &format!("{place}.columns"), true, &[])?;
+    if rule_type == "not_null" && name.is_none() {
+        return Ok(columns
+            .into_iter()
+            .map(|c| Rule {
+                kind: RuleKind::NotNull,
+                name: format!("not_null:{c}"),
+                action: action.clone(),
+                columns: vec![c],
+            })
+            .collect());
+    }
+    let kind = if rule_type == "unique" {
+        RuleKind::Unique
+    } else {
+        RuleKind::NotNull
+    };
+    let name = name.unwrap_or_else(|| format!("{rule_type}:{}", columns.join(",")));
+    Ok(vec![Rule {
+        kind,
+        name,
+        action,
+        columns,
+    }])
+}
+
+fn parse_expression_rule(
+    data: &Section,
+    place: &str,
+    name: Option<String>,
+    action: String,
+) -> Result<Vec<Rule>> {
+    let Some(name) = name else {
+        return Err(Error::invalid(format!(
+            "{place}.name is required for expression rules"
+        )));
+    };
+    let Some(expression) = opt_string(data.get("expression"), &format!("{place}.expression"))?
+    else {
+        return Err(Error::invalid(format!("{place}.expression is required")));
+    };
+    Ok(vec![Rule {
+        kind: RuleKind::Expression(expression),
+        name,
+        action,
+        columns: vec![],
+    }])
+}
+
+/// `accepted_values`, `range` or `regex` on one column.
+fn column_rule_kind(data: &Section, place: &str, rule_type: &str) -> Result<RuleKind> {
+    match rule_type {
+        "accepted_values" => match data.get("values") {
+            Some(Value::Array(items)) if !items.is_empty() => Ok(RuleKind::AcceptedValues(
+                items
                     .iter()
                     .enumerate()
                     .map(|(i, v)| scalar(v, &format!("{place}.values[{i}]")))
                     .collect::<Result<Vec<_>>>()?,
-                _ => {
-                    return Err(Error::invalid(format!(
-                        "{place}.values must be a non-empty list"
-                    )));
-                }
-            };
-            RuleKind::AcceptedValues(values)
-        }
+            )),
+            _ => Err(Error::invalid(format!(
+                "{place}.values must be a non-empty list"
+            ))),
+        },
         "range" => {
             let bound = |key: &str| -> Result<Option<Scalar>> {
                 match data.get(key) {
@@ -1132,28 +1206,17 @@ fn parse_rule(value: &Value, place: &str) -> Result<Vec<Rule>> {
             if min.is_none() && max.is_none() {
                 return Err(Error::invalid(format!("{place} needs min, max or both")));
             }
-            RuleKind::Range {
+            Ok(RuleKind::Range {
                 min,
                 max,
                 inclusive: boolean(data.get("inclusive"), &format!("{place}.inclusive"), true)?,
-            }
+            })
         }
-        _ => {
-            let pattern = match data.get("pattern") {
-                None | Some(Value::Null) => {
-                    return Err(Error::invalid(format!("{place}.pattern is required")));
-                }
-                Some(v) => string(v, &format!("{place}.pattern"))?,
-            };
-            RuleKind::Regex(pattern)
-        }
-    };
-    Ok(vec![Rule {
-        kind,
-        name,
-        action,
-        columns: vec![column],
-    }])
+        _ => match data.get("pattern") {
+            None | Some(Value::Null) => Err(Error::invalid(format!("{place}.pattern is required"))),
+            Some(v) => Ok(RuleKind::Regex(string(v, &format!("{place}.pattern"))?)),
+        },
+    }
 }
 
 fn parse_audit(value: Option<&Value>) -> Result<Audit> {
@@ -1185,7 +1248,7 @@ fn parse_audit(value: Option<&Value>) -> Result<Audit> {
         let bad: Vec<&str> = cols
             .iter()
             .filter(|c| AUDIT_COLUMNS.contains(&c.as_str()))
-            .map(|s| s.as_str())
+            .map(std::string::String::as_str)
             .collect();
         if !bad.is_empty() {
             return Err(Error::invalid(format!(
@@ -1225,46 +1288,8 @@ fn parse_target(value: Option<&Value>, dedup: Option<&Deduplicate>) -> Result<Ta
         _ => Mode::ErrorIfExists,
     };
     let partition_by = names(data.get("partition_by"), "target.partition_by", false, &[])?;
-    let mut merge_keys = None;
-    if !is_null(data.get("merge_keys")) {
-        if mode != Mode::Merge {
-            return Err(Error::invalid(
-                "target.merge_keys is only valid with target.mode: merge",
-            ));
-        }
-        merge_keys = Some(names(
-            data.get("merge_keys"),
-            "target.merge_keys",
-            true,
-            &[],
-        )?);
-    }
-    if mode == Mode::Merge && merge_keys.is_none() {
-        match dedup {
-            None => {
-                return Err(Error::invalid(
-                    "target.mode merge needs target.merge_keys or deduplicate.keys",
-                ));
-            }
-            Some(d) => merge_keys = Some(d.keys.clone()),
-        }
-    }
-    if mode == Mode::OverwritePartitions && partition_by.is_empty() {
-        return Err(Error::invalid(
-            "target.mode overwrite_partitions needs target.partition_by",
-        ));
-    }
-    let bad: Vec<&str> = partition_by
-        .iter()
-        .filter(|c| AUDIT_COLUMNS.contains(&c.as_str()))
-        .map(|s| s.as_str())
-        .collect();
-    if !bad.is_empty() {
-        return Err(Error::invalid(format!(
-            "target.partition_by cannot use {}",
-            bad.join(", ")
-        )));
-    }
+    let merge_keys = resolve_merge_keys(&data, mode, dedup)?;
+    check_target_partition_by(mode, &partition_by)?;
     Ok(Target {
         location: location(&data["path"], "target.path")?,
         mode,
@@ -1278,6 +1303,53 @@ fn parse_target(value: Option<&Value>, dedup: Option<&Deduplicate>) -> Result<Ta
         )?,
         s3: s3_options(data.get("s3"), "target.s3")?,
     })
+}
+
+/// Explicit `target.merge_keys` (merge mode only), else the deduplication keys.
+fn resolve_merge_keys(
+    data: &Section,
+    mode: Mode,
+    dedup: Option<&Deduplicate>,
+) -> Result<Option<Vec<String>>> {
+    if !is_null(data.get("merge_keys")) {
+        if mode != Mode::Merge {
+            return Err(Error::invalid(
+                "target.merge_keys is only valid with target.mode: merge",
+            ));
+        }
+        return Ok(Some(names(
+            data.get("merge_keys"),
+            "target.merge_keys",
+            true,
+            &[],
+        )?));
+    }
+    if mode != Mode::Merge {
+        return Ok(None);
+    }
+    dedup.map(|d| Some(d.keys.clone())).ok_or_else(|| {
+        Error::invalid("target.mode merge needs target.merge_keys or deduplicate.keys")
+    })
+}
+
+fn check_target_partition_by(mode: Mode, partition_by: &[String]) -> Result<()> {
+    if mode == Mode::OverwritePartitions && partition_by.is_empty() {
+        return Err(Error::invalid(
+            "target.mode overwrite_partitions needs target.partition_by",
+        ));
+    }
+    let bad: Vec<&str> = partition_by
+        .iter()
+        .filter(|c| AUDIT_COLUMNS.contains(&c.as_str()))
+        .map(String::as_str)
+        .collect();
+    if !bad.is_empty() {
+        return Err(Error::invalid(format!(
+            "target.partition_by cannot use {}",
+            bad.join(", ")
+        )));
+    }
+    Ok(())
 }
 
 const OPTION_KEYS: [&str; 4] = [
@@ -1301,7 +1373,8 @@ fn parse_engine_options(value: Option<&Value>) -> Result<RustOptions> {
     let place = format!("engine_options.{ENGINE}");
     let own = mapping(Some(&Value::Object(own)), &place, &OPTION_KEYS, &[])?;
     let positive = |key: &str| -> Result<Option<usize>> {
-        Ok(count(own.get(key), &format!("{place}.{key}"), 1)?.map(|v| v as usize))
+        Ok(count(own.get(key), &format!("{place}.{key}"), 1)?
+            .map(|v| usize::try_from(v).unwrap_or(usize::MAX)))
     };
     Ok(RustOptions {
         target_partitions: positive("target_partitions")?,
@@ -1362,8 +1435,8 @@ mod tests {
         job
     }
 
-    fn invalid(job: Value) -> String {
-        match parse_job(&job) {
+    fn invalid(job: &Value) -> String {
+        match parse_job(job) {
             Err(Error::Invalid(msg)) => msg,
             other => panic!("expected invalid, got {other:?}"),
         }
@@ -1381,50 +1454,53 @@ mod tests {
 
     #[test]
     fn unknown_keys_and_types() {
-        assert!(invalid(with("transform", json!({"selct": ["a"]}))).contains("unknown key"));
+        assert!(invalid(&with("transform", json!({"selct": ["a"]}))).contains("unknown key"));
         assert!(
-            invalid(json!({"version": 2, "source": {"path": "a"}, "target": {"path": "b"}}))
+            invalid(&json!({"version": 2, "source": {"path": "a"}, "target": {"path": "b"}}))
                 .contains("version")
         );
-        assert!(invalid(json!({"version": 1})).contains("source is required"));
+        assert!(invalid(&json!({"version": 1})).contains("source is required"));
         assert!(
-            invalid(with(
+            invalid(&with(
                 "transform",
                 json!({"select": ["a"], "exclude": ["b"]})
             ))
             .contains("together")
         );
         assert!(
-            invalid(with("transform", json!({"rename": {"_source": "x"}}))).contains("audit block")
+            invalid(&with("transform", json!({"rename": {"_source": "x"}})))
+                .contains("audit block")
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "transform",
                 json!({"lowercase": ["a"], "uppercase": ["a"]})
             ))
             .contains("both")
         );
         assert!(
-            invalid(with("transform", json!({"cast": {"a": "integer"}}))).contains("unknown type")
+            invalid(&with("transform", json!({"cast": {"a": "integer"}}))).contains("unknown type")
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "transform",
                 json!({"cast": {"a": {"type": "int", "format": "%Y"}}})
             ))
             .contains("only valid")
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "transform",
                 json!({"cast": {"a": {"type": "double", "thousands_separator": "."}}})
             ))
             .contains("differ")
         );
-        assert!(invalid(with("transform", json!({"cast": {"a": {"type": "boolean", "true_values": ["x"], "false_values": ["X"]}}}))).contains("both a true"));
-        assert!(invalid(with("transform", json!({"null_values": [true]}))).contains("null_values"));
+        assert!(invalid(&with("transform", json!({"cast": {"a": {"type": "boolean", "true_values": ["x"], "false_values": ["X"]}}}))).contains("both a true"));
         assert!(
-            invalid(with("engine_options", json!({"rust": {"threads": 2}})))
+            invalid(&with("transform", json!({"null_values": [true]}))).contains("null_values")
+        );
+        assert!(
+            invalid(&with("engine_options", json!({"rust": {"threads": 2}})))
                 .contains("unknown key")
         );
         // other engines' entries are ignored
@@ -1455,46 +1531,46 @@ mod tests {
             ["not_null:a", "not_null:b", "unique:a,b", "range:x", "e"]
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "quality",
                 json!({"rules": [{"type": "expression", "expression": "1"}]})
             ))
             .contains("name is required")
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "quality",
                 json!({"rules": [{"type": "range", "column": "x"}]})
             ))
             .contains("min, max")
         );
         assert!(
-            invalid(with(
+            invalid(&with(
                 "quality",
                 json!({"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]})
             ))
             .contains("quarantine.path")
         );
-        assert!(invalid(with("quality", json!({"rules": [{"type": "not_null", "columns": ["a"]}, {"type": "not_null", "columns": ["a"]}]}))).contains("duplicate"));
-        assert!(invalid(with("quality", json!({"max_rejected_ratio": 1.5}))).contains("between"));
+        assert!(invalid(&with("quality", json!({"rules": [{"type": "not_null", "columns": ["a"]}, {"type": "not_null", "columns": ["a"]}]}))).contains("duplicate"));
+        assert!(invalid(&with("quality", json!({"max_rejected_ratio": 1.5}))).contains("between"));
     }
 
     #[test]
     fn target_checks() {
-        assert!(invalid(with("target", json!({"mode": "merge"}))).contains("merge_keys"));
+        assert!(invalid(&with("target", json!({"mode": "merge"}))).contains("merge_keys"));
         assert!(
-            invalid(with("target", json!({"mode": "overwrite_partitions"})))
+            invalid(&with("target", json!({"mode": "overwrite_partitions"})))
                 .contains("partition_by")
         );
-        assert!(invalid(with("target", json!({"merge_keys": ["a"]}))).contains("only valid"));
+        assert!(invalid(&with("target", json!({"merge_keys": ["a"]}))).contains("only valid"));
         assert!(
-            invalid(with("target", json!({"path": "/lake/b/x"}))).contains("different locations")
+            invalid(&with("target", json!({"path": "/lake/b/x"}))).contains("different locations")
         );
         assert!(
-            invalid(with("source", json!({"s3": {"endpoint_url": "http://x"}})))
+            invalid(&with("source", json!({"s3": {"endpoint_url": "http://x"}})))
                 .contains("allow_http")
         );
-        assert!(invalid(with("target", json!({"path": "gs://x"}))).contains("unsupported scheme"));
+        assert!(invalid(&with("target", json!({"path": "gs://x"}))).contains("unsupported scheme"));
         let job = parse_job(&with("deduplicate", json!({"keys": ["k"]}))).unwrap();
         assert_eq!(job.deduplicate.unwrap().order_by, ["_ingested_at"]);
     }

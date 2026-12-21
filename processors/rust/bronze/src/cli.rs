@@ -75,7 +75,7 @@ pub fn main() -> ExitCode {
         Err(err) => {
             // --help / --version print to stdout and exit 0; usage errors exit 2.
             let _ = err.print();
-            return ExitCode::from(err.exit_code().clamp(0, 255) as u8);
+            return ExitCode::from(u8::try_from(err.exit_code().clamp(0, 255)).unwrap_or(2));
         }
     };
     init_logging();

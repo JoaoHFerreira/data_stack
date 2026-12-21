@@ -28,64 +28,103 @@ def _cases(names: list[str] | None) -> list[Case]:
     return [BY_NAME[n] for n in names]
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="silver-conformance")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("list")
-    r = sub.add_parser("run")
-    r.add_argument("--engines", default=None, help="comma-separated (default: $ENGINES or all)")
-    r.add_argument("--case", action="append")
-    r.add_argument("--show", action="store_true", help="print the normalised document of each run")
-    g = sub.add_parser("golden")
-    g.add_argument(
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="silver-conformance")
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    commands.add_parser("list")
+    run = commands.add_parser("run")
+    run.add_argument("--engines", default=None, help="comma-separated (default: $ENGINES or all)")
+    run.add_argument("--case", action="append")
+    run.add_argument("--show", action="store_true", help="print the normalised document of each run")
+    golden = commands.add_parser("golden")
+    golden.add_argument(
         "--engine",
         default="duckdb",
         help="reference engine (writes <case>.<engine>.json for cases that list it in engine_golden)",
     )
-    g.add_argument("--case", action="append")
-    a = ap.parse_args(argv)
+    golden.add_argument("--case", action="append")
+    return parser
 
-    if a.cmd == "list":
-        for c in CASES:
-            print(f"{c.name:32} {c.description}")
-        return 0
-    if a.cmd == "golden":
-        eng, why = engines.resolve(a.engine)
-        if eng is None:
-            print(f"cannot write golden files: {why}", file=sys.stderr)
-            return 2
-        for c in _cases(a.case):
-            doc = run_case(c, eng)
-            for p in check_hashes(c, doc):
-                print(f"warning: {c.name}: {p[:200]} (the golden file gets the spec hash)", file=sys.stderr)
-            print(save_golden(c, doc, a.engine))
-        return 0
 
-    names = a.engines.split(",") if a.engines else engines.selected()
-    failed = False
-    for name in names:
+def list_cases() -> int:
+    for c in CASES:
+        print(f"{c.name:32} {c.description}")
+    return 0
+
+
+def write_golden(engine_name: str, case_names: list[str] | None) -> int:
+    eng, why = engines.resolve(engine_name)
+    if eng is None:
+        print(f"cannot write golden files: {why}", file=sys.stderr)
+        return 2
+    for c in _cases(case_names):
+        doc = run_case(c, eng)
+        for p in check_hashes(c, doc):
+            print(f"warning: {c.name}: {p[:200]} (the golden file gets the spec hash)", file=sys.stderr)
+        print(save_golden(c, doc, engine_name))
+    return 0
+
+
+class ConformanceReport:
+    """Prints OK / XFAIL / FAIL per engine and case; `failed` is set by an unexpected difference."""
+
+    def __init__(self, case_names: list[str] | None, show_documents: bool) -> None:
+        self.case_names = case_names
+        self.show_documents = show_documents
+        self.failed = False
+
+    def run_engine(self, name: str) -> None:
         eng, why = engines.resolve(name)
         if eng is None:
             print(f"SKIP {name}: {why}")
-            continue
-        for c in _cases(a.case):
-            golden = load_golden(c, name)
-            doc = run_case(c, eng)
-            if a.show:
-                print(json.dumps(doc, indent=1, ensure_ascii=False))
-            if golden is None:
-                print(f"FAIL {name} {c.name}: no golden file")
-                failed = True
-                continue
-            problems, notes = check(c, name, doc, golden)
-            tag = "OK  " if not problems else ("XFAIL" if name in c.xfail else "FAIL")
-            print(f"{tag} {name} {c.name}" + (f" ({c.xfail[name]})" if problems and name in c.xfail else ""))
-            for n in notes:
-                print(f"     note: {n}")
-            for p in problems:
-                print(f"     {p}")
-            failed |= bool(problems) and name not in c.xfail
-    return 1 if failed else 0
+            return
+        # Case names are checked only once an engine is available, so a run whose engines are all
+        # missing still reports every SKIP (the CLI's long-standing behaviour).
+        for case in _cases(self.case_names):
+            self.run_case(name, eng, case)
+
+    def run_case(self, name: str, eng: engines.Engine, case: Case) -> None:
+        golden = load_golden(case, name)
+        doc = run_case(case, eng)
+        if self.show_documents:
+            print(json.dumps(doc, indent=1, ensure_ascii=False))
+        if golden is None:
+            print(f"FAIL {name} {case.name}: no golden file")
+            self.failed = True
+            return
+        problems, notes = check(case, name, doc, golden)
+        self._print_outcome(name, case, problems)
+        for n in notes:
+            print(f"     note: {n}")
+        for p in problems:
+            print(f"     {p}")
+        self.failed |= bool(problems) and name not in case.xfail
+
+    @staticmethod
+    def _print_outcome(name: str, case: Case, problems: list[str]) -> None:
+        if not problems:
+            print(f"OK   {name} {case.name}")
+        elif name in case.xfail:
+            print(f"XFAIL {name} {case.name} ({case.xfail[name]})")
+        else:
+            print(f"FAIL {name} {case.name}")
+
+
+def report(engine_names: str | None, case_names: list[str] | None, show_documents: bool) -> int:
+    names = engine_names.split(",") if engine_names else engines.selected()
+    conformance = ConformanceReport(case_names, show_documents)
+    for name in names:
+        conformance.run_engine(name)
+    return 1 if conformance.failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "list":
+        return list_cases()
+    if args.cmd == "golden":
+        return write_golden(args.engine, args.case)
+    return report(args.engines, args.case, args.show)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,8 @@ processors/spark/bronze/
 ├── requirements.txt           pinned runtime deps (pyspark 4.1.4, py4j, PyYAML) used by the image
 ├── requirements-dev.txt       pinned lint/test deps
 ├── jars.lock                  JDBC drivers + hadoop-aws + AWS SDK bundle, with sha256
-├── scripts/fetch_jars.py      downloads/verifies jars.lock (stdlib only; used by Dockerfile and `make jars`)
+├── scripts/fetch_jars.py      downloads/verifies jars.lock, retries 429/5xx (stdlib only; used by Dockerfile and `make jars`;
+│                              spark/silver has an identical copy: change both)
 ├── src/spark_bronze/
 │   ├── __init__.py            version
 │   ├── __main__.py            `python -m spark_bronze`

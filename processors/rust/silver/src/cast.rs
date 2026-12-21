@@ -5,6 +5,7 @@
 //! cannot be converted; a cast failure is "input NOT NULL and output NULL". String inputs
 //! go through the grammars of `types.rs`, never through Arrow's own (more lenient) cast.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use arrow::array::{
@@ -93,11 +94,14 @@ fn binary_hex(array: &ArrayRef, i: usize) -> String {
             .unwrap()
             .value(i),
     };
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes.iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    })
 }
 
 pub fn date_text(days: i32) -> String {
-    DateTime::from_timestamp(days as i64 * 86_400, 0)
+    DateTime::from_timestamp(i64::from(days) * 86_400, 0)
         .map(|d| d.format("%Y-%m-%d").to_string())
         .unwrap_or_default()
 }
@@ -110,7 +114,7 @@ pub fn timestamp_text(micros: i64) -> String {
 
 // ---------------------------------------------------------------- canonical text
 
-/// Canonical text of every value (SILVER_JOB_SPEC.md, "_record_hash"); NULL stays None.
+/// Canonical text of every value (`SILVER_JOB_SPEC.md`, "_`record_hash`"); NULL stays None.
 pub fn canonical(array: &ArrayRef, category: Category) -> Result<Vec<Option<String>>> {
     let n = array.len();
     let valid = |i: usize| array.is_valid(i);
@@ -158,7 +162,7 @@ pub fn canonical(array: &ArrayRef, category: Category) -> Result<Vec<Option<Stri
 
 // ------------------------------------------------------------------- cleaning
 
-/// trim -> null_values -> empty_to_null -> lowercase/uppercase on one string column.
+/// trim -> `null_values` -> `empty_to_null` -> lowercase/uppercase on one string column.
 pub fn clean(array: &ArrayRef, name: &str, plan: &Plan, null_values: &[String]) -> ArrayRef {
     let trim = plan.trim.contains(name);
     let nullify = plan.nullify.contains(name) && !null_values.is_empty();
@@ -208,9 +212,9 @@ fn numeric_text(spec: &CastSpec, raw: &str) -> String {
 
 fn int_range(t: SilverType) -> (i128, i128) {
     if t == SilverType::Int {
-        (i32::MIN as i128, i32::MAX as i128)
+        (i128::from(i32::MIN), i128::from(i32::MAX))
     } else {
-        (i64::MIN as i128, i64::MAX as i128)
+        (i128::from(i64::MIN), i128::from(i64::MAX))
     }
 }
 
@@ -221,14 +225,14 @@ fn int_array(t: SilverType, values: Vec<Option<i128>>) -> ArrayRef {
         Arc::new(
             values
                 .into_iter()
-                .map(|v| fit(v).map(|x| x as i32))
+                .map(|v| fit(v).and_then(|x| i32::try_from(x).ok()))
                 .collect::<Int32Array>(),
         )
     } else {
         Arc::new(
             values
                 .into_iter()
-                .map(|v| fit(v).map(|x| x as i64))
+                .map(|v| fit(v).and_then(|x| i64::try_from(x).ok()))
                 .collect::<Int64Array>(),
         )
     }
@@ -255,181 +259,199 @@ fn string_array(values: Vec<Option<String>>) -> ArrayRef {
 pub fn cast_column(column: &Column, input: &ArrayRef) -> Result<ArrayRef> {
     let spec = column.cast.as_ref().expect("cast column");
     let target = spec.silver_type;
-    let unsupported = || {
+    let cast = match column.category {
+        Category::String => return cast_string(spec, input),
+        Category::Integer => cast_from_integer(input, target)?,
+        Category::Float => cast_from_float(input, target)?,
+        Category::Decimal => cast_from_decimal(input, target)?,
+        Category::Boolean => cast_from_boolean(input, target),
+        Category::Date => cast_from_date(input, target),
+        Category::Timestamp => cast_from_timestamp(input, target),
+        Category::Binary | Category::Other => None,
+    };
+    cast.ok_or_else(|| {
         Error::runtime(format!(
             "transform.cast.{}: cannot cast {} to {target}",
             column.name, column.input_type
         ))
-    };
-    match column.category {
-        Category::String => cast_string(spec, input),
-        Category::Integer => {
-            let values = int_values(input);
-            match target {
-                SilverType::String => Ok(string_array(
-                    values.iter().map(|v| v.map(|x| x.to_string())).collect(),
-                )),
-                SilverType::Int | SilverType::BigInt => Ok(int_array(target, values)),
-                SilverType::Double => Ok(Arc::new(
-                    values
-                        .iter()
-                        .map(|v| v.map(|x| x as f64))
-                        .collect::<Float64Array>(),
-                )),
-                SilverType::Decimal(p, s) => decimal_array(
-                    p,
-                    s,
-                    values
-                        .iter()
-                        .map(|v| {
-                            v.and_then(|x| x.checked_mul(pow10(s as u32)))
-                                .filter(|x| x.abs() < pow10(p as u32))
-                        })
-                        .collect(),
-                ),
-                SilverType::Boolean => Ok(Arc::new(
-                    values
-                        .iter()
-                        .map(|v| match v {
-                            Some(1) => Some(true),
-                            Some(0) => Some(false),
-                            _ => None,
-                        })
-                        .collect::<BooleanArray>(),
-                )),
-                _ => Err(unsupported()),
-            }
+    })
+}
+
+/// `Ok(None)`: the target type is not a cast of an integer column.
+fn cast_from_integer(input: &ArrayRef, target: SilverType) -> Result<Option<ArrayRef>> {
+    let values = int_values(input);
+    Ok(Some(match target {
+        SilverType::String => {
+            string_array(values.iter().map(|v| v.map(|x| x.to_string())).collect())
         }
-        Category::Float => {
-            let values = float_values(input);
-            match target {
-                SilverType::Int | SilverType::BigInt => {
-                    let (low, high) = int_range(target);
-                    let (low, high) = (low as f64, high as f64 + 1.0);
-                    Ok(int_array(
-                        target,
-                        values
-                            .iter()
-                            .map(|v| {
-                                v.filter(|x| {
-                                    x.is_finite() && x.trunc() == *x && *x >= low && *x < high
-                                })
-                                .map(|x| x as i128)
-                            })
-                            .collect(),
-                    ))
-                }
-                SilverType::Double => Ok(Arc::new(values.into_iter().collect::<Float64Array>())),
-                SilverType::Decimal(p, s) => decimal_array(
-                    p,
-                    s,
-                    values
-                        .iter()
-                        .map(|v| v.and_then(|x| double_to_decimal(x, p, s)))
-                        .collect(),
-                ),
-                _ => Err(unsupported()),
-            }
-        }
-        Category::Decimal => {
-            let (values, scale) = decimal_parts(input);
-            match target {
-                SilverType::String => Ok(string_array(
-                    values
-                        .iter()
-                        .map(|v| v.map(|x| decimal_text(x, scale)))
-                        .collect(),
-                )),
-                SilverType::Int | SilverType::BigInt => {
-                    let div = pow10(scale.max(0) as u32);
-                    Ok(int_array(
-                        target,
-                        values
-                            .iter()
-                            .map(|v| v.filter(|x| x % div == 0).map(|x| x / div))
-                            .collect(),
-                    ))
-                }
-                SilverType::Double => Ok(Arc::new(
-                    values
-                        .iter()
-                        .map(|v| v.and_then(|x| decimal_text(x, scale).parse::<f64>().ok()))
-                        .collect::<Float64Array>(),
-                )),
-                SilverType::Decimal(p, s) => decimal_array(
-                    p,
-                    s,
-                    values
-                        .iter()
-                        .map(|v| v.and_then(|x| rescale_decimal(x, scale, s, p)))
-                        .collect(),
-                ),
-                _ => Err(unsupported()),
-            }
-        }
-        Category::Boolean => {
-            let values: Vec<Option<bool>> = input.as_boolean().iter().collect();
-            match target {
-                SilverType::String => Ok(string_array(
-                    values
-                        .iter()
-                        .map(|v| v.map(|b| if b { "true" } else { "false" }.to_string()))
-                        .collect(),
-                )),
-                SilverType::Int | SilverType::BigInt => Ok(int_array(
-                    target,
-                    values.iter().map(|v| v.map(|b| b as i128)).collect(),
-                )),
-                SilverType::Double => Ok(Arc::new(
-                    values
-                        .iter()
-                        .map(|v| v.map(|b| if b { 1.0 } else { 0.0 }))
-                        .collect::<Float64Array>(),
-                )),
-                SilverType::Boolean => Ok(input.clone()),
-                _ => Err(unsupported()),
-            }
-        }
-        Category::Date => {
-            let values: Vec<Option<i32>> = input
-                .as_primitive::<arrow::datatypes::Date32Type>()
+        SilverType::Int | SilverType::BigInt => int_array(target, values),
+        SilverType::Double => Arc::new(
+            values
                 .iter()
-                .collect();
-            match target {
-                SilverType::String => Ok(string_array(
-                    values.iter().map(|v| v.map(date_text)).collect(),
-                )),
-                SilverType::Date => Ok(input.clone()),
-                SilverType::Timestamp => Ok(timestamp_array(
-                    values
-                        .iter()
-                        .map(|v| v.and_then(|d| (d as i64).checked_mul(DAY_MICROS)))
-                        .collect(),
-                )),
-                _ => Err(unsupported()),
-            }
-        }
-        Category::Timestamp => {
-            let values: Vec<Option<i64>> = input
-                .as_primitive::<arrow::datatypes::TimestampMicrosecondType>()
+                .map(|v| v.map(|x| x as f64))
+                .collect::<Float64Array>(),
+        ),
+        SilverType::Decimal(p, s) => decimal_array(
+            p,
+            s,
+            values
                 .iter()
-                .collect();
-            match target {
-                SilverType::String => Ok(string_array(
-                    values.iter().map(|v| v.map(timestamp_text)).collect(),
-                )),
-                SilverType::Timestamp => Ok(input.clone()),
-                SilverType::Date => Ok(Arc::new(Date32Array::from(
-                    values
-                        .iter()
-                        .map(|v| v.map(micros_to_days))
-                        .collect::<Vec<_>>(),
-                ))),
-                _ => Err(unsupported()),
-            }
-        }
-        Category::Binary | Category::Other => Err(unsupported()),
+                .map(|v| {
+                    v.and_then(|x| x.checked_mul(pow10(u32::from(s.unsigned_abs()))))
+                        .filter(|x| x.abs() < pow10(u32::from(p)))
+                })
+                .collect(),
+        )?,
+        SilverType::Boolean => Arc::new(
+            values
+                .iter()
+                .map(|v| match v {
+                    Some(1) => Some(true),
+                    Some(0) => Some(false),
+                    _ => None,
+                })
+                .collect::<BooleanArray>(),
+        ),
+        _ => return Ok(None),
+    }))
+}
+
+fn cast_from_float(input: &ArrayRef, target: SilverType) -> Result<Option<ArrayRef>> {
+    let values = float_values(input);
+    Ok(Some(match target {
+        SilverType::Int | SilverType::BigInt => int_array(
+            target,
+            values
+                .iter()
+                .map(|v| v.and_then(|x| whole_number(x, target)))
+                .collect(),
+        ),
+        SilverType::Double => Arc::new(values.into_iter().collect::<Float64Array>()),
+        SilverType::Decimal(p, s) => decimal_array(
+            p,
+            s,
+            values
+                .iter()
+                .map(|v| v.and_then(|x| double_to_decimal(x, p, s)))
+                .collect(),
+        )?,
+        _ => return Ok(None),
+    }))
+}
+
+/// A double that is exactly an integer inside the range of `target`.
+fn whole_number(x: f64, target: SilverType) -> Option<i128> {
+    let (low, high) = int_range(target);
+    let (low, high) = (low as f64, high as f64 + 1.0);
+    #[expect(
+        clippy::float_cmp,
+        reason = "exactness test: the value must have no fraction"
+    )]
+    let is_whole = x.trunc() == x;
+    if !(x.is_finite() && is_whole && x >= low && x < high) {
+        return None;
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a whole number inside the i64 range"
+    )]
+    Some(x as i128)
+}
+
+fn cast_from_decimal(input: &ArrayRef, target: SilverType) -> Result<Option<ArrayRef>> {
+    let (values, scale) = decimal_parts(input);
+    Ok(Some(match target {
+        SilverType::String => string_array(
+            values
+                .iter()
+                .map(|v| v.map(|x| decimal_text(x, scale)))
+                .collect(),
+        ),
+        SilverType::Int | SilverType::BigInt => {
+            let div = pow10(u32::from(scale.max(0).unsigned_abs()));
+            int_array(
+                target,
+                values
+                    .iter()
+                    .map(|v| v.filter(|x| x % div == 0).map(|x| x / div))
+                    .collect(),
+            )
+        }
+        SilverType::Double => Arc::new(
+            values
+                .iter()
+                .map(|v| v.and_then(|x| decimal_text(x, scale).parse::<f64>().ok()))
+                .collect::<Float64Array>(),
+        ),
+        SilverType::Decimal(p, s) => decimal_array(
+            p,
+            s,
+            values
+                .iter()
+                .map(|v| v.and_then(|x| rescale_decimal(x, scale, s, p)))
+                .collect(),
+        )?,
+        _ => return Ok(None),
+    }))
+}
+
+fn cast_from_boolean(input: &ArrayRef, target: SilverType) -> Option<ArrayRef> {
+    let values: Vec<Option<bool>> = input.as_boolean().iter().collect();
+    Some(match target {
+        SilverType::String => string_array(
+            values
+                .iter()
+                .map(|v| v.map(|b| if b { "true" } else { "false" }.to_string()))
+                .collect(),
+        ),
+        SilverType::Int | SilverType::BigInt => {
+            int_array(target, values.iter().map(|v| v.map(i128::from)).collect())
+        }
+        SilverType::Double => Arc::new(
+            values
+                .iter()
+                .map(|v| v.map(|b| if b { 1.0 } else { 0.0 }))
+                .collect::<Float64Array>(),
+        ),
+        SilverType::Boolean => input.clone(),
+        _ => return None,
+    })
+}
+
+fn cast_from_date(input: &ArrayRef, target: SilverType) -> Option<ArrayRef> {
+    let values: Vec<Option<i32>> = input
+        .as_primitive::<arrow::datatypes::Date32Type>()
+        .iter()
+        .collect();
+    Some(match target {
+        SilverType::String => string_array(values.iter().map(|v| v.map(date_text)).collect()),
+        SilverType::Date => input.clone(),
+        SilverType::Timestamp => timestamp_array(
+            values
+                .iter()
+                .map(|v| v.and_then(|d| i64::from(d).checked_mul(DAY_MICROS)))
+                .collect(),
+        ),
+        _ => return None,
+    })
+}
+
+fn cast_from_timestamp(input: &ArrayRef, target: SilverType) -> Option<ArrayRef> {
+    let values: Vec<Option<i64>> = input
+        .as_primitive::<arrow::datatypes::TimestampMicrosecondType>()
+        .iter()
+        .collect();
+    Some(match target {
+        SilverType::String => string_array(values.iter().map(|v| v.map(timestamp_text)).collect()),
+        SilverType::Timestamp => input.clone(),
+        SilverType::Date => Arc::new(Date32Array::from(
+            values
+                .iter()
+                .map(|v| v.map(micros_to_days))
+                .collect::<Vec<_>>(),
+        )),
+        _ => return None,
+    })
 }
 
 fn cast_string(spec: &CastSpec, input: &ArrayRef) -> Result<ArrayRef> {
@@ -439,27 +461,12 @@ fn cast_string(spec: &CastSpec, input: &ArrayRef) -> Result<ArrayRef> {
         SilverType::String => input.clone(),
         SilverType::Int | SilverType::BigInt => int_array(
             target,
-            values
-                .iter()
-                .map(|v| {
-                    let s = numeric_text(spec, v?);
-                    if !INT_RE.is_match(&s) {
-                        return None;
-                    }
-                    s.parse::<i128>().ok()
-                })
-                .collect(),
+            values.iter().map(|v| parse_int_text(spec, v?)).collect(),
         ),
         SilverType::Double => Arc::new(
             values
                 .iter()
-                .map(|v| {
-                    let s = numeric_text(spec, v?);
-                    if !DOUBLE_RE.is_match(&s) {
-                        return None;
-                    }
-                    s.parse::<f64>().ok().filter(|x| x.is_finite())
-                })
+                .map(|v| parse_double_text(spec, v?))
                 .collect::<Float64Array>(),
         ),
         SilverType::Decimal(p, s) => decimal_array(
@@ -467,28 +474,13 @@ fn cast_string(spec: &CastSpec, input: &ArrayRef) -> Result<ArrayRef> {
             s,
             values
                 .iter()
-                .map(|v| {
-                    let text = numeric_text(spec, v?);
-                    if !DECIMAL_RE.is_match(&text) {
-                        return None;
-                    }
-                    parse_decimal(&text, p, s)
-                })
+                .map(|v| parse_decimal_text(spec, v?, p, s))
                 .collect(),
         )?,
         SilverType::Boolean => Arc::new(
             values
                 .iter()
-                .map(|v| {
-                    let s = strip_ws(v?).to_lowercase();
-                    if spec.true_values.contains(&s) {
-                        Some(true)
-                    } else if spec.false_values.contains(&s) {
-                        Some(false)
-                    } else {
-                        None
-                    }
-                })
+                .map(|v| parse_bool_text(spec, v?))
                 .collect::<BooleanArray>(),
         ),
         SilverType::Date | SilverType::Timestamp => {
@@ -509,6 +501,37 @@ fn cast_string(spec: &CastSpec, input: &ArrayRef) -> Result<ArrayRef> {
             }
         }
     })
+}
+
+fn parse_int_text(spec: &CastSpec, value: &str) -> Option<i128> {
+    let text = numeric_text(spec, value);
+    INT_RE.is_match(&text).then(|| text.parse::<i128>().ok())?
+}
+
+fn parse_double_text(spec: &CastSpec, value: &str) -> Option<f64> {
+    let text = numeric_text(spec, value);
+    if !DOUBLE_RE.is_match(&text) {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|x| x.is_finite())
+}
+
+fn parse_decimal_text(spec: &CastSpec, value: &str, precision: u8, scale: i8) -> Option<i128> {
+    let text = numeric_text(spec, value);
+    DECIMAL_RE
+        .is_match(&text)
+        .then(|| parse_decimal(&text, precision, scale))?
+}
+
+fn parse_bool_text(spec: &CastSpec, value: &str) -> Option<bool> {
+    let lowered = strip_ws(value).to_lowercase();
+    if spec.true_values.contains(&lowered) {
+        Some(true)
+    } else if spec.false_values.contains(&lowered) {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// An uncast column in its output type (string/timestamp normalisation, default widening).
@@ -572,7 +595,7 @@ pub fn fill_default(array: &ArrayRef, value: &Value, fill: &[bool]) -> Result<Ar
 
 // ----------------------------------------------------------- row values (rules)
 
-/// Typed values of a column for literal comparisons (accepted_values, range).
+/// Typed values of a column for literal comparisons (`accepted_values`, range).
 pub fn row_values(array: &ArrayRef, category: Category) -> Result<Vec<Option<Value>>> {
     Ok(match category {
         Category::String => strings(array)
@@ -625,7 +648,7 @@ fn cmp_f64(a: f64, b: f64) -> std::cmp::Ordering {
 
 /// Compare a column value with a literal of the same silver type.
 pub fn compare(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
-    use Value::*;
+    use Value::{Bool, Date, Decimal, Double, Int, Str, Timestamp};
     Some(match (a, b) {
         (Str(x), Str(y)) => x.as_bytes().cmp(y.as_bytes()),
         (Int(x), Int(y)) | (Decimal(x), Decimal(y)) => x.cmp(y),
@@ -645,8 +668,8 @@ mod tests {
     use crate::job::parse_cast;
     use serde_json::json;
 
-    fn column(spec: serde_json::Value, input_type: DataType) -> Column {
-        let cast = parse_cast("x", &spec).unwrap();
+    fn column(spec: &serde_json::Value, input_type: DataType) -> Column {
+        let cast = parse_cast("x", spec).unwrap();
         let output = crate::plan::arrow_type(cast.silver_type);
         Column {
             name: "x".into(),
@@ -665,7 +688,7 @@ mod tests {
     }
 
     /// Cast string inputs and return the canonical text of the outputs.
-    fn cast_strings(spec: serde_json::Value, values: &[Option<&str>]) -> Vec<Option<String>> {
+    fn cast_strings(spec: &serde_json::Value, values: &[Option<&str>]) -> Vec<Option<String>> {
         let col = column(spec, DataType::Utf8);
         let out = cast_column(&col, &texts(values)).unwrap();
         canonical(&out, col.output_category).unwrap()
@@ -694,7 +717,7 @@ mod tests {
         let mut values: Vec<Option<&str>> = input.iter().map(|v| Some(*v)).collect();
         values[7] = None;
         assert_eq!(
-            cast_strings(json!("int"), &values),
+            cast_strings(&json!("int"), &values),
             some(&["42", "7", "0", "", "", "", "", "", "7"])
         );
     }
@@ -703,7 +726,7 @@ mod tests {
     fn bigint_with_thousands() {
         assert_eq!(
             cast_strings(
-                json!({"type": "bigint", "thousands_separator": "."}),
+                &json!({"type": "bigint", "thousands_separator": "."}),
                 &[Some("1.234.567"), Some("12,5")]
             ),
             some(&["1234567", ""])
@@ -713,7 +736,7 @@ mod tests {
     #[test]
     fn double() {
         let values = ["1.5", ".5", "1.", "1e3", "NaN", "inf", "1e400", "1,5"];
-        let col = column(json!("double"), DataType::Utf8);
+        let col = column(&json!("double"), DataType::Utf8);
         let out = cast_column(&col, &texts(&values.map(Some))).unwrap();
         let got: Vec<Option<f64>> = out.as_primitive::<Float64Type>().iter().collect();
         assert_eq!(
@@ -731,7 +754,7 @@ mod tests {
         );
         assert_eq!(
             cast_strings(
-                json!({"type": "double", "decimal_separator": ","}),
+                &json!({"type": "double", "decimal_separator": ","}),
                 &[Some("1,5")]
             ),
             some(&["1.5e0"])
@@ -744,12 +767,12 @@ mod tests {
             "1.235", "-1.235", "1.225", "1e2", "1234.5", "999.994", "999.995",
         ];
         assert_eq!(
-            cast_strings(json!("decimal(5,2)"), &values.map(Some)),
+            cast_strings(&json!("decimal(5,2)"), &values.map(Some)),
             some(&["1.24", "-1.24", "1.23", "", "", "999.99", ""])
         );
         assert_eq!(
             cast_strings(
-                json!({"type": "decimal(12,2)", "decimal_separator": ",", "thousands_separator": "."}),
+                &json!({"type": "decimal(12,2)", "decimal_separator": ",", "thousands_separator": "."}),
                 &[Some("1.234,56")]
             ),
             some(&["1234.56"])
@@ -760,7 +783,7 @@ mod tests {
     fn boolean() {
         assert_eq!(
             cast_strings(
-                json!("boolean"),
+                &json!("boolean"),
                 &[
                     Some("TRUE"),
                     Some(" y "),
@@ -774,7 +797,7 @@ mod tests {
         );
         assert_eq!(
             cast_strings(
-                json!({"type": "boolean", "true_values": ["S", "Sim"], "false_values": ["N", "Não"]}),
+                &json!({"type": "boolean", "true_values": ["S", "Sim"], "false_values": ["N", "Não"]}),
                 &[Some("s"), Some("SIM"), Some("não"), Some("y")]
             ),
             some(&["true", "true", "false", ""])
@@ -785,7 +808,7 @@ mod tests {
     fn date() {
         assert_eq!(
             cast_strings(
-                json!("date"),
+                &json!("date"),
                 &[
                     "2026-12-19",
                     "2026-02-30",
@@ -799,7 +822,7 @@ mod tests {
         );
         assert_eq!(
             cast_strings(
-                json!({"type": "date", "format": "%d/%m/%Y"}),
+                &json!({"type": "date", "format": "%d/%m/%Y"}),
                 &[Some("1/2/2026"), Some("31/02/2026")]
             ),
             some(&["2026-02-01", ""])
@@ -819,7 +842,7 @@ mod tests {
             "2026-12-19T08:30:15.1234567",
         ];
         assert_eq!(
-            cast_strings(json!("timestamp"), &values.map(Some)),
+            cast_strings(&json!("timestamp"), &values.map(Some)),
             some(&[
                 "2026-12-19T00:00:00.000000Z",
                 "2026-12-19T08:30:00.000000Z",
@@ -837,58 +860,61 @@ mod tests {
     fn timestamp_format() {
         assert_eq!(
             cast_strings(
-                json!({"type": "timestamp", "format": "%d/%m/%Y %H:%M:%S.%f %z"}),
+                &json!({"type": "timestamp", "format": "%d/%m/%Y %H:%M:%S.%f %z"}),
                 &[Some("19/12/2026 08:30:00.25 +01:00")]
             ),
             some(&["2026-12-19T07:30:00.250000Z"])
         );
     }
 
-    fn cast_any(spec: serde_json::Value, input: ArrayRef) -> Vec<Option<String>> {
+    fn cast_any(spec: &serde_json::Value, input: &ArrayRef) -> Vec<Option<String>> {
         let col = column(spec, input.data_type().clone());
-        let out = cast_column(&col, &input).unwrap();
+        let out = cast_column(&col, input).unwrap();
         canonical(&out, col.output_category).unwrap()
     }
 
     #[test]
     fn numeric_sources() {
         let floats: ArrayRef = Arc::new(Float64Array::from(vec![42.0, 42.5, 3e10]));
-        assert_eq!(cast_any(json!("int"), floats), some(&["42", "", ""]));
+        assert_eq!(cast_any(&json!("int"), &floats), some(&["42", "", ""]));
         let decimals: ArrayRef = Arc::new(
             Decimal128Array::from(vec![4200, 4250])
                 .with_precision_and_scale(10, 2)
                 .unwrap(),
         );
-        assert_eq!(cast_any(json!("int"), decimals), some(&["42", ""]));
+        assert_eq!(cast_any(&json!("int"), &decimals), some(&["42", ""]));
         let ints: ArrayRef = Arc::new(Int64Array::from(vec![1, 0, 2]));
         assert_eq!(
-            cast_any(json!("boolean"), ints),
+            cast_any(&json!("boolean"), &ints),
             some(&["true", "false", ""])
         );
         let ints: ArrayRef = Arc::new(Int64Array::from(vec![123, 12345]));
-        assert_eq!(cast_any(json!("decimal(4,1)"), ints), some(&["123.0", ""]));
+        assert_eq!(
+            cast_any(&json!("decimal(4,1)"), &ints),
+            some(&["123.0", ""])
+        );
         let decimals: ArrayRef = Arc::new(
             Decimal128Array::from(vec![-50])
                 .with_precision_and_scale(10, 2)
                 .unwrap(),
         );
-        assert_eq!(cast_any(json!("string"), decimals), some(&["-0.50"]));
+        assert_eq!(cast_any(&json!("string"), &decimals), some(&["-0.50"]));
         let bools: ArrayRef = Arc::new(BooleanArray::from(vec![true, false]));
-        assert_eq!(cast_any(json!("int"), bools), some(&["1", "0"]));
+        assert_eq!(cast_any(&json!("int"), &bools), some(&["1", "0"]));
         let ts: ArrayRef = Arc::new(
             TimestampMicrosecondArray::from(vec![1_767_323_045_500_000]).with_timezone("UTC"),
         );
         assert_eq!(
-            cast_any(json!("string"), ts),
+            cast_any(&json!("string"), &ts),
             some(&["2026-01-02T03:04:05.500000Z"])
         );
         let doubles: ArrayRef = Arc::new(Float64Array::from(vec![2.675, 1.005, f64::NAN]));
         assert_eq!(
-            cast_any(json!("decimal(5,2)"), doubles),
+            cast_any(&json!("decimal(5,2)"), &doubles),
             some(&["2.68", "1.00", ""])
         );
         let unsigned: ArrayRef = Arc::new(arrow::array::UInt64Array::from(vec![u64::MAX, 7]));
-        assert_eq!(cast_any(json!("bigint"), unsigned), some(&["", "7"]));
+        assert_eq!(cast_any(&json!("bigint"), &unsigned), some(&["", "7"]));
     }
 
     #[test]
