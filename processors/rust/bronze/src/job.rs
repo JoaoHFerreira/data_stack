@@ -141,7 +141,7 @@ pub enum TlsMode {
 }
 
 /// `engine_options.rust:` section: tuning that only this engine understands.
-/// See the README ("engine_options.rust reference") for every key.
+/// See the README ("`engine_options.rust` reference") for every key.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RustOptions {

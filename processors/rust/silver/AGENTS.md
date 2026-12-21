@@ -16,11 +16,29 @@ all three engines together.
 ## Commands
 ```bash
 export CARGO_TARGET_DIR=/tmp/somewhere   # keep build output out of the repo
-make lint test-unit
+make lint test-unit                          # lint = fmt --check + clippy -D warnings -W clippy::pedantic
 TEST_VENV=/path/venv make test-integration   # or TEST_S3_ENDPOINT=http://host:port
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<ca.crt>"
 make smoke clean
 ```
+
+## Code style
+[docs/code-style.md](../../../docs/code-style.md), Rust line: `make lint` runs
+`cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic`; `clippy.toml` sets
+`too-many-lines-threshold = 60`. Crate-wide allows (`missing_errors_doc`, `missing_panics_doc`,
+`must_use_candidate`, `cast_precision_loss`) carry their reason in `Cargo.toml [lints.clippy]`
+and are repeated in the Makefile's `CLIPPY_ALLOW` (a command-line `-W` overrides Cargo.toml).
+Other exceptions are local `#[expect(..., reason = "...")]`. Structure after the cleanup:
+- `plan.rs`: `BronzeColumns` (bronze lookup, select/exclude/rename), `silver_names`, `SilverNames`
+  (silver lookup), `build_column` + `check_cast`, and `Plan::resolve_cleaning / resolve_defaults /
+  resolve_hash_columns / check_target`. Check order (= which error is reported first) is unchanged.
+- `job.rs`: one `parse_*` per job key (`parse_rename`, `parse_casts`, `parse_rules`,
+  `column_rule_kind`, `resolve_merge_keys`, ...).
+- `cast.rs`: `cast_column` dispatches to `cast_from_<category>`; string parsing in `parse_*_text`.
+- `pipeline.rs`: `CompiledChecks` (all SQL/regex compiled up front), `RowVerdicts` (severity +
+  reasons per row), `stage_column`, `write_output`, merge helpers (`check_same_columns`,
+  `align_existing`, `check_same_types`, `union_incoming_first`, `merge_order`).
+- `reader.rs`: `FileLayout` maps one file onto the union schema; `keep_true_rows` applies `WHERE`.
 
 ## Invariants
 - The keys of the result line come in DuckDB's order; the last stdout line is always JSON.

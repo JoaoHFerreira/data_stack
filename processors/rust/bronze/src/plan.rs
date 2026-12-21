@@ -24,7 +24,7 @@ pub const DEFAULT_MAX_BUFFERED_BYTES: usize = 512 * MIB;
 pub const DEFAULT_S3_PART_SIZE: usize = 10 * MIB;
 pub const DEFAULT_S3_CONCURRENCY: usize = 4;
 pub const DEFAULT_S3_REGION: &str = "us-east-1";
-/// S3 CopyObject (used to move staged files into place) is limited to 5 GiB per object.
+/// S3 `CopyObject` (used to move staged files into place) is limited to 5 GiB per object.
 pub const MAX_S3_FILE_BYTES: u64 = 4 * GIB;
 pub const MIN_S3_PART_SIZE: usize = 5 * MIB;
 const MIB: usize = 1024 * 1024;
@@ -192,114 +192,17 @@ fn build_source(
         Some(port) => port,
         None => spec.kind.default_port(),
     };
-
-    let password = match &spec.password_env {
-        None => None,
-        Some(name) => {
-            let name = non_empty(name, "source.password_env")?;
-            if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                return Err(Error::invalid(format!(
-                    "source.password_env: {name:?} is not a valid environment variable name (it must be the NAME of the variable, not the password)"
-                )));
-            }
-            match env(&name) {
-                Some(value) => Some(Secret(value)),
-                None => {
-                    return Err(Error::invalid(format!(
-                        "source.password_env: environment variable {name} is not set"
-                    )));
-                }
-            }
-        }
-    };
-
-    let relation = match (&spec.table, &spec.query) {
-        (Some(_), Some(_)) => {
-            return Err(Error::invalid(
-                "source: set exactly one of `table` and `query`, not both",
-            ));
-        }
-        (None, None) => {
-            return Err(Error::invalid(
-                "source: set exactly one of `table` and `query`",
-            ));
-        }
-        (Some(table), None) => parse_table(table)?,
-        (None, Some(query)) => {
-            let query = query
-                .trim()
-                .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
-            if query.is_empty() {
-                return Err(Error::invalid("source.query: must not be empty"));
-            }
-            Relation::Query(query.to_string())
-        }
-    };
-
-    let fetch_size = positive(spec.fetch_size, "source.fetch_size")?;
-    let batch_size = positive(opts.batch_size, "engine_options.rust.batch_size")?
-        .or(fetch_size)
-        .unwrap_or(DEFAULT_FETCH_SIZE as u64);
-    if batch_size > i32::MAX as u64 {
-        return Err(Error::invalid(
-            "engine_options.rust.batch_size / source.fetch_size: at most 2147483647",
-        ));
-    }
-
+    let password = spec
+        .password_env
+        .as_deref()
+        .map(|name| password_from_env(name, env))
+        .transpose()?;
+    let relation = parse_relation(spec)?;
+    let batch_size = resolve_batch_size(spec, opts)?;
     let tls = opts.tls.unwrap_or_default();
-    let tls_ca_file = match &opts.tls_ca_file {
-        None => None,
-        Some(_) if tls != TlsMode::VerifyFull => {
-            return Err(Error::invalid(
-                "engine_options.rust.tls_ca_file: only used with tls: verify-full",
-            ));
-        }
-        Some(path) => Some(PathBuf::from(non_empty(
-            path,
-            "engine_options.rust.tls_ca_file",
-        )?)),
-    };
-
-    let only_for = |set: bool, key: &str, kind: SourceType| -> Result<()> {
-        if set && spec.kind != kind {
-            Err(Error::invalid(format!(
-                "engine_options.rust.{key}: only applies to {} sources",
-                kind.as_str()
-            )))
-        } else {
-            Ok(())
-        }
-    };
-    only_for(
-        opts.postgres_protocol.is_some(),
-        "postgres_protocol",
-        SourceType::Postgres,
-    )?;
-    only_for(
-        opts.unconstrained_numeric_scale.is_some(),
-        "unconstrained_numeric_scale",
-        SourceType::Postgres,
-    )?;
-    only_for(
-        opts.tinyint1_as_boolean.is_some(),
-        "tinyint1_as_boolean",
-        SourceType::Mysql,
-    )?;
-    only_for(
-        opts.mysql_net_write_timeout_secs.is_some(),
-        "mysql_net_write_timeout_secs",
-        SourceType::Mysql,
-    )?;
-
-    let unconstrained_numeric_scale = match opts.unconstrained_numeric_scale {
-        None => None,
-        Some(scale @ 0..=38) => Some(scale as i8),
-        Some(_) => {
-            return Err(Error::invalid(
-                "engine_options.rust.unconstrained_numeric_scale: must be between 0 and 38",
-            ));
-        }
-    };
+    let tls_ca_file = resolve_tls_ca_file(opts, tls)?;
+    check_source_specific_options(spec.kind, opts)?;
+    let unconstrained_numeric_scale = resolve_unconstrained_numeric_scale(opts)?;
 
     Ok(SourcePlan {
         kind: spec.kind,
@@ -309,14 +212,17 @@ fn build_source(
         user,
         password,
         relation,
-        batch_size: batch_size as usize,
-        batch_max_bytes: positive(opts.batch_max_bytes, "engine_options.rust.batch_max_bytes")?
-            .map_or(DEFAULT_BATCH_MAX_BYTES, |v| v as usize),
-        prefetch_batches: positive(
+        batch_size,
+        batch_max_bytes: positive_usize(
+            opts.batch_max_bytes,
+            "engine_options.rust.batch_max_bytes",
+        )?
+        .unwrap_or(DEFAULT_BATCH_MAX_BYTES),
+        prefetch_batches: positive_usize(
             opts.prefetch_batches,
             "engine_options.rust.prefetch_batches",
         )?
-        .map_or(DEFAULT_PREFETCH_BATCHES, |v| v.min(64) as usize),
+        .map_or(DEFAULT_PREFETCH_BATCHES, |v| v.min(64)),
         connect_timeout_secs: positive(
             opts.connect_timeout_secs,
             "engine_options.rust.connect_timeout_secs",
@@ -335,36 +241,188 @@ fn build_source(
     })
 }
 
+fn password_from_env(name: &str, env: &impl Fn(&str) -> Option<String>) -> Result<Secret> {
+    let name = non_empty(name, "source.password_env")?;
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(Error::invalid(format!(
+            "source.password_env: {name:?} is not a valid environment variable name (it must be the NAME of the variable, not the password)"
+        )));
+    }
+    env(&name).map(Secret).ok_or_else(|| {
+        Error::invalid(format!(
+            "source.password_env: environment variable {name} is not set"
+        ))
+    })
+}
+
+fn parse_relation(spec: &crate::job::SourceSpec) -> Result<Relation> {
+    match (&spec.table, &spec.query) {
+        (Some(_), Some(_)) => Err(Error::invalid(
+            "source: set exactly one of `table` and `query`, not both",
+        )),
+        (None, None) => Err(Error::invalid(
+            "source: set exactly one of `table` and `query`",
+        )),
+        (Some(table), None) => parse_table(table),
+        (None, Some(query)) => parse_query(query),
+    }
+}
+
+fn parse_query(query: &str) -> Result<Relation> {
+    let query = query
+        .trim()
+        .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+    if query.is_empty() {
+        return Err(Error::invalid("source.query: must not be empty"));
+    }
+    Ok(Relation::Query(query.to_string()))
+}
+
+/// `engine_options.rust.batch_size` wins over `source.fetch_size`; both are capped at
+/// `i32::MAX` because the cursor protocol sends the row count as an `int4`.
+fn resolve_batch_size(spec: &crate::job::SourceSpec, opts: &RustOptions) -> Result<usize> {
+    let fetch_size = positive(spec.fetch_size, "source.fetch_size")?;
+    let batch_size = positive(opts.batch_size, "engine_options.rust.batch_size")?
+        .or(fetch_size)
+        .unwrap_or(DEFAULT_FETCH_SIZE as u64);
+    i32::try_from(batch_size)
+        .ok()
+        .and_then(|size| usize::try_from(size).ok())
+        .ok_or_else(|| {
+            Error::invalid("engine_options.rust.batch_size / source.fetch_size: at most 2147483647")
+        })
+}
+
+fn resolve_tls_ca_file(opts: &RustOptions, tls: TlsMode) -> Result<Option<PathBuf>> {
+    let Some(path) = &opts.tls_ca_file else {
+        return Ok(None);
+    };
+    if tls != TlsMode::VerifyFull {
+        return Err(Error::invalid(
+            "engine_options.rust.tls_ca_file: only used with tls: verify-full",
+        ));
+    }
+    non_empty(path, "engine_options.rust.tls_ca_file").map(|path| Some(PathBuf::from(path)))
+}
+
+fn check_source_specific_options(kind: SourceType, opts: &RustOptions) -> Result<()> {
+    let options = [
+        (
+            opts.postgres_protocol.is_some(),
+            "postgres_protocol",
+            SourceType::Postgres,
+        ),
+        (
+            opts.unconstrained_numeric_scale.is_some(),
+            "unconstrained_numeric_scale",
+            SourceType::Postgres,
+        ),
+        (
+            opts.tinyint1_as_boolean.is_some(),
+            "tinyint1_as_boolean",
+            SourceType::Mysql,
+        ),
+        (
+            opts.mysql_net_write_timeout_secs.is_some(),
+            "mysql_net_write_timeout_secs",
+            SourceType::Mysql,
+        ),
+    ];
+    match options
+        .into_iter()
+        .find(|&(set, _, applies_to)| set && kind != applies_to)
+    {
+        Some((_, key, applies_to)) => Err(Error::invalid(format!(
+            "engine_options.rust.{key}: only applies to {} sources",
+            applies_to.as_str()
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn resolve_unconstrained_numeric_scale(opts: &RustOptions) -> Result<Option<i8>> {
+    let Some(scale) = opts.unconstrained_numeric_scale else {
+        return Ok(None);
+    };
+    i8::try_from(scale)
+        .ok()
+        .filter(|scale| (0..=38).contains(scale))
+        .map(Some)
+        .ok_or_else(|| {
+            Error::invalid(
+                "engine_options.rust.unconstrained_numeric_scale: must be between 0 and 38",
+            )
+        })
+}
+
 fn build_target(spec: &crate::job::TargetSpec, opts: &RustOptions) -> Result<TargetPlan> {
     let location = parse_location(&spec.path)?;
     let is_s3 = matches!(location, Location::S3 { .. });
-
-    let codec = spec.compression.unwrap_or_default();
-    let compression = match (codec, opts.compression_level) {
-        (CompressionCodec::Snappy, None) => Compression::Snappy,
-        (CompressionCodec::None, None) => Compression::None,
-        (CompressionCodec::Zstd, None) => Compression::Zstd(1),
-        (CompressionCodec::Zstd, Some(level @ 1..=22)) => Compression::Zstd(level as i32),
-        (CompressionCodec::Gzip, None) => Compression::Gzip(6),
-        (CompressionCodec::Gzip, Some(level @ 0..=9)) => Compression::Gzip(level as u32),
-        (CompressionCodec::Zstd, Some(_)) => {
-            return Err(Error::invalid(
-                "engine_options.rust.compression_level: zstd levels are 1..=22",
-            ));
-        }
-        (CompressionCodec::Gzip, Some(_)) => {
-            return Err(Error::invalid(
-                "engine_options.rust.compression_level: gzip levels are 0..=9",
-            ));
-        }
-        (_, Some(_)) => {
-            return Err(Error::invalid(
-                "engine_options.rust.compression_level: only applies to zstd and gzip",
-            ));
-        }
-    };
-
+    let compression = resolve_compression(spec.compression.unwrap_or_default(), opts)?;
     let partition_by = spec.partition_by.clone().unwrap_or_default();
+    check_partition_by(&partition_by, opts)?;
+    let s3 = build_s3(spec.s3.clone().unwrap_or_default(), opts)?;
+    let max_bytes_per_file = resolve_max_bytes_per_file(opts, is_s3)?;
+
+    Ok(TargetPlan {
+        raw_path: spec.path.clone(),
+        location,
+        mode: spec.mode.unwrap_or_default(),
+        compression,
+        partition_by,
+        keep_partition_columns: opts.keep_partition_columns.unwrap_or(false),
+        add_metadata_columns: spec.add_metadata_columns.unwrap_or(true),
+        s3,
+        row_group_size: positive_usize(opts.row_group_size, "engine_options.rust.row_group_size")?
+            .unwrap_or(DEFAULT_ROW_GROUP_SIZE),
+        row_group_max_bytes: positive_usize(
+            opts.row_group_max_bytes,
+            "engine_options.rust.row_group_max_bytes",
+        )?
+        .unwrap_or(DEFAULT_ROW_GROUP_MAX_BYTES),
+        max_rows_per_file: positive(
+            opts.max_rows_per_file,
+            "engine_options.rust.max_rows_per_file",
+        )?,
+        max_bytes_per_file,
+        max_open_files: positive_usize(opts.max_open_files, "engine_options.rust.max_open_files")?
+            .unwrap_or(DEFAULT_MAX_OPEN_FILES),
+        max_buffered_bytes: positive_usize(
+            opts.max_buffered_bytes,
+            "engine_options.rust.max_buffered_bytes",
+        )?
+        .unwrap_or(DEFAULT_MAX_BUFFERED_BYTES),
+    })
+}
+
+fn resolve_compression(codec: CompressionCodec, opts: &RustOptions) -> Result<Compression> {
+    let level = opts.compression_level;
+    let zstd_level = level.and_then(|level| i32::try_from(level).ok());
+    let gzip_level = level.and_then(|level| u32::try_from(level).ok());
+    match (codec, level) {
+        (CompressionCodec::Snappy, None) => Ok(Compression::Snappy),
+        (CompressionCodec::None, None) => Ok(Compression::None),
+        (CompressionCodec::Zstd, None) => Ok(Compression::Zstd(1)),
+        (CompressionCodec::Gzip, None) => Ok(Compression::Gzip(6)),
+        (CompressionCodec::Zstd, Some(_)) => zstd_level
+            .filter(|level| (1..=22).contains(level))
+            .map(Compression::Zstd)
+            .ok_or_else(|| {
+                Error::invalid("engine_options.rust.compression_level: zstd levels are 1..=22")
+            }),
+        (CompressionCodec::Gzip, Some(_)) => gzip_level
+            .filter(|level| *level <= 9)
+            .map(Compression::Gzip)
+            .ok_or_else(|| {
+                Error::invalid("engine_options.rust.compression_level: gzip levels are 0..=9")
+            }),
+        (_, Some(_)) => Err(Error::invalid(
+            "engine_options.rust.compression_level: only applies to zstd and gzip",
+        )),
+    }
+}
+
+fn check_partition_by(partition_by: &[String], opts: &RustOptions) -> Result<()> {
     for (index, column) in partition_by.iter().enumerate() {
         if column.is_empty() {
             return Err(Error::invalid(format!(
@@ -382,39 +440,55 @@ fn build_target(spec: &crate::job::TargetSpec, opts: &RustOptions) -> Result<Tar
             "engine_options.rust.keep_partition_columns: only applies with target.partition_by",
         ));
     }
+    Ok(())
+}
 
-    let s3_spec = spec.s3.clone().unwrap_or_default();
+fn build_s3(s3_spec: crate::job::S3Spec, opts: &RustOptions) -> Result<S3Plan> {
     if let Some(endpoint) = &s3_spec.endpoint_url {
-        let parsed = url::Url::parse(endpoint).map_err(|err| {
-            Error::invalid(format!(
-                "target.s3.endpoint_url: {endpoint:?} is not a URL ({err})"
-            ))
-        })?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(Error::invalid(
-                "target.s3.endpoint_url: must start with http:// or https://",
-            ));
-        }
+        check_endpoint_url(endpoint)?;
     }
     if let Some(region) = &s3_spec.region {
         non_empty(region, "target.s3.region")?;
     }
-
-    let part_size = positive(opts.s3_part_size, "engine_options.rust.s3_part_size")?
-        .map_or(DEFAULT_S3_PART_SIZE, |v| v as usize);
+    let part_size = positive_usize(opts.s3_part_size, "engine_options.rust.s3_part_size")?
+        .unwrap_or(DEFAULT_S3_PART_SIZE);
     if part_size < MIN_S3_PART_SIZE {
         return Err(Error::invalid(
             "engine_options.rust.s3_part_size: S3 requires at least 5 MiB (5242880)",
         ));
     }
-    let concurrency = positive(opts.s3_concurrency, "engine_options.rust.s3_concurrency")?
-        .map_or(DEFAULT_S3_CONCURRENCY, |v| v as usize);
+    let concurrency = positive_usize(opts.s3_concurrency, "engine_options.rust.s3_concurrency")?
+        .unwrap_or(DEFAULT_S3_CONCURRENCY);
     if concurrency > 64 {
         return Err(Error::invalid(
             "engine_options.rust.s3_concurrency: at most 64",
         ));
     }
+    Ok(S3Plan {
+        endpoint_url: s3_spec.endpoint_url,
+        region: s3_spec.region,
+        allow_http: s3_spec.allow_http,
+        virtual_hosted_style: opts.s3_virtual_hosted_style.unwrap_or(false),
+        part_size,
+        concurrency,
+    })
+}
 
+fn check_endpoint_url(endpoint: &str) -> Result<()> {
+    let parsed = url::Url::parse(endpoint).map_err(|err| {
+        Error::invalid(format!(
+            "target.s3.endpoint_url: {endpoint:?} is not a URL ({err})"
+        ))
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(Error::invalid(
+            "target.s3.endpoint_url: must start with http:// or https://",
+        ));
+    }
+    Ok(())
+}
+
+fn resolve_max_bytes_per_file(opts: &RustOptions, is_s3: bool) -> Result<u64> {
     let max_bytes_per_file = positive(
         opts.max_bytes_per_file,
         "engine_options.rust.max_bytes_per_file",
@@ -425,43 +499,7 @@ fn build_target(spec: &crate::job::TargetSpec, opts: &RustOptions) -> Result<Tar
             "engine_options.rust.max_bytes_per_file: at most 4 GiB on S3 (staged files are moved with CopyObject, limited to 5 GiB)",
         ));
     }
-
-    Ok(TargetPlan {
-        raw_path: spec.path.clone(),
-        location,
-        mode: spec.mode.unwrap_or_default(),
-        compression,
-        partition_by,
-        keep_partition_columns: opts.keep_partition_columns.unwrap_or(false),
-        add_metadata_columns: spec.add_metadata_columns.unwrap_or(true),
-        s3: S3Plan {
-            endpoint_url: s3_spec.endpoint_url,
-            region: s3_spec.region,
-            allow_http: s3_spec.allow_http,
-            virtual_hosted_style: opts.s3_virtual_hosted_style.unwrap_or(false),
-            part_size,
-            concurrency,
-        },
-        row_group_size: positive(opts.row_group_size, "engine_options.rust.row_group_size")?
-            .map_or(DEFAULT_ROW_GROUP_SIZE, |v| v as usize),
-        row_group_max_bytes: positive(
-            opts.row_group_max_bytes,
-            "engine_options.rust.row_group_max_bytes",
-        )?
-        .map_or(DEFAULT_ROW_GROUP_MAX_BYTES, |v| v as usize),
-        max_rows_per_file: positive(
-            opts.max_rows_per_file,
-            "engine_options.rust.max_rows_per_file",
-        )?,
-        max_bytes_per_file,
-        max_open_files: positive(opts.max_open_files, "engine_options.rust.max_open_files")?
-            .map_or(DEFAULT_MAX_OPEN_FILES, |v| v as usize),
-        max_buffered_bytes: positive(
-            opts.max_buffered_bytes,
-            "engine_options.rust.max_buffered_bytes",
-        )?
-        .map_or(DEFAULT_MAX_BUFFERED_BYTES, |v| v as usize),
-    })
+    Ok(max_bytes_per_file)
 }
 
 /// `[schema.]table`. Each part is matched exactly (it is quoted when the query is built).
@@ -493,59 +531,10 @@ pub fn parse_location(path: &str) -> Result<Location> {
     if path.is_empty() {
         return Err(Error::invalid("target.path: must not be empty"));
     }
-
     if let Some(rest) = path.strip_prefix("s3://") {
-        let (bucket, prefix) = rest.split_once('/').unwrap_or((rest, ""));
-        if bucket.is_empty() || bucket.contains(char::is_whitespace) {
-            return Err(Error::invalid(format!(
-                "target.path: {path:?} has no valid bucket (expected s3://bucket/prefix)"
-            )));
-        }
-        let prefix = prefix.trim_matches('/');
-        if prefix.is_empty() {
-            return Err(Error::invalid(format!(
-                "target.path: {path:?} must include a prefix below the bucket (s3://bucket/prefix); writing to a bucket root is refused"
-            )));
-        }
-        object_store::path::Path::parse(prefix).map_err(|err| {
-            Error::invalid(format!(
-                "target.path: {path:?} is not a valid object prefix ({err})"
-            ))
-        })?;
-        return Ok(Location::S3 {
-            bucket: bucket.to_string(),
-            prefix: prefix.to_string(),
-        });
+        return parse_s3_location(path, rest);
     }
-
-    let local = if path.starts_with("file:") {
-        let url = url::Url::parse(path).map_err(|err| {
-            Error::invalid(format!(
-                "target.path: {path:?} is not a valid file URI ({err})"
-            ))
-        })?;
-        url.to_file_path().map_err(|_| {
-            Error::invalid(format!(
-                "target.path: {path:?} must be an absolute file URI such as file:///data/lake/x"
-            ))
-        })?
-    } else if let Some((scheme, _)) = path.split_once("://") {
-        return Err(Error::invalid(format!(
-            "target.path: scheme {scheme}:// is not supported (use a local path, file:// or s3://)"
-        )));
-    } else {
-        let p = PathBuf::from(path);
-        if p.is_absolute() {
-            p
-        } else {
-            std::env::current_dir()
-                .map_err(|err| {
-                    Error::invalid(format!("target.path: cannot resolve {path:?} ({err})"))
-                })?
-                .join(p)
-        }
-    };
-
+    let local = resolve_local_path(path)?;
     let normalized = normalize(&local);
     if normalized.parent().is_none() {
         return Err(Error::invalid(format!(
@@ -553,6 +542,59 @@ pub fn parse_location(path: &str) -> Result<Location> {
         )));
     }
     Ok(Location::Local(normalized))
+}
+
+/// `rest` is `path` without its `s3://` scheme.
+fn parse_s3_location(path: &str, rest: &str) -> Result<Location> {
+    let (bucket, prefix) = rest.split_once('/').unwrap_or((rest, ""));
+    if bucket.is_empty() || bucket.contains(char::is_whitespace) {
+        return Err(Error::invalid(format!(
+            "target.path: {path:?} has no valid bucket (expected s3://bucket/prefix)"
+        )));
+    }
+    let prefix = prefix.trim_matches('/');
+    if prefix.is_empty() {
+        return Err(Error::invalid(format!(
+            "target.path: {path:?} must include a prefix below the bucket (s3://bucket/prefix); writing to a bucket root is refused"
+        )));
+    }
+    object_store::path::Path::parse(prefix).map_err(|err| {
+        Error::invalid(format!(
+            "target.path: {path:?} is not a valid object prefix ({err})"
+        ))
+    })?;
+    Ok(Location::S3 {
+        bucket: bucket.to_string(),
+        prefix: prefix.to_string(),
+    })
+}
+
+/// A `file:` URI or a plain path, made absolute against the current directory.
+fn resolve_local_path(path: &str) -> Result<PathBuf> {
+    if path.starts_with("file:") {
+        let url = url::Url::parse(path).map_err(|err| {
+            Error::invalid(format!(
+                "target.path: {path:?} is not a valid file URI ({err})"
+            ))
+        })?;
+        return url.to_file_path().map_err(|()| {
+            Error::invalid(format!(
+                "target.path: {path:?} must be an absolute file URI such as file:///data/lake/x"
+            ))
+        });
+    }
+    if let Some((scheme, _)) = path.split_once("://") {
+        return Err(Error::invalid(format!(
+            "target.path: scheme {scheme}:// is not supported (use a local path, file:// or s3://)"
+        )));
+    }
+    let relative_or_absolute = PathBuf::from(path);
+    if relative_or_absolute.is_absolute() {
+        return Ok(relative_or_absolute);
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(relative_or_absolute))
+        .map_err(|err| Error::invalid(format!("target.path: cannot resolve {path:?} ({err})")))
 }
 
 /// Lexically normalize `.` and `..` (the path may not exist yet).
@@ -584,6 +626,11 @@ fn positive(value: Option<u64>, key: &str) -> Result<Option<u64>> {
         Some(0) => Err(Error::invalid(format!("{key}: must be greater than 0"))),
         other => Ok(other),
     }
+}
+
+/// [`positive`] as a size; values past `usize::MAX` (32-bit targets only) saturate.
+fn positive_usize(value: Option<u64>, key: &str) -> Result<Option<usize>> {
+    Ok(positive(value, key)?.map(|value| usize::try_from(value).unwrap_or(usize::MAX)))
 }
 
 #[cfg(test)]
