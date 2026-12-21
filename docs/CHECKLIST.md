@@ -27,6 +27,22 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 13 | Integration | root, `airflow/dags/domains/`, `scripts/` | ✅ | `scripts/checkpoint.sh`, `scripts/dev-services.sh`; root README.md (architecture, engine guide, quickstart, repo/doc map), AGENTS.md, CLAUDE.md (whole repo), Makefile (delegates the 5 targets to ci/components.toml, `COMPONENTS=`); `.pre-commit-config.yaml` moved to root; DAGs commerce__lake_daily (DuckDB/Spark/Rust bronze → silver, --job-json), commerce__cdc_apply (--once), commerce__cdc_maintenance; factory: `config_map` volumes, default restricted pod/container security context; airflow 62 unit (Airflow venv) + test-integration (4 DAGs, 0 import errors), ci 120 unit + lint pass | not run on a cluster; DuckDB/Spark processors ignore AWS_ENDPOINT_URL_S3 (MinIO needs job s3 block); CDC DAGs need airflow-pod-launcher RBAC in ns `cdc` and once-mode applier; Variable data_stack_image_tag not set by the airflow chart; no LAKE_QUARANTINE_URI so examples use no quarantine; root `pytest` needs kaggle.json |
 | 14 | Review + fixes | all | ⬜ | | code review, per-component gaps list, fixes, final test run, tree |
 
+## Task 14: review gaps (fix one by one, max two at a time)
+
+| ID | Item | Folders | Status |
+|---|---|---|---|
+| 14.1 | Repo hygiene: untrack `__pycache__`/`.pyc`; root `pytest` must not fail at collection without `~/.config/kaggle/kaggle.json` | root, src, tests | ✅ pyc untracked; tests/conftest.py dummy creds; testpaths=[tests]; 70 passed |
+| 14.2 | Rust bronze Dockerfile: empty `CARGO_BUILD_JOBS` build arg breaks cargo (fixed in silver as `BUILD_JOBS`) | processors/rust/bronze | ✅ renamed to BUILD_JOBS; image + smoke OK |
+| 14.3 | Processors fall back to `AWS_ENDPOINT_URL_S3` / `AWS_REGION` / `AWS_ALLOW_HTTP` when the job has no `s3` block (DuckDB + Spark, bronze + silver); spec text | processors | ⬜ |
+| 14.4 | Spark silver: read ns timestamps (→ us UTC) and keep unsigned int types; remove the strict xfails | processors/spark/silver, silver_conformance | ⬜ |
+| 14.5 | Spec + contract: subnormal-double hash rule (adopt 15/16/17 round-trip, fix Spark), "all output columns nullable", conformance no longer "planned"; RUNTIME_CONTRACT bucket hash suffix, `quarantine` prefix + `LAKE_QUARANTINE_URI` in lake-config chart | processors/*SPEC.md, k8s | ⬜ |
+| 14.6 | CDC: connector DB user `cdc_debezium` vs simulator `debezium`; Airflow pod-launch RBAC in namespace `cdc` for the CDC DAGs | cdc, oltp_simulator, k8s | ⬜ |
+| 14.7 | Airflow 2.7.3 → 2.11.0 (compose, Makefile, CI job, py version) to match the official chart | airflow, ci | ⬜ |
+| 14.8 | CI/Terraform: ecr-push role trusts `*/v*` release tags; per-image `image_tags` map; `data_stack_image_tag` Variable set by the airflow chart | terraform, ci, k8s | ⬜ |
+| 14.9 | Final: full test run of every component, folder tree, summary | all | ⬜ |
+
+Accepted / documented, not fixed here: kind smoke + Terraform local apply need a normal Docker host (run in CI); MSK IAM auth; Rust silver in-memory only; Spark S3 extra copy; JSON-only CDC; prod self-hosted runner.
+
 ## Log
 
 - 2026-12-21: task 8 (silver conformance) finished and verified; task 13 (integration) finished and verified (airflow 62 tests, ci 120). Task 14 (review + fixes) next.

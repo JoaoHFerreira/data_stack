@@ -18,3 +18,7 @@ line-length = 110
 # The DAG factory runs in the apache/airflow:2.7.3 image, whose Python is 3.8.
 "airflow/dags/**" = "py38"
 "tests/dag_factory/**" = "py38"
+
+[tool.pytest.ini_options]
+# Root tests only; every component runs its own suite through its Makefile.
+testpaths = ["tests"]
