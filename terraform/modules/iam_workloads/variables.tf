@@ -57,7 +57,8 @@ variable "workloads" {
       write            Get/Put/DeleteObject + multipart (overwrite, Delta commits, VACUUM)
       write_no_delete  Get/PutObject + multipart (append-only, e.g. Airflow logs)
     service_accounts defaults to [<key>] in <namespace>. extra_policy_json: a policy document
-    whose statements are appended (e.g. MSK access for cdc-connect).
+    whose statements are appended (e.g. MSK access for cdc-connect). A workload without any
+    permission gets a role without policy (uniform IRSA annotations).
   EOT
   type = map(object({
     namespace         = string
@@ -72,7 +73,12 @@ variable "workloads" {
     bronze-runner = { namespace = "data-pipelines", write = ["raw", "bronze"] }
     silver-runner = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine"] }
     gold-runner   = { namespace = "data-pipelines", read = ["silver"], write = ["gold"] }
-    cdc-applier   = { namespace = "cdc", write = ["silver", "_cdc"] }
+    # The applier also archives raw change events under bronze/cdc (cdc-applier job specs).
+    cdc-applier = { namespace = "cdc", write = ["silver", "_cdc", "bronze/cdc"] }
+    # Optional per the contract: read gold for S3/Athena drivers.
+    metabase = { namespace = "bi", read = ["gold"] }
+    # No AWS permissions; the role exists so the chart's IRSA annotation is uniform.
+    oltp-simulator = { namespace = "sources" }
     airflow = {
       namespace = "airflow"
       service_accounts = [
@@ -90,15 +96,10 @@ variable "workloads" {
 
   validation {
     condition = alltrue(flatten([for w in values(var.workloads) :
-    [for p in concat(w.read, w.write, w.write_no_delete) : contains(var.lake_prefixes, p)]]))
-    error_message = "every prefix in read/write/write_no_delete must be one of var.lake_prefixes."
+    [for p in concat(w.read, w.write, w.write_no_delete) : contains(var.lake_prefixes, split("/", p)[0]) && !endswith(p, "/")]]))
+    error_message = "every prefix in read/write/write_no_delete must start with one of var.lake_prefixes (sub-prefixes like bronze/cdc are fine) and not end with /."
   }
 
-  validation {
-    condition = alltrue([for w in values(var.workloads) :
-    length(concat(w.read, w.write, w.write_no_delete)) > 0 || w.extra_policy_json != null])
-    error_message = "a workload needs at least one lake prefix or an extra_policy_json."
-  }
 }
 
 variable "permissions_boundary_arn" {

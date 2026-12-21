@@ -1,0 +1,1092 @@
+//! The silver pipeline: read -> curate -> validate -> deduplicate -> write, in the step
+//! order of SILVER_JOB_SPEC.md ("Pipeline").
+//!
+//! The curated rows are held in memory as Arrow batches between the steps (steps 1-7 run
+//! batch by batch; deduplication, unique rules and merge need the whole set).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use arrow::array::{
+    Array, ArrayRef, BooleanArray, Int8Array, RecordBatch, StringArray, TimestampMicrosecondArray,
+    UInt32Array,
+};
+use arrow::compute::SortOptions;
+use arrow::compute::{cast as arrow_cast, concat_batches, filter_record_batch, take_record_batch};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
+use arrow::row::{RowConverter, SortField};
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value as Json, json};
+use sha2::{Digest, Sha256};
+use tracing::info;
+
+use crate::cast::{canonical, cast_column, clean, compare, fill_default, passthrough, row_values};
+use crate::error::{Error, Result};
+use crate::job::{Job, Mode, PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Rule, RuleKind};
+use crate::plan::{self, Category, Plan, RuleLiterals, timestamp_type};
+use crate::reader::{Dataset, list_data_files};
+use crate::sql::Predicate;
+use crate::storage::Storage;
+use crate::writer::{DatasetWriter, WriteResult, check_error_if_exists, commit, existing_files};
+
+pub const ENGINE: &str = "rust";
+const DEFAULT_BATCH_ROWS: usize = 64 * 1024;
+
+fn rank(action: &str) -> u8 {
+    match action {
+        "warn" => 1,
+        "drop" => 2,
+        "quarantine" => 3,
+        "fail" => 4,
+        _ => 0, // "null"
+    }
+}
+
+fn rejected(severity: u8) -> bool {
+    severity == 2 || severity == 3
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Counts {
+    pub rows_in: usize,
+    pub rows_filtered: usize,
+    pub rows_deduplicated: usize,
+    pub rows_rejected: usize,
+    pub rows_quarantined: usize,
+    pub rows_out: usize,
+}
+
+struct Entry {
+    rule: String,
+    action: String,
+    violations: usize,
+}
+
+/// Rows with a per-row reason text (cast failures and violated rules, `"; "`-joined).
+struct Flagged {
+    batch: RecordBatch,
+    reasons: Vec<String>,
+}
+
+pub struct Pipeline {
+    job: Job,
+    run_id: String,
+    started_at: DateTime<Utc>,
+    counts: Counts,
+    quality: Vec<Entry>,
+}
+
+impl Pipeline {
+    pub fn new(job: Job, run_id: String, started_at: DateTime<Utc>) -> Self {
+        Pipeline {
+            job,
+            run_id,
+            started_at,
+            counts: Counts::default(),
+            quality: Vec::new(),
+        }
+    }
+
+    pub fn report(&self) -> Map<String, Json> {
+        let c = &self.counts;
+        let mut out = Map::new();
+        out.insert("rows_in".into(), json!(c.rows_in));
+        out.insert("rows_filtered".into(), json!(c.rows_filtered));
+        out.insert("rows_deduplicated".into(), json!(c.rows_deduplicated));
+        out.insert("rows_rejected".into(), json!(c.rows_rejected));
+        out.insert("rows_quarantined".into(), json!(c.rows_quarantined));
+        out.insert("rows_out".into(), json!(c.rows_out));
+        out.insert(
+            "quality".into(),
+            Json::Array(
+                self.quality
+                    .iter()
+                    .map(
+                        |e| json!({"rule": e.rule, "action": e.action, "violations": e.violations}),
+                    )
+                    .collect(),
+            ),
+        );
+        out
+    }
+
+    fn batch_rows(&self) -> usize {
+        self.job.options.batch_size.unwrap_or(DEFAULT_BATCH_ROWS)
+    }
+
+    pub async fn run(&mut self) -> Result<Map<String, Json>> {
+        let job = self.job.clone();
+        let source = Storage::open(&job.source.location, &job.source.s3)?;
+        let files = list_data_files(&source).await?;
+        if files.is_empty() {
+            bail!(
+                "source path has no parquet files: {}",
+                job.source.location.uri()
+            );
+        }
+        let dataset = Dataset::open(&source, files).await?;
+        info!(
+            files = dataset.files.len(),
+            columns = dataset.schema.fields().len(),
+            "bronze at {}",
+            job.source.location.uri()
+        );
+        let plan = plan::build(&job, &dataset.schema)?;
+
+        // Compile every SQL text before reading rows: a SQL error is exit 1 up front.
+        let source_filter = job
+            .source
+            .filter
+            .as_deref()
+            .map(|w| Predicate::compile(w, &dataset.schema, "source.where"))
+            .transpose()?;
+        let flow_schema = plan.flow_schema();
+        let filters: Vec<Predicate> = job
+            .transform
+            .filters
+            .iter()
+            .enumerate()
+            .map(|(i, f)| Predicate::compile(f, &flow_schema, &format!("transform.filters[{i}]")))
+            .collect::<Result<_>>()?;
+        let mut expressions: HashMap<String, Predicate> = HashMap::new();
+        for rule in &job.quality.rules {
+            if let RuleKind::Expression(text) = &rule.kind {
+                let place = format!("quality rule {}", rule.name);
+                expressions.insert(
+                    rule.name.clone(),
+                    Predicate::compile(text, &flow_schema, &place)?,
+                );
+            }
+        }
+        let regexes: HashMap<String, regex::Regex> = job
+            .quality
+            .rules
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RuleKind::Regex(p) => Some((r.name.clone(), regex::Regex::new(p).ok()?)),
+                _ => None,
+            })
+            .collect();
+
+        // ---------------------------------------------------- steps 1-7, per batch
+        let bronze = dataset.batches(self.batch_rows(), source_filter.as_ref())?;
+        drop(dataset);
+        let cast_names: Vec<String> = plan
+            .columns
+            .iter()
+            .filter(|c| c.cast.is_some())
+            .map(|c| format!("cast_failed:{}", c.name))
+            .collect();
+        let row_rules: Vec<&Rule> = job.quality.row_rules();
+        let mut violations = vec![0usize; cast_names.len() + row_rules.len()];
+        let mut kept = Vec::new();
+        let mut quarantined = Vec::new();
+        let mut evaluated = 0;
+        for batch in &bronze {
+            self.counts.rows_in += batch.num_rows();
+            let (stage, cast_flags) = self.stage(&plan, &flow_schema, batch)?;
+            let (stage, cast_flags) = self.filter(&stage, cast_flags, &filters)?;
+            evaluated += stage.num_rows();
+            let (keep, quarantine) = self.row_rules(
+                &plan,
+                &stage,
+                &cast_flags,
+                &cast_names,
+                &row_rules,
+                &expressions,
+                &regexes,
+                &mut violations,
+            )?;
+            kept.push(keep);
+            quarantined.push(quarantine);
+        }
+        drop(bronze);
+        self.counts.rows_filtered = self.counts.rows_in - evaluated;
+        let policy = job.quality.on_cast_error.clone();
+        for (i, name) in cast_names.iter().enumerate() {
+            self.quality.push(Entry {
+                rule: name.clone(),
+                action: policy.clone(),
+                violations: violations[i],
+            });
+        }
+        for (j, rule) in row_rules.iter().enumerate() {
+            self.quality.push(Entry {
+                rule: rule.name.clone(),
+                action: rule.action.clone(),
+                violations: violations[cast_names.len() + j],
+            });
+        }
+        info!(
+            rows_in = self.counts.rows_in,
+            filtered = self.counts.rows_filtered,
+            rejected = self.counts.rows_rejected,
+            quarantined = self.counts.rows_quarantined,
+            "row rules evaluated"
+        );
+
+        // ---------------------------------------------------------- step 8: dedup
+        let kept = merge_flagged(&flow_schema, kept)?;
+        let kept = self.deduplicate(&plan, kept)?;
+
+        // -------------------------------------------------- step 9: unique rules
+        let (output_rows, unique_quarantine) = self.unique(kept)?;
+
+        // --------------------------------------------------------- step 10: gates
+        self.gates()?;
+
+        // --------------------------------------------------------- step 11: write
+        quarantined.push(unique_quarantine);
+        let quarantined = merge_flagged(&flow_schema, quarantined)?;
+        self.write(&plan, output_rows, quarantined).await
+    }
+
+    // ------------------------------------------------------------ steps 2-5
+
+    fn stage(
+        &self,
+        plan: &Plan,
+        flow_schema: &SchemaRef,
+        batch: &RecordBatch,
+    ) -> Result<(RecordBatch, Vec<Vec<bool>>)> {
+        let null_values = &self.job.transform.null_values;
+        let policy_null = self.job.quality.on_cast_error == "null";
+        let schema = batch.schema();
+        let rows = batch.num_rows();
+        let mut columns: Vec<ArrayRef> = Vec::with_capacity(flow_schema.fields().len());
+        let mut flags = Vec::new();
+        for column in &plan.columns {
+            let raw = batch.column(schema.index_of(&column.source)?).clone();
+            let cleaned = if column.category == Category::String {
+                clean(&raw, &column.name, plan, null_values)
+            } else {
+                raw
+            };
+            let default = plan.defaults.get(&column.name);
+            if column.cast.is_some() {
+                let value = cast_column(column, &cleaned)?;
+                let failed: Vec<bool> = (0..rows)
+                    .map(|i| cleaned.is_valid(i) && value.is_null(i))
+                    .collect();
+                let value = match default {
+                    Some(d) => {
+                        let fill: Vec<bool> = failed.iter().map(|f| policy_null || !f).collect();
+                        fill_default(&value, d, &fill)?
+                    }
+                    None => value,
+                };
+                columns.push(value);
+                flags.push(failed);
+            } else {
+                let value = passthrough(column, &cleaned)?;
+                let value = match default {
+                    Some(d) => fill_default(&value, d, &vec![true; rows])?,
+                    None => value,
+                };
+                columns.push(value);
+            }
+        }
+        for (name, data_type) in &plan.lineage {
+            let raw = batch.column(schema.index_of(name)?).clone();
+            columns.push(if raw.data_type() == data_type {
+                raw
+            } else {
+                arrow_cast(&raw, data_type)?
+            });
+        }
+        Ok((RecordBatch::try_new(flow_schema.clone(), columns)?, flags))
+    }
+
+    // -------------------------------------------------------------- step 6
+
+    fn filter(
+        &self,
+        stage: &RecordBatch,
+        flags: Vec<Vec<bool>>,
+        filters: &[Predicate],
+    ) -> Result<(RecordBatch, Vec<Vec<bool>>)> {
+        if filters.is_empty() {
+            return Ok((stage.clone(), flags));
+        }
+        let rows = stage.num_rows();
+        let mut keep = vec![true; rows];
+        for f in filters {
+            for (k, t) in keep.iter_mut().zip(f.is_true(stage)?) {
+                *k &= t;
+            }
+        }
+        if self.job.quality.on_cast_error != "null" {
+            // a cast failure is never removed by a filter
+            for flag in &flags {
+                for (k, failed) in keep.iter_mut().zip(flag) {
+                    *k |= *failed;
+                }
+            }
+        }
+        let mask = BooleanArray::from(keep.clone());
+        let filtered = filter_record_batch(stage, &mask)?;
+        let flags = flags
+            .into_iter()
+            .map(|f| {
+                f.into_iter()
+                    .zip(&keep)
+                    .filter(|(_, k)| **k)
+                    .map(|(v, _)| v)
+                    .collect()
+            })
+            .collect();
+        Ok((filtered, flags))
+    }
+
+    // -------------------------------------------------------------- step 7
+
+    #[allow(clippy::too_many_arguments)]
+    fn row_rules(
+        &mut self,
+        plan: &Plan,
+        stage: &RecordBatch,
+        cast_flags: &[Vec<bool>],
+        cast_names: &[String],
+        rules: &[&Rule],
+        expressions: &HashMap<String, Predicate>,
+        regexes: &HashMap<String, regex::Regex>,
+        violations: &mut [usize],
+    ) -> Result<(Flagged, Flagged)> {
+        let rows = stage.num_rows();
+        let policy = self.job.quality.on_cast_error.clone();
+        let mut flags: Vec<(Vec<bool>, &str, &str)> = cast_flags
+            .iter()
+            .zip(cast_names)
+            .map(|(f, n)| (f.clone(), n.as_str(), policy.as_str()))
+            .collect();
+        for rule in rules {
+            let flag = violation(plan, stage, rule, expressions, regexes)?;
+            flags.push((flag, rule.name.as_str(), rule.action.as_str()));
+        }
+        let mut severity = vec![0u8; rows];
+        let mut reasons = vec![String::new(); rows];
+        for (k, (flag, name, action)) in flags.iter().enumerate() {
+            let r = rank(action);
+            for i in 0..rows {
+                if flag[i] {
+                    violations[k] += 1;
+                    severity[i] = severity[i].max(r);
+                    if !reasons[i].is_empty() {
+                        reasons[i].push_str("; ");
+                    }
+                    reasons[i].push_str(name);
+                }
+            }
+        }
+        let keep: Vec<bool> = severity.iter().map(|s| !rejected(*s)).collect();
+        let quarantine: Vec<bool> = severity.iter().map(|s| *s == 3).collect();
+        self.counts.rows_rejected += severity.iter().filter(|s| rejected(**s)).count();
+        self.counts.rows_quarantined += quarantine.iter().filter(|q| **q).count();
+        Ok((
+            select_flagged(stage, &reasons, &keep)?,
+            select_flagged(stage, &reasons, &quarantine)?,
+        ))
+    }
+
+    // -------------------------------------------------------------- step 8
+
+    fn deduplicate(&mut self, plan: &Plan, kept: Flagged) -> Result<Flagged> {
+        let Some(dedup) = self.job.deduplicate.clone() else {
+            return Ok(kept);
+        };
+        let before = kept.batch.num_rows();
+        let options = direction(dedup.latest);
+        let rest: Vec<String> = plan
+            .flow_names()
+            .into_iter()
+            .filter(|c| !dedup.order_by.contains(c))
+            .collect();
+        let mut order: Vec<(ArrayRef, SortOptions)> = Vec::new();
+        for name in dedup.order_by.iter().chain(&rest) {
+            order.push((column(&kept.batch, name)?, options));
+        }
+        let keys: Vec<ArrayRef> = dedup
+            .keys
+            .iter()
+            .map(|k| column(&kept.batch, k))
+            .collect::<Result<_>>()?;
+        let chosen = pick_first(&keys, &order, before)?;
+        let out = take_flagged(&kept, &chosen)?;
+        self.counts.rows_deduplicated = before - out.batch.num_rows();
+        info!(removed = self.counts.rows_deduplicated, "deduplicated");
+        Ok(out)
+    }
+
+    // -------------------------------------------------------------- step 9
+
+    fn unique(&mut self, rows: Flagged) -> Result<(Flagged, Flagged)> {
+        let n = rows.batch.num_rows();
+        let rules: Vec<Rule> = self
+            .job
+            .quality
+            .unique_rules()
+            .into_iter()
+            .cloned()
+            .collect();
+        let mut severity = vec![0u8; n];
+        let mut reasons = rows.reasons.clone();
+        for rule in &rules {
+            let arrays: Vec<ArrayRef> = rule
+                .columns
+                .iter()
+                .map(|c| column(&rows.batch, c))
+                .collect::<Result<_>>()?;
+            let flag = duplicated(&arrays, n)?;
+            let count = flag.iter().filter(|f| **f).count();
+            let r = rank(&rule.action);
+            for i in 0..n {
+                if flag[i] {
+                    severity[i] = severity[i].max(r);
+                    if !reasons[i].is_empty() {
+                        reasons[i].push_str("; ");
+                    }
+                    reasons[i].push_str(&rule.name);
+                }
+            }
+            self.quality.push(Entry {
+                rule: rule.name.clone(),
+                action: rule.action.clone(),
+                violations: count,
+            });
+        }
+        let keep: Vec<bool> = severity.iter().map(|s| !rejected(*s)).collect();
+        let quarantine: Vec<bool> = severity.iter().map(|s| *s == 3).collect();
+        self.counts.rows_rejected += severity.iter().filter(|s| rejected(**s)).count();
+        self.counts.rows_quarantined += quarantine.iter().filter(|q| **q).count();
+        self.counts.rows_out = keep.iter().filter(|k| **k).count();
+        Ok((
+            select_flagged(&rows.batch, &reasons, &keep)?,
+            select_flagged(&rows.batch, &reasons, &quarantine)?,
+        ))
+    }
+
+    // ------------------------------------------------------------- step 10
+
+    fn gate(&self, message: String) -> Error {
+        Error::Gate {
+            message,
+            report: self.report(),
+        }
+    }
+
+    fn gates(&self) -> Result<()> {
+        let failing: Vec<String> = self
+            .quality
+            .iter()
+            .filter(|e| e.action == "fail" && e.violations > 0)
+            .map(|e| format!("{} (action fail): {} violation(s)", e.rule, e.violations))
+            .collect();
+        if !failing.is_empty() {
+            return Err(self.gate(format!("quality gate failed: {}", failing.join("; "))));
+        }
+        let quality = &self.job.quality;
+        let rejected = self.counts.rows_rejected;
+        if let Some(max) = quality.max_rejected_rows
+            && rejected as u64 > max
+        {
+            return Err(self.gate(format!(
+                "quality gate failed: {rejected} rejected row(s) > max_rejected_rows {max}"
+            )));
+        }
+        let ratio = if self.counts.rows_in > 0 {
+            rejected as f64 / self.counts.rows_in as f64
+        } else {
+            0.0
+        };
+        if let Some(max) = quality.max_rejected_ratio
+            && ratio > max
+        {
+            return Err(self.gate(format!(
+                "quality gate failed: rejected ratio {ratio:.4} > max_rejected_ratio {max}"
+            )));
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------- step 11
+
+    /// Output columns: business, lineage (if kept), `_silver_processed_at`, `_record_hash`.
+    fn output_batch(&self, plan: &Plan, rows: &RecordBatch) -> Result<RecordBatch> {
+        let n = rows.num_rows();
+        let mut fields: Vec<Field> = Vec::new();
+        let mut columns: Vec<ArrayRef> = Vec::new();
+        let mut names = plan.business_names();
+        if plan.keep_lineage {
+            names.extend(plan.lineage.iter().map(|(name, _)| name.clone()));
+        }
+        for name in &names {
+            let array = column(rows, name)?;
+            fields.push(Field::new(name, array.data_type().clone(), true));
+            columns.push(array);
+        }
+        if plan.processed_at {
+            let micros = self.started_at.timestamp_micros();
+            fields.push(Field::new(PROCESSED_AT, timestamp_type(), true));
+            columns.push(Arc::new(
+                TimestampMicrosecondArray::from(vec![micros; n]).with_timezone("UTC"),
+            ));
+        }
+        if plan.record_hash {
+            fields.push(Field::new(RECORD_HASH, DataType::Utf8, true));
+            columns.push(Arc::new(record_hash(plan, rows)?));
+        }
+        Ok(RecordBatch::try_new(
+            Arc::new(Schema::new(fields)),
+            columns,
+        )?)
+    }
+
+    fn writer<'a>(&'a self, storage: &'a Storage) -> DatasetWriter<'a> {
+        DatasetWriter {
+            storage,
+            run_id: &self.run_id,
+            compression: &self.job.target.compression,
+            max_rows_per_file: self.job.options.max_rows_per_file,
+            row_group_size: self.job.options.row_group_size,
+        }
+    }
+
+    async fn write(
+        &mut self,
+        plan: &Plan,
+        rows: Flagged,
+        quarantined: Flagged,
+    ) -> Result<Map<String, Json>> {
+        let job = self.job.clone();
+        let target = &job.target;
+        let output = self.output_batch(plan, &rows.batch)?;
+        let categories: Vec<Category> = target
+            .partition_by
+            .iter()
+            .map(|c| plan.category_of(c).unwrap_or(Category::Other))
+            .collect();
+        let storage = Storage::open(&target.location, &target.s3)?;
+        if target.mode == Mode::ErrorIfExists {
+            check_error_if_exists(&storage).await?;
+        }
+        let old = if matches!(
+            target.mode,
+            Mode::Overwrite | Mode::OverwritePartitions | Mode::Merge
+        ) {
+            existing_files(&storage).await?
+        } else {
+            Vec::new()
+        };
+
+        let mut rows_total: Option<usize> = None;
+        let result = if target.mode == Mode::Merge {
+            let (result, total) = self.merge(plan, &storage, output, &categories).await?;
+            rows_total = Some(total);
+            result
+        } else {
+            let empty_file = matches!(target.mode, Mode::Overwrite | Mode::ErrorIfExists);
+            let result = self
+                .writer(&storage)
+                .write(&output, &target.partition_by, &categories, empty_file)
+                .await?;
+            if target.mode == Mode::Overwrite {
+                rows_total = Some(result.rows);
+            }
+            result
+        };
+
+        let mut quarantine_out: Option<(Storage, WriteResult, Vec<String>)> = None;
+        if let Some(q) = &job.quality.quarantine {
+            let written = self.write_quarantine(plan, q, &quarantined).await;
+            match written {
+                Ok(done) => quarantine_out = Some(done),
+                Err(err) => {
+                    let _ = storage.delete(&result.files).await;
+                    return Err(err);
+                }
+            }
+        }
+
+        commit(&storage, target.mode, &old, &result).await?;
+        if let (Some(q), Some((q_storage, q_result, q_old))) =
+            (&job.quality.quarantine, &quarantine_out)
+            && q.overwrite
+        {
+            commit(q_storage, Mode::Overwrite, q_old, q_result).await?;
+        }
+
+        let mut report = self.report();
+        report.insert("rows_total".into(), json!(rows_total));
+        report.insert("source".into(), json!(job.source.location.uri()));
+        report.insert("target".into(), json!(target.location.uri()));
+        report.insert("files".into(), json!(result.files));
+        report.insert(
+            "quarantine".into(),
+            match (&job.quality.quarantine, &quarantine_out) {
+                (Some(q), Some((_, q_result, _))) => {
+                    json!({"path": q.location.uri(), "files": q_result.files})
+                }
+                _ => Json::Null,
+            },
+        );
+        Ok(report)
+    }
+
+    async fn write_quarantine(
+        &self,
+        plan: &Plan,
+        q: &crate::job::Quarantine,
+        rows: &Flagged,
+    ) -> Result<(Storage, WriteResult, Vec<String>)> {
+        let storage = Storage::open(&q.location, &self.job.target.s3)?;
+        let old = if q.overwrite {
+            existing_files(&storage).await?
+        } else {
+            Vec::new()
+        };
+        if self.counts.rows_quarantined == 0 {
+            return Ok((storage, WriteResult::default(), old));
+        }
+        let output = self.output_batch(plan, &rows.batch)?;
+        let mut fields: Vec<Field> = output
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.as_ref().clone())
+            .collect();
+        fields.push(Field::new(REJECTION_REASON, DataType::Utf8, true));
+        let mut columns = output.columns().to_vec();
+        columns.push(Arc::new(StringArray::from(rows.reasons.clone())));
+        let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)?;
+        let result = self.writer(&storage).write(&batch, &[], &[], false).await?;
+        Ok((storage, result, old))
+    }
+
+    async fn merge(
+        &self,
+        plan: &Plan,
+        storage: &Storage,
+        output: RecordBatch,
+        categories: &[Category],
+    ) -> Result<(WriteResult, usize)> {
+        let target = &self.job.target;
+        let files = list_data_files(storage).await?;
+        if files.is_empty() {
+            info!(rows = output.num_rows(), "merge: target is empty");
+            let result = self
+                .writer(storage)
+                .write(&output, &target.partition_by, categories, true)
+                .await?;
+            let rows = result.rows;
+            return Ok((result, rows));
+        }
+        let existing = Dataset::open(storage, files).await?;
+        if output.num_rows() == 0 {
+            info!("merge: no incoming rows, target unchanged");
+            return Ok((WriteResult::default(), existing.total_rows()?));
+        }
+        let out_schema = output.schema();
+        let out_names: Vec<String> = out_schema
+            .fields()
+            .iter()
+            .map(|f| f.name().clone())
+            .collect();
+        let mut existing_names: Vec<String> = existing
+            .schema
+            .fields()
+            .iter()
+            .map(|f| f.name().clone())
+            .collect();
+        let mut sorted_out = out_names.clone();
+        sorted_out.sort();
+        existing_names.sort();
+        if sorted_out != existing_names {
+            bail!(
+                "merge: existing silver columns ({}) differ from this run's output ({})",
+                existing
+                    .schema
+                    .fields()
+                    .iter()
+                    .map(|f| f.name().as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                out_names.join(", ")
+            );
+        }
+        let batches = existing.batches(self.batch_rows(), None)?;
+        let existing_schema = existing.schema.clone();
+        let partition_keys = existing.partition_keys.clone();
+        drop(existing);
+        // existing rows in output column order; partition values (strings) cast back
+        let mut aligned = Vec::with_capacity(batches.len());
+        for batch in &batches {
+            let mut columns = Vec::with_capacity(out_names.len());
+            for field in out_schema.fields() {
+                let array = batch
+                    .column(existing_schema.index_of(field.name())?)
+                    .clone();
+                let array = if partition_keys.contains(field.name())
+                    && array.data_type() != field.data_type()
+                {
+                    arrow_cast(&array, field.data_type())?
+                } else {
+                    array
+                };
+                columns.push(array);
+            }
+            aligned.push(columns);
+        }
+        let mismatched: Vec<String> = out_schema
+            .fields()
+            .iter()
+            .filter_map(|f| {
+                let existing_type = if partition_keys.contains(f.name()) {
+                    f.data_type().clone()
+                } else {
+                    existing_schema
+                        .field_with_name(f.name())
+                        .ok()?
+                        .data_type()
+                        .clone()
+                };
+                (existing_type != *f.data_type())
+                    .then(|| format!("{} ({existing_type} vs {})", f.name(), f.data_type()))
+            })
+            .collect();
+        if !mismatched.is_empty() {
+            bail!(
+                "merge: existing silver column types differ: {}",
+                mismatched.join(", ")
+            );
+        }
+        // union: incoming (flag 1) first, existing (flag 0)
+        let mut fields: Vec<Field> = out_schema
+            .fields()
+            .iter()
+            .map(|f| f.as_ref().clone())
+            .collect();
+        fields.push(Field::new("__s_incoming", DataType::Int8, false));
+        let union_schema = Arc::new(Schema::new(fields));
+        let mut parts = Vec::with_capacity(aligned.len() + 1);
+        let mut incoming_cols = output.columns().to_vec();
+        incoming_cols.push(Arc::new(Int8Array::from(vec![1i8; output.num_rows()])));
+        parts.push(RecordBatch::try_new(union_schema.clone(), incoming_cols)?);
+        for mut columns in aligned {
+            let n = columns.first().map(|c| c.len()).unwrap_or(0);
+            columns.push(Arc::new(Int8Array::from(vec![0i8; n])));
+            parts.push(RecordBatch::try_new(union_schema.clone(), columns)?);
+        }
+        let union = concat_batches(&union_schema, &parts)?;
+        drop(parts);
+
+        let (order_by, latest) = match &self.job.deduplicate {
+            Some(d) => (d.order_by.clone(), d.latest),
+            None => (vec![crate::job::INGESTED_AT.to_string()], true),
+        };
+        let options = direction(latest);
+        let mut order: Vec<(ArrayRef, SortOptions)> = Vec::new();
+        for name in &order_by {
+            order.push((column(&union, name)?, options));
+        }
+        order.push((
+            column(&union, "__s_incoming")?,
+            SortOptions {
+                descending: true,
+                nulls_first: false,
+            },
+        ));
+        let flow = plan.flow_names();
+        for name in flow
+            .iter()
+            .filter(|n| !order_by.contains(n) && out_names.contains(n))
+        {
+            order.push((column(&union, name)?, options));
+        }
+        let keys: Vec<ArrayRef> = target
+            .merge_keys
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|k| column(&union, k))
+            .collect::<Result<_>>()?;
+        let chosen = pick_first(&keys, &order, union.num_rows())?;
+        let merged = take_record_batch(&union, &UInt32Array::from(chosen))?;
+        let merged = merged.project(&(0..out_names.len()).collect::<Vec<_>>())?;
+        let merged = RecordBatch::try_new(out_schema.clone(), merged.columns().to_vec())?;
+        let result = self
+            .writer(storage)
+            .write(&merged, &target.partition_by, categories, true)
+            .await?;
+        let rows = result.rows;
+        Ok((result, rows))
+    }
+}
+
+// --------------------------------------------------------------------- helpers
+
+fn direction(latest: bool) -> SortOptions {
+    if latest {
+        // DESC NULLS LAST: NULL is the smallest value
+        SortOptions {
+            descending: true,
+            nulls_first: false,
+        }
+    } else {
+        // ASC NULLS FIRST
+        SortOptions {
+            descending: false,
+            nulls_first: true,
+        }
+    }
+}
+
+fn column(batch: &RecordBatch, name: &str) -> Result<ArrayRef> {
+    Ok(batch.column(batch.schema().index_of(name)?).clone())
+}
+
+fn select_flagged(batch: &RecordBatch, reasons: &[String], mask: &[bool]) -> Result<Flagged> {
+    let filtered = filter_record_batch(batch, &BooleanArray::from(mask.to_vec()))?;
+    let reasons = reasons
+        .iter()
+        .zip(mask)
+        .filter(|(_, m)| **m)
+        .map(|(r, _)| r.clone())
+        .collect();
+    Ok(Flagged {
+        batch: filtered,
+        reasons,
+    })
+}
+
+fn merge_flagged(schema: &SchemaRef, parts: Vec<Flagged>) -> Result<Flagged> {
+    let batches: Vec<RecordBatch> = parts.iter().map(|p| p.batch.clone()).collect();
+    let reasons = parts.into_iter().flat_map(|p| p.reasons).collect();
+    Ok(Flagged {
+        batch: concat_batches(schema, &batches)?,
+        reasons,
+    })
+}
+
+fn take_flagged(rows: &Flagged, indices: &[u32]) -> Result<Flagged> {
+    Ok(Flagged {
+        batch: take_record_batch(&rows.batch, &UInt32Array::from(indices.to_vec()))?,
+        reasons: indices
+            .iter()
+            .map(|i| rows.reasons[*i as usize].clone())
+            .collect(),
+    })
+}
+
+/// Group key rows (NULLs are values like any other; floats normalised so that -0.0 = 0.0).
+fn key_rows(keys: &[ArrayRef]) -> Result<arrow::row::Rows> {
+    let normalised: Vec<ArrayRef> = keys.iter().map(normalise_float).collect();
+    let fields = normalised
+        .iter()
+        .map(|a| SortField::new(a.data_type().clone()))
+        .collect();
+    let converter = RowConverter::new(fields)?;
+    Ok(converter.convert_columns(&normalised)?)
+}
+
+fn normalise_float(array: &ArrayRef) -> ArrayRef {
+    match array.data_type() {
+        DataType::Float64 => {
+            let a = array
+                .as_any()
+                .downcast_ref::<arrow::array::Float64Array>()
+                .unwrap();
+            Arc::new(
+                a.iter()
+                    .map(|v| {
+                        v.map(|x| {
+                            if x == 0.0 {
+                                0.0
+                            } else if x.is_nan() {
+                                f64::NAN
+                            } else {
+                                x
+                            }
+                        })
+                    })
+                    .collect::<arrow::array::Float64Array>(),
+            )
+        }
+        DataType::Float32 => {
+            let a = array
+                .as_any()
+                .downcast_ref::<arrow::array::Float32Array>()
+                .unwrap();
+            Arc::new(
+                a.iter()
+                    .map(|v| {
+                        v.map(|x| {
+                            if x == 0.0 {
+                                0.0
+                            } else if x.is_nan() {
+                                f32::NAN
+                            } else {
+                                x
+                            }
+                        })
+                    })
+                    .collect::<arrow::array::Float32Array>(),
+            )
+        }
+        _ => array.clone(),
+    }
+}
+
+/// For each distinct key, the index of the first row in `order`; sorted ascending.
+fn pick_first(
+    keys: &[ArrayRef],
+    order: &[(ArrayRef, SortOptions)],
+    rows: usize,
+) -> Result<Vec<u32>> {
+    if rows == 0 {
+        return Ok(Vec::new());
+    }
+    let key = key_rows(keys)?;
+    let usable: Vec<&(ArrayRef, SortOptions)> = order
+        .iter()
+        .filter(|(a, _)| RowConverter::new(vec![SortField::new(a.data_type().clone())]).is_ok())
+        .collect();
+    let converter = RowConverter::new(
+        usable
+            .iter()
+            .map(|(a, o)| SortField::new_with_options(a.data_type().clone(), *o))
+            .collect(),
+    )?;
+    let ranks = converter.convert_columns(
+        &usable
+            .iter()
+            .map(|(a, _)| normalise_float(a))
+            .collect::<Vec<_>>(),
+    )?;
+    let mut best: HashMap<arrow::row::Row<'_>, usize> = HashMap::new();
+    for i in 0..rows {
+        best.entry(key.row(i))
+            .and_modify(|b| {
+                if ranks.row(i) < ranks.row(*b) {
+                    *b = i;
+                }
+            })
+            .or_insert(i);
+    }
+    let mut chosen: Vec<u32> = best.into_values().map(|i| i as u32).collect();
+    chosen.sort_unstable();
+    Ok(chosen)
+}
+
+/// Rows whose key (no NULL in any column) appears more than once.
+fn duplicated(arrays: &[ArrayRef], rows: usize) -> Result<Vec<bool>> {
+    if rows == 0 {
+        return Ok(Vec::new());
+    }
+    let key = key_rows(arrays)?;
+    let complete: Vec<bool> = (0..rows)
+        .map(|i| arrays.iter().all(|a| a.is_valid(i)))
+        .collect();
+    let mut counts: HashMap<arrow::row::Row<'_>, usize> = HashMap::new();
+    for (i, ok) in complete.iter().enumerate() {
+        if *ok {
+            *counts.entry(key.row(i)).or_default() += 1;
+        }
+    }
+    Ok((0..rows)
+        .map(|i| complete[i] && counts[&key.row(i)] > 1)
+        .collect())
+}
+
+/// TRUE where the row violates a row rule (never NULL).
+fn violation(
+    plan: &Plan,
+    stage: &RecordBatch,
+    rule: &Rule,
+    expressions: &HashMap<String, Predicate>,
+    regexes: &HashMap<String, regex::Regex>,
+) -> Result<Vec<bool>> {
+    let rows = stage.num_rows();
+    match &rule.kind {
+        RuleKind::NotNull => {
+            let a = column(stage, rule.column())?;
+            Ok((0..rows).map(|i| a.is_null(i)).collect())
+        }
+        RuleKind::Expression(_) => expressions[&rule.name].is_false(stage),
+        RuleKind::Regex(_) => {
+            let a = column(stage, rule.column())?;
+            let strings = a.as_any().downcast_ref::<StringArray>().ok_or_else(|| {
+                Error::runtime(format!("rule {}: not a string column", rule.name))
+            })?;
+            let re = &regexes[&rule.name];
+            Ok(strings
+                .iter()
+                .map(|v| v.is_some_and(|s| !re.is_match(s)))
+                .collect())
+        }
+        RuleKind::AcceptedValues(_) | RuleKind::Range { .. } => {
+            let a = column(stage, rule.column())?;
+            let category = plan.category_of(rule.column()).unwrap_or(Category::Other);
+            let values = row_values(&a, category)?;
+            let literals = &plan.rule_literals[&rule.name];
+            Ok(values
+                .iter()
+                .map(|v| {
+                    let Some(v) = v else { return false };
+                    match (literals, &rule.kind) {
+                        (RuleLiterals::Values(list), _) => !list
+                            .iter()
+                            .any(|l| compare(v, l) == Some(std::cmp::Ordering::Equal)),
+                        (RuleLiterals::Range(low, high), RuleKind::Range { inclusive, .. }) => {
+                            use std::cmp::Ordering::*;
+                            let below = low.as_ref().is_some_and(|l| match compare(v, l) {
+                                Some(Less) => true,
+                                Some(Equal) => !inclusive,
+                                _ => false,
+                            });
+                            let above = high.as_ref().is_some_and(|h| match compare(v, h) {
+                                Some(Greater) => true,
+                                Some(Equal) => !inclusive,
+                                _ => false,
+                            });
+                            below || above
+                        }
+                        _ => false,
+                    }
+                })
+                .collect())
+        }
+        RuleKind::Unique => Ok(vec![false; rows]),
+    }
+}
+
+/// `_record_hash`: SHA-256 hex of the canonical texts joined by U+001F, NULL = U+001E.
+fn record_hash(plan: &Plan, rows: &RecordBatch) -> Result<StringArray> {
+    let n = rows.num_rows();
+    let mut texts = Vec::with_capacity(plan.hash_columns.len());
+    for name in &plan.hash_columns {
+        let category = plan.category_of(name).unwrap_or(Category::Other);
+        texts.push(canonical(&column(rows, name)?, category)?);
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut line = String::new();
+    for i in 0..n {
+        line.clear();
+        for (k, column) in texts.iter().enumerate() {
+            if k > 0 {
+                line.push('\u{1f}');
+            }
+            match &column[i] {
+                Some(t) => line.push_str(t),
+                None => line.push('\u{1e}'),
+            }
+        }
+        let digest = Sha256::digest(line.as_bytes());
+        out.push(
+            digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+        );
+    }
+    Ok(StringArray::from(out))
+}

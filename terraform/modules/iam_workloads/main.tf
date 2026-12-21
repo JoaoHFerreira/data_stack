@@ -85,7 +85,7 @@ module "role" {
     namespace = each.value.namespace
     name      = sa
   }]
-  policy_json              = local.policies[each.key]
+  policy_json              = length(jsondecode(local.policies[each.key]).Statement) == 0 ? null : local.policies[each.key]
   permissions_boundary_arn = var.permissions_boundary_arn
 
   tags = merge(local.tags, { Name = "${local.prefix}-${each.key}", ServiceAccountNamespace = each.value.namespace })

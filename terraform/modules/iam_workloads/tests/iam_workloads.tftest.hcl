@@ -18,7 +18,7 @@ run "roles_follow_the_runtime_contract" {
   command = apply
 
   assert {
-    condition     = toset(keys(output.role_names)) == toset(["bronze-runner", "silver-runner", "gold-runner", "cdc-applier", "airflow"])
+    condition     = toset(keys(output.role_names)) == toset(["bronze-runner", "silver-runner", "gold-runner", "cdc-applier", "airflow", "metabase", "oltp-simulator"])
     error_message = "the contract's runtime roles must exist"
   }
 
@@ -56,8 +56,8 @@ run "bronze_runner_writes_only_raw_and_bronze" {
   }
 
   assert {
-    condition     = length(regexall("silver|gold|_cdc|quarantine", output.policies["bronze-runner"])) == 0
-    error_message = "bronze-runner must not reach silver, gold, quarantine or _cdc"
+    condition     = length(regexall("silver|gold|_cdc|quarantine", output.policies["bronze-runner"])) == 0 && jsondecode(output.policies["oltp-simulator"]).Statement == []
+    error_message = "bronze-runner must not reach silver, gold, quarantine or _cdc; oltp-simulator gets nothing"
   }
 }
 
@@ -89,8 +89,9 @@ run "cdc_applier_writes_silver_and_cdc_state" {
   assert {
     condition = toset(one([for s in jsondecode(output.policies["cdc-applier"]).Statement : s.Resource if s.Sid == "WriteObjects"])) == toset([
       "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/silver/*", "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/_cdc/*",
+      "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/bronze/cdc/*",
     ])
-    error_message = "cdc-applier may write silver/ and _cdc/ only"
+    error_message = "cdc-applier may write silver/, _cdc/ and the bronze/cdc changelog only"
   }
 }
 

@@ -34,3 +34,56 @@ mock_data "aws_availability_zones" {
     zone_ids = ["use1-az1", "use1-az2", "use1-az4"]
   }
 }
+
+# Resources whose computed ARNs are validated when another resource consumes them.
+mock_resource "aws_cloudwatch_log_group" {
+  defaults = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:mock" }
+}
+
+mock_resource "aws_iam_role" {
+  defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
+}
+
+mock_resource "aws_iam_policy" {
+  defaults = { arn = "arn:aws:iam::123456789012:policy/mock" }
+}
+
+mock_resource "aws_kms_key" {
+  defaults = {
+    arn    = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"
+    key_id = "11111111-2222-3333-4444-555555555555"
+  }
+}
+
+mock_resource "aws_iam_openid_connect_provider" {
+  defaults = { arn = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/MOCK" }
+}
+
+mock_resource "aws_eks_cluster" {
+  defaults = {
+    arn      = "arn:aws:eks:us-east-1:123456789012:cluster/mock"
+    endpoint = "https://MOCK.gr7.us-east-1.eks.amazonaws.com"
+    identity = [{ oidc = [{ issuer = "https://oidc.eks.us-east-1.amazonaws.com/id/MOCK" }] }]
+    certificate_authority = [{ data = "bW9jaw==" }]
+  }
+}
+
+mock_resource "aws_secretsmanager_secret" {
+  defaults = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock-AbCdEf" }
+}
+
+mock_resource "aws_msk_serverless_cluster" {
+  defaults = { arn = "arn:aws:kafka:us-east-1:123456789012:cluster/mock/11111111-2222-3333-4444-555555555555-s1" }
+}
+
+mock_resource "aws_msk_cluster" {
+  defaults = { arn = "arn:aws:kafka:us-east-1:123456789012:cluster/mock/11111111-2222-3333-4444-555555555555-2" }
+}
+
+mock_resource "aws_s3_bucket" {
+  defaults = { arn = "arn:aws:s3:::mock" }
+}
+
+mock_resource "aws_launch_template" {
+  defaults = { id = "lt-0123456789abcdef0" }
+}

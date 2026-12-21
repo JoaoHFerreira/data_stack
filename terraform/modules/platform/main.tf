@@ -1,0 +1,170 @@
+locals {
+  charts = coalesce(var.charts_dir, "${path.module}/../../../k8s/charts")
+  t      = var.target
+  aws    = var.target == "aws"
+
+  on = {
+    minio          = !local.aws && var.releases.minio
+    oltp_simulator = var.releases.oltp_simulator
+    kafka          = var.releases.kafka
+    cdc_applier    = var.releases.cdc_applier
+    airflow        = var.releases.airflow
+    metabase       = var.releases.metabase
+  }
+
+  global = merge(
+    { environment = var.environment },
+    var.image_registry == "" ? {} : { imageRegistry = var.image_registry },
+  )
+  image = var.image_tag == null ? {} : { image = { tag = var.image_tag } }
+
+  # The applier job specs name the local bucket (s3://lake/...) and the in-cluster Kafka:
+  # rewrite them for this environment (k8s asked Terraform to override the bucket names).
+  applier_jobs_src = yamldecode(file("${local.charts}/cdc-applier/values.yaml")).jobs
+  applier_jobs = jsondecode(replace(
+    replace(jsonencode(local.applier_jobs_src), "s3://lake/", "s3://${var.lake.bucket}/"),
+    "cdc-kafka-bootstrap.cdc.svc.cluster.local:9092",
+    var.kafka == null ? "cdc-kafka-bootstrap.cdc.svc.cluster.local:9092" : var.kafka.bootstrap_servers,
+  ))
+
+  airflow_irsa = lookup(var.role_arns, "airflow", "")
+  airflow_sa = { for c, sa in {
+    webserver = "airflow-webserver", scheduler = "airflow-scheduler", workers = "airflow-worker", triggerer = "airflow-triggerer"
+    } : c => { serviceAccount = { create = true, name = sa, annotations = local.airflow_irsa == "" ? {} : {
+      "eks.amazonaws.com/role-arn"               = local.airflow_irsa
+      "eks.amazonaws.com/sts-regional-endpoints" = "true"
+  } } } }
+
+  computed = {
+    runtime = {
+      global = { environment = var.environment }
+      lake = merge(
+        { bucket = var.lake.bucket, region = var.lake.region, allowHttp = var.lake.allow_http, urlStyle = var.lake.url_style },
+        var.lake.endpoint == "" ? {} : { endpoint = var.lake.endpoint },
+      )
+      serviceAccounts = { for k in ["bronze-runner", "silver-runner", "gold-runner", "cdc-applier", "oltp-simulator", "metabase"] : k => { roleArn = lookup(var.role_arns, k, "") } }
+    }
+    minio = { global = { environment = var.environment } }
+    oltp = merge({ global = local.global }, local.image, var.databases == null ? {} : {
+      postgres = { enabled = false, external = { host = var.databases.commerce_host } }
+      mysql    = { enabled = false, external = { host = var.databases.operations_host } }
+    })
+    kafka = merge({ global = local.global }, var.kafka == null ? {} : {
+      external = { enabled = true, bootstrapServers = var.kafka.bootstrap_servers, securityProtocol = var.kafka.security_protocol }
+      }, var.image_registry == "" ? {} : {
+      connect = { image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(var.image_tag, "latest")}" }
+    })
+    cdc-applier = merge({ global = local.global, jobs = local.applier_jobs }, local.image)
+    airflow = {
+      global  = { environment = var.environment }
+      runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }
+      airflow = local.airflow_sa
+    }
+    metabase = { global = { environment = var.environment } }
+  }
+
+  values = { for k, v in local.computed : k => [
+    file("${local.charts}/${local.chart_dirs[k]}/values-${local.t}.yaml"),
+    yamlencode(v),
+    yamlencode(lookup(var.release_overrides, k, {})),
+  ] }
+
+  chart_dirs = {
+    runtime     = "pipeline-runtime", minio = "minio", oltp = "oltp-simulator", kafka = "kafka",
+    cdc-applier = "cdc-applier", airflow = "airflow", metabase = "metabase"
+  }
+}
+
+# 1. Namespaces, service accounts (IRSA), RBAC, lake-config. Release name and namespace per
+#    k8s/README.md (Install order).
+resource "helm_release" "runtime" {
+  name      = "runtime"
+  chart     = "${local.charts}/pipeline-runtime"
+  namespace = "default"
+  values    = local.values.runtime
+  wait      = var.wait
+  timeout   = var.timeout_seconds
+}
+
+resource "helm_release" "minio" {
+  count = local.on.minio ? 1 : 0
+
+  name      = "minio"
+  chart     = "${local.charts}/minio"
+  namespace = "lake"
+  values    = local.values.minio
+  wait      = var.wait
+  timeout   = var.timeout_seconds
+
+  depends_on = [helm_release.runtime]
+}
+
+resource "helm_release" "oltp" {
+  count = local.on.oltp_simulator ? 1 : 0
+
+  name      = "oltp"
+  chart     = "${local.charts}/oltp-simulator"
+  namespace = "sources"
+  values    = local.values.oltp
+  wait      = false # hook Jobs (bootstrap, seed) are the readiness gate
+  # Referencing secrets_ready orders this release after the db-* Secrets (k8s_secrets module).
+  description = "oltp-simulator; secrets ${var.secrets_ready}"
+  timeout     = var.timeout_seconds
+
+  depends_on = [helm_release.runtime, helm_release.minio]
+}
+
+resource "helm_release" "kafka" {
+  count = local.on.kafka ? 1 : 0
+
+  name        = "kafka"
+  chart       = "${local.charts}/kafka"
+  namespace   = "cdc"
+  values      = local.values.kafka
+  description = "kafka; secrets ${var.secrets_ready}"
+  wait        = var.wait
+  timeout     = var.timeout_seconds
+
+  depends_on = [helm_release.oltp]
+}
+
+resource "helm_release" "cdc_applier" {
+  count = local.on.cdc_applier ? 1 : 0
+
+  name      = "cdc-applier"
+  chart     = "${local.charts}/cdc-applier"
+  namespace = "cdc"
+  values    = local.values["cdc-applier"]
+  wait      = var.wait
+  timeout   = var.timeout_seconds
+
+  depends_on = [helm_release.kafka]
+}
+
+resource "helm_release" "airflow" {
+  count = local.on.airflow ? 1 : 0
+
+  name        = "airflow" # service names depend on it
+  chart       = "${local.charts}/airflow"
+  namespace   = "airflow"
+  values      = local.values.airflow
+  description = "airflow; secrets ${var.secrets_ready}"
+  wait        = var.wait
+  timeout     = var.timeout_seconds
+
+  depends_on = [helm_release.cdc_applier, helm_release.runtime]
+}
+
+resource "helm_release" "metabase" {
+  count = local.on.metabase ? 1 : 0
+
+  name        = "metabase"
+  chart       = "${local.charts}/metabase"
+  namespace   = "bi"
+  values      = local.values.metabase
+  description = "metabase; secrets ${var.secrets_ready}"
+  wait        = var.wait
+  timeout     = var.timeout_seconds
+
+  depends_on = [helm_release.airflow, helm_release.runtime]
+}

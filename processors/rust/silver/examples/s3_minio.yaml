@@ -1,0 +1,35 @@
+# Daily slice of a partitioned bronze table on MinIO/S3 -> partitioned silver, overwriting
+# only the partitions of this run. Credentials come from the environment
+# (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY for MinIO, IRSA on EKS), never from the job.
+version: 1
+source:
+  path: s3://lake/bronze/crm/customers
+  where: "ingest_date = '2026-12-19'"
+  s3: {endpoint_url: "http://minio:9000", allow_http: true}
+transform:
+  exclude: [ingest_date]
+  snake_case: true
+  trim: true
+  empty_to_null: true
+  lowercase: [email]
+  uppercase: [uf]
+  cast:
+    customer_id: bigint
+    signup_date: {type: date, format: "%d/%m/%Y"}
+    is_vip: boolean
+  filters: ["uf <> 'XX'"]
+deduplicate: {keys: [customer_id]}
+quality:
+  on_cast_error: drop
+  rules:
+    - {type: not_null, columns: [customer_id], action: drop}
+    - {type: regex, column: email, pattern: '^[^@ ]+@[^@ ]+[.][a-z]{2,}$', action: warn}
+    - {type: unique, columns: [customer_id], action: fail}
+  max_rejected_ratio: 0.05
+target:
+  path: s3://lake/silver/crm/customers
+  mode: overwrite_partitions
+  partition_by: [uf]
+  s3: {endpoint_url: "http://minio:9000", allow_http: true}
+engine_options:
+  rust: {target_partitions: 4}
