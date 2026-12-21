@@ -129,10 +129,10 @@ async fn stream_rows(
         rows = 0;
         bytes = 0;
     }
-    if rows > 0 && !send(schema, builders, batch_tx).await? {
-        return Ok(false);
+    if rows == 0 {
+        return Ok(true);
     }
-    Ok(true)
+    send(schema, builders, batch_tx).await
 }
 
 fn warn_about_nulled_dates(builders: &[MyColumn]) {

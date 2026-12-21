@@ -23,6 +23,9 @@ make smoke clean
 ```
 
 ## Code style
+**Toolchain:** `rust-toolchain.toml` pins the same Rust version as `RUST_VERSION` in the Dockerfile;
+change both together. Unpinned, a new clippy release adds pedantic lints and breaks CI on its own.
+
 [docs/code-style.md](../../../docs/code-style.md), Rust line: `make lint` runs
 `cargo clippy --all-targets --locked -- -D warnings`; `clippy.toml` sets
 `too-many-lines-threshold = 60`. Crate-wide allows (`missing_errors_doc`, `missing_panics_doc`,

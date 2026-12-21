@@ -668,7 +668,7 @@ mod tests {
         assert_eq!(p.target.mode, WriteMode::Overwrite);
         assert_eq!(p.target.compression, Compression::Snappy);
         assert!(p.target.add_metadata_columns);
-        assert!(p.target.partition_by.is_empty());
+        assert_eq!(p.target.partition_by, Vec::<String>::new());
         assert_eq!(p.target.location, Location::Local("/data/out".into()));
         assert_eq!(p.source.uri(), "postgres://db:5432/app/public.orders");
         assert_eq!(p.source.postgres_protocol, PostgresProtocol::Copy);

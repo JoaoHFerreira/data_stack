@@ -869,7 +869,7 @@ fn quarantine_overwrite_clears_previous() {
         Lineage::Default,
     );
     run(&job(&l.src, &l.dst, json!({"quality": quality})));
-    assert!(parquet_files(&l.qdir).is_empty());
+    assert_eq!(parquet_files(&l.qdir).len(), 0);
 }
 
 #[test]
