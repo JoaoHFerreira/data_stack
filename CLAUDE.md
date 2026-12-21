@@ -10,9 +10,10 @@ pipelines: simulated OLTP sources → bronze extraction (DuckDB / Spark / Rust) 
 orchestration by Airflow on Kubernetes, with Helm charts, Terraform and GitHub Actions.
 The original Kaggle downloader CLI (root Python project) is still part of it.
 
-Start with [README.md](README.md) (architecture, engine guide, quickstart, doc map),
+Start with [docs/architecture.md](docs/architecture.md) (flow, decisions, glossary, what does
+not exist yet) and [README.md](README.md) (diagram, engine guide, quickstart, doc map),
 [AGENTS.md](AGENTS.md) (rules for agents: contract, checklist, checkpoints, no secrets)
-and [docs/CHECKLIST.md](docs/CHECKLIST.md) (status of every task). Each component folder has
+and [docs/CHECKLIST.md](docs/CHECKLIST.md) (open points, component status). Each component folder has
 its own `README.md` and `AGENTS.md`; read them before editing it.
 
 ## Components
@@ -50,6 +51,7 @@ scripts/dev-services.sh up          # PostgreSQL :5432, MySQL :3306, Docker for 
 make components                     # list components (from ci/components.toml)
 make lint test-unit                 # all components; COMPONENTS="airflow cdc" for a subset
 make -C <folder> test-integration   # one component's integration tests
+make check-docs                     # links, commands and diagrams in the docs
 make image IMAGE_TAG=dev            # build every image
 scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoints/*)
 

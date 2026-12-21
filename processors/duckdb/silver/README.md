@@ -41,7 +41,7 @@ flowchart LR
 | bronze | source tables copied as Parquet, plus `_ingested_at` / `_source` | `processors/<engine>/bronze` |
 | **silver** | curated, typed, deduplicated, validated tables | **this processor** (and the Spark / Rust silver engines) |
 | hot tables | high-frequency changes (CDC) applied to a table format | `cdc/` |
-| gold | business aggregates | later |
+| gold | business aggregates | not built yet |
 
 Choose DuckDB for small and medium tables (up to tens of millions of rows per run on one
 pod); Spark for large ones; Rust for the smallest footprint.
@@ -385,7 +385,7 @@ job (overwrite and merge are idempotent; append is not).
 
 ```bash
 make lint               # ruff check, ruff format --check, mypy, flake8 complexity (docs/code-style.md)
-make test-unit          # 108 tests: every step, cast and rule on small local data; no S3, no Docker, no network
+make test-unit          # every step, cast and rule on small local data; no S3, no Docker, no network
 make test-integration   # S3 (TEST_S3_ENDPOINT, else moto on port 9104), the CLI as a process, and the image end-to-end if built
 make image              # duckdb-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
 make test-docker        # build the image, then run the image end-to-end test

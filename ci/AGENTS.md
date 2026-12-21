@@ -23,6 +23,7 @@ ci/
 ├── rulesets/release-tags.json # tags */v* immutable
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
+│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component, Mermaid pitfalls
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
@@ -40,6 +41,7 @@ ci/
 └── tests/                     # pytest (+ plan-comment.test.js for node --test)
     ├── test_registry.py       # globbing, validation, every Makefile registered + contract targets
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
+    ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
     └── test_test_services_docker.py  # real Docker (make test-integration only)
@@ -49,7 +51,7 @@ ci/
 
 ```bash
 make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
-make -C ci test-unit         # pytest (120 tests) + node --test
+make -C ci test-unit         # pytest + node --test
 make -C ci test-integration  # Docker: test-services up/verify/down on ports 25432/23306/25000
 make -C ci act-lint          # act: ci.yml `changes` job
 python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/bronze/x.py"

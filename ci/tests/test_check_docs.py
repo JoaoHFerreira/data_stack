@@ -1,0 +1,85 @@
+"""ci/scripts/check_docs.py on a small fake repository, and on this one."""
+
+import subprocess
+
+import pytest
+from check_docs import DocsChecker, anchors, slug
+from conftest import ROOT
+
+HEADER = (ROOT / "ci" / "components.toml").read_text().split("\n[components.")[0]
+APP_COMPONENT = """
+[components.app]
+path = "app"
+description = "x"
+toolchains = []
+services = []
+images = []
+"""
+GOOD_README = "# Root\n\n[readme](app/README.md#how-it-runs) [agents](app/AGENTS.md)\n\n`make -C app lint`\n"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    def build(**changed):
+        files = {
+            "README.md": GOOD_README,
+            "app/README.md": "# App\n\n## How it runs\n",
+            "app/AGENTS.md": "# Agents\n",
+            "app/Makefile": "lint test-unit:\n\ttrue\n",
+            "ci/components.toml": HEADER + APP_COMPONENT,
+        }
+        files.update({name.replace("__", "/"): text for name, text in changed.items()})
+        for name, text in files.items():
+            if text is None:
+                continue
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_text(text)
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        return list(DocsChecker(tmp_path).problems())
+
+    return build
+
+
+def test_a_consistent_repository_has_no_problems(repo):
+    assert repo() == []
+
+
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        ({"app/README.md": "# App\n## How it runs\n[x](gone.md)\n"}, "app/README.md: broken link gone.md"),
+        ({"app/README.md": "# App\n"}, "README.md: no heading for app/README.md#how-it-runs"),
+        (
+            {"README.md": GOOD_README + "`make -C app deploy`\n"},
+            "README.md: `make -C app deploy` does not exist",
+        ),
+        ({"app/AGENTS.md": None, "README.md": "[a](app/README.md)\n"}, "app/AGENTS.md: missing"),
+        ({"README.md": "[a](app/README.md)\n"}, "README.md: does not link app/AGENTS.md"),
+    ],
+)
+def test_reports_each_problem(repo, changed, expected):
+    assert repo(**changed) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("diagram", "count"),
+    [
+        ("flowchart LR\n  A[NAT gateway(s)]\n", 1),
+        ('flowchart LR\n  A["NAT gateway(s)"] --> B[(db)]\n', 0),
+        ("flowchart LR\n  A[lake <env>] --> B[a<br/>b]\n", 1),
+        ("sequenceDiagram\n  A->>B: parse; write\n", 1),
+        ("sequenceDiagram\n  A->>B: read <topic>\n", 1),
+        ("sequenceDiagram\n  A->>B: parse, write TOPIC\n", 0),
+    ],
+)
+def test_mermaid_that_github_does_not_render(repo, diagram, count):
+    assert len(repo(**{"app/AGENTS.md": f"# Agents\n\n```mermaid\n{diagram}```\n"})) == count
+
+
+def test_anchors_follow_github():
+    assert slug("CI/CD: `make` and [docs](x.md)") == "cicd-make-and-docs"
+    assert anchors("# A b\n# A b\n```\n# not a heading\n```\n") == {"a-b", "a-b-1"}
+
+
+def test_the_docs_of_this_repository():
+    assert list(DocsChecker(ROOT).problems()) == []

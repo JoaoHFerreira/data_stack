@@ -20,56 +20,49 @@ S3 + RDS + MSK) with the same pipelines:
 - The original **Kaggle downloader** CLI (`main.py`, `src/`) is still here, and runs as an
   Airflow pipeline too.
 
-Status of every part: [docs/CHECKLIST.md](docs/CHECKLIST.md).
+New here? Read [docs/architecture.md](docs/architecture.md) first. Status and open points:
+[docs/CHECKLIST.md](docs/CHECKLIST.md). AI agents start at [AGENTS.md](AGENTS.md).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph sources[OLTP sources - oltp_simulator]
+  subgraph sources["Sources: oltp_simulator/"]
     PG[(PostgreSQL<br/>commerce)]
     MY[(MySQL<br/>operations)]
   end
 
-  subgraph bronze[Bronze engines - processors/*/bronze]
-    DB[duckdb-bronze]
-    SB[spark-bronze]
-    RB[rust-bronze]
+  subgraph batch["Batch: processors/"]
+    BZ["bronze job<br/>DuckDB, Spark or Rust"]
+    SL["silver job<br/>DuckDB, Spark or Rust"]
   end
 
-  subgraph cdc[CDC - cdc/]
-    DBZ[Debezium<br/>Kafka Connect] --> K[(Kafka)] --> AP[cdc-applier]
+  subgraph stream["CDC: cdc/"]
+    DBZ[Debezium on<br/>Kafka Connect] --> K[(Kafka)] --> AP[cdc-applier]
   end
 
-  subgraph lake[Lake - S3 / MinIO]
+  subgraph lake["Lake: S3 on AWS, MinIO locally"]
     BR[(bronze<br/>Parquet)]
-    SV[(silver<br/>Parquet + Delta)]
-    GD[(gold)]
+    SV[(silver<br/>Parquet from jobs<br/>Delta from CDC)]
   end
 
-  subgraph silver[Silver engines - processors/*/silver]
-    DS[duckdb-silver]
-    SS[spark-silver]
-    RS[rust-silver]
-  end
-
-  PG & MY -- JDBC / COPY / binary --> DB & SB & RB --> BR
-  PG -- WAL --> DBZ
-  MY -- binlog --> DBZ
+  sources -->|snapshot or query| BZ --> BR --> SL --> SV
+  sources -->|WAL / binlog| DBZ
   AP --> SV
-  BR --> DS & SS & RS --> SV
-  SV --> GD --> MB[Metabase]
-
-  AF{{Airflow<br/>YAML DAG factory}} -. kubernetes_pod .-> bronze & silver & AP
-
-  subgraph platform[Platform]
-    K8S[Kubernetes: kind / EKS<br/>Helm charts k8s/]
-    TF[Terraform<br/>terraform/]
-    CI[GitHub Actions<br/>.github/ + ci/]
-  end
-  TF --> K8S
-  CI -- images, plan/apply, deploy --> TF
+  AF{{"Airflow: airflow/<br/>DAGs from YAML"}} -.->|starts pods| batch
+  sources --> MB[Metabase]
 ```
+
+Where it runs: every box is a container on Kubernetes (kind locally, EKS on AWS), installed
+by the Helm charts in `k8s/`, which Terraform (`terraform/`) applies and GitHub Actions
+(`.github/`, `ci/`) tests, publishes and deploys. The `cdc-applier` normally runs
+continuously; Airflow can run it with `--once` instead.
+
+**Not built yet:** a gold layer (its prefix and service account are only reserved) and a
+query engine on the lake, so Metabase connects to the source databases, not to silver.
+
+The full walk-through, with one order followed from the database to silver, and the
+glossary: **[docs/architecture.md](docs/architecture.md)**.
 
 Every processor and service runs as a container in Kubernetes. The names that pipelines
 use (namespaces, service accounts, `lake-config`, `db-*` secrets, images) are fixed by
@@ -159,7 +152,7 @@ The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
-├── docs/                     CHECKLIST.md, component-contract.md
+├── docs/                     architecture.md, CHECKLIST.md, component-contract.md, code-style.md
 └── Makefile                  delegates lint/test-unit/test-integration/image/clean
 ```
 
@@ -167,7 +160,8 @@ The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
 
 | Area | For people | For agents |
 |------|-----------|------------|
-| Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
+| Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points) | [AGENTS.md](AGENTS.md) |
+| Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
 | Silver spec | [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md) | |
