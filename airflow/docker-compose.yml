@@ -80,7 +80,7 @@ services:
     restart: always
 
   redis:
-    image: redis:7.2-bookworm
+    image: redis:8.4-bookworm
     expose:
       - 6379
     healthcheck:
