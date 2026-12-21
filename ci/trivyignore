@@ -1,0 +1,2 @@
+# Trivy exceptions (one CVE per line). Every entry needs a reason and an expiry:
+#   CVE-2026-12345 exp:2027-03-01  # reason, link to issue

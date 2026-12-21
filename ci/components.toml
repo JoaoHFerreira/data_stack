@@ -150,8 +150,9 @@ version_file = "pyproject.toml"
 [components.cdc]
 path = "cdc"
 description = "Debezium + Kafka Connect image, connector configs and the cdc-applier"
-toolchains = ["python", "java"]
-services = ["postgres", "mysql", "s3"]
+toolchains = ["python"]
+# The e2e tests start their own Kafka, PostgreSQL and MySQL containers; only S3 is shared.
+services = ["s3"]
 images = ["cdc-connect", "cdc-applier"]
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 60

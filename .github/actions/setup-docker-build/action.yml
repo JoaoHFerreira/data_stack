@@ -1,0 +1,12 @@
+name: setup-docker-build
+description: docker buildx (docker-container driver, default builder for `docker build`) and the GHA cache runtime variables for --cache-to type=gha in run steps.
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        driver: docker-container
+    - name: Make buildx the default builder
+      shell: bash
+      run: docker buildx install
+    - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0

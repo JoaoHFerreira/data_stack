@@ -1,0 +1,79 @@
+# Release of ONE component: push a tag `<component>/vX.Y.Z[-pre]` (e.g. duckdb-bronze/v1.4.0)
+# on a commit of main. Publishes semver image tags (X.Y.Z, X.Y, X, latest when highest),
+# SBOM + provenance attestations, optional cosign signature, and a GitHub Release.
+# Deployment stays in CD (the commit is already on main and deployed from there).
+name: Release
+
+on:
+  push:
+    tags:
+      - "*/v[0-9]+.[0-9]+.[0-9]+"
+      - "*/v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: resolve tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      component: ${{ steps.info.outputs.component }}
+      version: ${{ steps.info.outputs.version }}
+      tags: ${{ steps.info.outputs.tags }}
+      prerelease: ${{ steps.info.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: info
+        run: |
+          git fetch --no-tags origin main
+          python3 ci/scripts/release_info.py --tag "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" \
+            --require-ancestor origin/main --github-output
+
+  publish:
+    name: publish
+    needs: resolve
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/_publish.yml
+    with:
+      name: ${{ fromJSON(needs.resolve.outputs.component).name }}
+      path: ${{ fromJSON(needs.resolve.outputs.component).path }}
+      images: ${{ toJSON(fromJSON(needs.resolve.outputs.component).images) }}
+      tags: ${{ join(fromJSON(needs.resolve.outputs.tags), ' ') }}
+      release: true
+
+  github-release:
+    name: GitHub Release
+    needs: [resolve, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*
+          path: sboms
+          merge-multiple: true
+      - name: gh release create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --generate-notes --title "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY")
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
+          shopt -s nullglob
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" sboms/*

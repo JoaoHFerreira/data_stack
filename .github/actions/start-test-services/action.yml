@@ -1,0 +1,16 @@
+name: start-test-services
+description: Start the contract's integration services (postgres:16 logical WAL, mysql:8.0 ROW binlog + GTID, S3 via moto) and export TEST_* to the job. Stop them with `ci/scripts/test-services.sh down`.
+inputs:
+  services:
+    description: Space-separated subset of "postgres mysql s3".
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: test-services.sh up
+      shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
+      run: |
+        # shellcheck disable=SC2086 # word splitting of the service list is intended
+        ci/scripts/test-services.sh up --github-env $SERVICES

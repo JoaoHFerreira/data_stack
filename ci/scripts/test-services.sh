@@ -42,15 +42,18 @@ compose() {
   docker compose -f "${COMPOSE_FILE}" "$@"
 }
 
-# parse_services ARG... -> prints the validated list (one per line), default: all.
+# parse_services ARG... -> sets SERVICES (validated, deduplicated), default: all.
+# (A global array, not stdout: `die` in a process substitution would not stop the script.)
+SERVICES=()
 parse_services() {
-  local raw=() parts=() item known found
+  local raw=() parts=() item known found seen
+  SERVICES=()
   for item in "$@"; do
     IFS=', ' read -r -a parts <<<"${item}"
     raw+=(${parts[@]+"${parts[@]}"})
   done
   if [[ ${#raw[@]} -eq 0 ]]; then
-    printf '%s\n' "${KNOWN_SERVICES[@]}"
+    SERVICES=("${KNOWN_SERVICES[@]}")
     return
   fi
   for item in "${raw[@]}"; do
@@ -60,8 +63,12 @@ parse_services() {
       [[ "${item}" == "${known}" ]] && found=1
     done
     [[ ${found} -eq 1 ]] || die "unknown service '${item}' (known: ${KNOWN_SERVICES[*]})"
-    printf '%s\n' "${item}"
-  done | awk '!seen[$0]++'
+    seen=0
+    for known in ${SERVICES[@]+"${SERVICES[@]}"}; do
+      [[ "${item}" == "${known}" ]] && seen=1
+    done
+    [[ ${seen} -eq 1 ]] || SERVICES+=("${item}")
+  done
 }
 
 env_lines() {
@@ -140,7 +147,8 @@ cmd_up() {
   local github_env="$1"
   shift
   local services=() service
-  while IFS= read -r service; do services+=("${service}"); done < <(parse_services "$@")
+  parse_services "$@"
+  services=("${SERVICES[@]}")
   echo "test-services: starting ${services[*]} (compose project ${TEST_SERVICES_PROJECT:-data-stack-test})" >&2
   if ! compose up --detach --wait --wait-timeout "${TIMEOUT}" "${services[@]}"; then
     compose ps --all >&2 || true
@@ -180,9 +188,8 @@ main() {
   case "${command}" in
     up) cmd_up "${github_env}" ${args[@]+"${args[@]}"} ;;
     env)
-      local services=() service
-      while IFS= read -r service; do services+=("${service}"); done < <(parse_services ${args[@]+"${args[@]}"})
-      emit_env "${github_env}" "${services[@]}"
+      parse_services ${args[@]+"${args[@]}"}
+      emit_env "${github_env}" "${SERVICES[@]}"
       ;;
     down) compose down --volumes --remove-orphans --timeout 5 ;;
     logs) compose logs --no-color --timestamps ${args[@]+"${args[@]}"} ;;

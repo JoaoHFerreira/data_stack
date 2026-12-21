@@ -1,0 +1,138 @@
+# Reusable: terraform plan (and apply) of terraform/envs/aws-<environment>.
+# Terraform also installs the Helm releases (k8s/RUNTIME_CONTRACT.md section 12), so an
+# apply with `image-tag` IS the deployment. Roles come from terraform/envs/bootstrap:
+#   plan:  data-stack-<env>-gha-terraform-plan   (trusts pull_request and refs/heads/main)
+#   apply: data-stack-<env>-gha-terraform-apply  (trusts environment:aws-<env> only)
+#   push:  data-stack-<env>-gha-ecr-push         (promotion of images into the env's ECR)
+name: terraform
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev or prod (terraform/envs/aws-<environment>, GitHub Environment aws-<environment>).
+        type: string
+        required: true
+      mode:
+        description: plan (PR comment when called from a pull request) or apply.
+        type: string
+        default: plan
+      image-tag:
+        description: Tag every chart deploys (the commit SHA). Empty keeps the charts' default.
+        type: string
+        default: ""
+      source-tag:
+        description: GHCR tag to promote for images not built at image-tag (main, latest).
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  TF_ENV: ${{ inputs.environment }}
+  TF_DIR: terraform/envs/aws-${{ inputs.environment }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  AWS_ACCOUNT_ID: ${{ vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)] }}
+  IMAGE_TAG: ${{ inputs.image-tag }}
+
+jobs:
+  plan:
+    name: plan (aws-${{ inputs.environment }})
+    runs-on: ${{ (inputs.environment == 'prod' && vars.PROD_RUNNER_LABEL) || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-terraform
+      - uses: ./.github/actions/setup-helm-tools
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/data-stack-${{ inputs.environment }}-gha-terraform-plan
+          aws-region: ${{ env.AWS_REGION }}
+      - name: terraform init
+        run: ci/scripts/terraform-env.sh init
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_KMS_KEY_ARN: ${{ vars.TF_STATE_KMS_KEY_ARN }}
+      - name: terraform plan
+        run: ci/scripts/terraform-env.sh plan
+      - if: inputs.mode == 'plan' && github.event_name == 'pull_request'
+        name: Comment the plan on the pull request
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const run = require('./ci/scripts/plan-comment.js');
+            await run({github, context, core, environment: process.env.TF_ENV, planFile: 'plan.txt'});
+      - if: inputs.mode == 'apply'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-aws-${{ inputs.environment }}
+          path: ${{ env.TF_DIR }}/tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+  apply:
+    name: apply (aws-${{ inputs.environment }})
+    needs: plan
+    if: inputs.mode == 'apply'
+    runs-on: ${{ (inputs.environment == 'prod' && vars.PROD_RUNNER_LABEL) || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    # aws-prod has required reviewers: the job waits for approval; the reviewer reads the
+    # plan in the summary of the plan job above. Deploys are never cancelled.
+    environment:
+      name: aws-${{ inputs.environment }}
+    concurrency:
+      group: terraform-aws-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-terraform
+      - uses: ./.github/actions/setup-helm-tools
+      - if: inputs.image-tag != ''
+        name: Promote images into the environment's ECR
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/data-stack-${{ inputs.environment }}-gha-ecr-push
+          aws-region: ${{ env.AWS_REGION }}
+      - if: inputs.image-tag != ''
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 ci/scripts/image_list.py | ci/scripts/promote-images.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_REGISTRY: ghcr.io/${{ github.repository_owner }}/data-stack
+          TARGET_REGISTRY: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/data-stack-${{ inputs.environment }}
+          SOURCE_TAG: ${{ inputs.source-tag }}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/data-stack-${{ inputs.environment }}-gha-terraform-apply
+          aws-region: ${{ env.AWS_REGION }}
+          unset-current-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-aws-${{ inputs.environment }}
+          path: ${{ env.TF_DIR }}
+      - name: terraform init
+        run: ci/scripts/terraform-env.sh init
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_KMS_KEY_ARN: ${{ vars.TF_STATE_KMS_KEY_ARN }}
+      - name: terraform apply (the reviewed plan)
+        run: ci/scripts/terraform-env.sh apply
+      - name: Post-deploy smoke test
+        run: ci/scripts/smoke-test.sh
+        env:
+          SMOKE_DAG_ID: ${{ vars.SMOKE_DAG_ID }}

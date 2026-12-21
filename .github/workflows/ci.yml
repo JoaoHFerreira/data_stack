@@ -1,0 +1,130 @@
+# CI: every pull request, merge queue and push to main. Only the components a change
+# affects run (ci/components.toml); `ci-success` is the single required check.
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1-5" # full run on weekdays: catches drift in unpinned upstreams
+  workflow_dispatch:
+    inputs:
+      components:
+        description: Comma-separated components to run (empty = all)
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      names: ${{ steps.detect.outputs.names }}
+      any: ${{ steps.detect.outputs.any }}
+      groups: ${{ steps.detect.outputs.groups }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: detect
+        env:
+          COMPONENTS: ${{ inputs.components }}
+        run: |
+          if [[ -n "${COMPONENTS:-}" ]]; then
+            args=(--all --only "$COMPONENTS")
+          else
+            args=(--event-path "$GITHUB_EVENT_PATH" --event-name "$GITHUB_EVENT_NAME")
+          fi
+          python3 ci/scripts/changed_components.py "${args[@]}" --github-output --summary
+
+  component:
+    name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    uses: ./.github/workflows/_component.yml
+    with:
+      name: ${{ matrix.name }}
+      path: ${{ matrix.path }}
+      toolchains: ${{ toJSON(matrix.toolchains) }}
+      services: ${{ toJSON(matrix.services) }}
+      images: ${{ toJSON(matrix.images) }}
+      java-version: ${{ matrix.java_version }}
+      integration-timeout-minutes: ${{ matrix.integration_timeout_minutes }}
+
+  airflow:
+    name: airflow
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.names), 'airflow')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_airflow.yml
+
+  root-python:
+    name: root-python
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.groups), 'root-python')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-uv
+      - name: pytest (root project)
+        run: uv run --frozen pytest -q tests --ignore=tests/dag_factory
+
+  terraform-plan:
+    name: terraform-plan
+    needs: changes
+    # OIDC needs the repository's own token: no plan for fork PRs or before AWS is configured.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(fromJSON(needs.changes.outputs.names), 'terraform')
+      && vars.AWS_DEV_ACCOUNT_ID != ''
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: dev
+      mode: plan
+
+  ci-success:
+    name: ci-success
+    needs: [changes, component, airflow, root-python, terraform-plan]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/scripts
+      - name: Aggregate job results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 ci/scripts/ci_success.py --require changes

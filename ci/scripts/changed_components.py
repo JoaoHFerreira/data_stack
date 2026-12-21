@@ -11,6 +11,7 @@ Options:
     --registry ci/components.toml   registry (default: next to this script)
     --root .                        repository root (component folders are checked there)
     --only a,b                      restrict the result to these components
+    --images-only                   keep only components that declare images (CD publish)
     --github-output                 also append the outputs to $GITHUB_OUTPUT
     --summary                       also append a Markdown table to $GITHUB_STEP_SUMMARY
 
@@ -40,7 +41,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from registry import DEFAULT_REGISTRY, Registry, RegistryError, load, matches  # noqa: E402
+from registry import DEFAULT_REGISTRY, Registry, RegistryError, load, matches
 
 ZERO_SHA = "0" * 40
 
@@ -100,6 +101,7 @@ def detect(
     *,
     all_reason: str | None = None,
     only: list[str] | None = None,
+    images_only: bool = False,
 ) -> Result:
     """`files` None (or `all_reason` set) selects everything."""
     enabled = registry.enabled()
@@ -131,6 +133,9 @@ def detect(
             raise RegistryError(f"--only: unknown components {unknown}")
         selected &= set(only)
         groups = []
+
+    if images_only:
+        selected = {n for n in selected if registry.components[n].images}
 
     order = list(registry.components)  # registry order is the display order
     names = [n for n in order if n in selected and n not in missing]
@@ -217,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--registry", default=str(DEFAULT_REGISTRY))
     parser.add_argument("--root", default=".")
     parser.add_argument("--only", help="comma-separated component names to keep")
+    parser.add_argument("--images-only", action="store_true")
     parser.add_argument("--github-output", action="store_true")
     parser.add_argument("--summary", action="store_true")
     args = parser.parse_args(argv)
@@ -248,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
                     files = git_changed_files(span[0], span[1], root)
                 except DiffUnavailable as exc:
                     all_reason = str(exc)
-        result = detect(registry, files, root, all_reason=all_reason, only=only)
+        result = detect(registry, files, root, all_reason=all_reason, only=only, images_only=args.images_only)
     except (RegistryError, OSError, KeyError, json.JSONDecodeError) as exc:
         print(f"changed_components: {exc}", file=sys.stderr)
         return 2

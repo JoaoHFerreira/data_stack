@@ -1,0 +1,9 @@
+rules:
+  # Local composite actions / reusable workflows come from the same commit: no pin needed.
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+  # Keep `./.github/...` (works under act and in every actionlint version) over `$/...`.
+  self-repository:
+    disable: true

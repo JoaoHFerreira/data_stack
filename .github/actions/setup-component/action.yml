@@ -1,0 +1,36 @@
+name: setup-component
+description: Install the toolchains a component declares in ci/components.toml before `make -C <path> <target>`.
+inputs:
+  path:
+    description: Component folder.
+    required: true
+  toolchains:
+    description: JSON list (python, rust, java, terraform, helm).
+    default: "[]"
+  java-version:
+    description: JDK for the java toolchain.
+    default: "17"
+runs:
+  using: composite
+  steps:
+    - if: contains(fromJSON(inputs.toolchains), 'python')
+      uses: ./.github/actions/setup-python-uv
+      with:
+        working-directory: ${{ inputs.path }}
+    - if: contains(fromJSON(inputs.toolchains), 'rust')
+      uses: ./.github/actions/setup-rust
+      with:
+        working-directory: ${{ inputs.path }}
+    - if: contains(fromJSON(inputs.toolchains), 'java')
+      uses: ./.github/actions/setup-java-spark
+      with:
+        java-version: ${{ inputs.java-version }}
+        working-directory: ${{ inputs.path }}
+    - if: contains(fromJSON(inputs.toolchains), 'terraform')
+      uses: ./.github/actions/setup-terraform
+      with:
+        working-directory: ${{ inputs.path }}
+    - if: contains(fromJSON(inputs.toolchains), 'helm')
+      uses: ./.github/actions/setup-helm-tools
+      with:
+        working-directory: ${{ inputs.path }}

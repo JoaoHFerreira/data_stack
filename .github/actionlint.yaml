@@ -1,0 +1,12 @@
+# actionlint configuration (ci/Makefile lint passes -config-file).
+self-hosted-runner:
+  labels: []
+config-variables:
+  - AWS_REGION
+  - AWS_DEV_ACCOUNT_ID
+  - AWS_PROD_ACCOUNT_ID
+  - TF_STATE_BUCKET
+  - TF_STATE_KMS_KEY_ARN
+  - PROD_RUNNER_LABEL
+  - SMOKE_DAG_ID
+  - COSIGN_SIGN

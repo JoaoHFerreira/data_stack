@@ -1,0 +1,103 @@
+# CD on main: publish the images of the components that changed (tags <sha> and main),
+# then deploy the commit to aws-dev (terraform apply, automatic) and to aws-prod (same
+# reviewed flow, waits for the aws-prod environment's required reviewers).
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      components:
+        description: Comma-separated components to republish (empty = all)
+        type: string
+        default: ""
+
+permissions: {}
+
+# One CD run at a time; a run in progress is never cancelled (a queued one may be
+# superseded: every deploy converges ALL images to the deployed commit, so nothing is lost).
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      names: ${{ steps.detect.outputs.names }}
+      any: ${{ steps.detect.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: detect
+        env:
+          COMPONENTS: ${{ inputs.components }}
+        run: |
+          if [[ -n "${COMPONENTS:-}" ]]; then
+            args=(--all --only "$COMPONENTS")
+          else
+            args=(--event-path "$GITHUB_EVENT_PATH" --event-name "$GITHUB_EVENT_NAME")
+          fi
+          python3 ci/scripts/changed_components.py "${args[@]}" --images-only --github-output --summary
+
+  publish:
+    name: publish ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/_publish.yml
+    with:
+      name: ${{ matrix.name }}
+      path: ${{ matrix.path }}
+      images: ${{ toJSON(matrix.images) }}
+      tags: ${{ github.sha }} main
+
+  deploy-dev:
+    name: deploy aws-dev
+    needs: [changes, publish]
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success'
+      && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+      && vars.AWS_DEV_ACCOUNT_ID != ''
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: dev
+      mode: apply
+      image-tag: ${{ github.sha }}
+      source-tag: main
+
+  deploy-prod:
+    name: deploy aws-prod
+    needs: deploy-dev
+    if: vars.AWS_PROD_ACCOUNT_ID != ''
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: prod
+      mode: apply
+      image-tag: ${{ github.sha }}
+      source-tag: main

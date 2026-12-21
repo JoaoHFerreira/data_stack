@@ -1,0 +1,95 @@
+"""Policy tests for .github/: pinning, permissions, timeouts, concurrency, ci-success."""
+
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+from conftest import ROOT
+
+GITHUB = ROOT / ".github"
+WORKFLOWS = sorted((GITHUB / "workflows").glob("*.yml"))
+ACTIONS = sorted((GITHUB / "actions").glob("*/action.yml"))
+USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)(.*)$", re.M)
+
+
+def load(path: Path):
+    data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # BaseLoader keeps `on` a string key
+    return data
+
+
+@pytest.mark.parametrize("path", WORKFLOWS + ACTIONS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_remote_actions_are_sha_pinned_with_version_comment(path):
+    for ref, rest in USES_RE.findall(path.read_text()):
+        if ref.startswith("./"):
+            continue
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), f"{path.name}: {ref} not pinned to a SHA"
+        assert re.search(r"#\s*v?\d+\.\d+", rest), f"{path.name}: {ref} lacks a '# vX.Y.Z' comment"
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_workflow_hygiene(path):
+    wf = load(path)
+    assert "permissions" in wf, f"{path.name}: top-level permissions missing"
+    reusable = "workflow_call" in wf["on"]
+    if not reusable:
+        assert wf["permissions"] in ({}, "{}") or isinstance(wf["permissions"], dict)
+    for job_id, job in wf["jobs"].items():
+        if "uses" in job:  # caller of a reusable workflow: timeouts live in the callee
+            assert "permissions" in job, f"{path.name}:{job_id}: reusable call without permissions"
+            continue
+        assert "timeout-minutes" in job, f"{path.name}:{job_id}: no timeout-minutes"
+        if not reusable:
+            assert "permissions" in job, f"{path.name}:{job_id}: no job permissions"
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("actions/checkout"):
+                assert step.get("with", {}).get("persist-credentials") == "false", f"{job_id}: persist-credentials"
+
+
+def test_entry_workflows_have_concurrency():
+    for path in WORKFLOWS:
+        wf = load(path)
+        if "workflow_call" in wf["on"] or path.name == "deploy.yml":
+            continue
+        assert "concurrency" in wf, path.name
+
+
+def test_deploys_are_never_cancelled():
+    for name in ("cd.yml", "release.yml"):
+        assert load(GITHUB / "workflows" / name)["concurrency"]["cancel-in-progress"] == "false"
+    apply = load(GITHUB / "workflows" / "_terraform.yml")["jobs"]["apply"]
+    assert apply["concurrency"]["cancel-in-progress"] == "false"
+    assert apply["environment"]["name"].startswith("aws-")
+
+
+def test_ci_success_needs_every_job():
+    jobs = load(GITHUB / "workflows" / "ci.yml")["jobs"]
+    others = set(jobs) - {"ci-success"}
+    agg = jobs["ci-success"]
+    assert set(agg["needs"]) == others
+    assert agg["if"] == "always()"
+
+
+def test_no_static_cloud_keys():
+    for path in WORKFLOWS + ACTIONS:
+        text = path.read_text()
+        assert "aws-access-key-id" not in text and "AWS_SECRET_ACCESS_KEY: ${{ secrets" not in text, path.name
+
+
+def test_run_blocks_do_not_interpolate_untrusted_input():
+    """Expressions in `run:` are an injection risk: values go through env: instead."""
+    for path in WORKFLOWS + ACTIONS:
+        doc = load(path)
+        jobs = doc.get("jobs", {}) or {"action": {"steps": doc.get("runs", {}).get("steps", [])}}
+        for job_id, job in jobs.items():
+            for step in job.get("steps", []):
+                assert "${{" not in step.get("run", ""), f"{path.name}:{job_id}: expression inside run:"
+
+
+def test_local_actions_exist():
+    for path in WORKFLOWS + ACTIONS:
+        for ref, _ in USES_RE.findall(path.read_text()):
+            if ref.startswith("./.github/actions/"):
+                assert (ROOT / ref / "action.yml").is_file(), ref
+            elif ref.startswith("./.github/workflows/"):
+                assert (ROOT / ref).is_file(), ref

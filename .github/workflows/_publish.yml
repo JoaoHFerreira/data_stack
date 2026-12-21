@@ -1,0 +1,121 @@
+# Reusable: build ONE component's images, scan them (Trivy, fail on fixable CRITICAL),
+# push them to GHCR as ghcr.io/<owner>/data-stack/<image>:<tag> and attest provenance.
+# Releases add an SPDX SBOM attestation and (vars.COSIGN_SIGN == 'true') a cosign keyless
+# signature. Environments' ECR registries get the images later, by digest, when deployed
+# (_terraform.yml, promote-images.sh).
+name: publish
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+      path:
+        type: string
+        required: true
+      images:
+        description: JSON list of expected image names.
+        type: string
+        required: true
+      tags:
+        description: Space-separated tags to push (first one is immutable, e.g. the SHA or the version).
+        type: string
+        required: true
+      release:
+        description: Release build (no build cache, SBOM, signature).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-push:
+    name: build, scan, push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      subjects: ${{ steps.push.outputs.subjects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-docker-build
+      - name: make image
+        id: build
+        run: |
+          # shellcheck disable=SC2046 # one argument per expected image
+          ci/scripts/build-images.sh "$COMPONENT_PATH" $(jq -r '.[]' <<< "$IMAGES") > "$RUNNER_TEMP/refs.txt"
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          IMAGES: ${{ inputs.images }}
+          # Releases build from scratch: a release never trusts a cache another run wrote.
+          DOCKER_BUILD_ARGS: ${{ inputs.release && '--load --no-cache --pull' || format('--load --cache-from type=gha,scope={0} --cache-to type=gha,mode=max,scope={0}', inputs.name) }}
+      - uses: ./.github/actions/scan-image
+        with:
+          images: ${{ steps.build.outputs.refs }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push to GHCR
+        id: push
+        run: |
+          TARGET_REGISTRIES="ghcr.io/${OWNER,,}/data-stack" ci/scripts/publish-images.sh "$RUNNER_TEMP/refs.txt"
+        env:
+          OWNER: ${{ github.repository_owner }}
+          TAGS: ${{ inputs.tags }}
+
+  attest:
+    name: attest ${{ matrix.subject.image }}
+    needs: build-push
+    if: needs.build-push.outputs.subjects != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        subject: ${{ fromJSON(needs.build-push.outputs.subjects) }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.subject.name }}
+          subject-digest: ${{ matrix.subject.digest }}
+          push-to-registry: true
+      - if: inputs.release
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - if: inputs.release
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ matrix.subject.name }}@${{ matrix.subject.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          artifact-name: sbom-${{ matrix.subject.image }}.spdx.json
+      - if: inputs.release
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ matrix.subject.name }}
+          subject-digest: ${{ matrix.subject.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+      - if: inputs.release && vars.COSIGN_SIGN == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - if: inputs.release && vars.COSIGN_SIGN == 'true'
+        name: cosign sign (keyless, public Rekor log)
+        run: cosign sign --yes "${NAME}@${DIGEST}"
+        env:
+          NAME: ${{ matrix.subject.name }}
+          DIGEST: ${{ matrix.subject.digest }}

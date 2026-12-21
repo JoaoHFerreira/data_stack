@@ -38,7 +38,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from registry import DEFAULT_REGISTRY, Registry, RegistryError, load  # noqa: E402
+from registry import DEFAULT_REGISTRY, Registry, RegistryError, load
 
 TAG_RE = re.compile(
     r"^(?P<component>[a-z][a-z0-9-]*[a-z0-9])/v"
