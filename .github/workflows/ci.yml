@@ -105,6 +105,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      packages: read           # _terraform.yml's apply job asks for it; callers must grant it
       pull-requests: write
     uses: ./.github/workflows/_terraform.yml
     with:
