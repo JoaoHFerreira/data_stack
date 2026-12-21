@@ -5,10 +5,11 @@
 //! `__HIVE_DEFAULT_PARTITION__`; `/ = : % # ? * " ' \ [ ] { } ^`, DEL and control characters
 //! become `%XX`. Dates render as `YYYY-MM-DD`, timestamps as `YYYY-MM-DD HH:MM:SS[.ffffff]`.
 //!
-//! As in Spark and DuckDB, partition columns are not stored inside the files (their value is
+//! As in Spark and `DuckDB`, partition columns are not stored inside the files (their value is
 //! in the path) unless `engine_options.rust.keep_partition_columns: true`.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
@@ -79,6 +80,22 @@ impl Partitioner {
         &self.file_schema
     }
 
+    /// The Hive directory of one row (`a=1/b=x`) into `key`, which is cleared first.
+    fn write_directory(&self, arrays: &[&ArrayRef], row: usize, key: &mut String) {
+        key.clear();
+        for (n, ((_, name), array)) in self.columns.iter().zip(arrays).enumerate() {
+            if n > 0 {
+                key.push('/');
+            }
+            key.push_str(name);
+            key.push('=');
+            match render(array, row) {
+                Some(value) if !value.is_empty() => key.push_str(&escape_path_name(&value)),
+                _ => key.push_str(DEFAULT_PARTITION),
+            }
+        }
+    }
+
     /// Split a batch (of the full schema) into `(directory, rows of the file schema)`, in the
     /// order in which each directory first appears.
     pub fn split(&self, batch: &RecordBatch) -> anyhow::Result<Vec<(String, RecordBatch)>> {
@@ -88,24 +105,14 @@ impl Partitioner {
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut key = String::new();
         for row in 0..rows {
-            key.clear();
-            for (n, ((_, name), array)) in self.columns.iter().zip(&arrays).enumerate() {
-                if n > 0 {
-                    key.push('/');
-                }
-                key.push_str(name);
-                key.push('=');
-                match render(array, row) {
-                    Some(value) if !value.is_empty() => key.push_str(&escape_path_name(&value)),
-                    _ => key.push_str(DEFAULT_PARTITION),
-                }
-            }
-            match seen.get(&key) {
-                Some(&slot) => order[slot].1.push(row as u32),
-                None => {
-                    seen.insert(key.clone(), order.len());
-                    order.push((key.clone(), vec![row as u32]));
-                }
+            self.write_directory(&arrays, row, &mut key);
+            let row_index =
+                u32::try_from(row).context("a record batch with more than 2^32 rows")?;
+            if let Some(&slot) = seen.get(&key) {
+                order[slot].1.push(row_index);
+            } else {
+                seen.insert(key.clone(), order.len());
+                order.push((key.clone(), vec![row_index]));
             }
         }
         let projected = batch.project(&self.projection)?;
@@ -164,8 +171,7 @@ fn render(array: &ArrayRef, row: usize) -> Option<String> {
                 .as_primitive::<arrow_array::types::Date32Type>()
                 .value(row);
             chrono::NaiveDate::from_num_days_from_ce_opt(days + 719_163)
-                .map(|d| d.format("%Y-%m-%d").to_string())
-                .unwrap_or_else(|| days.to_string())
+                .map_or_else(|| days.to_string(), |d| d.format("%Y-%m-%d").to_string())
         }
         DataType::Timestamp(TimeUnit::Microsecond, _) => {
             let micros = array
@@ -208,7 +214,7 @@ pub fn escape_path_name(value: &str) -> String {
                     | '^'
         );
         if escape {
-            out.push_str(&format!("%{:02X}", c as u32));
+            let _ = write!(out, "%{:02X}", u32::from(c));
         } else {
             out.push(c);
         }

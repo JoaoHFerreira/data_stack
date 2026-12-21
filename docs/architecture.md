@@ -1,0 +1,107 @@
+# Architecture
+
+How the parts fit together, for a person or an AI agent new to the repository. The diagram is
+in the [root README](../README.md#architecture); each part's own README has the details.
+
+## The idea
+
+Data from two operational databases is copied into a lake and cleaned, in layers:
+
+- **bronze**: the source data as it was, plus where it came from and when.
+- **silver**: typed, cleaned, deduplicated and checked data, ready to use.
+
+There are two ways in. **Batch** jobs copy whole tables or queries on a schedule. **CDC**
+(change data capture) follows every insert, update and delete within about a second, for
+tables that change all the time. Three decisions shape everything else:
+
+| Decision | Why | Where it is fixed |
+|---|---|---|
+| One job spec per layer, three interchangeable engines (DuckDB, Spark, Rust) | a table can move to a bigger or leaner engine by changing the image, not the job | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md), [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md); [silver_conformance](../processors/silver_conformance/README.md) proves the silver engines agree |
+| Airflow only orchestrates; its DAGs are YAML | compute scales and fails on its own, and a new pipeline needs no Python | [airflow/README.md](../airflow/README.md) |
+| The same names on a laptop and on AWS | pipelines do not change between environments, only the values behind the names | [RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md) |
+
+## Follow one order
+
+**Source.** The [simulator](../oltp_simulator/README.md) inserts an order into
+`sales.orders` in the PostgreSQL database `commerce`. Its shipment goes to the MySQL database
+`operations`.
+
+**Batch path**, DAG `commerce__lake_daily`
+([YAML](../airflow/dags/domains/commerce/lake_daily.yaml)), every night:
+
+1. The [DAG factory](../airflow/README.md) has turned the YAML into an Airflow DAG. Task
+   `bronze_orders` starts a pod of the image `spark-bronze` in the namespace `data-pipelines`.
+2. The pod gets a job as JSON (`--job-json`), the database password from a Kubernetes Secret
+   and the lake address from the ConfigMap `lake-config`. It reads `sales.orders` in parallel
+   and writes Parquet to `s3://<lake>/bronze/commerce/orders`, adding `_ingested_at` and
+   `_source`.
+3. Task `silver_orders` then runs `spark-silver`, which casts, cleans, deduplicates and checks
+   the rows and writes them to `s3://<lake>/silver/commerce/orders`.
+4. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
+   2 (invalid job), which is how Airflow knows what happened.
+
+**CDC path**, continuously ([cdc/README.md](../cdc/README.md)):
+
+1. Debezium, running in Kafka Connect, reads the same insert from PostgreSQL's write-ahead log
+   (MySQL: the binlog) and publishes it to the Kafka topic
+   `cdc.sales.commerce_pg.sales.orders`.
+2. The [cdc-applier](../cdc/README.md) merges it into the Delta table
+   `s3://<lake>/silver/sales/orders`, and can keep the raw change in `bronze/cdc/`. It stores the
+   Kafka offset in the same Delta commit, so a crash neither loses nor repeats a change
+   ([design](../cdc/docs/design.md)).
+
+The two paths write to different folders on purpose: `silver/commerce/...` for batch,
+`silver/sales/...` and `silver/operations/...` for CDC. They never share a table.
+
+## Where state lives
+
+| What | Where | If you lose it |
+|---|---|---|
+| Data | the lake: S3 bucket, or MinIO on kind | batch tables can be rebuilt from the source; CDC tables by a new snapshot ([runbook](../cdc/docs/runbook.md)) |
+| CDC progress | inside each Delta table, next to the data | nothing extra to restore |
+| Airflow history, Metabase dashboards | their PostgreSQL databases (RDS on AWS) | runs and dashboards are gone, data is not |
+| Infrastructure | Terraform state in S3 (`terraform/envs/bootstrap`) | see [terraform/README.md](../terraform/README.md) |
+| Secrets | AWS Secrets Manager; development values in the local charts | never in Git |
+
+## Environments
+
+| | Laptop | AWS |
+|---|---|---|
+| Kubernetes | kind | EKS |
+| Lake | MinIO (community build) | S3 |
+| Databases | PostgreSQL and MySQL pods | RDS |
+| Kafka | Strimzi in the cluster | Strimzi, or MSK (no IAM login yet) |
+| Images | `kind load` | ECR |
+| Installed with | `helm` or `terraform/envs/local` | `terraform/envs/aws-dev`, `aws-prod` |
+
+## From a change to production
+
+Pull request → CI tests only the affected components ([components.toml](../ci/components.toml))
+→ merge to `main` → images are built, scanned, published and signed → deploy to aws-dev →
+approval → aws-prod. Details: [ci/README.md](../ci/README.md).
+
+## What does not exist yet
+
+- **No gold layer.** The prefix `gold/` and the service account `gold-runner` are reserved.
+- **No query engine on the lake.** Metabase reads the source databases.
+- **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
+
+Everything else that is open is in [CHECKLIST.md](CHECKLIST.md#open-points).
+
+## Glossary
+
+| Term | Meaning here |
+|---|---|
+| applier | `cdc-applier`: reads change topics from Kafka and merges them into Delta tables |
+| CDC | change data capture: copying each change from the database log instead of querying tables |
+| component | a folder with its own Makefile, README and AGENTS.md, listed in `ci/components.toml` |
+| conformance | the suite that runs the same silver jobs on all three engines and compares the results |
+| contract | a document that several components rely on; it changes together with all of them |
+| Delta | table format on top of Parquet with atomic commits, used for CDC tables |
+| domain | a business area; a folder in `airflow/dags/domains/` and a prefix in DAG names |
+| engine | one implementation of a job spec: DuckDB, Spark or Rust |
+| job | one JSON or YAML file that says what to read, do and write; an engine runs it |
+| lake | the S3 bucket (or MinIO) with one folder per layer |
+| processor | a container image that runs jobs for one layer and engine, e.g. `duckdb-silver` |
+| quarantine | where silver puts rejected rows, with the reason |
+| record hash | `_record_hash`: fingerprint of a silver row, equal on every engine |

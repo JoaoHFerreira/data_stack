@@ -3,9 +3,9 @@
 //! * `disable` (default): plain TCP.
 //! * `require`: encrypted, the server certificate is NOT verified (libpq `sslmode=require`).
 //! * `verify-full`: the certificate must chain to `tls_ca_file` (PEM) or, without it, to the
-//!   system roots (PostgreSQL) / the bundled Mozilla roots (MySQL), and match the host name.
+//!   system roots (`PostgreSQL`) / the bundled Mozilla roots (`MySQL`), and match the host name.
 //!
-//! rustls with the aws-lc-rs provider is used everywhere (object_store uses it as well).
+//! rustls with the aws-lc-rs provider is used everywhere (`object_store` uses it as well).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -131,7 +131,7 @@ impl ServerCertVerifier for AcceptAnyCertificate {
     }
 }
 
-/// mysql_async TLS options for the plan (`None` = plain TCP).
+/// `mysql_async` TLS options for the plan (`None` = plain TCP).
 pub fn mysql_ssl_opts(plan: &SourcePlan) -> Option<mysql_async::SslOpts> {
     match plan.tls {
         TlsMode::Disable => None,

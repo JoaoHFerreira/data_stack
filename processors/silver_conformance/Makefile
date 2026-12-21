@@ -1,6 +1,6 @@
 # processors/silver_conformance — targets from docs/component-contract.md (CI calls `make -C <dir> <target>`).
 #
-#   make lint              ruff + mypy
+#   make lint              ruff + flake8 (complexity plugins) + mypy
 #   make test-unit         the comparator itself (canonical text, hash, normalisation, diff, allowances); no engine
 #   make test-integration  every case on every selected engine vs the golden files
 #                          ENGINES=duckdb,spark,rust (default all); a missing engine is skipped with the reason
@@ -15,6 +15,7 @@ PYTEST_ARGS       ?= -q -p no:cacheprovider
 ENGINES           ?= duckdb,spark,rust
 GOLDEN_ENGINE     ?= duckdb
 CASES             ?=
+FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 export ENGINES
 
 .PHONY: lint test-unit test-integration golden report image clean
@@ -22,6 +23,7 @@ export ENGINES
 lint:
 	$(UV) ruff check src tests
 	$(UV) ruff format --check src tests
+	$(FLAKE8) src tests
 	$(UV) mypy src
 
 test-unit:  ## no engine, no Docker, no network

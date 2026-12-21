@@ -73,7 +73,8 @@ locals {
   values = { for k, v in local.computed : k => [
     file("${local.charts}/${local.chart_dirs[k]}/values-${local.t}.yaml"),
     yamlencode(v),
-    yamlencode(lookup(var.release_overrides, k, {})),
+    # not lookup(): its default must have the same type as the other elements, so {} never does
+    yamlencode(contains(keys(var.release_overrides), k) ? var.release_overrides[k] : null),
   ] }
 
   chart_dirs = {

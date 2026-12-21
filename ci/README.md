@@ -23,13 +23,14 @@ flowchart LR
     C --> L[lint] & U[test-unit] & I["test-integration<br/>+ test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy"]
     CH -->|airflow affected| AF["airflow<br/>Airflow 2.11.0 / Py 3.12"]
     CH -->|root-python group| RP[root-python<br/>pytest tests/]
+    PR --> DC[docs<br/>check_docs.py, always]
     CH -->|terraform affected, same-repo PR| TP["terraform-plan<br/>OIDC, aws-dev, PR comment"]
-    C & AF & RP & TP --> OK{{ci-success}}
+    C & AF & RP & TP & DC --> OK{{ci-success}}
 ```
 
 A change to `.github/**`, `ci/components.toml`, `ci/scripts/**`, `ci/services/**` or
-`docs/component-contract.md` runs **everything**; Markdown-only changes run nothing (the
-`ci` component still lints `.github/`).
+`docs/component-contract.md` runs **everything**; Markdown-only changes run only
+`docs`, which runs on every change (the `ci` component still lints `.github/`).
 
 ### Main (CD)
 
@@ -65,7 +66,7 @@ therefore always converges the whole stack, so a superseded queued deploy loses 
 
 | File | Trigger | Does |
 |------|---------|------|
-| `ci.yml` | PR, merge queue, push main, weekdays 04:23 UTC, manual (`components`) | changes → component matrix, airflow, root-python, terraform-plan → `ci-success` |
+| `ci.yml` | PR, merge queue, push main, weekdays 04:23 UTC, manual (`components`) | docs; changes → component matrix, airflow, root-python, terraform-plan → `ci-success` |
 | `cd.yml` | push main, manual | publish changed images (`<sha>`, `main`) → deploy aws-dev → aws-prod (approval) |
 | `release.yml` | tag `<component>/vX.Y.Z[-pre]` | semver images, SBOM, provenance, cosign, GitHub Release |
 | `deploy.yml` | manual (environment, image-tag) | plan + apply one environment (rollback) |

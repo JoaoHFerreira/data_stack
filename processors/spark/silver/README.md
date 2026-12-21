@@ -38,7 +38,7 @@ flowchart LR
 |--------|----------|-----------|
 | `duckdb-silver` | small and medium tables (up to tens of millions of rows per run) | ~0.5 GB image, starts in < 1 s |
 | **`spark-silver`** | large tables, wide dedups/merges that must spill, teams already on Spark | 2.6 GB image (JRE + PySpark), JVM start ~5-10 s |
-| Rust silver | smallest footprint | planned |
+| `rust-silver` | many small jobs, fastest start; holds the data in memory | 178 MB image, starts in milliseconds |
 
 The job file is the same; only `engine_options` differ (each engine ignores the others').
 
@@ -201,7 +201,7 @@ target:
 ```
 
 `s3://` paths are read and written with Hadoop S3A (`hadoop-aws` 3.4.2 + AWS SDK v2 bundle
-2.29.52, pinned by sha256 in [`jars.lock`](jars.lock) and baked into the image). Settings
+2.61.4, pinned by sha256 in [`jars.lock`](jars.lock) and baked into the image). Settings
 are **per bucket** (`fs.s3a.bucket.<bucket>.*`), so source and target may use different
 endpoints or regions; one bucket used with two different `s3` blocks is refused (exit 1).
 Custom endpoints use path-style addressing; `http://` endpoints turn SSL off for that bucket.
@@ -292,8 +292,8 @@ not).
 ```bash
 make venv jars          # venv (VENV=.venv) with dev deps + the project (editable); jars into JARS_DIR=.jars
 make lint               # ruff check, ruff format --check, mypy, flake8 complexity (docs/code-style.md)
-make test-unit          # 92 tests: spec, types, naming, generated SQL, Spark settings, file layout; no JVM, no S3, no Docker
-make test-integration   # 75 tests on a local JVM: every cast, every pipeline step/mode (DuckDB's suite, ported),
+make test-unit          # spec, types, naming, generated SQL, Spark settings, file layout; no JVM, no S3, no Docker
+make test-integration   # on a local JVM: every cast, every pipeline step/mode (DuckDB's suite, ported),
                         # S3 via TEST_S3_ENDPOINT (unset: own moto on 127.0.0.1:9104), the CLI as a process
 make image              # spark-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA)
 make test-image         # the built image end-to-end: local disk and S3 (moto or TEST_S3_ENDPOINT)

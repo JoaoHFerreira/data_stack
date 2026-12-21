@@ -1,7 +1,9 @@
 //! End-to-end behaviour of each step on small local datasets (no services). Port of the
-//! DuckDB/Spark engines' tests/unit/test_pipeline.py, with the same expectations.
+//! DuckDB/Spark engines' `tests/unit/test_pipeline.py`, with the same expectations.
 
 mod common;
+
+use std::fmt::Write as _;
 
 use arrow::array::{BooleanArray, Decimal128Array, Float64Array, Int64Array};
 use arrow::datatypes::{DataType, TimeUnit};
@@ -188,9 +190,7 @@ fn defaults_do_not_hide_cast_failures() {
     assert_eq!(get(&rows(&l.qdir, &[])[0], "n"), None);
 }
 
-#[test]
-fn rules_actions_and_reasons() {
-    let l = lake();
+fn write_rules_bronze(l: &Lake) {
     bronze(
         &l.src,
         vec![
@@ -222,6 +222,12 @@ fn rules_actions_and_reasons() {
         "part-00000-a.parquet",
         Lineage::Default,
     );
+}
+
+#[test]
+fn rules_actions_and_reasons() {
+    let l = lake();
+    write_rules_bronze(&l);
     let rules = json!([
         {"type": "accepted_values", "column": "status", "values": ["new", "paid"], "action": "drop"},
         {"type": "range", "column": "amount", "min": 0, "max": 100, "inclusive": false, "action": "quarantine"},
@@ -541,7 +547,7 @@ fn partitioned_output_and_escaping() {
         "d=2026-01-01/city=S\u{e3}o Paulo",
         "d=2026-01-01/city=a%2Fb",
     ];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(dirs, expected);
     assert!(result["files"].as_array().unwrap().iter().all(|f| {
         f.as_str()
@@ -804,8 +810,10 @@ fn record_hash_matches_reference() {
     let hash = |parts: &[&str]| -> String {
         Sha256::digest(parts.join("\u{1f}").as_bytes())
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+            .fold(String::new(), |mut hex, b| {
+                let _ = write!(hex, "{b:02x}");
+                hex
+            })
     };
     assert_eq!(
         got,
@@ -861,7 +869,7 @@ fn quarantine_overwrite_clears_previous() {
         Lineage::Default,
     );
     run(&job(&l.src, &l.dst, json!({"quality": quality})));
-    assert!(parquet_files(&l.qdir).is_empty());
+    assert_eq!(parquet_files(&l.qdir).len(), 0);
 }
 
 #[test]
@@ -971,7 +979,7 @@ fn default_widens_like_coalesce_and_result_line_shape() {
         .as_object()
         .unwrap()
         .keys()
-        .map(|k| k.as_str())
+        .map(std::string::String::as_str)
         .collect();
     assert_eq!(
         keys,
