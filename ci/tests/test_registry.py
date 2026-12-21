@@ -93,6 +93,8 @@ def test_unregistered_makefiles_are_reported():
     found = set()
     for makefile in ROOT.glob("**/Makefile"):
         rel = makefile.parent.relative_to(ROOT).as_posix()
+        if rel == ".":  # the root Makefile only delegates to the registered components
+            continue
         if any(part.startswith(".") or part in {"node_modules", "target"} for part in rel.split("/")):
             continue
         if re.search(r"^test-unit\s*:", makefile.read_text(), re.M):

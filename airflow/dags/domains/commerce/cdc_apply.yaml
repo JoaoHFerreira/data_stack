@@ -1,0 +1,55 @@
+# DAG commerce__cdc_apply: apply the Debezium change topics of both sources to the silver
+# Delta tables with `cdc-applier --once` every 15 minutes (cdc/README.md, "Airflow").
+#
+# Only for clusters where the cdc-applier chart runs in once mode
+# (jobs.<name>.continuous=false): never run --once next to a continuous applier on the
+# same tables. That is why the DAG is created paused and max_active_runs is 1.
+#
+# Job specs: the cdc-applier chart's ConfigMap `cdc-applier-jobs` (keys
+# sales-commerce.yaml, operations-mysql.yaml; cdc/CDC_SPEC.md), mounted at /jobs, so
+# Kafka bootstrap, topics and Delta paths are rendered per environment by Helm/Terraform.
+#
+# Gap: the pods must run in namespace `cdc` (service account cdc-applier, the ConfigMap,
+# kafka-config). pipeline-runtime grants Airflow pod RBAC only in data-pipelines, so the
+# airflow-pod-launcher Role/RoleBinding is also needed in `cdc` before this DAG can run.
+description: CDC change topics to silver Delta with cdc-applier --once
+schedule: "*/15 * * * *"
+max_active_runs: 1
+is_paused_upon_creation: true
+tags: [cdc, silver]
+default_args:
+  retries: 1
+  retry_delay: 1m
+  execution_timeout: 15m
+
+tasks:
+  - task_id: apply_commerce
+    operator: kubernetes_pod
+    image: "cdc-applier:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    namespace: cdc
+    service_account_name: cdc-applier
+    labels: &cdc_labels
+      data-stack.io/layer: cdc
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: cdc_apply
+    arguments: ["--job", "/jobs/sales-commerce.yaml", "--once"]
+    env_from: &cdc_env
+      - {config_map: lake-config}
+      - {secret: lake-s3-credentials, optional: true}
+      - {config_map: kafka-config, optional: true}
+    volumes: &cdc_jobs
+      - {name: jobs, config_map: cdc-applier-jobs, mount_path: /jobs}
+    resources: &cdc_resources
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+  - task_id: apply_operations
+    operator: kubernetes_pod
+    image: "cdc-applier:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    namespace: cdc
+    service_account_name: cdc-applier
+    labels: *cdc_labels
+    arguments: ["--job", "/jobs/operations-mysql.yaml", "--once"]
+    env_from: *cdc_env
+    volumes: *cdc_jobs
+    resources: *cdc_resources

@@ -28,13 +28,20 @@ airflow/
     │   ├── operator_factory.py    # OperatorFactory registry + one builder per operator type
     │   └── builder.py             # build_dag(spec), build_all(dir, strict)
     └── domains/
+        ├── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
+        │   ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
+        │   ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines), --job-json
+        │   ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
+        │   └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
         └── kaggle/
             ├── _defaults.yaml     # domain defaults (start_date, tags, default_args)
             └── dataset_ingestion.yaml  # DAG kaggle__dataset_ingestion
 ```
 
 Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Airflow,
-`test_builder.py` needs Airflow and skips otherwise).
+`test_builder.py` needs Airflow and skips otherwise, `test_example_pipelines.py` checks the
+commerce/kaggle YAMLs: job specs parse as JSON after rendering, runtime-contract names,
+and that they build).
 
 ## Commands
 
@@ -115,3 +122,13 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 - Building a `KubernetesPodOperator` needs no cluster, but `build_pod_request_obj()` does
   (it reads the connection): test the operator attributes instead.
 - `catchup` defaults to `false` and `schedule` to `null` in the factory, unlike Airflow.
+  Any other DAG argument (`max_active_runs`, `is_paused_upon_creation`, ...) passes
+  through from `_defaults.yaml` or the pipeline file.
+- `kubernetes_pod` tasks get `DEFAULT_POD_SECURITY_CONTEXT` (runAsNonRoot, seccomp
+  RuntimeDefault) and `DEFAULT_CONTAINER_SECURITY_CONTEXT` (no privilege escalation, drop
+  ALL) unless the task or the DAG's `default_args` sets `security_context` /
+  `container_security_context`; `{}` opts out (the Kaggle image runs as root).
+- `volumes:` accept `host_path`, `pvc` or `config_map` (read-only by default) — use a
+  ConfigMap for job files, `--job-json` with `{{ var.value.lake_*_uri }}` when the job needs
+  per-environment paths.
+- Job JSON inside YAML: Jinja only reacts to `{{`; keep JSON braces apart (`{"a": {"b"`).

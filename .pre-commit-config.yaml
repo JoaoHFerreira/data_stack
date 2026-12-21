@@ -1,5 +1,4 @@
-# Optional local hooks. Use with:  pre-commit install -c ci/pre-commit-config.yaml
-# (or move to the repository root as .pre-commit-config.yaml).
+# Optional local hooks (repository root). Use with:  pre-commit install
 repos:
   - repo: local
     hooks:

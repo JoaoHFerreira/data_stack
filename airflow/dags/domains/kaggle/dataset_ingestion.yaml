@@ -28,3 +28,7 @@ tasks:
       requests: {cpu: 250m, memory: 256Mi}
       limits: {cpu: 500m, memory: 512Mi}
     execution_timeout: 30m
+    # The Kaggle image runs as root and uses a hostPath: opt out of the factory's
+    # restricted security-context defaults (needs a "baseline" namespace).
+    security_context: {}
+    container_security_context: {}

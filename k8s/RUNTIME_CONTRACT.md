@@ -28,8 +28,10 @@ into them). Terraform must install `pipeline-runtime` first.
 | `lake` | MinIO (the S3 lake) | yes | **no** (S3) | `baseline` / `restricted` |
 | `bi` | Metabase (+ its application DB locally) | yes | yes | `baseline` / `restricted` |
 
-`baseline` is enforced (not `restricted`) because processor pods are built by the DAG
-factory, which does not set a pod security context yet; every pod of *our* charts is
+`baseline` is enforced (not `restricted`): the DAG factory now gives every
+`kubernetes_pod` task a restricted-compliant security context by default (opt-out
+`security_context: {}`), but pipelines that opt out (e.g. the root Kaggle image) still need
+`baseline`; every pod of *our* charts is
 already `restricted`-compliant (see `k8s/README.md`, Security model).
 
 ## 2. Service accounts and IRSA

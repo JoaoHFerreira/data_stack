@@ -186,4 +186,4 @@ description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, she
 toolchains = ["python"]
 services = []
 images = []
-paths = [".github/**"]
+paths = [".github/**", ".pre-commit-config.yaml"]

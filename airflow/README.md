@@ -184,6 +184,7 @@ resources:                      # → container_resources
 volumes:                        # → volumes + volume_mounts
   - {name: data, host_path: /tmp/airflow-data, mount_path: /app/data}   # host_path_type: DirectoryOrCreate
   - {name: jobs, pvc: jobs-claim, mount_path: /jobs, read_only: true}
+  - {name: cdc, config_map: cdc-applier-jobs, mount_path: /jobs}       # read-only unless read_only: false
 secrets:                        # Kubernetes secrets
   - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
   - {secret: lake-s3}                                               # every key → env vars
@@ -191,7 +192,13 @@ secrets:                        # Kubernetes secrets
 env_from:                       # every key of a ConfigMap or Secret → env vars
   - {config_map: lake-config}
   - {secret: lake-s3-credentials, optional: true}   # optional: may be absent in an environment
+security_context: {}            # pod securityContext; default runAsNonRoot + seccomp RuntimeDefault
+container_security_context: {}  # default allowPrivilegeEscalation: false, drop ALL; {} = none
 ```
+
+The two security-context defaults make processor pods pass Pod Security `restricted`
+(images run as a numeric non-root USER); they also apply when `default_args` does not set
+them. Examples using all of this: [`dags/domains/commerce/`](dags/domains/commerce/).
 
 **Images** are written without a registry (`duckdb-bronze:1.0`); the factory prepends
 `$DAG_FACTORY_IMAGE_REGISTRY` (empty locally for kind, the ECR or GHCR registry in the

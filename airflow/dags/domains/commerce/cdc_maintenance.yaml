@@ -1,0 +1,45 @@
+# DAG commerce__cdc_maintenance: nightly compaction (OPTIMIZE) and VACUUM of the CDC
+# silver Delta tables with `cdc-applier --maintenance` (cdc/README.md). Safe next to a
+# running applier (Delta retries the conflicting commit). Use it instead of the chart's
+# maintenance CronJobs (jobs.<name>.maintenance.enabled=false), not in addition.
+# Same namespace/RBAC note as commerce__cdc_apply.
+description: Compact and vacuum the CDC silver Delta tables
+schedule: "47 3 * * *"
+is_paused_upon_creation: true
+tags: [cdc, maintenance]
+default_args:
+  retries: 1
+  execution_timeout: 1h
+
+tasks:
+  - task_id: maintain_commerce
+    operator: kubernetes_pod
+    image: "cdc-applier:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    namespace: cdc
+    service_account_name: cdc-applier
+    labels: &cdc_labels
+      data-stack.io/layer: cdc
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: cdc_maintenance
+    arguments: ["--job", "/jobs/sales-commerce.yaml", "--maintenance"]
+    env_from: &cdc_env
+      - {config_map: lake-config}
+      - {secret: lake-s3-credentials, optional: true}
+      - {config_map: kafka-config, optional: true}
+    volumes: &cdc_jobs
+      - {name: jobs, config_map: cdc-applier-jobs, mount_path: /jobs}
+    resources: &maintenance_resources
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "1", memory: 2Gi}
+
+  - task_id: maintain_operations
+    operator: kubernetes_pod
+    upstream: maintain_commerce          # one heavy pod at a time
+    image: "cdc-applier:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    namespace: cdc
+    service_account_name: cdc-applier
+    labels: *cdc_labels
+    arguments: ["--job", "/jobs/operations-mysql.yaml", "--maintenance"]
+    env_from: *cdc_env
+    volumes: *cdc_jobs
+    resources: *maintenance_resources

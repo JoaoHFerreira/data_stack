@@ -126,7 +126,7 @@ def test_other_operator_types(domains):
         ("- {task_id: run, operator: bash, bash_comand: x}", "task 'run' (bash)"),
         (
             "- {task_id: pod, operator: kubernetes_pod, image: x, volumes: [{name: v, mount_path: /v}]}",
-            "volumes[0] needs 'host_path' or 'pvc'",
+            "volumes[0] needs 'host_path', 'pvc' or 'config_map'",
         ),
         (
             "- {task_id: pod, operator: kubernetes_pod, image: x, secrets: [{key: k}]}",

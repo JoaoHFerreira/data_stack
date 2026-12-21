@@ -23,6 +23,7 @@ uses it) loads without Airflow, and a DAG only imports the providers it uses.
 
 from __future__ import annotations
 
+import copy
 import os
 from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
@@ -36,6 +37,19 @@ Builder = Callable[..., "BaseOperator"]
 # Registry prepended to images named without one ("duckdb-bronze:1.0"), so pipelines are
 # the same in every environment: empty locally (kind), the ECR/GHCR registry in the cloud.
 IMAGE_REGISTRY_ENV = "DAG_FACTORY_IMAGE_REGISTRY"
+
+# Security contexts every kubernetes_pod task gets unless it (or the DAG's default_args)
+# sets its own: the pod passes Pod Security "restricted" (k8s/RUNTIME_CONTRACT.md) when
+# the image runs as a numeric non-root USER, as every processor image does. Set
+# `security_context: {}` / `container_security_context: {}` to opt out (root images).
+DEFAULT_POD_SECURITY_CONTEXT: dict[str, Any] = {
+    "runAsNonRoot": True,
+    "seccompProfile": {"type": "RuntimeDefault"},
+}
+DEFAULT_CONTAINER_SECURITY_CONTEXT: dict[str, Any] = {
+    "allowPrivilegeEscalation": False,
+    "capabilities": {"drop": ["ALL"]},
+}
 
 
 class OperatorBuildError(ValueError):
@@ -150,7 +164,7 @@ def _kubernetes_pod(
         volumes:                    # -> volumes + volume_mounts
           - name: data
             mount_path: /app/data
-            host_path: /tmp/airflow-data      # or: pvc: <claim name>
+            host_path: /tmp/airflow-data      # or: pvc: <claim name>, config_map: <name>
             host_path_type: DirectoryOrCreate # optional
             read_only: false                  # optional
         secrets:                    # Kubernetes secrets -> Secret objects
@@ -160,6 +174,9 @@ def _kubernetes_pod(
         env_from:                   # every key of a ConfigMap or Secret as env vars
           - {config_map: lake-config}
           - {secret: lake-s3-credentials, optional: true}          # absent in some envs
+        security_context: {...}     # pod securityContext (camelCase keys), default
+                                    # DEFAULT_POD_SECURITY_CONTEXT; {} = none
+        container_security_context: {...}  # default DEFAULT_CONTAINER_SECURITY_CONTEXT
 
     An image without a registry ("duckdb-bronze:1.0") gets $DAG_FACTORY_IMAGE_REGISTRY.
     """
@@ -194,15 +211,21 @@ def _kubernetes_pod(
                         claim_name=item["pvc"], read_only=item.get("read_only", False)
                     )
                 }
+            elif "config_map" in item:
+                source = {
+                    "config_map": k8s.V1ConfigMapVolumeSource(
+                        name=item["config_map"], optional=item.get("optional")
+                    )
+                }
             else:
-                raise OperatorBuildError(f"{where} needs 'host_path' or 'pvc'")
+                raise OperatorBuildError(f"{where} needs 'host_path', 'pvc' or 'config_map'")
             kwargs["volumes"].append(k8s.V1Volume(name=name, **source))
             kwargs["volume_mounts"].append(
                 k8s.V1VolumeMount(
                     name=name,
                     mount_path=_require(item, "mount_path", where),
                     sub_path=item.get("sub_path"),
-                    read_only=item.get("read_only", False),
+                    read_only=item.get("read_only", "config_map" in item),
                 )
             )
 
@@ -232,6 +255,16 @@ def _kubernetes_pod(
                 raise OperatorBuildError(f"{where} needs 'config_map' or 'secret'")
             sources.append(k8s.V1EnvFromSource(prefix=item.get("prefix"), **ref))
         kwargs["env_from"] = sources
+
+    dag_defaults = getattr(dag, "default_args", None) or {}
+    for key, default in (
+        ("security_context", DEFAULT_POD_SECURITY_CONTEXT),
+        ("container_security_context", DEFAULT_CONTAINER_SECURITY_CONTEXT),
+    ):
+        if key not in kwargs and key not in dag_defaults:
+            kwargs[key] = copy.deepcopy(default)
+        elif key in kwargs and not kwargs[key]:
+            kwargs[key] = None if key == "container_security_context" else {}
 
     return KubernetesPodOperator(task_id=task_id, dag=dag, **kwargs)
 

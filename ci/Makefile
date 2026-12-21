@@ -2,7 +2,7 @@
 ROOT       := $(abspath ..)
 BIN        := $(CURDIR)/.bin
 WORKFLOWS  := $(ROOT)/.github/workflows
-YAML       := $(ROOT)/.github $(CURDIR)/services $(CURDIR)/yamllint.yaml $(CURDIR)/pre-commit-config.yaml
+YAML       := $(ROOT)/.github $(CURDIR)/services $(CURDIR)/yamllint.yaml $(ROOT)/.pre-commit-config.yaml
 SHELL_SRC  := $(wildcard scripts/*.sh)
 UV         := uv run --project $(CURDIR) --frozen --quiet
 

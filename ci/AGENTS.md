@@ -17,7 +17,7 @@ ci/
 ├── components.toml            # THE registry: components, paths, toolchains, services, images, groups
 ├── pyproject.toml / uv.lock   # dev tools: pytest, ruff, yamllint, zizmor, pyyaml (scripts use stdlib only)
 ├── yamllint.yaml              # yamllint config for .github/ and ci/
-├── pre-commit-config.yaml     # optional hooks (pre-commit install -c ci/pre-commit-config.yaml)
+├── (../.pre-commit-config.yaml) optional hooks at the repository root (pre-commit install)
 ├── trivyignore                # Trivy exceptions, each with exp: date and reason
 ├── rulesets/main.json         # branch ruleset: PR, 1 approval, required check ci-success
 ├── rulesets/release-tags.json # tags */v* immutable
