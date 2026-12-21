@@ -506,10 +506,26 @@ fn location(value: &Value, place: &str) -> Result<Location> {
     Ok(Location::Local(normalise_local(local)))
 }
 
+/// `AWS_ALLOW_HTTP` when the job leaves `allow_http` out (SILVER_JOB_SPEC: S3 settings
+/// from the environment). Unset or empty means false; anything but true/false is invalid.
+fn env_allow_http(value: Option<&str>) -> Result<bool> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(false),
+        Some(v) if v.eq_ignore_ascii_case("true") => Ok(true),
+        Some(v) if v.eq_ignore_ascii_case("false") => Ok(false),
+        Some(v) => Err(Error::invalid(format!(
+            "AWS_ALLOW_HTTP must be true or false, got {v:?}"
+        ))),
+    }
+}
+
 fn s3_options(value: Option<&Value>, place: &str) -> Result<S3Options> {
     let data = mapping(value, place, &["endpoint_url", "region", "allow_http"], &[])?;
     let endpoint = opt_string(data.get("endpoint_url"), &join(place, "endpoint_url"))?;
-    let allow_http = boolean(data.get("allow_http"), &join(place, "allow_http"), false)?;
+    let allow_http = match data.get("allow_http") {
+        Some(_) => boolean(data.get("allow_http"), &join(place, "allow_http"), false)?,
+        None => env_allow_http(std::env::var("AWS_ALLOW_HTTP").ok().as_deref())?,
+    };
     if let Some(endpoint) = &endpoint {
         if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
             return Err(Error::invalid(format!(
@@ -1317,6 +1333,15 @@ fn cross_checks(source: &Source, quality: &Quality, target: &Target) -> Result<(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn env_allow_http_parses_true_false_and_unset() {
+        assert!(!super::env_allow_http(None).unwrap());
+        assert!(!super::env_allow_http(Some("")).unwrap());
+        assert!(super::env_allow_http(Some("TRUE")).unwrap());
+        assert!(!super::env_allow_http(Some("false")).unwrap());
+        assert!(super::env_allow_http(Some("yes")).is_err());
+    }
+
     use super::*;
     use serde_json::json;
 

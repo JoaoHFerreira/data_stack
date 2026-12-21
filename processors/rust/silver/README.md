@@ -247,7 +247,7 @@ failures are data problems.
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | none required; optional ConfigMap for job files. Local-disk lakes need the lake mounted |
 | Filesystem | writes only to the target and quarantine locations; `readOnlyRootFilesystem: true` works (no temp files outside the lake) |
-| S3 settings from env | job `s3` keys win; unset endpoint/region come from `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`. `AWS_ALLOW_HTTP` is **not** read (the job's `allow_http`, default false, always applies): set `allow_http: true` for an http endpoint |
+| S3 settings from env | job `s3` keys win; unset endpoint/region come from `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`. `allow_http` falls back to `AWS_ALLOW_HTTP` (true/false, empty = false; anything else is an invalid job) |
 
 Sizing. Memory is roughly: the compressed bronze files of the run (held while reading)
 + 2-3× the decoded Arrow size of the curated rows (stage, deduplicated copy, output and

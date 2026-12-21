@@ -30,7 +30,7 @@ make smoke clean
 - Cast failures bypass filters. Rejection reasons are joined in rule order.
 - Ordering: latest = DESC NULLS LAST, earliest = ASC NULLS FIRST, ties broken by the remaining output columns; in merge the incoming row wins.
 - Nothing is written when a gate fails. On error the run deletes the files it wrote.
-- S3: `AmazonS3Builder::from_env()` then job values; region via `resolved_region`. Known gap vs the spec: `AWS_ALLOW_HTTP` is ignored because `allow_http` is a plain bool (default false) always passed to the builder.
+- S3: `AmazonS3Builder::from_env()` then job values; region via `resolved_region`. `allow_http` omitted in the job → `AWS_ALLOW_HTTP` (`env_allow_http` in job.rs), as the spec says.
 
 ## Extending
 - A new job key: add it to `job.rs` (unknown keys must stay errors), then update the spec and the other engines.
