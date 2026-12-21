@@ -1,5 +1,5 @@
 name: setup-java-spark
-description: Temurin JDK for Spark/Kafka Connect, plus a cache of the Ivy/Maven/Spark jars directories.
+description: Temurin JDK for Spark/Kafka Connect, plus a cache of the component's .jars folder.
 inputs:
   java-version:
     description: JDK major version.
@@ -14,13 +14,11 @@ runs:
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
+    # .jars is the default JARS_DIR of the Spark Makefiles; jobs that never download (lint, unit)
+    # have no such folder and save nothing. fetch_jars.py checks every restored jar's sha256.
+    # No restore-keys: jars of an older lock file would stay on the classpath next to the new ones.
     # Top-level files only: a recursive glob walks .venv/target trees and hashFiles aborts on them.
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          ~/.ivy2/cache
-          ~/.ivy2/jars
-          ~/.m2/repository
-          ~/.cache/data-stack
+        path: ${{ inputs.working-directory }}/.jars
         key: jars-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/jars.lock', inputs.working-directory), format('{0}/pom.xml', inputs.working-directory)) }}
-        restore-keys: jars-${{ runner.os }}-${{ inputs.working-directory }}-

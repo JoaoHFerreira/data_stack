@@ -23,8 +23,8 @@ processors/spark/silver/
 ├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver (docs/code-style.md); pytest markers
 ├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML, pyarrow (unsigned rewrite)
 ├── requirements-dev.txt       # + pytest, ruff, mypy, boto3, moto[server]
-├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.29.52, analyticsaccelerator-s3 1.2.1 + sha256
-├── scripts/fetch_jars.py      # stdlib downloader/verifier (copy of spark/bronze's)
+├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.61.4, analyticsaccelerator-s3 1.2.1 + sha256
+├── scripts/fetch_jars.py      # stdlib downloader/verifier (identical copy of spark/bronze's, where it is tested)
 ├── examples/orders.yaml       # full job, used by tests/integration/test_cli.py
 ├── src/silver_spark/
 │   ├── cli.py                 # SilverCommand: argparse (errors -> exit 2), stderr logging, JSON result line; main(stop_session=)
