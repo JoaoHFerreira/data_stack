@@ -67,9 +67,9 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | ID | CI check (PR #1) | Cause | Fix to make | Blocked on |
 |---|---|---|---|---|
 | T1 | `k8s / test-integration` | Docker Hub no longer serves `minio/minio`; `quay.io/minio/minio` answers `unauthorized` (MinIO stopped free images) | point `k8s/charts/minio/values.yaml` and `k8s/scripts/kind-smoke.sh` at a pullable S3 server. Candidate `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` + `pgsty/mc:RELEASE.2026-12-16T00-00-00Z` (Pigsty community build; local smoke test passed: server up, `mc mb`/`mc ls` OK) | owner decision on using an unofficial image |
-| T2 | `terraform / test-integration` | same MinIO image (the local env installs the `minio` chart) | same as T1 | T1 |
+| T2 | `terraform / test-integration` | same MinIO image (the local env installs the `minio` chart; the helm release hangs on the image pull until the job is cancelled) | same as T1 | T1 |
 | T3 | `cdc / image` (cdc-connect) | not yet confirmed green after `apk upgrade` (brotli CVE); Alpine CDN is blocked in the dev sandbox | ✅ green on run 50822892934 (cb6991f) | — |
-| T4 | `spark-bronze / image`, `spark-silver / image` | netty 4.2.7 inside pyspark's own jars (CVE-2026-75595) | dated exception in `ci/trivyignore` (exp 2027-03-31); remove when pyspark ships netty ≥ 4.2.17 | next CI run to confirm |
+| T4 | `spark-bronze / image`, `spark-silver / image` | netty 4.2.7 inside pyspark's own jars (CVE-2026-75595) | ✅ green on run 50826113696 (671a9c4) with the dated exception (exp 2027-03-31); remove when pyspark ships netty ≥ 4.2.17 | — |
 
 Rule: these are not re-run or worked around until their "Blocked on" clears. Never skip or disable the tests to get green.
 
