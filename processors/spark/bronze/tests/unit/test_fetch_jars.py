@@ -1,9 +1,11 @@
-"""scripts/fetch_jars.py: the lock file format (downloads are covered by `make jars`)."""
+"""scripts/fetch_jars.py: the lock file format and download retries (real downloads: `make jars`)."""
 
 from __future__ import annotations
 
 import importlib.util
 import sys
+import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import pyspark
@@ -51,3 +53,56 @@ def test_read_lock_rejects_bad_lines(tmp_path):
     lock.write_text("org.postgresql:postgresql\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="expected 'group:artifact:version sha256'"):
         fetch_jars.read_lock(lock)
+
+
+def http_error(code, retry_after=None):
+    headers = Message()
+    if retry_after:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://repo/x.jar", code, "error", headers, None)
+
+
+@pytest.fixture
+def scripted_download(monkeypatch):
+    """Replaces the network: each call raises the next scripted error, then succeeds."""
+
+    def install(*errors):
+        pending, sleeps = list(errors), []
+
+        def download(_url, destination):
+            if pending:
+                raise pending.pop(0)
+            destination.write_bytes(b"jar")
+
+        monkeypatch.setattr(fetch_jars, "download", download)
+        monkeypatch.setattr(fetch_jars.time, "sleep", sleeps.append)
+        return sleeps
+
+    return install
+
+
+def test_transient_errors_are_retried_with_backoff(scripted_download, tmp_path):
+    sleeps = scripted_download(http_error(429), http_error(503), urllib.error.URLError("reset"))
+    fetch_jars.download_with_retries("https://repo/x.jar", tmp_path / "x.jar")
+    assert (tmp_path / "x.jar").read_bytes() == b"jar"
+    assert sleeps == [5, 10, 20]
+
+
+def test_retry_after_is_honoured_up_to_the_limit(scripted_download, tmp_path):
+    sleeps = scripted_download(http_error(429, "7"), http_error(429, "9999"))
+    fetch_jars.download_with_retries("https://repo/x.jar", tmp_path / "x.jar")
+    assert sleeps == [7, 120]
+
+
+def test_permanent_errors_are_not_retried(scripted_download, tmp_path):
+    sleeps = scripted_download(http_error(404))
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_jars.download_with_retries("https://repo/x.jar", tmp_path / "x.jar")
+    assert sleeps == []
+
+
+def test_gives_up_after_the_last_attempt(scripted_download, tmp_path):
+    sleeps = scripted_download(*[http_error(429)] * fetch_jars.MAX_ATTEMPTS)
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_jars.download_with_retries("https://repo/x.jar", tmp_path / "x.jar")
+    assert len(sleeps) == fetch_jars.MAX_ATTEMPTS - 1

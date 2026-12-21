@@ -115,7 +115,7 @@ impl Dataset {
         let clash: Vec<&str> = partition_keys
             .iter()
             .filter(|k| file_schema.field_with_name(k).is_ok())
-            .map(|s| s.as_str())
+            .map(std::string::String::as_str)
             .collect();
         if !clash.is_empty() {
             bail!(
@@ -153,56 +153,13 @@ impl Dataset {
             let reader = ParquetRecordBatchReaderBuilder::try_new(self.contents[index].clone())
                 .and_then(|b| b.with_batch_size(batch_size).build())
                 .map_err(|e| Error::runtime(format!("cannot read {}: {e}", file.relative)))?;
-            let positions: HashMap<&str, usize> = self.file_schemas[index]
-                .fields()
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (f.name().as_str(), i))
-                .collect();
-            let partitions: HashMap<&str, Option<&str>> = file
-                .partitions
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_deref()))
-                .collect();
+            let layout = FileLayout::new(file, &self.file_schemas[index]);
             for batch in reader {
                 let batch = batch
                     .map_err(|e| Error::runtime(format!("cannot read {}: {e}", file.relative)))?;
-                let rows = batch.num_rows();
-                let mut columns: Vec<ArrayRef> = Vec::with_capacity(self.schema.fields().len());
-                for field in self.schema.fields() {
-                    let name = field.name().as_str();
-                    let column = if let Some(i) = positions.get(name) {
-                        let raw = batch.column(*i);
-                        if raw.data_type() == field.data_type() {
-                            raw.clone()
-                        } else {
-                            convert(raw, field.data_type()).map_err(|e| {
-                                Error::runtime(format!(
-                                    "{}: cannot read column {name} as {}: {e}",
-                                    file.relative,
-                                    field.data_type()
-                                ))
-                            })?
-                        }
-                    } else if let Some(value) = partitions.get(name) {
-                        match value {
-                            Some(v) => Arc::new(StringArray::from(vec![*v; rows])) as ArrayRef,
-                            None => new_null_array(&DataType::Utf8, rows),
-                        }
-                    } else {
-                        new_null_array(field.data_type(), rows)
-                    };
-                    columns.push(column);
-                }
-                let batch = RecordBatch::try_new(self.schema.clone(), columns)?;
+                let batch = layout.to_union(&batch, &self.schema)?;
                 let batch = match filter {
-                    Some(p) => {
-                        let keep = p.evaluate(&batch)?;
-                        let keep: BooleanArray = (0..keep.len())
-                            .map(|i| Some(keep.is_valid(i) && keep.value(i)))
-                            .collect();
-                        filter_record_batch(&batch, &keep)?
-                    }
+                    Some(predicate) => keep_true_rows(&batch, predicate)?,
                     None => batch,
                 };
                 if batch.num_rows() > 0 {
@@ -218,10 +175,80 @@ impl Dataset {
         let mut total = 0;
         for data in &self.contents {
             let builder = ParquetRecordBatchReaderBuilder::try_new(data.clone())?;
-            total += builder.metadata().file_metadata().num_rows() as usize;
+            let rows = builder.metadata().file_metadata().num_rows();
+            total += usize::try_from(rows)
+                .map_err(|_| Error::runtime("a parquet footer with a negative row count"))?;
         }
         Ok(total)
     }
+}
+
+/// Where each union column comes from in one file: a file column or a partition value.
+struct FileLayout<'a> {
+    relative: &'a str,
+    positions: HashMap<&'a str, usize>,
+    partitions: HashMap<&'a str, Option<&'a str>>,
+}
+
+impl<'a> FileLayout<'a> {
+    fn new(file: &'a DataFile, file_schema: &'a SchemaRef) -> Self {
+        Self {
+            relative: &file.relative,
+            positions: file_schema
+                .fields()
+                .iter()
+                .enumerate()
+                .map(|(i, f)| (f.name().as_str(), i))
+                .collect(),
+            partitions: file
+                .partitions
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_deref()))
+                .collect(),
+        }
+    }
+
+    fn to_union(&self, batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch> {
+        let columns = schema
+            .fields()
+            .iter()
+            .map(|field| self.column(batch, field))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(RecordBatch::try_new(schema.clone(), columns)?)
+    }
+
+    /// Missing columns (schema evolution) are NULL.
+    fn column(&self, batch: &RecordBatch, field: &Field) -> Result<ArrayRef> {
+        let name = field.name().as_str();
+        let rows = batch.num_rows();
+        if let Some(i) = self.positions.get(name) {
+            let raw = batch.column(*i);
+            if raw.data_type() == field.data_type() {
+                return Ok(raw.clone());
+            }
+            return convert(raw, field.data_type()).map_err(|e| {
+                Error::runtime(format!(
+                    "{}: cannot read column {name} as {}: {e}",
+                    self.relative,
+                    field.data_type()
+                ))
+            });
+        }
+        Ok(match self.partitions.get(name) {
+            Some(Some(v)) => Arc::new(StringArray::from(vec![*v; rows])) as ArrayRef,
+            Some(None) => new_null_array(&DataType::Utf8, rows),
+            None => new_null_array(field.data_type(), rows),
+        })
+    }
+}
+
+/// SQL `WHERE`: NULL counts as false.
+fn keep_true_rows(batch: &RecordBatch, predicate: &Predicate) -> Result<RecordBatch> {
+    let keep = predicate.evaluate(batch)?;
+    let keep: BooleanArray = (0..keep.len())
+        .map(|i| Some(keep.is_valid(i) && keep.value(i)))
+        .collect();
+    Ok(filter_record_batch(batch, &keep)?)
 }
 
 fn same_type(a: &DataType, b: &DataType) -> bool {
@@ -271,7 +298,7 @@ fn union_schema(schemas: &[SchemaRef], files: &[DataFile]) -> Result<Schema> {
 }
 
 /// Arrow cast to the normalised type, except nanosecond timestamps, which are rounded
-/// half away from zero to microseconds (as DuckDB reads them) instead of truncated.
+/// half away from zero to microseconds (as `DuckDB` reads them) instead of truncated.
 fn convert(
     raw: &ArrayRef,
     to: &DataType,

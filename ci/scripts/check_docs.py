@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Check that the Markdown docs still match the repository.
+
+Usage:
+    check_docs.py [--root .]
+
+Checks: relative links and their #anchors, `make -C <folder> <target>` commands, a README.md
+and AGENTS.md for every registered component, both linked from the root README, and a few
+Mermaid mistakes that GitHub refuses to render. Prints one line per problem.
+
+Exit codes: 0 ok, 1 problems found.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from registry import load
+
+FENCED = re.compile(r"^```.*?^```", re.M | re.S)
+MERMAID = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+MAKE = re.compile(r"make -C ([\w./-]+) ([a-z][\w-]*)")
+UNQUOTED_LABEL_WITH_PARENS = re.compile(r"\w\[(?![\"(\[/])[^\]\"]*\([^\]\"]*\]")
+LOST_PLACEHOLDER = re.compile(r"<(?!br\b|-)[a-z][\w-]*>")
+DOCS = ("README.md", "AGENTS.md")
+
+
+def slug(heading: str) -> str:
+    """The anchor GitHub gives to a heading."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).replace("`", "").strip().lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def anchors(markdown: str) -> set[str]:
+    seen: Counter[str] = Counter()
+    found = set()
+    for heading in re.findall(r"^#{1,6} (.+)$", FENCED.sub("", markdown), re.M):
+        name = slug(heading)
+        found.add(f"{name}-{seen[name]}" if seen[name] else name)
+        seen[name] += 1
+    return found
+
+
+def sequence_mistake(line: str) -> str | None:
+    if ";" in line:
+        return "sequence text cannot contain ';' (nor &lt;name&gt;, write NAME)"
+    if LOST_PLACEHOLDER.search(line):
+        return "drops <name> in sequence text, write NAME"
+    return None
+
+
+def flowchart_mistake(line: str) -> str | None:
+    if LOST_PLACEHOLDER.search(line):
+        return "drops <name> in labels, write &lt;name&gt;"
+    if UNQUOTED_LABEL_WITH_PARENS.search(line):
+        return 'needs quotes around a label with parentheses, ["..."]'
+    return None
+
+
+class DocsChecker:
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        listed = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.files = {name for name in listed.stdout.splitlines() if (self.root / name).exists()}
+        self.folders = {str(parent) for name in self.files for parent in Path(name).parents}
+        self.texts = {name: (self.root / name).read_text() for name in self.files if name.endswith(".md")}
+
+    def problems(self) -> Iterator[str]:
+        for name, text in sorted(self.texts.items()):
+            yield from self._links(name, text)
+            yield from self._make_commands(name, text)
+            yield from self._diagrams(name, text)
+        yield from self._components()
+
+    def _links(self, name: str, text: str) -> Iterator[str]:
+        for link in LINK.findall(FENCED.sub("", text)):
+            if re.match(r"[a-z]+:", link):
+                continue
+            target, _, anchor = link.partition("#")
+            path = self._relative(name, target)
+            if path not in self.files and path not in self.folders:
+                yield f"{name}: broken link {link}"
+            elif anchor and path in self.texts and anchor not in anchors(self.texts[path]):
+                yield f"{name}: no heading for {link}"
+
+    def _relative(self, name: str, target: str) -> str:
+        if not target:
+            return name
+        path = (self.root / name).parent.joinpath(target).resolve()
+        return str(path.relative_to(self.root)) if path.is_relative_to(self.root) else target
+
+    def _make_commands(self, name: str, text: str) -> Iterator[str]:
+        for folder, target in MAKE.findall(text):
+            candidates = (self.root / folder, (self.root / name).parent / folder)
+            existing = next((path for path in candidates if path.is_dir()), None)
+            if existing is None:  # a placeholder, or a path relative to a `cd` in the example
+                continue
+            makefile = existing / "Makefile"
+            if not makefile.exists() or not self._has_target(makefile, target):
+                yield f"{name}: `make -C {folder} {target}` does not exist"
+
+    @staticmethod
+    def _has_target(makefile: Path, target: str) -> bool:
+        rules = re.findall(r"^([\w.\- ]+):(?!=)", makefile.read_text(), re.M)
+        return any(target in rule.split() for rule in rules)
+
+    @staticmethod
+    def _diagrams(name: str, text: str) -> Iterator[str]:
+        for diagram in MERMAID.findall(text):
+            is_sequence = diagram.lstrip().startswith("sequenceDiagram")
+            mistake = sequence_mistake if is_sequence else flowchart_mistake
+            for line in diagram.splitlines():
+                if reason := mistake(line):
+                    yield f"{name}: Mermaid {reason}: {line.strip()}"
+
+    def _components(self) -> Iterator[str]:
+        root_readme = self.texts.get("README.md", "")
+        for component in load(self.root / "ci" / "components.toml").components.values():
+            for doc in DOCS:
+                path = f"{component.path}/{doc}"
+                if path not in self.files:
+                    yield f"{path}: missing"
+                elif path not in root_readme:
+                    yield f"README.md: does not link {path}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    problems = list(DocsChecker(parser.parse_args().root).problems())
+    for problem in problems:
+        print(problem)
+    print(f"check_docs: {len(problems)} problem(s)", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

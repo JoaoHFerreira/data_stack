@@ -35,7 +35,7 @@ processors/duckdb/silver/
 │   └── writer.py              # DatasetWriter + FileOptions: file naming, partition dirs, commit (safe overwrite)
 └── tests/
     ├── helpers.py             # bronze() writer, run() in-process CLI, read()/rows()
-    ├── unit/                  # no S3, no Docker, no network (108 tests)
+    ├── unit/                  # no S3, no Docker, no network
     │   ├── test_naming.py test_types.py test_spec.py   # pure functions and validation
     │   ├── test_casts.py      # every cast rule on in-memory DuckDB
     │   └── test_pipeline.py   # every step/mode on tmp dirs

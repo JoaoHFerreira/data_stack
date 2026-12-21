@@ -1,4 +1,4 @@
-//! PostgreSQL source (tokio-postgres, binary protocol).
+//! `PostgreSQL` source (tokio-postgres, binary protocol).
 //!
 //! 1. Connect (optionally TLS) and open a `READ ONLY` transaction: bronze never writes to
 //!    the source, even if the job's query would.
@@ -65,18 +65,7 @@ pub async fn run(
     batch_tx: mpsc::Sender<RecordBatch>,
 ) -> anyhow::Result<()> {
     let mut client = connect(&plan).await?;
-    client
-        .batch_execute(
-            "SET TIME ZONE 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'iso_8601'; SET extra_float_digits = 3",
-        )
-        .await
-        .context("configuring the postgres session")?;
-    let txn = client
-        .build_transaction()
-        .read_only(true)
-        .start()
-        .await
-        .context("starting a read-only transaction")?;
+    let txn = begin_read_only(&mut client).await?;
 
     let base = base_query(&plan.relation);
     debug!(query = %base, "preparing query");
@@ -88,34 +77,9 @@ pub async fn run(
         return Err(anyhow!("the source query returns no columns"));
     }
 
-    let mut kinds = Vec::new();
-    let mut columns = Vec::new();
-    for column in statement.columns() {
-        let kind = classify(
-            column.type_(),
-            column.type_modifier(),
-            plan.unconstrained_numeric_scale,
-        );
-        kinds.push(kind);
-        columns.push(ColumnInfo {
-            name: column.name().to_string(),
-            source_type: type_label(column.type_(), column.type_modifier()),
-            data_type: kind.data_type(),
-        });
-    }
+    let (kinds, columns) = classify_columns(&statement, &plan);
     let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-    let casts: Vec<bool> = kinds.iter().map(|k| *k == PgKind::CastText).collect();
-    let (sql, statement) = if casts.iter().any(|c| *c) {
-        let wrapped = wrap_with_text_casts(&base, &names, &casts);
-        debug!(query = %wrapped, "casting columns without a binary decoder to text");
-        let statement = txn
-            .prepare(&wrapped)
-            .await
-            .context("preparing the source query with text casts")?;
-        (wrapped, statement)
-    } else {
-        (base, statement)
-    };
+    let (sql, statement) = prepare_with_text_casts(&txn, base, statement, &kinds, &names).await?;
 
     let schema = schema_of(&columns);
     let mut builders = kinds
@@ -143,21 +107,84 @@ pub async fn run(
             stream_cursor(&txn, &statement, &plan, &mut builders, &mut batches).await?
         }
     };
-    for column in &builders {
-        if column.nulled_specials > 0 {
-            warn!(
-                column = %column.name,
-                values = column.nulled_specials,
-                "values that Arrow cannot represent (infinity / NaN) were written as NULL"
-            );
-        }
-    }
+    warn_about_nulled_specials(&builders);
     if completed {
         txn.commit()
             .await
             .context("closing the read-only transaction")?;
     }
     Ok(())
+}
+
+/// Session settings make the text casts and timestamps deterministic (UTC, ISO formats,
+/// round-trip float digits).
+async fn begin_read_only(client: &mut Client) -> anyhow::Result<Transaction<'_>> {
+    client
+        .batch_execute(
+            "SET TIME ZONE 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'iso_8601'; SET extra_float_digits = 3",
+        )
+        .await
+        .context("configuring the postgres session")?;
+    client
+        .build_transaction()
+        .read_only(true)
+        .start()
+        .await
+        .context("starting a read-only transaction")
+}
+
+fn classify_columns(
+    statement: &tokio_postgres::Statement,
+    plan: &SourcePlan,
+) -> (Vec<PgKind>, Vec<ColumnInfo>) {
+    statement
+        .columns()
+        .iter()
+        .map(|column| {
+            let kind = classify(
+                column.type_(),
+                column.type_modifier(),
+                plan.unconstrained_numeric_scale,
+            );
+            let info = ColumnInfo {
+                name: column.name().to_string(),
+                source_type: type_label(column.type_(), column.type_modifier()),
+                data_type: kind.data_type(),
+            };
+            (kind, info)
+        })
+        .unzip()
+}
+
+/// Re-prepares the query wrapped in `::text` casts when some column has no binary decoder.
+async fn prepare_with_text_casts(
+    txn: &Transaction<'_>,
+    base: String,
+    statement: tokio_postgres::Statement,
+    kinds: &[PgKind],
+    names: &[String],
+) -> anyhow::Result<(String, tokio_postgres::Statement)> {
+    let casts: Vec<bool> = kinds.iter().map(|k| *k == PgKind::CastText).collect();
+    if !casts.iter().any(|c| *c) {
+        return Ok((base, statement));
+    }
+    let wrapped = wrap_with_text_casts(&base, names, &casts);
+    debug!(query = %wrapped, "casting columns without a binary decoder to text");
+    let statement = txn
+        .prepare(&wrapped)
+        .await
+        .context("preparing the source query with text casts")?;
+    Ok((wrapped, statement))
+}
+
+fn warn_about_nulled_specials(builders: &[PgColumn]) {
+    for column in builders.iter().filter(|column| column.nulled_specials > 0) {
+        warn!(
+            column = %column.name,
+            values = column.nulled_specials,
+            "values that Arrow cannot represent (infinity / NaN) were written as NULL"
+        );
+    }
 }
 
 async fn connect(plan: &SourcePlan) -> anyhow::Result<Client> {
@@ -186,11 +213,7 @@ async fn connect(plan: &SourcePlan) -> anyhow::Result<Client> {
         TlsMode::Disable => {
             config.ssl_mode(SslMode::Disable);
             let (client, connection) = config.connect(NoTls).await.with_context(what)?;
-            tokio::spawn(async move {
-                if let Err(err) = connection.await {
-                    warn!(error = %err, "postgres connection closed with an error");
-                }
-            });
+            spawn_connection(connection);
             client
         }
         TlsMode::Require | TlsMode::VerifyFull => {
@@ -198,15 +221,23 @@ async fn connect(plan: &SourcePlan) -> anyhow::Result<Client> {
             let connector =
                 tokio_postgres_rustls::MakeRustlsConnect::new(tls::client_config(plan)?);
             let (client, connection) = config.connect(connector).await.with_context(what)?;
-            tokio::spawn(async move {
-                if let Err(err) = connection.await {
-                    warn!(error = %err, "postgres connection closed with an error");
-                }
-            });
+            spawn_connection(connection);
             client
         }
     };
     Ok(client)
+}
+
+/// The connection future drives the socket; it ends when the client is dropped.
+fn spawn_connection<F>(connection: F)
+where
+    F: std::future::Future<Output = Result<(), tokio_postgres::Error>> + Send + 'static,
+{
+    tokio::spawn(async move {
+        if let Err(err) = connection.await {
+            warn!(error = %err, "postgres connection closed with an error");
+        }
+    });
 }
 
 /// Accumulates rows into the column builders and sends a batch when a limit is reached.
@@ -287,7 +318,8 @@ async fn stream_cursor(
         .bind(statement, &[])
         .await
         .context("opening a portal for the source query")?;
-    let fetch = plan.batch_size as i32;
+    // plan.rs caps batch_size at i32::MAX.
+    let fetch = i32::try_from(plan.batch_size).unwrap_or(i32::MAX);
     loop {
         let rows = txn
             .query_portal(&portal, fetch)

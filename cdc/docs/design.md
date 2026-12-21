@@ -11,14 +11,14 @@ sequenceDiagram
   participant A as cdc-applier
   participant D as Delta table
   participant B as change log (bronze)
-  A->>D: load: txn versions kafka/<topic>/<p> (last applied offset), cdc_applier.positions
+  A->>D: load: txn versions kafka/TOPIC/PARTITION (last applied offset), cdc_applier.positions
   A->>K: assign partitions manually, seek max(table offset + 1, group offset)
   loop until max_batch_messages or max_batch_seconds
     K-->>A: messages
   end
-  A->>A: skip offsets <= applied; parse (schema cache); derive incremental-snapshot positions
+  A->>A: skip offsets <= applied, parse (schema cache), derive incremental-snapshot positions
   A->>B: Parquet file of the raw messages (optional)
-  A->>A: latest event per key by (position, offset); TOAST carry-forward
+  A->>A: latest event per key by (position, offset), TOAST carry-forward
   A->>D: MERGE + txn(app_id, offset) + positions in ONE commit (retry on conflict)
   A->>K: commit offsets (only now)
 ```

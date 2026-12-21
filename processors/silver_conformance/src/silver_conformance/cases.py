@@ -39,6 +39,15 @@ class ValueAllowance:
     where: tuple[tuple[str, str | None], ...] = ()
     spec: str = "Engine differences"
 
+    def matches(self, row: dict[str, str | None]) -> bool:
+        return row.get(self.column) == self.allowed and all(row.get(k) == v for k, v in self.where)
+
+    def note(self) -> str:
+        return (
+            f"allowance ({self.spec}): {self.table}.{self.column} {self.allowed} "
+            f"accepted for golden {self.golden}"
+        )
+
 
 @dataclass(frozen=True)
 class Case:
@@ -52,9 +61,6 @@ class Case:
     # regex keeps); that engine is compared with its own golden file `<case>.<engine>.json`.
     engine_golden: dict[str, str] = field(default_factory=dict)
     hash_columns: tuple[str, ...] | None = None  # for the hash self-check when partitioned
-
-
-# ---------------------------------------------------------------- helpers
 
 
 def write(bdir: str, table: pa.Table, name: str = "part-00000-a.parquet") -> None:
@@ -76,6 +82,10 @@ def lineage(n: int, stamps: list[dt.datetime] | None = None) -> dict[str, pa.Arr
     }
 
 
+def decimals(texts: list[str | None], typ: pa.DataType) -> pa.Array:
+    return pa.array([Decimal(t) if t else None for t in texts], typ)
+
+
 def job(**parts: Any) -> dict[str, Any]:
     j: dict[str, Any] = {"version": 1, "source": {"path": "@B"}, "target": {"path": "@S"}}
     for k, v in parts.items():
@@ -86,13 +96,11 @@ def job(**parts: Any) -> dict[str, Any]:
     return j
 
 
-# ---------------------------------------------------------------- fixtures
-
-
 def types_fixture(bdir: str, i: int) -> None:
     """Every passthrough type, with edge values, in two hive partitions (one NULL)."""
     fresh(bdir)
     n = 8
+    widest_decimal = Decimal("9" * 30 + ".12345678")
     t = pa.table(
         {
             "i8": pa.array([1, -2, None, 4, 5, 6, 7, -128], pa.int8()),
@@ -100,18 +108,15 @@ def types_fixture(bdir: str, i: int) -> None:
             "i32": pa.array([1, -2, None, 2147483647, 5, 6, 7, -2147483648], pa.int32()),
             "i64": pa.array([1, -2, None, 2**63 - 1, 5, 6, 7, -(2**63)], pa.int64()),
             "f": pa.array(
-                [0.1, -0.0, float("nan"), float("inf"), 2.2250738585072014e-308, 1e300, None, 1.0 / 3], pa.float64()
+                [0.1, -0.0, float("nan"), float("inf"), 2.2250738585072014e-308, 1e300, None, 1.0 / 3],
+                pa.float64(),
             ),
             "f32": pa.array([0.1, 1.5, None, -2.25, 3.4e38, 1e-45, 0.0, float("-inf")], pa.float32()),
-            "dec": pa.array(
-                [
-                    Decimal(x) if x else None
-                    for x in ["1.50", "-0.05", None, "123456.78", "0.00", "1.00", "-1.25", "9.99"]
-                ],
-                pa.decimal128(10, 2),
+            "dec": decimals(
+                ["1.50", "-0.05", None, "123456.78", "0.00", "1.00", "-1.25", "9.99"], pa.decimal128(10, 2)
             ),
             "dec38": pa.array(
-                [Decimal("9" * 30 + ".12345678"), None, Decimal("-1.00000000")] + [Decimal("0E-8")] * 5,
+                [widest_decimal, None, Decimal("-1.00000000")] + [Decimal("0E-8")] * 5,
                 pa.decimal128(38, 8),
             ),
             "d": pa.array(
@@ -172,7 +177,8 @@ def unsigned_fixture(bdir: str, i: int) -> None:
 
 
 def subnormal_fixture(bdir: str, i: int) -> None:
-    """Subnormal doubles: canonical text is the first of 15/16/17 digits that round-trips (`4.94065645841247e-324`)."""
+    """Subnormal doubles: canonical text is the first of 15/16/17 digits that round-trips
+    (`4.94065645841247e-324`)."""
     fresh(bdir)
     t = pa.table(
         {
@@ -220,24 +226,21 @@ def orders_fixture(bdir: str, i: int) -> None:
 
 def casts_fixture(bdir: str, i: int) -> None:
     fresh(bdir)
+    timestamps = [
+        dt.datetime(2026, 1, 1, 23, 59, tzinfo=UTC),
+        dt.datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=UTC),
+    ]
+    dates = [dt.date(2026, 1, 1)] * 7 + [None]
     t = pa.table(
         {
             "f": pa.array([42.0, 42.5, 2.675, 1.005, float("nan"), -0.5, 1e19, None]),
-            "dec": pa.array(
-                [
-                    Decimal(x) if x else None
-                    for x in ["42.00", "42.50", "-1.25", "999.99", "0.05", None, "1.00", "-0.50"]
-                ],
-                pa.decimal128(5, 2),
+            "dec": decimals(
+                ["42.00", "42.50", "-1.25", "999.99", "0.05", None, "1.00", "-0.50"], pa.decimal128(5, 2)
             ),
             "i": pa.array([1, 0, 2, -1, 123, 12345, None, 2147483648], pa.int64()),
             "b": pa.array([True, False, None, True, False, True, False, True]),
-            "d": pa.array([dt.date(2026, 1, 1)] * 7 + [None]),
-            "ts": pa.array(
-                [dt.datetime(2026, 1, 1, 23, 59, tzinfo=UTC), dt.datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)]
-                + [None] * 6,
-                pa.timestamp("us", tz="UTC"),
-            ),
+            "d": pa.array(dates),
+            "ts": pa.array(timestamps + [None] * 6, pa.timestamp("us", tz="UTC")),
             "txt": pa.array(
                 [
                     "2026-12-19T08:30:15.1234567+01:30",
@@ -329,7 +332,11 @@ def strings_fixture(bdir: str, i: int) -> None:
     }
     n = 10
     t = pa.table(
-        {"id": pa.array(range(n), pa.int32()), **{k: pa.array(v, pa.string()) for k, v in vals.items()}, **lineage(n)}
+        {
+            "id": pa.array(range(n), pa.int32()),
+            **{k: pa.array(v, pa.string()) for k, v in vals.items()},
+            **lineage(n),
+        }
     )
     write(bdir, t)
 
@@ -355,7 +362,18 @@ def rules_fixture(bdir: str, i: int) -> None:
                 ]
             ),
             "email": pa.array(
-                ["a@b.co", "bad", None, "c@d.com", "e@f.org", "g@h.io", "g@h.io", "z@z.zz", "q@q.qq", "q@q.qq"]
+                [
+                    "a@b.co",
+                    "bad",
+                    None,
+                    "c@d.com",
+                    "e@f.org",
+                    "g@h.io",
+                    "g@h.io",
+                    "z@z.zz",
+                    "q@q.qq",
+                    "q@q.qq",
+                ]
             ),
             "grp": pa.array(["a", "a", "b", "b", "c", "c", "c", None, "d", "d"]),
             **lineage(10, [T0 + dt.timedelta(minutes=k % 3) for k in range(10)]),
@@ -372,7 +390,9 @@ def latest_fixture(bdir: str, i: int) -> None:
         {
             "k": pa.array([1, 1, 1, 2, 2, 3, 3, None, None, 4, 4], pa.int64()),
             "v": pa.array(["a", "b", "c", "x", "y", "p", "q", "n1", "n2", "t2", "t1"]),
-            "upd": pa.array([None, T0, T0 - m, None, None, T0, T0, T0, T0 + m, T0, T0], pa.timestamp("us", tz="UTC")),
+            "upd": pa.array(
+                [None, T0, T0 - m, None, None, T0, T0, T0, T0 + m, T0, T0], pa.timestamp("us", tz="UTC")
+            ),
             "amt": pa.array([1.0, 2.0, 3.0, 5.0, 4.0, -0.5, 0.5, 1.0, 1.0, 7.0, 7.0]),
             **lineage(11, [T0 + k * m for k in (0, 1, 2, 0, 0, 3, 3, 0, 0, 1, 1)]),
         }
@@ -403,7 +423,12 @@ def modes_fixture(bdir: str, i: int) -> None:
     fresh(bdir)
     if i == 0:
         t = pa.table(
-            {"id": [1, 2, 3], "day": ["2026-12-01", "2026-12-01", "2026-12-02"], "v": ["a", "b", "c"], **lineage(3)}
+            {
+                "id": [1, 2, 3],
+                "day": ["2026-12-01", "2026-12-01", "2026-12-02"],
+                "v": ["a", "b", "c"],
+                **lineage(3),
+            }
         )
     else:
         t = pa.table(
@@ -427,7 +452,11 @@ def half_fixture(bdir: str, i: int) -> None:
     """Doubles that sit just below a rounding half in binary (spec: Engine differences)."""
     fresh(bdir)
     t = pa.table(
-        {"id": pa.array([1, 2, 3, 4, 5], pa.int32()), "f": pa.array([1.005, 2.5, 0.125, 1.015, -1.005]), **lineage(5)}
+        {
+            "id": pa.array([1, 2, 3, 4, 5], pa.int32()),
+            "f": pa.array([1.005, 2.5, 0.125, 1.015, -1.005]),
+            **lineage(5),
+        }
     )
     write(bdir, t)
 
@@ -444,8 +473,6 @@ def regex_fixture(bdir: str, i: int) -> None:
     )
     write(bdir, t)
 
-
-# ---------------------------------------------------------------- jobs
 
 ORDERS = job(
     transform={
@@ -544,7 +571,13 @@ RULES = job(
         "on_cast_error": "drop",
         "rules": [
             {"type": "accepted_values", "column": "x", "values": [1.5, "2", 3, 0], "action": "warn"},
-            {"type": "range", "column": "day", "min": "2026-01-01", "max": "2026-01-31", "action": "quarantine"},
+            {
+                "type": "range",
+                "column": "day",
+                "min": "2026-01-01",
+                "max": "2026-01-31",
+                "action": "quarantine",
+            },
             {
                 "type": "range",
                 "column": "_ingested_at",
@@ -552,7 +585,12 @@ RULES = job(
                 "inclusive": False,
                 "action": "warn",
             },
-            {"type": "regex", "column": "email", "pattern": "^[a-z]+@[a-z]+[.](com|org|io)$", "action": "quarantine"},
+            {
+                "type": "regex",
+                "column": "email",
+                "pattern": "^[a-z]+@[a-z]+[.](com|org|io)$",
+                "action": "quarantine",
+            },
             {"type": "expression", "name": "positive", "expression": "x >= 0", "action": "drop"},
             {"type": "unique", "columns": ["email"], "action": "quarantine"},
             {"type": "unique", "columns": ["day"], "action": "warn"},
@@ -566,12 +604,16 @@ RULES = job(
 )
 
 LATEST = job(
-    transform={"filters": ["v <> 'zzz'", "k IS NULL OR k BETWEEN 1 AND 10", "v LIKE '_%' AND length(v) <= 2"]},
+    transform={
+        "filters": ["v <> 'zzz'", "k IS NULL OR k BETWEEN 1 AND 10", "v LIKE '_%' AND length(v) <= 2"]
+    },
     deduplicate={"keys": ["k"], "order_by": ["upd", "_ingested_at"]},
     audit={"record_hash": True},
 )
 
-LATEST_DEFAULT_ORDER = job(deduplicate={"keys": ["k"]}, audit={"record_hash": True, "record_hash_columns": ["v"]})
+LATEST_DEFAULT_ORDER = job(
+    deduplicate={"keys": ["k"]}, audit={"record_hash": True, "record_hash_columns": ["v"]}
+)
 
 SNAKE = job(
     transform={
@@ -582,7 +624,10 @@ SNAKE = job(
         "empty_to_null": ["already_snake"],
         "lowercase": ["Cao_Raw"],
         "uppercase": ["customer_name"],
-        "cast": {"preco_unitario_r": {"type": "decimal(3,1)", "decimal_separator": ","}, "http_status_code": "string"},
+        "cast": {
+            "preco_unitario_r": {"type": "decimal(3,1)", "decimal_separator": ","},
+            "http_status_code": "string",
+        },
     },
     deduplicate={"keys": ["order_id"]},
     quality={"on_cast_error": "null"},
@@ -594,7 +639,10 @@ GATE_RULE = job(
     transform={"cast": {"t_ts": "int"}, "rename": {"txt": "t_ts"}},
     quality={
         "on_cast_error": "null",
-        "rules": [{"type": "not_null", "columns": ["f"], "action": "warn"}, {"type": "unique", "columns": ["b"]}],
+        "rules": [
+            {"type": "not_null", "columns": ["f"], "action": "warn"},
+            {"type": "unique", "columns": ["b"]},
+        ],
     },
 )
 GATE_CAST = job(transform={"cast": {"txt": "date"}})  # on_cast_error defaults to fail
@@ -608,7 +656,10 @@ GATE_ROWS = job(
     },
 )
 GATE_RATIO = job(
-    quality={"rules": [{"type": "range", "column": "i", "max": 100, "action": "drop"}], "max_rejected_ratio": 0.2},
+    quality={
+        "rules": [{"type": "range", "column": "i", "max": 100, "action": "drop"}],
+        "max_rejected_ratio": 0.2,
+    },
 )
 
 INVALID = job(transform={"trimm": True})
@@ -636,7 +687,13 @@ REGEX = job(
         "rules": [
             {"type": "regex", "column": "code", "pattern": "^[A-Z]{2}-[0-9]{2,3}$", "action": "quarantine"},
             {"type": "regex", "column": "email", "pattern": "^[^@ ]+@[^@ ]+[.][a-z]{2,}$", "action": "warn"},
-            {"type": "regex", "name": "code_search", "column": "code", "pattern": "B-(1|9)", "action": "warn"},
+            {
+                "type": "regex",
+                "name": "code_search",
+                "column": "code",
+                "pattern": "B-(1|9)",
+                "action": "warn",
+            },
         ],
         "quarantine": {"path": "@Q"},
     },
@@ -705,7 +762,12 @@ CASES: tuple[Case, ...] = (
         (CASTS,),
         allowances=(ValueAllowance("spark", "quarantine", "f", "1.00", "1.01", (("i", "-1.0"),)),),
     ),
-    Case("casts_null", "on_cast_error null, defaults fill the NULLs of failed casts", casts_fixture, (CASTS_NULL,)),
+    Case(
+        "casts_null",
+        "on_cast_error null, defaults fill the NULLs of failed casts",
+        casts_fixture,
+        (CASTS_NULL,),
+    ),
     Case(
         "casts_strings",
         "string -> every type: grammars, separators, formats, boolean lists",
@@ -751,7 +813,9 @@ CASES: tuple[Case, ...] = (
     Case("gate_rule_fail", "quality gate: unique rule with action fail", casts_fixture, (GATE_RULE,)),
     Case("gate_cast_fail", "quality gate: default on_cast_error fail", casts_fixture, (GATE_CAST,)),
     Case("gate_max_rejected_rows", "quality gate: max_rejected_rows exceeded", casts_fixture, (GATE_ROWS,)),
-    Case("gate_max_rejected_ratio", "quality gate: max_rejected_ratio exceeded", casts_fixture, (GATE_RATIO,)),
+    Case(
+        "gate_max_rejected_ratio", "quality gate: max_rejected_ratio exceeded", casts_fixture, (GATE_RATIO,)
+    ),
     Case("error_invalid_job", "unknown key: exit 2, status invalid", casts_fixture, (INVALID,)),
     Case("error_sql", "filter on a column that does not exist: exit 1", modes_fixture, (SQL_ERROR,)),
     Case("error_missing_column", "select of a missing column: exit 1", modes_fixture, (MISSING_COLUMN,)),
@@ -770,7 +834,9 @@ CASES: tuple[Case, ...] = (
         modes_fixture,
         modes("error_if_exists"),
     ),
-    Case("mode_merge", "merge twice: upsert, unchanged rows keep processed_at", modes_fixture, modes("merge")),
+    Case(
+        "mode_merge", "merge twice: upsert, unchanged rows keep processed_at", modes_fixture, modes("merge")
+    ),
     Case(
         "mode_merge_partitioned",
         "merge twice into a partitioned table",

@@ -239,7 +239,7 @@ One writer per target at a time: concurrent runs on the same path are not suppor
 ## S3 and MinIO
 
 `s3://bucket/prefix` is read through Hadoop's S3A connector (`hadoop-aws` 3.4.2 + AWS SDK
-v2 bundle 2.29.52, baked into the image).
+v2 bundle 2.61.4, baked into the image).
 
 - **Credentials**: the AWS SDK default chain — `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
   / `AWS_SESSION_TOKEN` env vars (local MinIO), web identity (IRSA on EKS), EKS Pod
@@ -353,8 +353,8 @@ Database privileges, read only:
 
 ```bash
 make lint               # ruff check, ruff format --check, mypy --strict, flake8 complexity (docs/code-style.md)
-make test-unit          # 170 tests in < 1 s: no database, no S3, no Docker, no JVM
-make test-integration   # 18 tests (~7 min): real Postgres + MySQL + S3, one Spark JVM per CLI run
+make test-unit          # < 1 s: no database, no S3, no Docker, no JVM
+make test-integration   # ~5 min: real Postgres + MySQL + S3, one Spark JVM per CLI run
 make image              # spark-bronze:dev   (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA)
 make test-image         # 3 end-to-end runs of the image (Postgres -> volume, MySQL -> S3, invalid job)
 make clean

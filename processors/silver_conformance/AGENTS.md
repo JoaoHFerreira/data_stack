@@ -16,14 +16,15 @@ quarantine rows, `_record_hash`). It never changes an engine: a divergence becom
 ```
 processors/silver_conformance/
 ├── Makefile                     # lint, test-unit, test-integration (ENGINES=), report, golden, image (no-op), clean
-├── pyproject.toml / uv.lock     # pyarrow==26.0.1 (same pin as the engines); dev: pytest ruff mypy
+├── pyproject.toml / uv.lock     # pyarrow==26.0.1 (same pin as the engines); dev: pytest ruff mypy; ruff rules
+├── .flake8                      # CCR001 / ECE001 limits (docs/code-style.md; flake8 pinned in the Makefile)
 ├── golden/<case>.json           # expected normalised document per case (+ <case>.<engine>.json variants)
 ├── src/silver_conformance/
-│   ├── canon.py                 # canonical text (spec _record_hash table), record_hash, read_dataset, normalise_result
-│   ├── engines.py               # how to start each engine: local CLI or docker image; ENGINES selection; skip reasons
-│   ├── cases.py                 # fixtures (pyarrow), jobs (@B/@S/@Q placeholders), allowances, xfails
+│   ├── canon.py                 # canonical text (_CANONICAL_TEXT table), record_hash, DatasetReader/read_dataset, normalise_result
+│   ├── engines.py               # Engine (command, run), parse_result_line; local CLI or docker image; ENGINES; skip reasons
+│   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q placeholders), allowances, xfails
 │   ├── runner.py                # run_case -> document; hash self-check; allowances; diff; golden I/O
-│   └── cli.py                   # silver-conformance list | run | golden
+│   └── cli.py                   # silver-conformance list | run (ConformanceReport) | golden
 └── tests/
     ├── unit/                    # the comparator itself + catalogue/golden consistency (no engine)
     └── integration/test_conformance.py   # parametrised engine x case, marker `integration`
@@ -33,7 +34,7 @@ processors/silver_conformance/
 
 ```bash
 export UV_PROJECT_ENVIRONMENT=/tmp/<scratch>/conf-venv   # optional
-make lint
+make lint                           # ruff (docs/code-style.md rules) + flake8 CCR001/ECE001 + mypy
 make test-unit                      # < 1 s
 make test-integration               # ENGINES=duckdb,spark,rust (default all); CONFORMANCE_RUNNER=local|docker
 make report ENGINES=rust CASES="casts_strings mode_merge"   # human-readable OK/FAIL/XFAIL + differences
@@ -92,6 +93,13 @@ None open. Found by this suite on 2026-12-21 and resolved the same day:
 | `types_timestamp_nanos` | spark | `INT64 TIMESTAMP(NANOS)` failed with `[PARQUET_TYPE_ILLEGAL]`, exit 1 | Spark silver reads NANOS columns with `spark.sql.legacy.parquet.nanosAsLong` and rounds to microseconds with integer arithmetic |
 | `types_unsigned` | spark | uint8/16/32/64 written as int16/int32/int64/decimal(20,0) | Spark silver rewrites the staged files that carry uncast unsigned columns with pyarrow |
 | `hash_subnormal_double` | duckdb, rust, spark | DuckDB/Rust hashed subnormals with the first of 15/16/17 digits that round-trips (`5e-324` → `4.94065645841247e-324`), the spec said shortest (`5e-324`), Spark printed `4.9e-324` | the spec adopted the 15/16/17 rule (`canon.double_text`, golden regenerated); Spark silver rounds the exact expansion of subnormals |
+
+## Code style
+
+[docs/code-style.md](../../docs/code-style.md), same lint setup as `processors/duckdb/silver`
+(ruff section of `pyproject.toml`, `.flake8`, pinned flake8 plugins in the Makefile). Global
+ignores, each with its reason in `pyproject.toml`: `TRY003` (the message is the diagnostic in the
+report), `PLR2004` in tests only. Fix new findings by refactoring, not by adding ignores.
 
 ## Gotchas
 

@@ -25,6 +25,15 @@ make -C k8s lint
   resources set; use the `ds.*` helpers of `../common`.
 - A new values switch needs a unit test for both branches, local and aws.
 
+## Decisions
+
+- **Images: Pigsty's community build** (`pgsty/minio`, `pgsty/mc` on Docker Hub), not official
+  ones. MinIO stopped publishing free images: `minio/minio` is gone from Docker Hub and quay.io
+  answers `unauthorized`. Approved by the owner on 2026-12-21 for local and CI use only; AWS
+  uses S3. Pin a `RELEASE.*` tag, never `latest`.
+- The two tags are written in `values.yaml` and in `k8s/scripts/kind-smoke.sh` (which preloads
+  them into kind): change both together.
+
 ## Gotchas
 
 Keys must match `lake.credentials` of pipeline-runtime (both default to `minioadmin` / `minioadmin-dev-only`). Console: `kubectl -n lake port-forward svc/minio 9001`.
