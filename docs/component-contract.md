@@ -12,7 +12,7 @@ Each component folder has a `Makefile` with these targets. CI only ever calls
 
 | Target | Must | Needs |
 |--------|------|-------|
-| `make lint` | format check + linters (ruff/mypy for Python, `cargo fmt --check` + clippy for Rust, `helm lint`, `terraform fmt -check`/`validate`/tflint, ...) | nothing external |
+| `make lint` | format check + linters (ruff/flake8/mypy for Python, `cargo fmt --check` + clippy pedantic for Rust, `helm lint`, `terraform fmt -check`/`validate`/tflint, ...) | nothing external |
 | `make test-unit` | fast unit tests | **nothing external**: no database, no S3, no Docker, no network |
 | `make test-integration` | integration / end-to-end tests | the services below, configured by env vars |
 | `make image` | build the component's image(s) | Docker |
@@ -37,7 +37,8 @@ make image IMAGE_REGISTRY=ghcr.io/org/data-stack IMAGE_TAG=1.4.0
 ## Integration test services
 
 Integration tests read their services from these env vars; the defaults are the local
-development values. In CI, the services run as GitHub Actions service containers.
+development values. In CI, `ci/scripts/test-services.sh` starts them with
+docker compose (GitHub service containers cannot take the server flags below).
 
 | Variable | Default |
 |----------|---------|

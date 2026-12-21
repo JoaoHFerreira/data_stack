@@ -52,7 +52,7 @@ terraform/
 ```bash
 make -C terraform tools            # pinned tools into terraform/.bin
 make -C terraform lint             # fmt-check, docs-check, validate (lockfile=readonly), tflint, trivy
-make -C terraform test-unit        # terraform test everywhere, mocked providers (66 runs)
+make -C terraform test-unit        # terraform test everywhere, mocked providers
 make -C terraform test-integration # local apply + destroy (Docker, kind)
 make -C terraform lock             # after changing a provider version or constraint
 make -C terraform docs             # after changing variables/outputs

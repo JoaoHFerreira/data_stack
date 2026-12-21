@@ -48,7 +48,7 @@ Each chart: `Chart.yaml` (annotations `data-stack.io/namespace`, `data-stack.io/
 make -C k8s tools             # once: tools into k8s/.bin (helm built with Go if get.helm.sh is blocked)
 make -C k8s deps              # chart dependencies (network once; cached)
 make -C k8s lint              # 24 helm lint runs + kubeconform (368 resources)
-make -C k8s test-unit         # helm-unittest, 69 tests, no cluster
+make -C k8s test-unit         # helm-unittest, no cluster
 make -C k8s test-integration  # kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
 make -C k8s template CHART=oltp-simulator VALUES=aws
 export PATH=$PWD/k8s/.bin:$PATH HELM_PLUGINS=$PWD/k8s/.bin/helm-plugins

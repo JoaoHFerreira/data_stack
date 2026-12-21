@@ -7,8 +7,9 @@ applies everywhere.
 
 ## Before you start
 
-1. Read [docs/CHECKLIST.md](docs/CHECKLIST.md): what is done, in progress and missing.
-   Pick or confirm your task there.
+1. New to the repository: read [docs/architecture.md](docs/architecture.md) (flow, decisions,
+   what does not exist yet, glossary). Then the open points in
+   [docs/CHECKLIST.md](docs/CHECKLIST.md#open-points): pick or confirm your task there.
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
@@ -37,9 +38,15 @@ applies everywhere.
 - **Finishing a task** means, in the same change:
   1. `make -C <component> lint test-unit` (and `test-integration` when the services are
      available: `scripts/dev-services.sh up`) pass, and you report the numbers;
-  2. the task's row in docs/CHECKLIST.md is updated (status, what exists, what is missing)
-     and a dated line is added to its Log;
+  2. the task's row in docs/CHECKLIST.md is updated (open point, component status, limits);
+     its build history is a record and is not extended;
   3. the component's `AGENTS.md` (and README.md if behaviour changed) is updated.
+- **Docs describe what exists.** Mark what is not built as such. Do not write numbers that go
+  stale (test counts, dates of runs) or notes about one session. A label with parentheses in a
+  Mermaid flowchart needs quotes and `<name>` must be `&lt;name&gt;`; sequence text cannot
+  contain `;` or `<name>`. Run `make check-docs`, and look at a changed diagram on GitHub.
+- **"The sandbox"** in component docs means a cloud development environment with a restricted
+  network (some registries blocked, a TLS-intercepting proxy). Elsewhere, ignore those notes.
 - **Checkpoints.** Long work is snapshotted with `scripts/checkpoint.sh save "<message>"`
   (also `make checkpoint`); `scripts/checkpoint.sh loop` saves every 10 min. Restore with
   `scripts/checkpoint.sh list` / `restore <ref>`. Checkpoints never touch the branch.
@@ -74,6 +81,7 @@ make components                                 # registry: name -> folder
 make lint test-unit                             # every component (KEEP_GOING=0 to stop early)
 make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
 make -C <component> test-integration            # one component
+make check-docs                                 # links, commands and diagrams in the docs
 make root-test                                  # the root Kaggle CLI tests (tests/, dummy credentials)
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)
 ```

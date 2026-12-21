@@ -7,7 +7,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 ```
 .github/
 ├── workflows/
-│   ├── ci.yml            # entry: changes -> component (matrix) / airflow / root-python / terraform-plan -> ci-success
+│   ├── ci.yml            # entry: docs; changes -> component (matrix) / airflow / root-python / terraform-plan -> ci-success
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
@@ -19,7 +19,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── setup-component/      # meta: installs the toolchains listed in components.toml
 │   ├── setup-python-uv/      # uv (pinned) + cache + Python from .python-version
 │   ├── setup-rust/           # rustup (rust-toolchain.toml or stable) + rust-cache
-│   ├── setup-java-spark/     # Temurin + Ivy/Maven/jar cache
+│   ├── setup-java-spark/     # Temurin + cache of <component>/.jars, keyed by jars.lock (no restore-keys)
 │   ├── setup-terraform/      # make -C terraform tools (+cache)
 │   ├── setup-helm-tools/     # make -C k8s tools (+cache)
 │   ├── setup-docker-build/   # buildx (docker-container) + GHA cache runtime env
@@ -53,6 +53,11 @@ make -C ci lint test-unit
 
 ## Gotchas
 
+- `inputs` is empty in the post steps of our nested composite actions, so an `actions/cache` path must not use it: the
+  cache would silently save nothing (tested). After changing a cache, look for `Cache saved` in the job log and
+  for a hit in the next run.
+- Each job has its own Docker credentials: a job that pushes to GHCR, attestations included
+  (`push-to-registry`), logs in itself, before those steps (tested).
 - `services:` is not used: service containers cannot take server arguments (WAL/GTID flags).
 - `vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)]` relies on case-insensitive lookup.
 - Fork PRs get no terraform plan (no OIDC token for forks).

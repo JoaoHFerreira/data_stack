@@ -14,30 +14,38 @@
 # (property version.kafka in io.debezium:debezium-build-parent).
 
 ARG KAFKA_VERSION=4.4.0
-FROM apache/kafka:${KAFKA_VERSION}
-
 ARG DEBEZIUM_VERSION=3.8.0.Final
+
+# Not `ADD --checksum`: ADD cannot retry, and Maven Central rate-limits CI (see the script).
+# Optional secret `ca`: CA certificate of a TLS-inspecting proxy.
+FROM apache/kafka:${KAFKA_VERSION} AS plugins
+ARG DEBEZIUM_VERSION
 ARG DEBEZIUM_POSTGRES_SHA256=2c06bbc7e25dda9c7abcd260fff326896a8b6f54b7e7a77beb1867cd27649346
 ARG DEBEZIUM_MYSQL_SHA256=0ab07ee41046a84dc5afd5f9741aedb1247f0f9eb0fd64b858ca7f4c7166c034
 ARG MAVEN_REPO=https://repo1.maven.org/maven2
+COPY infra/connect/fetch-plugin.sh /usr/local/bin/fetch-plugin
+RUN --mount=type=secret,id=ca,required=false,mode=0444 \
+    if [ -f /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi; \
+    mkdir /tmp/plugins \
+ && for plugin in "postgres ${DEBEZIUM_POSTGRES_SHA256}" "mysql ${DEBEZIUM_MYSQL_SHA256}"; do \
+      name="debezium-connector-${plugin%% *}"; \
+      archive="${name}-${DEBEZIUM_VERSION}-plugin.tar.gz"; \
+      fetch-plugin "${MAVEN_REPO}/io/debezium/${name}/${DEBEZIUM_VERSION}/${archive}" \
+        "${plugin##* }" "/tmp/plugins/${archive}" || exit 1; \
+    done
+
+FROM apache/kafka:${KAFKA_VERSION}
+ARG KAFKA_VERSION
+ARG DEBEZIUM_VERSION
 
 USER root
 
 # The upstream image lags Alpine security fixes (e.g. brotli-libs); Trivy fails CI on fixable CRITICALs.
 RUN apk upgrade --no-cache
 
-# ADD fetches the archives through the Docker daemon (which already honours its proxy and
-# trust store), and --checksum makes the build fail if a byte differs.
-ADD --checksum=sha256:${DEBEZIUM_POSTGRES_SHA256} \
-    ${MAVEN_REPO}/io/debezium/debezium-connector-postgres/${DEBEZIUM_VERSION}/debezium-connector-postgres-${DEBEZIUM_VERSION}-plugin.tar.gz \
-    /tmp/plugins/
-ADD --checksum=sha256:${DEBEZIUM_MYSQL_SHA256} \
-    ${MAVEN_REPO}/io/debezium/debezium-connector-mysql/${DEBEZIUM_VERSION}/debezium-connector-mysql-${DEBEZIUM_VERSION}-plugin.tar.gz \
-    /tmp/plugins/
-
-RUN mkdir -p /opt/kafka/plugins \
- && for archive in /tmp/plugins/*.tar.gz; do tar -xzf "$archive" -C /opt/kafka/plugins; done \
- && rm -rf /tmp/plugins \
+RUN --mount=type=bind,from=plugins,source=/tmp/plugins,target=/tmp/plugins \
+    mkdir -p /opt/kafka/plugins \
+ && for archive in /tmp/plugins/*.tar.gz; do tar -xzf "$archive" -C /opt/kafka/plugins || exit 1; done \
  && chown -R appuser:appuser /opt/kafka/plugins
 
 COPY --chmod=0755 infra/connect/entrypoint.sh /opt/cdc/entrypoint.sh

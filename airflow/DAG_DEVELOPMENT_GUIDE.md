@@ -9,9 +9,9 @@ sequenceDiagram
     participant Kind as kind cluster
     participant AF as Airflow
     participant Pod as Processor pod
-    You->>You: 1. processor image (processors/<engine>/<layer>/)
+    You->>You: 1. processor image (processors/ENGINE/LAYER/)
     You->>Kind: 2. kind load docker-image
-    You->>AF: 3. domains/<domain>/<pipeline>.yaml
+    You->>AF: 3. domains/DOMAIN/PIPELINE.yaml
     AF->>AF: generate_dags.py builds the DAG
     You->>AF: 4. trigger (UI or CLI)
     AF->>Kind: KubernetesPodOperator creates the pod
@@ -21,11 +21,14 @@ sequenceDiagram
 
 ## 1. Local Kubernetes with kind
 
+This guide runs Airflow with docker compose and only the pods on kind, the quickest loop for
+one pipeline. To run the whole platform (lake, databases, Airflow in the cluster), use the
+[k8s quickstart](../k8s/README.md#quickstart-on-kind) instead.
+
 ```bash
-curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-linux-amd64
-chmod +x ./kind && mkdir -p ~/.local/bin && mv ./kind ~/.local/bin/
-kind create cluster --name airflow-dev
-kubectl cluster-info --context kind-airflow-dev
+make -C k8s tools && export PATH=$PWD/k8s/.bin:$PATH      # pinned kind and kubectl
+kind create cluster --name data-stack
+kubectl cluster-info --context kind-data-stack
 ```
 
 Airflow reads the cluster from `~/.kube/config`, mounted into its containers, through
@@ -33,8 +36,8 @@ the `kubernetes_default` connection defined in `docker-compose.yml`.
 
 > kind writes `server: https://127.0.0.1:<port>` into the kubeconfig, which the Airflow
 > containers cannot reach. Either give Airflow a kubeconfig whose server is
-> `https://airflow-dev-control-plane:6443` and attach the kind node to the compose
-> network (`docker network connect airflow_default airflow-dev-control-plane`), or run
+> `https://data-stack-control-plane:6443` and attach the kind node to the compose
+> network (`docker network connect airflow_default data-stack-control-plane`), or run
 > Airflow with host networking.
 
 ## 2. The processor image
@@ -45,8 +48,8 @@ CLI: the bronze, silver and CDC processors in [`processors/`](../processors) and
 stdout. For a new processor, follow the same contract.
 
 ```bash
-docker build -f processors/duckdb/bronze/Dockerfile -t duckdb-bronze:latest processors/duckdb/bronze
-kind load docker-image duckdb-bronze:latest --name airflow-dev
+make -C processors/duckdb/bronze image            # duckdb-bronze:dev
+kind load docker-image duckdb-bronze:dev --name data-stack
 ```
 
 Use `image_pull_policy: Never` for images loaded into kind; drop it once images come from
@@ -72,7 +75,9 @@ secrets:
 
 ## 4. The pipeline
 
-Pick the domain folder (or create one with a `_defaults.yaml`) and add a file:
+Pick the domain folder (or create one with a `_defaults.yaml`) and add a file. This `sales`
+pipeline is a made-up example; for a complete real one read
+[commerce/lake_daily.yaml](dags/domains/commerce/lake_daily.yaml):
 
 ```yaml
 # airflow/dags/domains/sales/orders.yaml
@@ -81,7 +86,7 @@ schedule: "@hourly"
 tasks:
   - task_id: extract_orders
     operator: kubernetes_pod
-    image: duckdb-bronze:latest
+    image: duckdb-bronze:dev
     image_pull_policy: Never
     arguments: ["--job", "/jobs/sales/orders.yaml"]
     secrets:

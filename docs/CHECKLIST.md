@@ -1,33 +1,58 @@
-# Build checklist
+# Status and open points
 
-At most two tasks run at a time. **Every finished task updates this file** (status, what
-exists, what is missing, a log line) and its component's `AGENTS.md`.
+Read [Open points](#open-points) for what is left and [Components](#components) for what each
+part does and what it lacks. Below them is the build history, kept as a record: **do not take
+numbers or "next" steps from it**.
 
-Progress is never lost: `scripts/checkpoint.sh` snapshots the whole working tree into
-`refs/checkpoints/*` every 10 minutes (`scripts/checkpoint.sh list | restore`), and
-`scripts/dev-services.sh up` restores the test services after a machine restart.
+Legend: ✅ done · 🟡 in progress · ⬜ not started
 
-Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
+## Open points
 
-| # | Component | Folder | Status | What exists | What is missing |
-|---|-----------|--------|--------|-------------|-----------------|
-| 0 | Airflow DAG factory | `airflow/` | ✅ | single DAG file, YAML domains, operator factory, 51 tests, Makefile, README, AGENTS.md | example pipelines using the processors (task 11) |
-| 1 | OLTP simulator | `oltp_simulator/` | ✅ | PG commerce (9 tables) + MySQL operations (9 tables), seed (scale 1 = 54k rows in 3.4 s), 16 workload scenarios (~20 tx/s, up to ~500), compose, image (232 MB); 68 unit + 13 integration tests pass (re-run by main session); lint clean; Makefile, README, AGENTS.md | review: dual-DB writes not atomic (MySQL then PG); add to CI matrix |
-| 2 | Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | full spec; 154 unit + 26 integration tests pass; lint (ruff, mypy) clean; image builds (725 MB), e2e run OK; Makefile, README, AGENTS.md | review: image size |
-| 3 | Bronze Spark | `processors/spark/bronze/` | ✅ | full spec on PySpark 4.1.4 / JRE 21, pinned JDBC + hadoop-aws jars, parallel JDBC reads incl. date/timestamp ranges; 164 unit + 18 integration tests pass (re-run by main session); mypy --strict clean; image + image tests; Makefile, README, AGENTS.md | review: image 2.6 GB (AWS SDK bundle), ~5 s JVM start, extra S3 copy (magic committer); spec: failure JSON line + run_id |
-| 4 | Bronze Rust | `processors/rust/bronze/` | ✅ | full spec (binary COPY for PG, binary protocol MySQL, object_store), TLS via engine_options.rust.tls; 71 unit + 6 integration suites pass (re-run by main session); clippy -D warnings clean; distroless image 65.6 MB, e2e OK; Makefile, README, AGENTS.md | spec: add `source.tls`, source-type metadata; S3 files capped at 4 GiB |
-| 5 | Silver (spec + DuckDB) | `processors/SILVER_JOB_SPEC.md`, `processors/duckdb/silver/` | ✅ | spec (fixed step order, strict casts, quality rules with fail/quarantine/drop/warn + thresholds, audit + record hash, 5 modes incl. merge); DuckDB engine with pyarrow I/O (no extensions); 108 unit + 6 integration tests pass (re-run by main session); image 515 MB; Makefile, README, AGENTS.md | subnormal-double hashing note for Rust; spec mentions conformance suite (task 8) |
-| 6 | Silver Spark | `processors/spark/silver/` | ✅ | lint, 84 unit, 68 integration, image 2.6 GB, test-image 2 | spec note "all output columns nullable" not in SILVER_JOB_SPEC; S3 copy per file; not run on a cluster |
-| 7 | Silver Rust | `processors/rust/silver/` | ✅ | Rust + Arrow, DataFusion 56 for SQL texts only; clippy clean, 61 unit + 3 S3 integration pass (re-run by main session); distroless image 178 MB; row+hash identical to DuckDB on 7 jobs; README/AGENTS | in-memory only (no spill), merge rewrites table; YAML 1.2 yes/no; -0.0 tie order in dedup; Decimal256/nested passthrough; no private CA for MinIO; bronze Dockerfile CARGO_BUILD_JOBS empty-arg bug |
-| 8 | Silver conformance | `processors/silver_conformance/` | ✅ (all divergences fixed in 14.4/14.5) | 30 cases / 38 runs per engine, golden files + spec-computed hashes; lint, 109 unit, 85 integration pass + 5 strict xfail on all 3 engines (local and docker runners; re-run by main session) | divergences: Spark rejects ns timestamps, Spark widens unsigned ints, subnormal-double hash text (spec vs 15/16/17 rule) needs a spec decision; no S3 case; Spark run ~7 min |
-| 9 | CDC (Debezium + applier) | `cdc/` | ✅ | Debezium 3.8 + Kafka 4.4 Connect image, Delta applier; lint, 80 unit, 19 integration (+1 skip); latency p50 ~0.5 s; README/AGENTS/CDC_SPEC/design/runbook | first integration run after the agent finished gave 20 setup errors, rerun passed: check for flaky infra startup; Airflow YAML, CI, k8s Strimzi, Terraform IAM/ACLs to add; no MSK IAM; JSON only |
-| 10 | Kubernetes charts | `k8s/` | ✅ | 8 Helm charts + common library (runtime/namespaces/IRSA SAs/netpol, minio, oltp-simulator, kafka via Strimzi + Debezium, cdc-applier, airflow official chart, metabase, processor-job); pinned tools; 24 helm lint + 368 kubeconform-valid resources; 69 helm-unittest pass; README/AGENTS | kind smoke does not start in the dev sandbox; it passes in CI (PR #13); follow-ups: airflow 2.7.3→2.11.0 + pod securityContext default; processors fall back to AWS_ENDPOINT_URL_S3/AWS_REGION env; cdc DB user cdc_debezium vs debezium; Strimzi-based connect image for AWS; Terraform: secrets, wait=false, role names |
-| 11 | Terraform | `terraform/` | ✅ | 15 modules (network, eks, lake, registry, irsa_role, iam_workloads, databases, kafka, secrets, k8s_secrets, platform, github_oidc, state_backend, local_cluster, aws_stack) + envs bootstrap/local/aws-dev/aws-prod; lint (fmt, validate x19, tflint, trivy 0 high) + 66 mocked terraform tests pass (re-run by main session via provider mirror); GitHub OIDC roles plan/apply/ecr-push | local kind apply does not run in the dev sandbox; it passes in CI (PR #13); first AWS apply needs enable_platform=false; manual: MySQL binlog retention, CREATE DATABASE metabase; MSK IAM not in cdc images; RUNTIME_CONTRACT: bucket hash suffix + quarantine prefix/LAKE_QUARANTINE_URI |
-| 12 | CI/CD | `.github/`, `ci/` | ✅ (not yet run on GitHub) | .github/workflows ci/cd/release/deploy + reusable workflows + composite actions; ci/components.toml matrix, change detector, test services (compose, WAL/GTID flags), image publish GHCR→ECR promote by digest, Trivy scan, attestations; lint (actionlint/shellcheck/yamllint/zizmor/ruff) + 120 pytest + 3 node tests pass (re-run by main session) | needs GitHub vars AWS_*_ACCOUNT_ID, AWS_REGION, TF_STATE_BUCKET, TF_STATE_KMS_KEY_ARN; environments aws-dev, aws-prod (reviewers); rulesets script; ecr-push role trusts v* not <component>/v*; single image_tag; prod needs self-hosted runner |
-| 13 | Integration | root, `airflow/dags/domains/`, `scripts/` | ✅ | `scripts/checkpoint.sh`, `scripts/dev-services.sh`; root README.md (architecture, engine guide, quickstart, repo/doc map), AGENTS.md, CLAUDE.md (whole repo), Makefile (delegates the 5 targets to ci/components.toml, `COMPONENTS=`); `.pre-commit-config.yaml` moved to root; DAGs commerce__lake_daily (DuckDB/Spark/Rust bronze → silver, --job-json), commerce__cdc_apply (--once), commerce__cdc_maintenance; factory: `config_map` volumes, default restricted pod/container security context; airflow 62 unit (Airflow venv) + test-integration (4 DAGs, 0 import errors), ci 120 unit + lint pass | not run on a cluster; DuckDB/Spark processors ignore AWS_ENDPOINT_URL_S3 (MinIO needs job s3 block); CDC DAGs need airflow-pod-launcher RBAC in ns `cdc` and once-mode applier; Variable data_stack_image_tag not set by the airflow chart; no LAKE_QUARANTINE_URI so examples use no quarantine; root `pytest` needs kaggle.json |
-| 14 | Review + fixes | all | ✅ | | code review, per-component gaps list, fixes, final test run, tree |
+| ID | What | Needs | Status |
+|---|---|---|---|
+| O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⬜ |
+| O2 | Publishing images from `main` | a green run of `cd.yml` after PRs #17 (registry login) and #19 (push retries) | 🟡 |
+| O3 | OLTP seed and workload inside a cluster test | load `oltp-simulator:dev` into kind in the k8s smoke test and the Terraform test | ⬜ |
+| O4 | Dependabot PRs | a review; some are major versions | ⬜ |
+| O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⬜ if MSK is used |
+| O6 | Gold layer and a query engine on the lake | a design; today Metabase reads the source databases | ⬜ |
+| O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ |
 
-## Task 14: review gaps (fix one by one, max two at a time)
+Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
+once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
+table.
+
+## How this file is kept
+
+A pull request updates the row it changes, here and in the component's `AGENTS.md`. The pull
+requests are the log; there is no log to append to. Long work is also saved by
+`scripts/checkpoint.sh` (`list`, `restore`), and `scripts/dev-services.sh up` restores the test
+services after a restart.
+
+## Components
+
+| Component | Folder | Status | What it does | Limits |
+|---|---|---|---|---|
+| Airflow DAG factory | `airflow/` | ✅ | One DAG file builds every DAG from YAML; operator factory; pipelines for `commerce` and `kaggle`; Airflow 2.11.0 | — |
+| OLTP simulator | `oltp_simulator/` | ✅ | PostgreSQL `commerce` and MySQL `operations`, 9 tables each; repeatable seed with pinned digests; 16 workload scenarios | writes to the two databases are not one transaction |
+| Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | Full bronze spec; the default for small and medium tables | image about 725 MB |
+| Bronze Spark | `processors/spark/bronze/` | ✅ | Full bronze spec; parallel JDBC reads for large tables | image about 2.6 GB; one extra copy per file on S3 |
+| Bronze Rust | `processors/rust/bronze/` | ✅ | Full bronze spec; streams with little memory; 66 MB image | files on S3 up to 4 GiB; TLS only through `engine_options.rust.tls` |
+| Silver spec, DuckDB | `processors/duckdb/silver/` | ✅ | [Silver spec](../processors/SILVER_JOB_SPEC.md) and its reference engine | — |
+| Silver Spark | `processors/spark/silver/` | ✅ | Same results as DuckDB; for data that must spill to disk | image about 2.6 GB; one extra copy per file on S3 |
+| Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
+| Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | local disk only, no S3 case |
+| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table |
+| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, not Kafka or Airflow; no seed or workload (O3) |
+| Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
+| CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | publishing not yet green (O2); deployments not configured (O1) |
+| Kaggle CLI | `main.py`, `src/`, `tests/` | ✅ | The original downloader, also run by Airflow | — |
+
+# Build history
+
+The tasks that built the stack, 2026-12-20 to 2026-12-21, all finished.
+
+## Task 14: review gaps
 
 | ID | Item | Folders | Status |
 |---|---|---|---|
@@ -56,13 +81,13 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.4 | processors/duckdb/silver | 23 | 18 | ✅ 284 findings under the full config → 0; ruff + flake8 in `make lint`; classes TransformParser, RuleParser, PlanBuilder, StageQuery, SilverCommand…; errors renamed `InvalidJobError`/`QualityGateError`; 114 unit + 6 integration + conformance (duckdb) pass |
 | 15.5 | processors/spark/silver | 22 | 26 | ✅ 185 → 0; shared modules identical to duckdb (diff empty); SilverCommand, StageQuery, S3ABucketSettings, UnsignedRestorer; generated SQL byte-identical (136 outputs); 92 unit + 75 integration + test-image 2 + conformance 90/90 on 3 engines |
 | 15.6 | processors/silver_conformance | 5 | 8 | ✅ 44 → 0; DatasetReader, ConformanceReport, type table in canon; golden sha256 and probe output byte-identical; 111 unit + 90 integration (3 engines) pass |
-| 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass. Follow-up: unit test pinning the dataset hash |
+| 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass; per-table digests of the seed pinned by a unit test |
 | 15.8 | cdc/applier | 24 | 12 | ✅ 279 findings → 0; ruff + flake8 in `make lint`; MergeSourceBuilder, MergePlanner, PartitionPositions, KafkaRecord, ApplierCommand, InstanceRenderer; `InvalidJobError`; 80 unit + 19 integration (+1 skip) pass; cdc-connect rebuild only verifiable in CI (Alpine CDN blocked here) |
 | 15.9 | ci/scripts | 9 | 6 | ✅ 65 ruff + 6 flake8 (+7 unformatted) → 0; ci/pyproject full rule set (line 110), `ci/.flake8`, flake8 in `make -C ci lint`; `_RegistryParser`, token-based `glob_to_regex`, `ChangeDetector`, `DiffUnavailableError`, release_info helpers; outputs/exit codes diffed against HEAD; lint + 120 unit + 1 Docker integration pass |
 | 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ✅ clippy pedantic 218 → 0 (bronze), 214 → 0 (silver); functions ≤ 60 lines (clippy.toml); 4 crate-wide allows with reasons; bronze 71 unit + 6 integration, silver 62 unit + 3 integration + conformance 30 (rust) pass |
 | 15.11 | Final full test run | | | ✅ 2026-12-21: `make lint test-unit` ok for all 13 components; integration: airflow 0 import errors, oltp 13, duckdb bronze 26 / silver 6, rust bronze 6 / silver 3, spark bronze 18 / silver 75, cdc 19 (+1 skip; cdc-connect image reused, Alpine CDN blocked here), ci 1, conformance 90 on 3 engines |
 
-## TODO: CI items to fix later (parked 2026-12-21, not retried)
+## CI items, all resolved
 
 | ID | CI check (PR #1) | Cause | Fix to make | Blocked on |
 |---|---|---|---|---|
@@ -70,8 +95,6 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | T2 | `terraform / test-integration` | same MinIO image (the local env installs the `minio` chart; the helm release hangs on the image pull until the job is cancelled) | same as T1 | ✅ `terraform / test-integration` green on PR #13 |
 | T3 | `cdc / image` (cdc-connect) | not yet confirmed green after `apk upgrade` (brotli CVE); Alpine CDN is blocked in the dev sandbox | ✅ green on run 50822892934 (cb6991f) | — |
 | T4 | `spark-bronze / image`, `spark-silver / image` | netty 4.2.7 inside pyspark's own jars (CVE-2026-75595) | ✅ green on run 50826113696 (671a9c4) with the dated exception (exp 2027-03-31); remove when pyspark ships netty ≥ 4.2.17 | — |
-
-Rule: these are not re-run or worked around until their "Blocked on" clears. Never skip or disable the tests to get green.
 
 ## Log
 
