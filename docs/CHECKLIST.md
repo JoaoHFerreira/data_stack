@@ -43,6 +43,25 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 
 Accepted / documented, not fixed here: kind smoke + Terraform local apply need a normal Docker host (run in CI); MSK IAM auth; Rust silver in-memory only; Spark S3 extra copy; JSON-only CDC; prod self-hosted runner.
 
+## Task 15: code sanitization (docs/code-style.md)
+
+Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): findings per component below. Each item: adopt the shared lint config, fix every finding, OOP + semantic names, decision-only comments, ≤2 nesting levels; all make targets still green.
+
+| ID | Component | ruff | flake8 | Status |
+|---|---|---|---|---|
+| 15.0 | Shared standard `docs/code-style.md` | | | ✅ |
+| 15.1 | Kaggle CLI (`src/`, `main.py`) + airflow factory | 7 | 2 | ⬜ |
+| 15.2 | processors/duckdb/bronze | 3 | 2 | ⬜ |
+| 15.3 | processors/spark/bronze | 7 | 2 | ⬜ |
+| 15.4 | processors/duckdb/silver | 23 | 18 | ⬜ |
+| 15.5 | processors/spark/silver | 22 | 26 | ⬜ |
+| 15.6 | processors/silver_conformance | 5 | 8 | ⬜ |
+| 15.7 | oltp_simulator | 36 | 19 | ⬜ |
+| 15.8 | cdc/applier | 24 | 12 | ⬜ |
+| 15.9 | ci/scripts | 9 | 6 | ⬜ |
+| 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ⬜ |
+| 15.11 | Final full test run | | | ⬜ |
+
 ## Log
 
 - 2026-12-21: task 14 finished: all review items fixed, final full run green. Not runnable in this sandbox: kind smoke (k8s), Terraform local apply, AWS deploy — run in CI.
