@@ -30,7 +30,7 @@ ci/
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check
-│   ├── publish-images.sh      # tag + push to registries, emits {image,name,digest} subjects
+│   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
 │   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
 │   ├── plan-comment.js        # upsert the terraform plan PR comment (github-script)
@@ -86,6 +86,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 
 ## Gotchas
 
+- GHCR can answer `unknown blob` when several images are pushed at the same time (one image per run, seen twice).
+  `publish-images.sh` retries; a push that never succeeds still fails the job and reports nothing to attest.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).
