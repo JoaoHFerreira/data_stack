@@ -96,11 +96,12 @@ loads them with `env_from` and the standard SDK variables just work.
 | Key | local (kind + MinIO) | aws | Meaning |
 |-----|----------------------|-----|---------|
 | `DATA_STACK_ENV` | `local` | `dev` / `prod` | informative only (logs, metrics); never branch on it |
-| `LAKE_BUCKET` | `lake` | `<name_prefix>-lake` | the lake bucket |
+| `LAKE_BUCKET` | `lake` | `<name_prefix>-lake-<hash>` (Terraform adds a short hash so the name is globally unique; read it from Terraform output `lake_bucket`) | the lake bucket |
 | `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files (e.g. Kaggle) |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |
+| `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | `us-east-1` | the region | |
 | `AWS_ENDPOINT_URL_S3` | `http://minio.lake.svc.cluster.local:9000` | *key absent* | S3 endpoint (SDKs honour it) |

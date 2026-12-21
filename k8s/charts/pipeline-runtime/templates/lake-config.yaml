@@ -1,6 +1,6 @@
 {{- $l := .Values.lake -}}
-{{- $layers := dict "raw" "raw" "bronze" "bronze" "silver" "silver" "gold" "gold" "cdcCheckpoint" "_cdc" -}}
-{{- $keys := dict "raw" "LAKE_RAW_URI" "bronze" "LAKE_BRONZE_URI" "silver" "LAKE_SILVER_URI" "gold" "LAKE_GOLD_URI" "cdcCheckpoint" "LAKE_CDC_CHECKPOINT_URI" -}}
+{{- $layers := dict "raw" "raw" "bronze" "bronze" "silver" "silver" "gold" "gold" "quarantine" "quarantine" "cdcCheckpoint" "_cdc" -}}
+{{- $keys := dict "raw" "LAKE_RAW_URI" "bronze" "LAKE_BRONZE_URI" "silver" "LAKE_SILVER_URI" "gold" "LAKE_GOLD_URI" "quarantine" "LAKE_QUARANTINE_URI" "cdcCheckpoint" "LAKE_CDC_CHECKPOINT_URI" -}}
 {{- range $ns := $l.namespaces }}
 ---
 apiVersion: v1
