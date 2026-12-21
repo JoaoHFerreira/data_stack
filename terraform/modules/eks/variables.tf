@@ -35,11 +35,6 @@ variable "kubernetes_version" {
   }
 }
 
-variable "vpc_id" {
-  description = "VPC of the cluster (network module output)."
-  type        = string
-}
-
 variable "subnet_ids" {
   description = "Private subnets for the control plane ENIs and the nodes."
   type        = list(string)
@@ -58,9 +53,10 @@ variable "endpoint_public_access_cidrs" {
 
 variable "node_groups" {
   description = <<-EOT
-    Managed node groups. capacity_type SPOT for the batch pool (processor pods tolerate the
+    Managed node groups (null = these defaults). capacity_type SPOT for the batch pool (processor pods tolerate the
     taint). Labels/taints are applied to the Kubernetes nodes.
   EOT
+  nullable    = false
   type = map(object({
     instance_types = list(string)
     capacity_type  = optional(string, "ON_DEMAND")

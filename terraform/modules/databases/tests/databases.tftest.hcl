@@ -73,7 +73,7 @@ run "instances_are_private_encrypted_with_managed_passwords" {
   }
 
   assert {
-    condition     = aws_vpc_security_group_ingress_rule.db["commerce/sg-eks"].from_port == 5432 && aws_vpc_security_group_ingress_rule.db["operations/sg-eks"].from_port == 3306
+    condition     = aws_vpc_security_group_ingress_rule.db["commerce/0"].from_port == 5432 && aws_vpc_security_group_ingress_rule.db["operations/0"].from_port == 3306
     error_message = "each DB is reachable only on its port from the allowed SGs"
   }
 

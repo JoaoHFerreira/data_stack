@@ -26,7 +26,7 @@ resource "aws_iam_role" "this" {
 }
 
 resource "aws_iam_role_policy" "this" {
-  count = var.policy_json == null ? 0 : 1
+  count = var.attach_policy && var.policy_json != null ? 1 : 0
 
   name   = var.name
   role   = aws_iam_role.this.id

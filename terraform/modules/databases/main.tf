@@ -79,13 +79,14 @@ resource "aws_security_group" "db" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "db" {
-  for_each = { for pair in setproduct(keys(var.instances), var.allowed_security_group_ids) : "${pair[0]}/${pair[1]}" => {
+  # Keyed by position: security group IDs are unknown until the cluster exists.
+  for_each = { for pair in setproduct(keys(var.instances), range(length(var.allowed_security_group_ids))) : "${pair[0]}/${pair[1]}" => {
     instance = pair[0]
-    sg       = pair[1]
+    sg       = var.allowed_security_group_ids[pair[1]]
   } }
 
   security_group_id            = aws_security_group.db[each.value.instance].id
-  description                  = "${var.instances[each.value.instance].engine} from ${each.value.sg}"
+  description                  = "${var.instances[each.value.instance].engine} from allowed security group ${each.key}"
   referenced_security_group_id = each.value.sg
   ip_protocol                  = "tcp"
   from_port                    = local.engines[var.instances[each.value.instance].engine].port

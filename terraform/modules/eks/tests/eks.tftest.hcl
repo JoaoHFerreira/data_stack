@@ -5,7 +5,6 @@ mock_provider "aws" {
 variables {
   project     = "data-stack"
   environment = "dev"
-  vpc_id      = "vpc-0123456789abcdef0"
   subnet_ids  = ["subnet-a", "subnet-b", "subnet-c"]
   access_entries = {
     ci-apply = { principal_arn = "arn:aws:iam::123456789012:role/data-stack-dev-gha-terraform-apply" }

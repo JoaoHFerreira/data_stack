@@ -22,13 +22,14 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 8 | Silver conformance | `processors/silver_conformance/` | ⬜ | | fixtures, expected outputs, cross-engine runner |
 | 9 | CDC (Debezium + applier) | `cdc/` | ✅ | Debezium 3.8 + Kafka 4.4 Connect image, Delta applier; lint, 80 unit, 19 integration (+1 skip); latency p50 ~0.5 s; README/AGENTS/CDC_SPEC/design/runbook | first integration run after the agent finished gave 20 setup errors, rerun passed: check for flaky infra startup; Airflow YAML, CI, k8s Strimzi, Terraform IAM/ACLs to add; no MSK IAM; JSON only |
 | 10 | Kubernetes charts | `k8s/` | ✅ (smoke pending) | 8 Helm charts + common library (runtime/namespaces/IRSA SAs/netpol, minio, oltp-simulator, kafka via Strimzi + Debezium, cdc-applier, airflow official chart, metabase, processor-job); pinned tools; 24 helm lint + 368 kubeconform-valid resources; 69 helm-unittest pass; README/AGENTS | kind smoke cannot start a control plane in this sandbox (kubeadm wait-control-plane timeout) — run in CI; follow-ups: airflow 2.7.3→2.11.0 + pod securityContext default; processors fall back to AWS_ENDPOINT_URL_S3/AWS_REGION env; cdc DB user cdc_debezium vs debezium; Strimzi-based connect image for AWS; Terraform: secrets, wait=false, role names |
-| 11 | Terraform | `terraform/` | 🟡 | lake, irsa_role, iam_workloads modules with tests | network, eks, registry, databases, kafka, platform, github_oidc, envs, docs |
+| 11 | Terraform | `terraform/` | ✅ (local apply pending) | 15 modules (network, eks, lake, registry, irsa_role, iam_workloads, databases, kafka, secrets, k8s_secrets, platform, github_oidc, state_backend, local_cluster, aws_stack) + envs bootstrap/local/aws-dev/aws-prod; lint (fmt, validate x19, tflint, trivy 0 high) + 66 mocked terraform tests pass (re-run by main session via provider mirror); GitHub OIDC roles plan/apply/ecr-push | local kind apply blocked by sandbox (run in CI); first AWS apply needs enable_platform=false; manual: MySQL binlog retention, CREATE DATABASE metabase; MSK IAM not in cdc images; RUNTIME_CONTRACT: bucket hash suffix + quarantine prefix/LAKE_QUARANTINE_URI |
 | 12 | CI/CD | `.github/`, `ci/` | 🟡 | ci/ scripts, components.toml, test services | workflows, composite actions, dependabot, docs |
 | 13 | Integration | root, `airflow/dags/domains/`, `scripts/` | 🟡 | `scripts/checkpoint.sh`, `scripts/dev-services.sh` | root README/AGENTS.md/Makefile, example pipelines |
 | 14 | Review + fixes | all | ⬜ | | code review, per-component gaps list, fixes, final test run, tree |
 
 ## Log
 
+- 2026-12-21: task 11 (Terraform) finished and verified (lint + 66 unit); task 12 (CI/CD) next, next to task 8.
 - 2026-12-21: task 7 (Rust silver) finished and verified; task 8 (silver conformance) next, next to task 11.
 - 2026-12-20: task 10 (k8s) finished: lint + 69 unit verified; kind smoke blocked by sandbox. Freed 16 GB of unused build cache (disk was full). Task 11 (Terraform) next, next to task 7.
 - 2026-12-20: task 9 (CDC) finished and verified (second integration run green); next: task 10 (k8s) next to task 7.

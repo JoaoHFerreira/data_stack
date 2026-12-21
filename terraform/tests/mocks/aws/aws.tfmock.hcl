@@ -61,9 +61,9 @@ mock_resource "aws_iam_openid_connect_provider" {
 
 mock_resource "aws_eks_cluster" {
   defaults = {
-    arn      = "arn:aws:eks:us-east-1:123456789012:cluster/mock"
-    endpoint = "https://MOCK.gr7.us-east-1.eks.amazonaws.com"
-    identity = [{ oidc = [{ issuer = "https://oidc.eks.us-east-1.amazonaws.com/id/MOCK" }] }]
+    arn                   = "arn:aws:eks:us-east-1:123456789012:cluster/mock"
+    endpoint              = "https://MOCK.gr7.us-east-1.eks.amazonaws.com"
+    identity              = [{ oidc = [{ issuer = "https://oidc.eks.us-east-1.amazonaws.com/id/MOCK" }] }]
     certificate_authority = [{ data = "bW9jaw==" }]
   }
 }

@@ -1,0 +1,7 @@
+# cp backend.hcl.example backend.hcl && terraform init -backend-config=backend.hcl
+bucket       = "data-stack-shared-tfstate-xxxxxxxx" # envs/bootstrap output state_bucket
+key          = "dev/terraform.tfstate"              # the CI roles may only touch <env>/*
+region       = "us-east-1"
+encrypt      = true
+kms_key_id   = "arn:aws:kms:us-east-1:<account>:key/<id>"
+use_lockfile = true

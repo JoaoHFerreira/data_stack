@@ -44,7 +44,6 @@ module "eks" {
   environment                  = var.environment
   tags                         = var.tags
   kubernetes_version           = var.kubernetes_version
-  vpc_id                       = module.network.vpc_id
   subnet_ids                   = module.network.private_subnet_ids
   endpoint_public_access_cidrs = var.endpoint_public_access_cidrs
   node_groups                  = var.node_groups == null ? null : var.node_groups
@@ -139,7 +138,6 @@ module "platform" {
   source = "../platform"
   count  = var.enable_platform ? 1 : 0
 
-  project        = var.project
   environment    = var.environment
   target         = "aws"
   charts_dir     = var.charts_dir
@@ -171,7 +169,7 @@ module "k8s_secrets" {
     host     = module.databases.endpoints["platform"]
     port     = module.databases.ports["platform"]
   } : null
-  namespaces_ready = module.platform_runtime_id.id
+  namespaces_ready = module.platform[0].runtime_id
 
   depends_on = [module.eks]
 }

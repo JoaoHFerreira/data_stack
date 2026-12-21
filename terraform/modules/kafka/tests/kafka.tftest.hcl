@@ -36,7 +36,7 @@ run "msk_serverless_with_iam_auth" {
   }
 
   assert {
-    condition     = aws_vpc_security_group_ingress_rule.msk["sg-eks"].from_port == 9098 && output.security_protocol == "SASL_SSL"
+    condition     = aws_vpc_security_group_ingress_rule.msk["0"].from_port == 9098 && output.security_protocol == "SASL_SSL"
     error_message = "only 9098 (IAM/TLS) from the cluster SG"
   }
 

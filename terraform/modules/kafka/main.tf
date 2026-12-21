@@ -31,10 +31,10 @@ resource "aws_security_group" "msk" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "msk" {
-  for_each = local.msk ? toset(var.allowed_security_group_ids) : toset([])
+  for_each = local.msk ? { for i, sg in var.allowed_security_group_ids : tostring(i) => sg } : {}
 
   security_group_id            = aws_security_group.msk[0].id
-  description                  = "Kafka IAM/TLS from ${each.value}"
+  description                  = "Kafka IAM/TLS from allowed security group ${each.key}"
   referenced_security_group_id = each.value
   ip_protocol                  = "tcp"
   from_port                    = 9098

@@ -69,7 +69,7 @@ locals {
           StringEquals = { "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com" }
         }
       }] : st if length(concat(w.write, w.write_no_delete)) > 0],
-      w.extra_policy_json == null ? [] : jsondecode(w.extra_policy_json).Statement,
+      flatten([for j in w.extra_policy_json == null ? [] : [w.extra_policy_json] : jsondecode(j).Statement]),
     )
   }) }
 }
@@ -85,7 +85,8 @@ module "role" {
     namespace = each.value.namespace
     name      = sa
   }]
-  policy_json              = length(jsondecode(local.policies[each.key]).Statement) == 0 ? null : local.policies[each.key]
+  policy_json              = local.policies[each.key]
+  attach_policy            = length(concat(each.value.read, each.value.write, each.value.write_no_delete)) > 0 || each.value.extra_policy_json != null
   permissions_boundary_arn = var.permissions_boundary_arn
 
   tags = merge(local.tags, { Name = "${local.prefix}-${each.key}", ServiceAccountNamespace = each.value.namespace })

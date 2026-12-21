@@ -2,7 +2,6 @@
 mock_provider "helm" {}
 
 variables {
-  project     = "data-stack"
   environment = "dev"
   target      = "aws"
   lake        = { bucket = "data-stack-dev-lake-1a2b3c4d", region = "eu-west-1" }

@@ -1,13 +1,3 @@
-variable "project" {
-  description = "Project name, first part of every resource name (<project>-<env>-<component>)."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,18}[a-z0-9]$", var.project))
-    error_message = "project must be 3-20 characters: lowercase letters, digits and dashes, starting with a letter."
-  }
-}
-
 variable "environment" {
   description = "Environment name (local, dev, prod, ...)."
   type        = string

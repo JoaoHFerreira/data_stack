@@ -71,3 +71,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "attach_policy" {
+  description = "Attach policy_json (must be known at plan time, unlike the policy itself)."
+  type        = bool
+  default     = true
+}
