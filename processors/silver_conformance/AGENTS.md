@@ -85,17 +85,13 @@ export RUST_SILVER_CMD=$CARGO_TARGET_DIR/debug/rust-silver   # cargo build in pr
 
 ## Divergences
 
-Found by this suite (2026-12-21, engines at the current tree), marked xfail:
+None open. Found by this suite on 2026-12-21 and resolved the same day:
 
-| case | engine | divergence | minimal reproduction |
-|------|--------|------------|----------------------|
-| `types_timestamp_nanos` | spark | Parquet `INT64 TIMESTAMP(NANOS)` (pyarrow/pandas default) fails: `[PARQUET_TYPE_ILLEGAL] Illegal Parquet type: INT64 (TIMESTAMP(NANOS,true))`, exit 1; spec Source says any unit is read as `timestamp(us, UTC)` (DuckDB/Rust do) | `pq.write_table(pa.table({"t": pa.array([0], pa.timestamp("ns"))}), "b/x.parquet")`, then `spark-silver --job-json '{"version":1,"source":{"path":"b"},"target":{"path":"s"}}'` |
-| `types_unsigned` | spark | uint8/16/32/64 come out as int16/int32/int64/decimal(20,0) (spec: not-cast columns keep their bronze type; DuckDB/Rust keep uint*). Values and hashes are equal | the same with `pa.array([255], pa.uint8())`: Spark writes `int16` |
-| `hash_subnormal_double` | duckdb, rust | subnormal doubles hashed with the first of 15/16/17 significant digits that round-trips (`5e-324` → `4.94065645841247e-324`, `1e-310` → `9.99999999999997e-311`), not the shortest round-trip text of the spec (`5e-324`) | `pa.table({"f": [5e-324]})` with `audit: {record_hash: true, processed_at: false, keep_lineage: false}`: DuckDB `9f3237…9464`, spec `sha256("5e-324")` = `c46e7c…a42a` |
-| `hash_subnormal_double` | spark | `5e-324` hashed as `4.9e-324` (Java `Double.toString`), other subnormals correct, so Spark also differs from DuckDB/Rust (`fda641…f94f`) | same job |
-
-Either the spec adopts the 15/16/17 rule for subnormals (and Spark follows), or the
-engines switch to a real shortest round-trip (Ryu / `repr`); the suite follows the spec.
+| case | engine | divergence | resolution |
+|------|--------|------------|------------|
+| `types_timestamp_nanos` | spark | `INT64 TIMESTAMP(NANOS)` failed with `[PARQUET_TYPE_ILLEGAL]`, exit 1 | Spark silver reads NANOS columns with `spark.sql.legacy.parquet.nanosAsLong` and rounds to microseconds with integer arithmetic |
+| `types_unsigned` | spark | uint8/16/32/64 written as int16/int32/int64/decimal(20,0) | Spark silver rewrites the staged files that carry uncast unsigned columns with pyarrow |
+| `hash_subnormal_double` | duckdb, rust, spark | DuckDB/Rust hashed subnormals with the first of 15/16/17 digits that round-trips (`5e-324` → `4.94065645841247e-324`), the spec said shortest (`5e-324`), Spark printed `4.9e-324` | the spec adopted the 15/16/17 rule (`canon.double_text`, golden regenerated); Spark silver rounds the exact expansion of subnormals |
 
 ## Gotchas
 

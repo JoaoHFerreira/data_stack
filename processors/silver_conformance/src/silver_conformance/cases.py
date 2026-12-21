@@ -172,7 +172,7 @@ def unsigned_fixture(bdir: str, i: int) -> None:
 
 
 def subnormal_fixture(bdir: str, i: int) -> None:
-    """Subnormal doubles: the spec's canonical text is the shortest round-trip (`5e-324`)."""
+    """Subnormal doubles: canonical text is the first of 15/16/17 digits that round-trips (`4.94065645841247e-324`)."""
     fresh(bdir)
     t = pa.table(
         {
@@ -685,33 +685,18 @@ CASES: tuple[Case, ...] = (
         "nanosecond timestamps (zoned and naive) are read as timestamp(us, UTC)",
         nanos_fixture,
         (job(audit={"record_hash": True}),),
-        xfail={
-            "spark": "Spark cannot read INT64 TIMESTAMP(NANOS): [PARQUET_TYPE_ILLEGAL], exit 1 "
-            "(spec Source: timestamps of any unit are read as timestamp(us, UTC))"
-        },
     ),
     Case(
         "types_unsigned",
         "unsigned integer passthrough keeps uint8/16/32/64",
         unsigned_fixture,
         (job(audit={"record_hash": True}),),
-        xfail={
-            "spark": "Spark reads Parquet UINT_8/16/32/64 as int16/int32/int64/decimal(20,0) and writes those "
-            "types (spec: columns that are not cast keep their bronze type)"
-        },
     ),
     Case(
         "hash_subnormal_double",
-        "_record_hash of subnormal doubles (shortest round-trip text)",
+        "_record_hash of subnormal doubles (first of 15/16/17 digits that round-trips)",
         subnormal_fixture,
         (job(audit={"record_hash": True}),),
-        xfail={
-            "duckdb": "subnormal doubles are hashed with the first of 15/16/17 significant digits that "
-            "round-trips (5e-324 as 4.94065645841247e-324), not the shortest text the spec requires",
-            "rust": "same algorithm as DuckDB on purpose (rust/silver README), so not the spec's shortest text",
-            "spark": "5e-324 (Double.MIN_VALUE) is hashed as 4.9e-324 (Java Double.toString keeps 2 digits); "
-            "other subnormals are right, so Spark also differs from DuckDB/Rust",
-        },
     ),
     Case(
         "casts_quarantine",

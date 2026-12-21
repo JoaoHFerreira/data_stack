@@ -5,7 +5,6 @@ pytest-timeout==2.4.0
 ruff==0.17.8
 mypy==2.5.0
 types-PyYAML==6.0.12.20261220
-# tests: write bronze fixtures / read outputs, run a local S3
-pyarrow==26.0.1
+# tests: run a local S3 (pyarrow is a runtime dependency)
 boto3==1.45.5
 moto[server]==5.2.7

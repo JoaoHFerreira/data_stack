@@ -292,12 +292,42 @@ def canonical(category: str, expr: str, scale: int | None = None) -> str:
     raise JobRuntimeError(f"no canonical text for {category}")
 
 
+MIN_NORMAL = "2.2250738585072014e-308D"
+
+
+def subnormal_sci(x: str) -> str:
+    """``%.<p-1>e`` text of a subnormal double, correctly rounded, for the first p of 15/16/17 that round-trips.
+
+    Java's ``%e`` pads the shortest ``Double.toString`` digits with zeros (``Double.MIN_VALUE`` ->
+    ``4.90000000000000e-324``), which round-trips but is not the correctly rounded 15-digit text that
+    DuckDB/Rust (C printf) produce (``4.94065645841247e-324``). Subnormals are rare, so they take the
+    exact decimal expansion (``scala.math.BigDecimal.exact`` through ``reflect``) and round it in SQL.
+    """
+    exact = f"reflect('scala.math.BigDecimal', 'exact', abs({x}))"
+    pattern = lit(r"^([0-9])\.?([0-9]*)E(-[0-9]+)$")
+    lead = f"regexp_extract({exact}, {pattern}, 1)"
+    digits = f"rpad(regexp_extract({exact}, {pattern}, 2), 18, '0')"
+    exp = f"CAST(regexp_extract({exact}, {pattern}, 3) AS INT)"
+    sign = f"CASE WHEN {x} < 0 THEN '-' ELSE '' END"
+
+    def text(p: int) -> str:
+        m = f"round(CAST({lead} || '.' || substr({digits}, 1, {p + 1}) AS DECIMAL(19,18)), {p - 1})"
+        body = (
+            f"CASE WHEN {m} >= 10 THEN '1e' || CAST({exp} + 1 AS STRING) ELSE CAST({m} AS STRING) || 'e' || {exp} END"
+        )
+        return f"({sign} || {body})"
+
+    whens = " ".join(f"WHEN CAST({text(p)} AS DOUBLE) = {x} THEN {text(p)}" for p in (15, 16))
+    return f"(CASE {whens} ELSE {text(17)} END)"
+
+
 def canonical_double(x: str) -> str:
-    """Shortest round-trip digits, normalised: 0.1 -> 1e-1, 150.0 -> 1.5e2."""
+    """First of 15/16/17 significant digits that round-trips, normalised: 0.1 -> 1e-1, 150.0 -> 1.5e2."""
     candidates = " ".join(
         f"WHEN CAST(format_string('%.{p}e', {x}) AS DOUBLE) = {x} THEN format_string('%.{p}e', {x})" for p in (14, 15)
     )
-    sci = f"(CASE {candidates} ELSE format_string('%.16e', {x}) END)"
+    sci = f"(CASE WHEN abs({x}) < {MIN_NORMAL} THEN {subnormal_sci(x)} ELSE (CASE {candidates} "
+    sci += f"ELSE format_string('%.16e', {x}) END) END)"
     pattern = lit(r"^(-?[0-9])\.?([0-9]*)e([+-][0-9]+)$")
     lead = f"regexp_extract({sci}, {pattern}, 1)"
     frac = f"regexp_replace(regexp_extract({sci}, {pattern}, 2), '0+$', '')"

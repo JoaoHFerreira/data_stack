@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import sqlgen as q
 from .errors import JobRuntimeError, QualityGateFailed, SilverError
+from .parquet_types import NANOS_CONF, FooterTypes, nanos_to_timestamp, restore_unsigned, scan_footers
 from .plan import (
     BINARY,
     BOOLEAN,
@@ -30,7 +31,7 @@ from .plan import (
     build_plan,
 )
 from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job, options_validator
-from .storage import DataFile, Storage
+from .storage import DataFile, Storage, is_hidden
 from .writer import (
     WriteResult,
     check_error_if_exists,
@@ -123,6 +124,9 @@ class Pipeline:
         self.quality: list[dict[str, Any]] = []
         self._cached: list[DataFrame] = []
         self._views: list[str] = []
+        self.last_footer_types = FooterTypes()
+        self.bronze_types = FooterTypes()
+        self.unsigned_out: dict[str, str] = {}
 
     # ------------------------------------------------------------------ helpers
 
@@ -171,11 +175,17 @@ class Pipeline:
         if not files:
             raise JobRuntimeError(f"source path has no parquet files: {job.source.location.uri}")
         bronze = self.read(source, files)
+        self.bronze_types = self.last_footer_types
         log.info("bronze: %d file(s), %d column(s) at %s", len(files), len(bronze.columns), job.source.location.uri)
         self.view("__s_bronze", bronze, persist=False)
         inputs = [input_column(f.name, f.dataType) for f in bronze.schema.fields]
         plan = build_plan(job, inputs)
         self.plan = plan
+        unsigned = self.bronze_types.unsigned
+        # Uncast columns keep their bronze type (spec); Spark widened unsigned ones on read.
+        self.unsigned_out = {
+            c.name: unsigned[c.source] for c in plan.columns if c.cast is None and c.source in unsigned
+        }
 
         self._stage(plan, {c.name: c for c in inputs})
         self._evaluate(plan)
@@ -188,6 +198,11 @@ class Pipeline:
         """The dataset as one DataFrame: union schema in spec order, partitions as strings."""
         partition_keys = tuple(k for k, _ in files[0].partitions)
         paths = [storage.full(f.relative) for f in files]
+        types = scan_footers(self.spark, paths)
+        self.last_footer_types = types
+        if types.nanos:
+            # Spark refuses INT64 TIMESTAMP(NANOS); read it as INT64 and convert below.
+            self.spark.conf.set(NANOS_CONF, "true")
         try:
             first = [f.name for f in self.spark.read.parquet(paths[0]).schema.fields if f.name not in partition_keys]
             reader = self.spark.read.option("mergeSchema", "true")
@@ -201,7 +216,11 @@ class Pipeline:
         if clash:
             raise JobRuntimeError(f"partition column(s) {', '.join(clash)} also stored inside the files")
         order = column_order(first, list(frame.columns), partition_keys)
-        return frame.select(*[f"`{n.replace('`', '``')}`" for n in order])
+        exprs = []
+        for n in order:
+            ident = f"`{n.replace('`', '``')}`"
+            exprs.append(f"{nanos_to_timestamp(ident)} AS {ident}" if n in types.nanos else ident)
+        return frame.selectExpr(*exprs)
 
     @staticmethod
     def _file_columns(schema: StructType, partition_keys: tuple[str, ...]) -> list[str]:
@@ -488,6 +507,13 @@ class Pipeline:
             except Exception as exc:
                 raise spark_error(exc) from exc
             staged = [f[len(staging) + 1 :] for f in storage.list_all(staging)]
+            unsigned = {k: v for k, v in self.unsigned_out.items() if k not in partition_by}
+            restore_unsigned(
+                storage,
+                [f"{staging}/{f}" for f in staged if f.endswith(".parquet") and not is_hidden(f)],
+                unsigned,
+                CODECS[self.job.target.compression],
+            )
             for staged_name, final in final_names(staged, self.run_id):
                 storage.rename(f"{staging}/{staged_name}", final)
                 result.files.append(final)

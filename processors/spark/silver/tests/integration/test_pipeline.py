@@ -391,3 +391,48 @@ def test_case_sensitive_names_and_backslash_literals(lake):
     code, result = run(job(src, dst, transform={"rename": {"Name": "raw"}, "filters": ["raw = 'a\\b'"]}))
     assert code == 0, result
     assert [(r["raw"], r["name"]) for r in rows(dst)] == [("a\\b", "1")]
+
+
+def test_nanosecond_timestamps_read_as_micros_utc(lake):
+    src, dst, _ = lake
+    ns = [0, -1000, None, 1766138400123456789, 1999, -1999, 1500, -1500, 1499]
+    bronze(
+        src,
+        {
+            "id": pa.array(range(9), pa.int32()),
+            "tsn": pa.array(ns, pa.timestamp("ns", tz="America/Sao_Paulo")),
+            "naive": pa.array(ns, pa.timestamp("ns")),
+        },
+    )
+    code, result = run(job(src, dst))
+    assert code == 0, result
+    table = read(dst, sort=["id"])
+    assert table.schema.field("tsn").type == pa.timestamp("us", tz="UTC")
+    assert table.schema.field("naive").type == pa.timestamp("us", tz="UTC")
+    micros = [0, -1, None, 1766138400123457, 2, -2, 2, -2, 1]  # nearest, halves away from zero (DuckDB)
+    assert table.column("tsn").cast(pa.int64()).to_pylist() == micros
+    assert table.column("naive").cast(pa.int64()).to_pylist() == micros
+
+
+def test_unsigned_columns_keep_their_type(lake):
+    src, dst, _ = lake
+    bronze(
+        src,
+        {
+            "u8": pa.array([0, 255, None], pa.uint8()),
+            "u16": pa.array([0, 65535, None], pa.uint16()),
+            "u32": pa.array([0, 4294967295, None], pa.uint32()),
+            "u64": pa.array([0, 2**64 - 1, None], pa.uint64()),
+            "cast_me": pa.array([1, 2, 3], pa.uint8()),
+        },
+    )
+    spec = dict(transform={"cast": {"cast_me": "bigint"}}, target={"partition_by": ["u8"]})
+    code, result = run(job(src, dst, **spec))
+    assert code == 0, result
+    table = read(dst, sort=["cast_me"])
+    types = {f.name: f.type for f in table.schema}
+    assert (types["u16"], types["u32"], types["u64"]) == (pa.uint16(), pa.uint32(), pa.uint64())
+    assert types["cast_me"] == pa.int64()
+    assert table.column("u64").to_pylist() == [0, 2**64 - 1, None]
+    file_types = pq.read_schema(next(dst.rglob("*.parquet")))
+    assert file_types.field("u16").type == pa.uint16()

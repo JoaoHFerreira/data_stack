@@ -29,14 +29,18 @@ Row = dict[str, str | None]
 
 
 def double_text(v: float) -> str:
-    """Shortest round-trip digits in normalised scientific notation (spec: `_record_hash`)."""
+    """First of 15/16/17 significant digits that round-trips, normalised (spec: `_record_hash`).
+
+    Correctly rounded like C `%.<p-1>e`; for normal doubles this is the shortest round-trip text,
+    for subnormals it can be longer (`5e-324` -> `4.94065645841247e-324`)."""
     if math.isnan(v):
         return "NaN"
     if math.isinf(v):
         return "Infinity" if v > 0 else "-Infinity"
     if v == 0:
         return "0e0"
-    _sign, digits, exp = Decimal(repr(abs(v))).as_tuple()
+    text = next(t for p in (15, 16, 17) if float(t := f"{abs(v):.{p - 1}e}") == abs(v))
+    _sign, digits, exp = Decimal(text).as_tuple()
     ds = list(digits)
     while len(ds) > 1 and ds[-1] == 0:
         ds.pop()

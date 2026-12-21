@@ -20,8 +20,8 @@ processors/spark/silver/
 ├── Dockerfile                 # python:3.12-slim-bookworm + Temurin JRE 21 copied in; jars baked in; uid 10001
 ├── Makefile                   # venv, jars, lint, test-unit, test-integration, image, test-image, smoke, clean
 ├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver; pytest markers
-├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML
-├── requirements-dev.txt       # + pytest, ruff, mypy, pyarrow (test fixtures), boto3, moto[server]
+├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML, pyarrow (unsigned rewrite)
+├── requirements-dev.txt       # + pytest, ruff, mypy, boto3, moto[server]
 ├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.29.52, analyticsaccelerator-s3 1.2.1 + sha256
 ├── scripts/fetch_jars.py      # stdlib downloader/verifier (copy of spark/bronze's)
 ├── examples/orders.yaml       # full job, used by tests/integration/test_cli.py
@@ -34,7 +34,8 @@ processors/spark/silver/
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
 │   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen) + portable_sql() bridge
 │   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf
-│   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete; pure data_files()
+│   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete, copy to/from local; pure data_files()
+│   ├── parquet_types.py       # footer scan (parquet-hadoop): ns timestamps -> nanosAsLong + rounded DIV 1000; uint restore via pyarrow
 │   ├── writer.py              # pure: final_names (staging -> part-NNNNN-<run>.parquet), commit rules
 │   ├── pipeline.py            # views + persist: stage -> eval -> dedup -> unique -> gates -> write/merge
 │   └── log4j2.properties      # JVM logs: warn+ on stderr
@@ -110,6 +111,13 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
   quoting; that is why `portable_sql()` exists.
 - `CAST(decimal AS STRING)` prints `1E-7` for small values; canonical text uses
   `format_number(x, scale)` with commas removed.
+- Java `format_string('%.14e', x)` pads the shortest digits with zeros (`Double.MIN_VALUE` ->
+  `4.90000000000000e-324`), which is not correctly rounded; `sqlgen.subnormal_sci` handles
+  subnormals from `reflect('scala.math.BigDecimal', 'exact', x)`. Normal doubles are fine.
+- `spark.sql.legacy.parquet.nanosAsLong` is a session setting: `read()` turns it on only when
+  a footer has a NANOS column (it then stays on for the process, harmless for later reads).
+- `FileSystem.copyToLocalFile` fails on `RawLocalFileSystem` (ClassCastException); use
+  `FileUtil.copy` with both filesystems.
 - Spark only accepts `VARCHAR(n)`; the portable subset writes `VARCHAR`.
 - `DataFrame.to(schema)` does not relax nullability; hence invariant 6.
 - PySpark returns timestamps as naive datetimes in the Python process time zone: the test

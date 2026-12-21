@@ -3,3 +3,4 @@
 pyspark==4.1.4
 py4j==0.10.9.9
 PyYAML==6.0.5
+pyarrow==26.0.1

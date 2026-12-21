@@ -87,8 +87,8 @@ get the narrowest allowance that expresses them; nothing else is tolerated.
 | `regex_unicode_digit` | rust | own golden file `golden/regex_unicode_digit.rust.json`: `\d` is Unicode-aware in Rust, so `AB-١٢` is kept (the pattern is outside the documented regex subset on purpose). The Java-regex side of the same difference is covered by Spark matching DuckDB on `regex_subset` and `regex_unicode_digit` |
 
 Real divergences found by the suite are `xfail(strict=True)`: the test fails as soon as an
-engine is fixed, so the marker is removed then. See [AGENTS.md](AGENTS.md#divergences) for
-the list and reproductions.
+engine is fixed, so the marker is removed then. There are none open; see
+[AGENTS.md](AGENTS.md#divergences) for the ones found and how they were resolved.
 
 ## Golden files
 

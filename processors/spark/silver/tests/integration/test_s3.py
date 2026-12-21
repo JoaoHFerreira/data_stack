@@ -106,6 +106,28 @@ def test_s3_partitioned_overwrite(bucket, s3_endpoint, aws_env):
     assert [k.split("/")[2] for k in keys] == ["country=BR", "country=PT"]
 
 
+def test_s3_nanos_and_unsigned(bucket, s3_endpoint, aws_env):
+    name, client = bucket
+    columns = {
+        "u32": pa.array([4294967295, 1], pa.uint32()),
+        "ts": pa.array([1766138400123456789, None], pa.timestamp("ns")),
+    }
+    put_bronze(client, name, "bronze/t/part-0.parquet", columns)
+    s3 = {"endpoint_url": s3_endpoint, "allow_http": True}
+    job = {
+        "version": 1,
+        "source": {"path": f"s3://{name}/bronze/t", "s3": s3},
+        "target": {"path": f"s3://{name}/silver/t", "s3": s3},
+    }
+    code, result, stderr = run_cli(job, aws_env)
+    assert code == 0, (result, stderr)
+    [(_, table)] = read_s3(client, name, "silver/t/")
+    assert table.schema.field("u32").type == pa.uint32()
+    assert table.schema.field("ts").type == pa.timestamp("us", tz="UTC")
+    assert table.column("u32").to_pylist() == [4294967295, 1]
+    assert table.column("ts").cast(pa.int64()).to_pylist() == [1766138400123457, None]
+
+
 def test_s3_missing_bucket_is_runtime_error(s3_endpoint, aws_env):
     s3 = {"endpoint_url": s3_endpoint, "allow_http": True}
     job = {

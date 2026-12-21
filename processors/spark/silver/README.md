@@ -147,6 +147,18 @@ Known Spark-specific behaviour (all inside the spec's documented engine differen
   the binary value (`1.00`). Keep decimals as strings or decimals in bronze.
 - Every output column is nullable (Parquet `OPTIONAL`), as on DuckDB, even when a default
   makes Spark think it cannot be NULL.
+- Nanosecond timestamps (`INT64 TIMESTAMP(NANOS)`, pandas/pyarrow default), which Spark
+  refuses (`PARQUET_TYPE_ILLEGAL`), are read with `spark.sql.legacy.parquet.nanosAsLong` and
+  converted to `timestamp(µs, UTC)` with exact integer arithmetic (nearest microsecond, halves
+  away from zero, as DuckDB). The bronze footers are read through parquet-hadoop to find these columns.
+- Unsigned integers (`UINT_8..UINT_64`), which Spark reads as int16/int32/int64/decimal(20,0),
+  keep their bronze type when not cast: the staged output files that carry them are copied to
+  local disk, rewritten with pyarrow (row group by row group, same codec, values unchanged) and
+  copied back before the commit. Only such jobs pay for the extra pass.
+- `_record_hash` of subnormal doubles: Java `%e` pads `Double.toString` digits (`4.9e-324`),
+  so subnormals take the exact decimal expansion (`scala.math.BigDecimal.exact` via `reflect`)
+  rounded in SQL; the text is the spec's first of 15/16/17 digits that round-trips, like
+  DuckDB/Rust.
 - Regex rules (`regex`, `rlike` grammars) use Java regex; the spec's subset (`[0-9]`, no
   `\d`) behaves the same.
 

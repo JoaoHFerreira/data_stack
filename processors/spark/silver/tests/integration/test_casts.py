@@ -176,6 +176,11 @@ def test_numeric_sources(con):
         (float("inf"), "Infinity"),
         (float("-inf"), "-Infinity"),
         (123456789.125, "1.23456789125e8"),
+        # subnormals: first of 15/16/17 correctly rounded digits that round-trips (not Java's 4.9e-324)
+        (5e-324, "4.94065645841247e-324"),
+        (1e-310, "9.99999999999997e-311"),
+        (-2.5e-320, "-2.49997216795671e-320"),
+        (2.2250738585072014e-308, "2.2250738585072014e-308"),
     ],
 )
 def test_canonical_double(con, value, expected):

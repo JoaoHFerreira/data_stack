@@ -141,8 +141,6 @@ back to the standard AWS variables, and a key set in the job always wins:
 Empty variables count as unset. An endpoint taken from the environment is validated like
 a job value (a plain-http one needs `allow_http` or `AWS_ALLOW_HTTP=true`, exit 2).
 Local paths ignore these variables. Credentials still come from the standard AWS chain.
-Rust silver does not read `AWS_ALLOW_HTTP` yet: with an http endpoint from the
-environment, set `allow_http: true` in the job.
 
 ### Pipeline
 
@@ -319,8 +317,10 @@ Silver types and their Parquet/Arrow representation (the same on every engine):
 | `date` | date32 |
 | `timestamp` | timestamp(µs, UTC) (`INT64` `TIMESTAMP(MICROS, isAdjustedToUTC=true)`) |
 
-Columns that are not cast keep their bronze type, except that every timestamp becomes
-`timestamp(µs, UTC)` and every string a plain utf8 (no large/view strings).
+Columns that are not cast keep their bronze type (unsigned integers stay `uint8`..`uint64`),
+except that every timestamp becomes `timestamp(µs, UTC)` (nanoseconds rounded to the
+nearest microsecond) and every string a plain utf8 (no large/view strings). Every output column is
+nullable, in silver and quarantine, whatever the bronze schema says.
 
 ### Cast failures
 
@@ -532,7 +532,7 @@ Column names are not part of the hash. Canonical text, identical on every engine
 | boolean | `true` / `false` |
 | date | `YYYY-MM-DD` |
 | timestamp | `YYYY-MM-DDTHH:MM:SS.ffffffZ` (UTC) |
-| double / float | shortest round-trip digits in normalised scientific notation: `<d>[.<digits>]e<exp>`: `0.1` → `1e-1`, `150.0` → `1.5e2`, `-0.0` and `0.0` → `0e0`, `NaN`, `Infinity`, `-Infinity`. Floats are widened to double first |
+| double / float | the first of 15, 16 or 17 significant digits, correctly rounded (C `%.14e` / `%.15e` / `%.16e`), that parses back to the same double, trailing zeros removed, in normalised scientific notation (for normal doubles this is the shortest round-trip text; subnormals can be longer: `5e-324` → `4.94065645841247e-324`, `1e-310` → `9.99999999999997e-311`): `<d>[.<digits>]e<exp>`: `0.1` → `1e-1`, `150.0` → `1.5e2`, `-0.0` and `0.0` → `0e0`, `NaN`, `Infinity`, `-Infinity`. Floats are widened to double first |
 | binary | lowercase hex |
 
 Other types (lists, structs, maps) cannot be hashed (exit 1). Use the hash to detect
@@ -631,8 +631,8 @@ failures, `invalid` for exit 2), `engine`, `layer`, `error` (message), and, for
 
 ## Engine differences
 
-The conformance suite (`processors/silver_conformance/`, planned together with the Spark and Rust engines) will run the same jobs on every
-engine and compares the outputs. What is known to differ:
+The conformance suite [`processors/silver_conformance/`](silver_conformance/) runs the same jobs on
+DuckDB, Spark and Rust silver and compares each with reviewed golden files. What is known to differ:
 
 | area | difference | how to avoid it |
 |------|------------|-----------------|

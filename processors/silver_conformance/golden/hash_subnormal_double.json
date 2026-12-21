@@ -1,5 +1,5 @@
 {
- "description": "_record_hash of subnormal doubles (shortest round-trip text)",
+ "description": "_record_hash of subnormal doubles (first of 15/16/17 digits that round-trips)",
  "case": "hash_subnormal_double",
  "runs": [
   {
@@ -57,27 +57,27 @@
   "rows": [
    {
     "id": "1",
-    "f": "1e-310",
+    "f": "9.99999999999997e-311",
     "_ingested_at": "2026-12-19T10:00:00.000000Z",
     "_source": "src",
     "_silver_processed_at": "p0",
-    "_record_hash": "7929c9e23bc60bfb4d8d36619330fc47d3c9168b727199c3f5c9846f61e433ee"
-   },
-   {
-    "id": "0",
-    "f": "5e-324",
-    "_ingested_at": "2026-12-19T10:00:00.000000Z",
-    "_source": "src",
-    "_silver_processed_at": "p0",
-    "_record_hash": "8460b6ad9fa50acc7d90bad16d6bd7c45aeb7e6bd0b99d3fe3402619c56c2411"
+    "_record_hash": "36faadca4b6561cc20288feb9fb5ed1cbc526ef85f4399c7cd1f3e77c7241671"
    },
    {
     "id": "2",
-    "f": "-2.5e-320",
+    "f": "-2.49997216795671e-320",
     "_ingested_at": "2026-12-19T10:00:00.000000Z",
     "_source": "src",
     "_silver_processed_at": "p0",
-    "_record_hash": "8c9bf0dc7affcfe37c5f9f23877ee350a46f29ac7cd34ddd37bc0a6b33abab64"
+    "_record_hash": "a4c840d9228384a6307772e24389cfeb627aaa6ebef5e08c127db1a0e61c2bbd"
+   },
+   {
+    "id": "0",
+    "f": "4.94065645841247e-324",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "c391ce9cb8fd63d2731e4a0405ae7b3115d7c0bb500ae2958a77621ffe1b15c9"
    },
    {
     "id": "3",

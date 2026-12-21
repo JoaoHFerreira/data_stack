@@ -86,6 +86,8 @@ class Storage:
         jvm: Any = spark._jvm
         self._path_class = jvm.org.apache.hadoop.fs.Path
         conf = spark._jsc.hadoopConfiguration()
+        self._conf = conf
+        self._file_util = jvm.org.apache.hadoop.fs.FileUtil
         try:
             self._fs = self._path(self.uri).getFileSystem(conf)
         except Exception as exc:
@@ -161,6 +163,25 @@ class Storage:
         for directory in sorted(parents, key=lambda d: d.count("/"), reverse=True):
             self.remove_dir_if_empty(directory)
         return count
+
+    def copy_to_local(self, relative: str, local: str) -> None:
+        try:
+            dst = self._path("file://" + local)
+            self._file_util.copy(
+                self._fs, self._path(self.full(relative)), dst.getFileSystem(self._conf), dst, False, True, self._conf
+            )
+        except Exception as exc:
+            raise JobRuntimeError(f"cannot copy {relative} from {self.location.uri}: {_java_error(exc)}") from exc
+
+    def copy_from_local(self, local: str, relative: str) -> None:
+        """Upload ``local`` over ``relative`` (deleting the local file)."""
+        try:
+            src = self._path("file://" + local)
+            self._file_util.copy(
+                src.getFileSystem(self._conf), src, self._fs, self._path(self.full(relative)), True, True, self._conf
+            )
+        except Exception as exc:
+            raise JobRuntimeError(f"cannot copy {relative} to {self.location.uri}: {_java_error(exc)}") from exc
 
     def delete_tree(self, relative: str) -> None:
         try:
