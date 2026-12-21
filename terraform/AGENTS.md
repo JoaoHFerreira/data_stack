@@ -110,6 +110,8 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 
 ## Gotchas
 
+- Local images are never pulled: a release that needs one waits until the Helm timeout (15 min) if it was not
+  loaded with `kind load`. `make test-integration` therefore turns off the OLTP seed and workload (`LOCAL_VARS`).
 - `terraform test` cannot mock or override **ephemeral resources** (their values are random):
   k8s_secrets has `strict_json` (default true) which tests set to false; aws_stack/env tests
   run with `enable_platform = false`.
