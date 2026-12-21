@@ -72,4 +72,6 @@ make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 - Job specs and runtime names are contracts: change all implementations together.
 - No secrets in code, images, job files or pipelines.
 - A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
+- One open point per PR; its description always has What, Why and Reference docs, and the
+  change is recorded in the touched AGENTS.md (AGENTS.md, "Pull requests").
 - At most two tasks at a time; do not commit or push unless asked.
