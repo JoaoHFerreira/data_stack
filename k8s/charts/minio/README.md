@@ -21,6 +21,8 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 
 ## Notes
 
+Images are Pigsty's community build of MinIO (`pgsty/minio`, `pgsty/mc`), because MinIO no longer publishes free images; see AGENTS.md, "Decisions".
+
 Keys must match `lake.credentials` of pipeline-runtime (both default to `minioadmin` / `minioadmin-dev-only`). Console: `kubectl -n lake port-forward svc/minio 9001`.
 
 ## Tests

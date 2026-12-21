@@ -20,7 +20,7 @@ cfg="$(mktemp)"
 sed "s#REPO_ROOT#$(cd "$HERE/.." && pwd)#" "$HERE/kind/cluster.yaml" > "$cfg"
 log "creating kind cluster $CLUSTER"
 kind create cluster --name "$CLUSTER" --config "$cfg" --wait 120s
-for img in postgres:16 mysql:8.0 quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z; do
+for img in postgres:16 mysql:8.0 pgsty/minio:RELEASE.2026-08-04T00-00-00Z pgsty/mc:RELEASE.2026-12-16T00-00-00Z; do
   docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null
   kind load docker-image "$img" --name "$CLUSTER" >/dev/null
 done
