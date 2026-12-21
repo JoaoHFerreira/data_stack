@@ -13,10 +13,13 @@ import logging
 import posixpath
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .errors import JobRuntimeError
 from .spec import Location
+
+if TYPE_CHECKING:
+    from .storage import DataFile
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +31,7 @@ class Lake(Protocol):
 
     def exists(self) -> bool: ...
     def list_files(self) -> list[str]: ...
-    def list_data_files(self) -> list: ...
+    def list_data_files(self) -> list[DataFile]: ...
     def delete(self, relatives: Sequence[str]) -> int: ...
 
 
@@ -43,13 +46,17 @@ def staging_dir(run_id: str) -> str:
     return f"{STAGING_PREFIX}{run_id}"
 
 
+def _is_visible_parquet(relative: str) -> bool:
+    return relative.endswith(".parquet") and not posixpath.basename(relative).startswith(("_", "."))
+
+
 def final_names(staged: Sequence[str], run_id: str) -> list[tuple[str, str]]:
     """``(staged relative path, final relative path)`` for the Parquet files Spark wrote.
 
     ``staged`` is relative to the staging directory; partition directories are kept, file
     numbers run over the whole run in sorted order.
     """
-    parquet = sorted(f for f in staged if f.endswith(".parquet") and not posixpath.basename(f).startswith(("_", ".")))
+    parquet = sorted(f for f in staged if _is_visible_parquet(f))
     out = []
     for index, relative in enumerate(parquet):
         directory = posixpath.dirname(relative)

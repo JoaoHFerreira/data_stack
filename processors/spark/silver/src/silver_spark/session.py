@@ -11,17 +11,16 @@ import logging
 import os
 from collections.abc import Mapping
 from importlib import resources
-from typing import TYPE_CHECKING
+
+from pyspark.sql import SparkSession
 
 from .errors import JobRuntimeError
 from .spec import Job, Location, S3Options
 
-if TYPE_CHECKING:
-    from pyspark.sql import SparkSession
-
 JARS_ENV = "SPARK_SILVER_JARS"
 DEFAULT_JARS_DIR = "/opt/spark-silver/jars"
 APP_NAME = "spark-silver"
+HADOOP_PREFIX = "spark.hadoop."
 
 # S3A credentials: the AWS SDK default chain (env vars, web identity / IRSA, EKS Pod
 # Identity / container credentials, profile, instance profile), never the job file.
@@ -45,31 +44,44 @@ def locations(job: Job) -> list[tuple[str, Location, S3Options]]:
     return out
 
 
-def s3a_conf(job: Job) -> dict[str, str]:
+class S3ABucketSettings:
     """Per-bucket S3A settings: source and target may live on different endpoints."""
-    conf: dict[str, str] = {}
-    seen: dict[str, tuple[str, S3Options]] = {}
-    for where, location, s3 in locations(job):
-        if not location.is_s3():
-            continue
+
+    def __init__(self) -> None:
+        self.conf: dict[str, str] = {}
+        self._owners: dict[str, tuple[str, S3Options]] = {}
+
+    def add(self, where: str, location: Location, s3: S3Options) -> None:
         bucket = location.path.split("/", 1)[0]
-        effective = (s3.endpoint_url, s3.resolved_region())
-        if bucket in seen:
-            other_where, other = seen[bucket]
-            if (other.endpoint_url, other.resolved_region()) != effective:
-                raise JobRuntimeError(
-                    f"bucket {bucket} is used by {other_where} and {where} with different s3 options; "
-                    "Spark configures S3 per bucket"
-                )
-            continue
-        seen[bucket] = (where, s3)
+        if bucket in self._owners:
+            self._check_same_options(bucket, where, s3)
+            return
+        self._owners[bucket] = (where, s3)
         prefix = f"spark.hadoop.fs.s3a.bucket.{bucket}."
-        conf[prefix + "endpoint.region"] = s3.resolved_region()
+        self.conf[prefix + "endpoint.region"] = s3.resolved_region()
         if s3.endpoint_url:
-            conf[prefix + "endpoint"] = s3.endpoint_url
+            self.conf[prefix + "endpoint"] = s3.endpoint_url
             # MinIO, LocalStack and moto serve buckets as paths, not as virtual hosts.
-            conf[prefix + "path.style.access"] = "true"
-            conf[prefix + "connection.ssl.enabled"] = "false" if s3.endpoint_url.startswith("http://") else "true"
+            self.conf[prefix + "path.style.access"] = "true"
+            plain_http = s3.endpoint_url.startswith("http://")
+            self.conf[prefix + "connection.ssl.enabled"] = "false" if plain_http else "true"
+
+    def _check_same_options(self, bucket: str, where: str, s3: S3Options) -> None:
+        other_where, other = self._owners[bucket]
+        if (other.endpoint_url, other.resolved_region()) != (s3.endpoint_url, s3.resolved_region()):
+            raise JobRuntimeError(
+                f"bucket {bucket} is used by {other_where} and {where} with different s3 options; "
+                "Spark configures S3 per bucket"
+            )
+
+
+def s3a_conf(job: Job) -> dict[str, str]:
+    """Per-bucket S3A settings of every S3 dataset of the job, plus the credentials provider."""
+    settings = S3ABucketSettings()
+    for where, location, s3 in locations(job):
+        if location.is_s3():
+            settings.add(where, location, s3)
+    conf = settings.conf
     if conf:
         conf["spark.hadoop.fs.s3a.aws.credentials.provider"] = S3_CREDENTIALS_PROVIDER
     return conf
@@ -125,25 +137,26 @@ def spark_conf(job: Job, jars: str, log4j: str) -> dict[str, str]:
 
 
 def build_session(job: Job) -> SparkSession:
-    from pyspark.sql import SparkSession
-
     jars = jars_dir()
     if uses_s3(job) and not glob.glob(os.path.join(jars, "*.jar")):
-        raise JobRuntimeError(f"no jars in {jars}: set {JARS_ENV} to the directory with hadoop-aws (see `make jars`)")
+        raise JobRuntimeError(
+            f"no jars in {jars}: set {JARS_ENV} to the directory with hadoop-aws (see `make jars`)"
+        )
     # The driver only talks to itself: never resolve the pod/container hostname (it may
     # not resolve at all, e.g. `docker run --network none`).
     os.environ.setdefault("SPARK_LOCAL_IP", "127.0.0.1")
     os.environ.setdefault("SPARK_LOCAL_HOSTNAME", "localhost")
     # PySpark logs every SQL error a second time (with a Python stack) on its own logger.
     logging.getLogger("SQLQueryContextLogger").setLevel(logging.CRITICAL)
+    conf = spark_conf(job, jars, log4j_config())
     builder = SparkSession.builder
-    for key, value in spark_conf(job, jars, log4j_config()).items():
+    for key, value in conf.items():
         builder = builder.config(key, value)
     spark = builder.getOrCreate()
     # A session that already existed (tests, notebooks) keeps its Hadoop configuration:
     # apply this run's S3A settings to it as well.
     hadoop = spark._jsc.hadoopConfiguration()
-    for key, value in spark_conf(job, jars, log4j_config()).items():
-        if key.startswith("spark.hadoop."):
-            hadoop.set(key[len("spark.hadoop.") :], value)
+    for key, value in conf.items():
+        if key.startswith(HADOOP_PREFIX):
+            hadoop.set(key.removeprefix(HADOOP_PREFIX), value)
     return spark

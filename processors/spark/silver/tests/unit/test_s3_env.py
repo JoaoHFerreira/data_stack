@@ -2,7 +2,7 @@
 
 import pytest
 
-from silver_spark.errors import InvalidJob
+from silver_spark.errors import InvalidJobError
 from silver_spark.pipeline import ENGINE, OPTIONS
 from silver_spark.spec import parse_job
 
@@ -60,10 +60,10 @@ def test_partial_block_fills_from_env(monkeypatch):
 
 def test_env_http_endpoint_needs_allow_http(monkeypatch):
     monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
-    with pytest.raises(InvalidJob, match="AWS_ALLOW_HTTP=true"):
+    with pytest.raises(InvalidJobError, match="AWS_ALLOW_HTTP=true"):
         parse()
     monkeypatch.setenv("AWS_ALLOW_HTTP", "yes")
-    with pytest.raises(InvalidJob, match="AWS_ALLOW_HTTP must be true or false"):
+    with pytest.raises(InvalidJobError, match="AWS_ALLOW_HTTP must be true or false"):
         parse()
 
 

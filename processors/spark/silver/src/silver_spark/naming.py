@@ -20,15 +20,16 @@ _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")
 
 # Characters percent-encoded in partition values (the set Hive and Spark use on Linux).
 _ESCAPE = set(chr(c) for c in range(0x20)) | set("\"#%'*/:=?\\{[]^\x7f")
+_PERCENT = ord("%")
+_HEX_DIGITS = 2
 
 
 def snake_case(name: str) -> str:
     """``Preço Unitário (R$)`` -> ``preco_unitario_r``; see SILVER_JOB_SPEC.md."""
     ascii_only = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    out = _ACRONYM.sub(r"\1_\2", ascii_only)
-    out = _CAMEL.sub(r"\1_\2", out)
-    out = _NON_ALNUM.sub("_", out).strip("_").lower()
-    return out
+    split_acronyms = _ACRONYM.sub(r"\1_\2", ascii_only)
+    split_words = _CAMEL.sub(r"\1_\2", split_acronyms)
+    return _NON_ALNUM.sub("_", split_words).strip("_").lower()
 
 
 def escape_partition_value(text: str) -> str:
@@ -39,21 +40,22 @@ def unescape_partition_value(text: str) -> str:
     """Decode ``%XX`` sequences (as UTF-8 bytes); anything else is kept as is."""
     if "%" not in text:
         return text
-    out = bytearray()
-    i = 0
+    decoded = bytearray()
+    index = 0
     raw = text.encode("utf-8")
-    while i < len(raw):
-        if raw[i] == 0x25 and _is_hex(raw[i + 1 : i + 3]):
-            out.append(int(raw[i + 1 : i + 3], 16))
-            i += 3
+    while index < len(raw):
+        escaped = raw[index + 1 : index + 1 + _HEX_DIGITS]
+        if raw[index] == _PERCENT and _is_hex(escaped):
+            decoded.append(int(escaped, 16))
+            index += 1 + _HEX_DIGITS
         else:
-            out.append(raw[i])
-            i += 1
-    return out.decode("utf-8", errors="replace")
+            decoded.append(raw[index])
+            index += 1
+    return decoded.decode("utf-8", errors="replace")
 
 
 def _is_hex(pair: bytes) -> bool:
-    return len(pair) == 2 and all(c in b"0123456789abcdefABCDEF" for c in pair)
+    return len(pair) == _HEX_DIGITS and all(c in b"0123456789abcdefABCDEF" for c in pair)
 
 
 def partition_text(value: Any) -> str:
@@ -64,12 +66,12 @@ def partition_text(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, int):
         return str(value)
-    if isinstance(value, (_dt.datetime,)):
-        raise ValueError("timestamps cannot be partition values")
+    if isinstance(value, _dt.datetime):
+        raise TypeError("timestamps cannot be partition values")
     if isinstance(value, _dt.date):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
-        raise ValueError("decimals cannot be partition values")
+        raise TypeError("decimals cannot be partition values")
     text = str(value)
     return text if text != "" else HIVE_DEFAULT_PARTITION
 

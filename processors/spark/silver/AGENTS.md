@@ -18,31 +18,32 @@ on local disk and S3 (S3A). Airflow starts it as a pod; it never runs inside Air
 processors/spark/silver/
 ├── AGENTS.md / README.md
 ├── Dockerfile                 # python:3.12-slim-bookworm + Temurin JRE 21 copied in; jars baked in; uid 10001
-├── Makefile                   # venv, jars, lint, test-unit, test-integration, image, test-image, smoke, clean
-├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver; pytest markers
+├── .flake8                    # flake8 only for CCR001 (cognitive <= 12) and ECE001 (expression <= 7)
+├── Makefile                   # venv, jars, lint (ruff, mypy, flake8 with pinned plugins), test-unit, test-integration, image, test-image, smoke, clean
+├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver (docs/code-style.md); pytest markers
 ├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML, pyarrow (unsigned rewrite)
 ├── requirements-dev.txt       # + pytest, ruff, mypy, boto3, moto[server]
 ├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.29.52, analyticsaccelerator-s3 1.2.1 + sha256
 ├── scripts/fetch_jars.py      # stdlib downloader/verifier (copy of spark/bronze's)
 ├── examples/orders.yaml       # full job, used by tests/integration/test_cli.py
 ├── src/silver_spark/
-│   ├── cli.py                 # argparse (errors -> exit 2), stderr logging, JSON result line; main(stop_session=)
-│   ├── errors.py              # COPY of duckdb/silver: InvalidJob(2) / JobRuntimeError(1) / QualityGateFailed(1)
+│   ├── cli.py                 # SilverCommand: argparse (errors -> exit 2), stderr logging, JSON result line; main(stop_session=)
+│   ├── errors.py              # COPY of duckdb/silver: InvalidJobError(2) / JobRuntimeError(1) / QualityGateError(1)
 │   ├── spec.py                # COPY (engine-neutral): strict job parsing, options_validator
 │   ├── silver_types.py        # COPY (engine-neutral): types, regex grammars, literal conversion
 │   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
-│   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen) + portable_sql() bridge
-│   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf
+│   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen: cast/canonical template tables, DateTimeParseSql, SubnormalText) + portable_sql() bridge
+│   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf (S3ABucketSettings)
 │   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete, copy to/from local; pure data_files()
-│   ├── parquet_types.py       # footer scan (parquet-hadoop): ns timestamps -> nanosAsLong + rounded DIV 1000; uint restore via pyarrow
+│   ├── parquet_types.py       # footer scan (parquet-hadoop): ns timestamps -> nanosAsLong + rounded DIV 1000; uint restore via pyarrow (UnsignedRestorer)
 │   ├── writer.py              # pure: final_names (staging -> part-NNNNN-<run>.parquet), commit rules
-│   ├── pipeline.py            # views + persist: stage -> eval -> dedup -> unique -> gates -> write/merge
+│   ├── pipeline.py            # StageQuery (steps 1-5 SQL) + Pipeline: views + persist: stage -> eval -> dedup -> unique -> gates -> write/merge
 │   └── log4j2.properties      # JVM logs: warn+ on stderr
 └── tests/
     ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
-    ├── unit/                  # 84 tests, no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
-    └── integration/           # 68 (+2 docker) tests, need a JVM
+    ├── unit/                  # 92 tests, no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
+    └── integration/           # 75 (+2 docker) tests, need a JVM
         ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
         ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)
         ├── test_pipeline.py   # every step/mode (port of duckdb unit/test_pipeline, same expectations) + Spark-only cases
@@ -60,7 +61,7 @@ both engines together (`diff <(sed s/silver_duckdb/silver_spark/ ../../duckdb/si
 ```bash
 S=/tmp/<scratch>                          # keep venv and jars out of the repo
 make venv jars VENV=$S/ss-venv JARS_DIR=$S/ss-jars
-make lint             VENV=$S/ss-venv
+make lint             VENV=$S/ss-venv     # ruff check + format --check + mypy + flake8 (uvx, pinned plugins)
 make test-unit        VENV=$S/ss-venv     # < 1 s
 make test-integration VENV=$S/ss-venv JARS_DIR=$S/ss-jars   # ~2 min; starts and stops moto on 9104 unless TEST_S3_ENDPOINT
 make image BUILD_CA=/root/.ccr/ca-bundle.crt DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"
@@ -74,6 +75,11 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
 
 ## Invariants: do not break
 
+0. Code style is [docs/code-style.md](../../../docs/code-style.md), enforced by `make lint`
+   (ruff rule set + mccabe 10 + PLR1702 3, flake8 CCR001 12 / ECE001 7, line length 110),
+   the same configuration as duckdb/silver. Fix findings by refactoring; the only ignores
+   are `TRY003` (messages are the result-line contract) and `PLR2004` in tests, each with
+   its reason in `pyproject.toml`. A refactor must not change the generated SQL.
 1. The spec is the contract; this engine must give the same rows, types, `_record_hash`,
    counts and file layout as duckdb/silver. `tests/integration/test_pipeline.py` keeps the
    DuckDB expectations verbatim: when one fails, fix the engine, not the expectation.

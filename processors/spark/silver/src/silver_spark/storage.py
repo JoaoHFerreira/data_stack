@@ -28,6 +28,10 @@ class DataFile:
     relative: str
     partitions: tuple[tuple[str, str | None], ...]
 
+    @property
+    def partition_keys(self) -> tuple[str, ...]:
+        return tuple(key for key, _ in self.partitions)
+
 
 def hadoop_uri(location: Location) -> str:
     """The URI Hadoop reads: ``s3a://bucket/key`` or ``file:///abs/path``."""
@@ -44,37 +48,45 @@ def is_hidden(relative: str) -> bool:
     return any(part.startswith(("_", ".")) for part in relative.split("/"))
 
 
+def _partition_values(relative: str, uri: str) -> tuple[tuple[str, str | None], ...]:
+    parts = []
+    for segment in relative.split("/")[:-1]:
+        parsed = parse_partition_segment(segment)
+        if parsed is None:
+            raise JobRuntimeError(f"{uri}: directory {segment!r} in {relative} is not a col=value partition")
+        parts.append(parsed)
+    return tuple(parts)
+
+
 def data_files(relatives: Iterable[str], uri: str) -> list[DataFile]:
     """The ``.parquet`` files among ``relatives`` with their hive partition values."""
-    files = []
-    keys: tuple[str, ...] | None = None
+    files: list[DataFile] = []
     for relative in sorted(relatives):
         if is_hidden(relative) or not relative.endswith(".parquet"):
             continue
-        parts = []
-        for segment in relative.split("/")[:-1]:
-            parsed = parse_partition_segment(segment)
-            if parsed is None:
-                raise JobRuntimeError(f"{uri}: directory {segment!r} in {relative} is not a col=value partition")
-            parts.append(parsed)
-        these = tuple(k for k, _ in parts)
-        if keys is None:
-            keys = these
-        elif these != keys:
+        file = DataFile(relative, _partition_values(relative, uri))
+        if files and file.partition_keys != files[0].partition_keys:
             raise JobRuntimeError(
-                f"{uri}: inconsistent partition directories ({'/'.join(keys) or 'none'} "
-                f"vs {'/'.join(these) or 'none'} in {relative})"
+                f"{uri}: inconsistent partition directories ({'/'.join(files[0].partition_keys) or 'none'} "
+                f"vs {'/'.join(file.partition_keys) or 'none'} in {relative})"
             )
-        files.append(DataFile(relative, tuple(parts)))
+        files.append(file)
     return files
+
+
+def _parent_directories(relative: str) -> list[str]:
+    parents = []
+    parent = posixpath.dirname(relative)
+    while parent:
+        parents.append(parent)
+        parent = posixpath.dirname(parent)
+    return parents
 
 
 def _java_error(exc: Exception) -> str:
     text = str(exc)
-    for line in text.splitlines():
-        if "Exception" in line and ":" in line:
-            return line.strip()
-    return text.splitlines()[0] if text else type(exc).__name__
+    fallback = text.splitlines()[0] if text else type(exc).__name__
+    return next((line.strip() for line in text.splitlines() if "Exception" in line and ":" in line), fallback)
 
 
 class Storage:
@@ -99,8 +111,6 @@ class Storage:
     def full(self, relative: str) -> str:
         return join(self.uri, relative)
 
-    # ---------------------------------------------------------------- listing
-
     def exists(self) -> bool:
         try:
             return bool(self._fs.exists(self._path(self.uri)))
@@ -113,16 +123,22 @@ class Storage:
         try:
             if not self._fs.exists(base):
                 return []
-            root_path = self._fs.makeQualified(self._path(self.uri)).toUri().getPath().rstrip("/") + "/"
-            out = []
-            iterator = self._fs.listFiles(base, True)
-            while iterator.hasNext():
-                path = iterator.next().getPath().toUri().getPath()
-                if path.startswith(root_path):
-                    out.append(path[len(root_path) :])
+            root_path = self._root_path()
+            paths = self._listed_paths(base)
         except Exception as exc:
             raise JobRuntimeError(f"cannot list {self.location.uri}: {_java_error(exc)}") from exc
-        return sorted(out)
+        return sorted(path.removeprefix(root_path) for path in paths if path.startswith(root_path))
+
+    def _root_path(self) -> str:
+        qualified = self._fs.makeQualified(self._path(self.uri))
+        return qualified.toUri().getPath().rstrip("/") + "/"
+
+    def _listed_paths(self, base: Any) -> list[str]:
+        paths = []
+        iterator = self._fs.listFiles(base, True)
+        while iterator.hasNext():
+            paths.append(iterator.next().getPath().toUri().getPath())
+        return paths
 
     def list_files(self) -> list[str]:
         """Every visible file (no ``_``/``.`` path parts)."""
@@ -131,57 +147,54 @@ class Storage:
     def list_data_files(self) -> list[DataFile]:
         return data_files(self.list_all(), self.location.uri)
 
-    # ---------------------------------------------------------------- changes
-
     def rename(self, source: str, destination: str) -> None:
         target = self._path(self.full(destination))
         try:
             parent = target.getParent()
             if not self._fs.exists(parent):
                 self._fs.mkdirs(parent)
-            if not self._fs.rename(self._path(self.full(source)), target):
-                raise JobRuntimeError(f"could not move {source} to {destination} in {self.location.uri}")
-        except JobRuntimeError:
-            raise
+            moved = bool(self._fs.rename(self._path(self.full(source)), target))
         except Exception as exc:
             raise JobRuntimeError(f"cannot move {source} in {self.location.uri}: {_java_error(exc)}") from exc
+        if not moved:
+            raise JobRuntimeError(f"could not move {source} to {destination} in {self.location.uri}")
 
     def delete(self, relatives: Sequence[str]) -> int:
         """Delete files, then the partition directories they leave empty (local disk)."""
-        count = 0
-        parents = set()
-        for relative in relatives:
-            try:
-                if self._fs.delete(self._path(self.full(relative)), False):
-                    count += 1
-            except Exception as exc:
-                raise JobRuntimeError(f"cannot delete {relative}: {_java_error(exc)}") from exc
-            parent = posixpath.dirname(relative)
-            while parent:
-                parents.add(parent)
-                parent = posixpath.dirname(parent)
+        count = sum(self._delete_file(relative) for relative in relatives)
+        parents = {parent for relative in relatives for parent in _parent_directories(relative)}
         for directory in sorted(parents, key=lambda d: d.count("/"), reverse=True):
             self.remove_dir_if_empty(directory)
         return count
 
+    def _delete_file(self, relative: str) -> bool:
+        try:
+            return bool(self._fs.delete(self._path(self.full(relative)), False))
+        except Exception as exc:
+            raise JobRuntimeError(f"cannot delete {relative}: {_java_error(exc)}") from exc
+
     def copy_to_local(self, relative: str, local: str) -> None:
         try:
-            dst = self._path("file://" + local)
-            self._file_util.copy(
-                self._fs, self._path(self.full(relative)), dst.getFileSystem(self._conf), dst, False, True, self._conf
-            )
+            destination = self._path("file://" + local)
+            local_fs = destination.getFileSystem(self._conf)
+            source = self._path(self.full(relative))
+            self._file_util.copy(self._fs, source, local_fs, destination, False, True, self._conf)
         except Exception as exc:
-            raise JobRuntimeError(f"cannot copy {relative} from {self.location.uri}: {_java_error(exc)}") from exc
+            raise JobRuntimeError(
+                f"cannot copy {relative} from {self.location.uri}: {_java_error(exc)}"
+            ) from exc
 
     def copy_from_local(self, local: str, relative: str) -> None:
         """Upload ``local`` over ``relative`` (deleting the local file)."""
         try:
-            src = self._path("file://" + local)
-            self._file_util.copy(
-                src.getFileSystem(self._conf), src, self._fs, self._path(self.full(relative)), True, True, self._conf
-            )
+            source = self._path("file://" + local)
+            local_fs = source.getFileSystem(self._conf)
+            destination = self._path(self.full(relative))
+            self._file_util.copy(local_fs, source, self._fs, destination, True, True, self._conf)
         except Exception as exc:
-            raise JobRuntimeError(f"cannot copy {relative} to {self.location.uri}: {_java_error(exc)}") from exc
+            raise JobRuntimeError(
+                f"cannot copy {relative} to {self.location.uri}: {_java_error(exc)}"
+            ) from exc
 
     def delete_tree(self, relative: str) -> None:
         try:

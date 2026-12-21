@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -20,6 +21,10 @@ from .silver_types import (
     DECIMAL_PATTERN,
     DOUBLE_PATTERN,
     INT_PATTERN,
+    MAX_HOUR,
+    MAX_MINUTE,
+    MAX_SECOND,
+    MAX_ZONE_OFFSET_MINUTES,
     TRIM_PATTERN,
     DatePattern,
     SilverType,
@@ -51,33 +56,49 @@ def sql_type(silver_type: SilverType) -> str:
     }.get(silver_type.kind) or f"DECIMAL({silver_type.precision},{silver_type.scale})"
 
 
+def _timestamp_literal(value: _dt.datetime) -> str:
+    utc = value.astimezone(_dt.UTC).replace(tzinfo=None)
+    return f"TIMESTAMP {lit(utc.isoformat(sep=' '))}"
+
+
+def _decimal_literal(value: Decimal, sql: str) -> str:
+    assert isinstance(value, Decimal)
+    return f"CAST({lit(str(value))} AS {sql})"
+
+
+_LITERALS: dict[str, Callable[[Any, str], str]] = {
+    "string": lambda value, _sql: lit(value),
+    "int": lambda value, sql: f"CAST({int(value)} AS {sql})",
+    "bigint": lambda value, sql: f"CAST({int(value)} AS {sql})",
+    "double": lambda value, _sql: f"CAST({lit(repr(float(value)))} AS DOUBLE)",
+    "decimal": _decimal_literal,
+    "boolean": lambda value, _sql: "TRUE" if value else "FALSE",
+    "date": lambda value, _sql: f"DATE {lit(value.isoformat())}",
+    "timestamp": lambda value, _sql: _timestamp_literal(value),
+}
+
+
 def literal(value: Any, silver_type: SilverType) -> str:
     """A typed SQL literal for a value already converted by ``convert_literal``."""
-    kind = silver_type.kind
     if value is None:
         return f"CAST(NULL AS {sql_type(silver_type)})"
-    if kind == "string":
-        return lit(value)
-    if kind in ("int", "bigint"):
-        return f"CAST({int(value)} AS {sql_type(silver_type)})"
-    if kind == "double":
-        return f"CAST({lit(repr(float(value)))} AS DOUBLE)"
-    if kind == "decimal":
-        assert isinstance(value, Decimal)
-        return f"CAST({lit(str(value))} AS {sql_type(silver_type)})"
-    if kind == "boolean":
-        return "TRUE" if value else "FALSE"
-    if kind == "date":
-        return f"DATE {lit(value.isoformat())}"
-    if kind == "timestamp":
-        utc = value.astimezone(_dt.timezone.utc).replace(tzinfo=None)
-        return f"TIMESTAMP {lit(utc.isoformat(sep=' '))}"
-    raise JobRuntimeError(f"no literal for {silver_type}")  # pragma: no cover
+    return _LITERALS[silver_type.kind](value, sql_type(silver_type))
 
-
-# ------------------------------------------------------------------- user SQL text
 
 _VARCHAR = re.compile(r"\bVARCHAR\b(?!\s*\()", re.IGNORECASE)
+
+
+def _string_literal_end(text: str, start: int) -> int:
+    """Index of the quote closing the literal opened at ``start`` (``''`` is an escaped quote)."""
+    position = start + 1
+    while position < len(text):
+        if text.startswith("''", position):
+            position += 2
+            continue
+        if text[position] == "'":
+            return position
+        position += 1
+    return position
 
 
 def portable_sql(text: str) -> str:
@@ -90,35 +111,22 @@ def portable_sql(text: str) -> str:
     """
     out: list[str] = []
     code_start = 0
-    i = 0
-    n = len(text)
-    while i < n:
-        if text[i] != "'":
-            i += 1
-            continue
-        out.append(_VARCHAR.sub("STRING", text[code_start:i]))
-        j = i + 1
-        while j < n:
-            if text[j] == "'":
-                if j + 1 < n and text[j + 1] == "'":
-                    j += 2
-                    continue
-                break
-            j += 1
-        out.append(text[i : j + 1].replace("\\", "\\\\"))
-        i = code_start = j + 1
+    quote = text.find("'")
+    while quote != -1:
+        end = _string_literal_end(text, quote)
+        out.append(_VARCHAR.sub("STRING", text[code_start:quote]))
+        out.append(text[quote : end + 1].replace("\\", "\\\\"))
+        code_start = end + 1
+        quote = text.find("'", code_start)
     out.append(_VARCHAR.sub("STRING", text[code_start:]))
     return "".join(out)
-
-
-# --------------------------------------------------------------------------- cleaning
 
 
 def trim_ws(expr: str) -> str:
     return f"regexp_replace({expr}, {lit(TRIM_PATTERN)}, '')"
 
 
-def clean(expr: str, name: str, plan: Plan, null_values) -> str:
+def clean(expr: str, name: str, plan: Plan, null_values: tuple[str, ...]) -> str:
     """trim -> null_values -> empty_to_null -> lowercase/uppercase."""
     out = expr
     if name in plan.trim:
@@ -135,7 +143,35 @@ def clean(expr: str, name: str, plan: Plan, null_values) -> str:
     return out
 
 
-# ------------------------------------------------------------------------------ casts
+_NUMERIC_TO_INTEGER = "CASE WHEN {x} % 1 = 0 THEN TRY_CAST({x} AS {t}) END"
+_BOOLEAN_TO_INTEGER = "CASE WHEN {x} THEN CAST(1 AS {t}) WHEN NOT {x} THEN CAST(0 AS {t}) END"
+_FINITE = "(NOT isnan({x}) AND {x} NOT IN (double('inf'), double('-inf')))"
+
+# (input category, target kind) -> template over {x} (the expression) and {t} (the SQL type).
+# Pairs missing here are refused by plan.SUPPORTED_CASTS before any SQL is built.
+_CAST_TEMPLATES = {
+    (INTEGER, "int"): "TRY_CAST({x} AS {t})",
+    (INTEGER, "bigint"): "TRY_CAST({x} AS {t})",
+    (INTEGER, "decimal"): "TRY_CAST({x} AS {t})",
+    (INTEGER, "double"): "CAST({x} AS DOUBLE)",
+    (INTEGER, "boolean"): "CASE WHEN {x} = 1 THEN TRUE WHEN {x} = 0 THEN FALSE END",
+    (FLOAT, "int"): _NUMERIC_TO_INTEGER,
+    (FLOAT, "bigint"): _NUMERIC_TO_INTEGER,
+    (FLOAT, "double"): "CAST({x} AS DOUBLE)",
+    (FLOAT, "decimal"): f"CASE WHEN {_FINITE} THEN TRY_CAST({{x}} AS {{t}}) END",
+    (DECIMAL, "int"): _NUMERIC_TO_INTEGER,
+    (DECIMAL, "bigint"): _NUMERIC_TO_INTEGER,
+    (DECIMAL, "double"): "CAST({x} AS DOUBLE)",
+    (DECIMAL, "decimal"): "TRY_CAST({x} AS {t})",
+    (BOOLEAN, "int"): _BOOLEAN_TO_INTEGER,
+    (BOOLEAN, "bigint"): _BOOLEAN_TO_INTEGER,
+    (BOOLEAN, "double"): "CASE WHEN {x} THEN CAST(1 AS DOUBLE) WHEN NOT {x} THEN CAST(0 AS DOUBLE) END",
+    (BOOLEAN, "boolean"): "{x}",
+    (DATE, "date"): "{x}",
+    (DATE, "timestamp"): "CAST({x} AS TIMESTAMP)",
+    (TIMESTAMP, "timestamp"): "CAST({x} AS TIMESTAMP)",
+    (TIMESTAMP, "date"): "CAST(CAST({x} AS TIMESTAMP) AS DATE)",
+}
 
 
 def cast(column: Column, expr: str) -> str:
@@ -143,45 +179,14 @@ def cast(column: Column, expr: str) -> str:
     assert spec is not None
     category = column.input.category
     kind = spec.type.kind
-    target = sql_type(spec.type)
     if category == STRING:
         return _cast_string(spec, expr)
     if kind == "string":
         return canonical(category, expr, column.input.scale)
-    if category == INTEGER:
-        if kind in ("int", "bigint", "decimal"):
-            return f"TRY_CAST({expr} AS {target})"
-        if kind == "double":
-            return f"CAST({expr} AS DOUBLE)"
-        if kind == "boolean":
-            return f"CASE WHEN {expr} = 1 THEN TRUE WHEN {expr} = 0 THEN FALSE END"
-    if category in (FLOAT, DECIMAL):
-        if kind in ("int", "bigint"):
-            return f"CASE WHEN {expr} % 1 = 0 THEN TRY_CAST({expr} AS {target}) END"
-        if kind == "double":
-            return f"CAST({expr} AS DOUBLE)"
-        if kind == "decimal":
-            if category == FLOAT:
-                return f"CASE WHEN {_finite(expr)} THEN TRY_CAST({expr} AS {target}) END"
-            return f"TRY_CAST({expr} AS {target})"
-    if category == BOOLEAN:
-        if kind in ("int", "bigint"):
-            return f"CASE WHEN {expr} THEN CAST(1 AS {target}) WHEN NOT {expr} THEN CAST(0 AS {target}) END"
-        if kind == "double":
-            return f"CASE WHEN {expr} THEN CAST(1 AS DOUBLE) WHEN NOT {expr} THEN CAST(0 AS DOUBLE) END"
-        if kind == "boolean":
-            return expr
-    if category == DATE:
-        if kind == "date":
-            return expr
-        if kind == "timestamp":
-            return f"CAST({expr} AS TIMESTAMP)"
-    if category == TIMESTAMP:
-        if kind == "timestamp":
-            return f"CAST({expr} AS TIMESTAMP)"
-        if kind == "date":
-            return f"CAST(CAST({expr} AS TIMESTAMP) AS DATE)"
-    raise JobRuntimeError(f"cannot cast {column.input.detail} to {spec.type}")  # guarded by plan
+    template = _CAST_TEMPLATES.get((category, kind))
+    if template is None:
+        raise JobRuntimeError(f"cannot cast {column.input.detail} to {spec.type}")
+    return template.format(x=expr, t=sql_type(spec.type))
 
 
 def _numeric_text(spec: CastSpec, expr: str) -> str:
@@ -195,68 +200,89 @@ def _numeric_text(spec: CastSpec, expr: str) -> str:
 
 def _cast_string(spec: CastSpec, expr: str) -> str:
     kind = spec.type.kind
-    target = sql_type(spec.type)
     if kind == "string":
         return expr
-    if kind in ("int", "bigint"):
-        s = _numeric_text(spec, expr)
-        return f"CASE WHEN ({s} RLIKE {lit(INT_PATTERN)}) THEN TRY_CAST({s} AS {target}) END"
-    if kind == "double":
-        s = _numeric_text(spec, expr)
-        value = f"TRY_CAST({s} AS DOUBLE)"
-        return f"CASE WHEN ({s} RLIKE {lit(DOUBLE_PATTERN)}) AND {_finite(value)} THEN {value} END"
-    if kind == "decimal":
-        s = _numeric_text(spec, expr)
-        return f"CASE WHEN ({s} RLIKE {lit(DECIMAL_PATTERN)}) THEN TRY_CAST({s} AS {target}) END"
     if kind == "boolean":
-        s = f"lower({trim_ws(expr)})"
-        trues = ", ".join(lit(v) for v in spec.true_values)
-        falses = ", ".join(lit(v) for v in spec.false_values)
-        return f"CASE WHEN {s} IN ({trues}) THEN TRUE WHEN {s} IN ({falses}) THEN FALSE END"
+        return _cast_string_to_boolean(spec, expr)
     if kind in ("date", "timestamp"):
         assert spec.pattern is not None
         return parse_datetime(trim_ws(expr), spec.pattern, kind)
-    raise JobRuntimeError(f"cannot cast string to {spec.type}")  # pragma: no cover
+    text = _numeric_text(spec, expr)
+    if kind == "double":
+        value = f"TRY_CAST({text} AS DOUBLE)"
+        finite = _FINITE.format(x=value)
+        return f"CASE WHEN ({text} RLIKE {lit(DOUBLE_PATTERN)}) AND {finite} THEN {value} END"
+    pattern = DECIMAL_PATTERN if kind == "decimal" else INT_PATTERN
+    return f"CASE WHEN ({text} RLIKE {lit(pattern)}) THEN TRY_CAST({text} AS {sql_type(spec.type)}) END"
 
 
-def parse_datetime(s: str, pattern: DatePattern, kind: str) -> str:
+def _cast_string_to_boolean(spec: CastSpec, expr: str) -> str:
+    lowered = f"lower({trim_ws(expr)})"
+    trues = ", ".join(lit(v) for v in spec.true_values)
+    falses = ", ".join(lit(v) for v in spec.false_values)
+    return f"CASE WHEN {lowered} IN ({trues}) THEN TRUE WHEN {lowered} IN ({falses}) THEN FALSE END"
+
+
+class DateTimeParseSql:
     """String -> DATE/TIMESTAMP with the spec's grammar (regex, then range checks)."""
-    regex = lit(pattern.regex)
 
-    def part(name: str, default: str) -> str:
-        group = pattern.group(name)
+    def __init__(self, text: str, pattern: DatePattern):
+        self.text = text
+        self.pattern = pattern
+        self.regex = lit(pattern.regex)
+
+    def part(self, name: str, default: str) -> str:
+        group = self.pattern.group(name)
         if group is None:
             return lit(default)
-        return f"coalesce(nullif(regexp_extract({s}, {regex}, {group}), ''), {lit(default)})"
+        return f"coalesce(nullif(regexp_extract({self.text}, {self.regex}, {group}), ''), {lit(default)})"
 
-    year, month, day = part("Y", ""), part("m", "1"), part("d", "1")
-    iso_date = f"lpad({year}, 4, '0') || '-' || lpad({month}, 2, '0') || '-' || lpad({day}, 2, '0')"
-    matched = f"({s} RLIKE {regex} AND CAST({year} AS INT) >= 1)"
-    if kind == "date":
-        return f"CASE WHEN {matched} THEN TRY_CAST({iso_date} AS DATE) END"
+    def _iso_date(self) -> str:
+        year, month, day = self.part("Y", ""), self.part("m", "1"), self.part("d", "1")
+        return f"lpad({year}, 4, '0') || '-' || lpad({month}, 2, '0') || '-' || lpad({day}, 2, '0')"
 
-    hour, minute, second = part("H", "0"), part("M", "0"), part("S", "0")
-    fraction = part("f", "0")
-    zone = part("z", "")
-    iso = (
-        f"{iso_date} || ' ' || lpad({hour}, 2, '0') || ':' || lpad({minute}, 2, '0') || ':' || "
-        f"lpad({second}, 2, '0') || '.' || rpad(left({fraction}, 6), 6, '0')"
-    )
-    checks = f"{matched} AND CAST({hour} AS INT) <= 23 AND CAST({minute} AS INT) <= 59 AND CAST({second} AS INT) <= 59"
-    if pattern.group("z") is None:
-        return f"CASE WHEN {checks} THEN TRY_CAST({iso} AS TIMESTAMP) END"
-    zone_hours = f"CAST(substr({zone}, 2, 2) AS INT)"
-    zone_mins = f"(CASE WHEN length({zone}) > 3 THEN CAST(right({zone}, 2) AS INT) ELSE 0 END)"
-    offset = (
-        f"(CASE WHEN {zone} IN ('', 'Z') THEN 0 ELSE "
-        f"(CASE WHEN left({zone}, 1) = '-' THEN -1 ELSE 1 END) * ({zone_hours} * 60 + {zone_mins}) END)"
-    )
-    zone_ok = f"({zone} IN ('', 'Z') OR ({zone_mins} <= 59 AND {zone_hours} * 60 + {zone_mins} <= 1080))"
-    return f"CASE WHEN {checks} AND {zone_ok} THEN timestampadd(MINUTE, -({offset}), TRY_CAST({iso} AS TIMESTAMP)) END"
+    def _matched(self) -> str:
+        return f"({self.text} RLIKE {self.regex} AND CAST({self.part('Y', '')} AS INT) >= 1)"
+
+    def to_date(self) -> str:
+        return f"CASE WHEN {self._matched()} THEN TRY_CAST({self._iso_date()} AS DATE) END"
+
+    def to_timestamp(self) -> str:
+        hour, minute, second = self.part("H", "0"), self.part("M", "0"), self.part("S", "0")
+        fraction = self.part("f", "0")
+        iso = (
+            f"{self._iso_date()} || ' ' || lpad({hour}, 2, '0') || ':' || lpad({minute}, 2, '0') || ':' || "
+            f"lpad({second}, 2, '0') || '.' || rpad(left({fraction}, 6), 6, '0')"
+        )
+        checks = (
+            f"{self._matched()} AND CAST({hour} AS INT) <= {MAX_HOUR} "
+            f"AND CAST({minute} AS INT) <= {MAX_MINUTE} AND CAST({second} AS INT) <= {MAX_SECOND}"
+        )
+        if self.pattern.group("z") is None:
+            return f"CASE WHEN {checks} THEN TRY_CAST({iso} AS TIMESTAMP) END"
+        offset, zone_ok = self._zone_offset()
+        return (
+            f"CASE WHEN {checks} AND {zone_ok} THEN "
+            f"timestampadd(MINUTE, -({offset}), TRY_CAST({iso} AS TIMESTAMP)) END"
+        )
+
+    def _zone_offset(self) -> tuple[str, str]:
+        """(offset in minutes, validity check) of the captured zone."""
+        zone = self.part("z", "")
+        hours = f"CAST(substr({zone}, 2, 2) AS INT)"
+        minutes = f"(CASE WHEN length({zone}) > 3 THEN CAST(right({zone}, 2) AS INT) ELSE 0 END)"
+        sign = f"(CASE WHEN left({zone}, 1) = '-' THEN -1 ELSE 1 END)"
+        offset = f"(CASE WHEN {zone} IN ('', 'Z') THEN 0 ELSE {sign} * ({hours} * 60 + {minutes}) END)"
+        zone_ok = (
+            f"({zone} IN ('', 'Z') OR ({minutes} <= {MAX_MINUTE} "
+            f"AND {hours} * 60 + {minutes} <= {MAX_ZONE_OFFSET_MINUTES}))"
+        )
+        return offset, zone_ok
 
 
-def _finite(expr: str) -> str:
-    return f"(NOT isnan({expr}) AND {expr} NOT IN (double('inf'), double('-inf')))"
+def parse_datetime(text: str, pattern: DatePattern, kind: str) -> str:
+    parser = DateTimeParseSql(text, pattern)
+    return parser.to_date() if kind == "date" else parser.to_timestamp()
 
 
 def passthrough(column: Column, expr: str) -> str:
@@ -266,65 +292,80 @@ def passthrough(column: Column, expr: str) -> str:
     return expr
 
 
-# ------------------------------------------------------------------- canonical text
+_CANONICAL_TEMPLATES = {
+    STRING: "{x}",
+    INTEGER: "CAST({x} AS STRING)",
+    DATE: "CAST({x} AS STRING)",
+    BOOLEAN: "CASE WHEN {x} THEN 'true' WHEN NOT {x} THEN 'false' END",
+    TIMESTAMP: f"date_format(CAST({{x}} AS TIMESTAMP), {lit(TIMESTAMP_TEXT)})",
+    BINARY: "lower(hex({x}))",
+}
 
 
 def canonical(category: str, expr: str, scale: int | None = None) -> str:
     """Canonical text of a value (SILVER_JOB_SPEC.md, "_record_hash"); NULL stays NULL."""
-    if category == STRING:
-        return expr
-    if category == INTEGER:
-        return f"CAST({expr} AS STRING)"
     if category == DECIMAL:
         # CAST(decimal AS STRING) switches to scientific notation below 1e-6 (``1E-7``);
         # format_number is exact (Java BigDecimal) and always plain, with the type's scale.
         return f"replace(format_number({expr}, {int(scale or 0)}), ',', '')"
-    if category == BOOLEAN:
-        return f"CASE WHEN {expr} THEN 'true' WHEN NOT {expr} THEN 'false' END"
-    if category == DATE:
-        return f"CAST({expr} AS STRING)"
-    if category == TIMESTAMP:
-        return f"date_format(CAST({expr} AS TIMESTAMP), {lit(TIMESTAMP_TEXT)})"
     if category == FLOAT:
         return canonical_double(f"CAST({expr} AS DOUBLE)")
-    if category == BINARY:
-        return f"lower(hex({expr}))"
-    raise JobRuntimeError(f"no canonical text for {category}")
+    template = _CANONICAL_TEMPLATES.get(category)
+    if template is None:
+        raise JobRuntimeError(f"no canonical text for {category}")
+    return template.format(x=expr)
 
 
 MIN_NORMAL = "2.2250738585072014e-308D"
 
 
-def subnormal_sci(x: str) -> str:
-    """``%.<p-1>e`` text of a subnormal double, correctly rounded, for the first p of 15/16/17 that round-trips.
+class SubnormalText:
+    """``%.<p-1>e`` text of a subnormal double, correctly rounded, for the first p of 15/16/17 that
+    round-trips.
 
     Java's ``%e`` pads the shortest ``Double.toString`` digits with zeros (``Double.MIN_VALUE`` ->
     ``4.90000000000000e-324``), which round-trips but is not the correctly rounded 15-digit text that
     DuckDB/Rust (C printf) produce (``4.94065645841247e-324``). Subnormals are rare, so they take the
     exact decimal expansion (``scala.math.BigDecimal.exact`` through ``reflect``) and round it in SQL.
     """
-    exact = f"reflect('scala.math.BigDecimal', 'exact', abs({x}))"
-    pattern = lit(r"^([0-9])\.?([0-9]*)E(-[0-9]+)$")
-    lead = f"regexp_extract({exact}, {pattern}, 1)"
-    digits = f"rpad(regexp_extract({exact}, {pattern}, 2), 18, '0')"
-    exp = f"CAST(regexp_extract({exact}, {pattern}, 3) AS INT)"
-    sign = f"CASE WHEN {x} < 0 THEN '-' ELSE '' END"
 
-    def text(p: int) -> str:
-        m = f"round(CAST({lead} || '.' || substr({digits}, 1, {p + 1}) AS DECIMAL(19,18)), {p - 1})"
-        body = (
-            f"CASE WHEN {m} >= 10 THEN '1e' || CAST({exp} + 1 AS STRING) ELSE CAST({m} AS STRING) || 'e' || {exp} END"
+    def __init__(self, x: str):
+        self.x = x
+        exact = f"reflect('scala.math.BigDecimal', 'exact', abs({x}))"
+        pattern = lit(r"^([0-9])\.?([0-9]*)E(-[0-9]+)$")
+        self.lead = f"regexp_extract({exact}, {pattern}, 1)"
+        self.digits = f"rpad(regexp_extract({exact}, {pattern}, 2), 18, '0')"
+        self.exponent = f"CAST(regexp_extract({exact}, {pattern}, 3) AS INT)"
+        self.sign = f"CASE WHEN {x} < 0 THEN '-' ELSE '' END"
+
+    def with_digits(self, digits: int) -> str:
+        mantissa = (
+            f"round(CAST({self.lead} || '.' || substr({self.digits}, 1, {digits + 1}) AS DECIMAL(19,18)), "
+            f"{digits - 1})"
         )
-        return f"({sign} || {body})"
+        body = (
+            f"CASE WHEN {mantissa} >= 10 THEN '1e' || CAST({self.exponent} + 1 AS STRING) "
+            f"ELSE CAST({mantissa} AS STRING) || 'e' || {self.exponent} END"
+        )
+        return f"({self.sign} || {body})"
 
-    whens = " ".join(f"WHEN CAST({text(p)} AS DOUBLE) = {x} THEN {text(p)}" for p in (15, 16))
-    return f"(CASE {whens} ELSE {text(17)} END)"
+    def sql(self) -> str:
+        whens = " ".join(
+            f"WHEN CAST({self.with_digits(p)} AS DOUBLE) = {self.x} THEN {self.with_digits(p)}"
+            for p in (15, 16)
+        )
+        return f"(CASE {whens} ELSE {self.with_digits(17)} END)"
+
+
+def subnormal_sci(x: str) -> str:
+    return SubnormalText(x).sql()
 
 
 def canonical_double(x: str) -> str:
     """First of 15/16/17 significant digits that round-trips, normalised: 0.1 -> 1e-1, 150.0 -> 1.5e2."""
     candidates = " ".join(
-        f"WHEN CAST(format_string('%.{p}e', {x}) AS DOUBLE) = {x} THEN format_string('%.{p}e', {x})" for p in (14, 15)
+        f"WHEN CAST(format_string('%.{p}e', {x}) AS DOUBLE) = {x} THEN format_string('%.{p}e', {x})"
+        for p in (14, 15)
     )
     sci = f"(CASE WHEN abs({x}) < {MIN_NORMAL} THEN {subnormal_sci(x)} ELSE (CASE {candidates} "
     sci += f"ELSE format_string('%.16e', {x}) END) END)"
@@ -356,19 +397,19 @@ def category_of_kind(kind: str) -> str:
     }.get(kind, kind)
 
 
+def _hash_scale(name: str, plan: Plan) -> int | None:
+    if name in ("_ingested_at", "_source"):
+        return None
+    silver_type = plan.column(name).silver_type
+    return silver_type.scale if silver_type is not None else None
+
+
 def record_hash(plan: Plan) -> str:
-    parts = []
-    for name in plan.hash_columns:
-        scale = None
-        if name not in ("_ingested_at", "_source"):
-            silver_type = plan.column(name).silver_type
-            scale = silver_type.scale if silver_type is not None else None
-        text = canonical(category_of_kind(plan.kind_of(name)), ident(name), scale)
-        parts.append(f"coalesce({text}, chr(30))")
+    parts = [
+        f"coalesce({canonical(category_of_kind(plan.kind_of(n)), ident(n), _hash_scale(n, plan))}, chr(30))"
+        for n in plan.hash_columns
+    ]
     return f"sha2(concat_ws(chr(31), {', '.join(parts)}), 256)"
-
-
-# ----------------------------------------------------------------------------- rules
 
 
 def violation(rule: Rule, plan: Plan) -> str:
@@ -383,16 +424,20 @@ def violation(rule: Rule, plan: Plan) -> str:
         values = ", ".join(literal(v, silver_type) for v in plan.rule_literals[rule.name])
         return f"coalesce({column} NOT IN ({values}), FALSE)"
     if rule.type == "range":
-        low, high = plan.rule_literals[rule.name]
-        checks = []
-        if low is not None:
-            checks.append(f"{column} {'<' if rule.inclusive else '<='} {literal(low, silver_type)}")
-        if high is not None:
-            checks.append(f"{column} {'>' if rule.inclusive else '>='} {literal(high, silver_type)}")
-        return f"coalesce(({' OR '.join(checks)}), FALSE)"
+        return _range_violation(rule, column, silver_type, plan.rule_literals[rule.name])
     if rule.type == "regex":
         return f"coalesce(NOT ({column} RLIKE {lit(rule.pattern or '')}), FALSE)"
     raise JobRuntimeError(f"rule type {rule.type} is evaluated elsewhere")  # pragma: no cover
+
+
+def _range_violation(rule: Rule, column: str, silver_type: SilverType, bounds: tuple[Any, Any]) -> str:
+    low, high = bounds
+    checks = []
+    if low is not None:
+        checks.append(f"{column} {'<' if rule.inclusive else '<='} {literal(low, silver_type)}")
+    if high is not None:
+        checks.append(f"{column} {'>' if rule.inclusive else '>='} {literal(high, silver_type)}")
+    return f"coalesce(({' OR '.join(checks)}), FALSE)"
 
 
 def _rule_type(name: str, plan: Plan) -> SilverType:
@@ -418,7 +463,8 @@ def order_terms(columns: list[str], keep: str) -> list[str]:
 
 def severity(flags: list[str], actions: list[str]) -> str:
     terms = [
-        f"CASE WHEN {flag} THEN {ACTION_RANK[action]} ELSE 0 END" for flag, action in zip(flags, actions, strict=True)
+        f"CASE WHEN {flag} THEN {ACTION_RANK[action]} ELSE 0 END"
+        for flag, action in zip(flags, actions, strict=True)
     ]
     return f"greatest(0, {', '.join(terms)})" if terms else "0"
 

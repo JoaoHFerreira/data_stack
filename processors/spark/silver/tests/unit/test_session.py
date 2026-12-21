@@ -56,7 +56,10 @@ def test_s3_per_bucket():
     job = parse_job(
         {
             **raw,
-            "source": {"path": "s3://raw/bronze/a", "s3": {"endpoint_url": "http://minio:9000", "allow_http": True}},
+            "source": {
+                "path": "s3://raw/bronze/a",
+                "s3": {"endpoint_url": "http://minio:9000", "allow_http": True},
+            },
             "target": {"path": "s3://lake/silver/a", "s3": {"region": "eu-west-1"}},
         },
         ENGINE,

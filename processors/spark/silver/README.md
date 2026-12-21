@@ -291,9 +291,9 @@ not).
 
 ```bash
 make venv jars          # venv (VENV=.venv) with dev deps + the project (editable); jars into JARS_DIR=.jars
-make lint               # ruff check, ruff format --check, mypy
-make test-unit          # 84 tests: spec, types, naming, generated SQL, Spark settings, file layout; no JVM, no S3, no Docker
-make test-integration   # 68 tests on a local JVM: every cast, every pipeline step/mode (DuckDB's suite, ported),
+make lint               # ruff check, ruff format --check, mypy, flake8 complexity (docs/code-style.md)
+make test-unit          # 92 tests: spec, types, naming, generated SQL, Spark settings, file layout; no JVM, no S3, no Docker
+make test-integration   # 75 tests on a local JVM: every cast, every pipeline step/mode (DuckDB's suite, ported),
                         # S3 via TEST_S3_ENDPOINT (unset: own moto on 127.0.0.1:9104), the CLI as a process
 make image              # spark-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA)
 make test-image         # the built image end-to-end: local disk and S3 (moto or TEST_S3_ENDPOINT)

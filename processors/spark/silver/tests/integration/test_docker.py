@@ -20,20 +20,29 @@ IMAGE = os.environ.get("SPARK_SILVER_IMAGE", "spark-silver:dev")
 def _image_available():
     if not shutil.which("docker"):
         return False
-    return subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode == 0
+    return (
+        subprocess.run(["docker", "image", "inspect", IMAGE], check=False, capture_output=True).returncode
+        == 0
+    )
 
 
 @pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_end_to_end(tmp_path):
     lake = tmp_path / "lake"
-    bronze(lake / "bronze" / "orders" / "ingest_date=2026-12-19", {"OrderID": ["1", "2", "2"], "Qty": ["3", "4", "x"]})
+    bronze(
+        lake / "bronze" / "orders" / "ingest_date=2026-12-19",
+        {"OrderID": ["1", "2", "2"], "Qty": ["3", "4", "x"]},
+    )
     os.chmod(tmp_path, 0o777)
     for path in [lake, *lake.rglob("*")]:
         os.chmod(path, 0o777)
     job = {
         "version": 1,
         "source": {"path": "/data/bronze/orders", "where": "ingest_date = '2026-12-19'"},
-        "transform": {"snake_case": True, "cast": {"order_id": "bigint", "qty": "int", "ingest_date": "date"}},
+        "transform": {
+            "snake_case": True,
+            "cast": {"order_id": "bigint", "qty": "int", "ingest_date": "date"},
+        },
         "deduplicate": {"keys": ["order_id"]},
         "quality": {"on_cast_error": "drop"},
         "audit": {"record_hash": True},
@@ -55,6 +64,7 @@ def test_image_end_to_end(tmp_path):
             "--job-json",
             json.dumps(job),
         ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=300,
@@ -83,7 +93,20 @@ def test_image_s3_end_to_end(bucket, s3_endpoint, aws_env):
     for key, value in aws_env.items():
         env += ["-e", f"{key}={value}"]
     proc = subprocess.run(
-        ["docker", "run", "--rm", "--network", "host", "--memory", "2g", *env, IMAGE, "--job-json", json.dumps(job)],
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "host",
+            "--memory",
+            "2g",
+            *env,
+            IMAGE,
+            "--job-json",
+            json.dumps(job),
+        ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=300,

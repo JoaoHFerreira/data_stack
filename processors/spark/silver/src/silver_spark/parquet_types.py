@@ -10,8 +10,8 @@ as ``int16/int32/int64/decimal(20,0)``, which it then writes.
   from an int16.
 * Nanosecond columns are read with ``spark.sql.legacy.parquet.nanosAsLong`` (INT64 nanos
   since the epoch, zoned or not) and converted in SQL with integer arithmetic, rounding to
-  the nearest microsecond, halves away from zero, like DuckDB. This keeps the exact value (no double round trip)
-  and needs no extra read; a pyarrow pre-pass would copy the whole dataset.
+  the nearest microsecond, halves away from zero, like DuckDB. This keeps the exact value (no double
+  round trip) and needs no extra read; a pyarrow pre-pass would copy the whole dataset.
 * Unsigned columns that reach the output with their bronze type are restored after Spark
   wrote the staged files: each such file is copied to local disk by Hadoop, rewritten with
   pyarrow (one row group at a time, safe cast, same codec, values unchanged) and copied
@@ -26,6 +26,9 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from .errors import JobRuntimeError
 
@@ -59,58 +62,86 @@ def classify(name: str, annotation: str | None, types: FooterTypes) -> None:
         types.unsigned.setdefault(name, f"uint{m.group(1)}")
 
 
+def _read_footer_schema(jvm: Any, conf: Any, path: str) -> Any:
+    parquet_hadoop = jvm.org.apache.parquet.hadoop
+    try:
+        source = parquet_hadoop.util.HadoopInputFile.fromPath(jvm.org.apache.hadoop.fs.Path(path), conf)
+        reader = parquet_hadoop.ParquetFileReader.open(source)
+        try:
+            return reader.getFooter().getFileMetaData().getSchema()
+        finally:
+            reader.close()
+    except Exception as exc:
+        first_line = str(exc).splitlines()[0]
+        raise JobRuntimeError(f"cannot read the Parquet footer of {path}: {first_line}") from exc
+
+
+def _annotation_text(column: Any) -> str | None:
+    annotation = column.getLogicalTypeAnnotation()
+    return None if annotation is None else str(annotation.toString())
+
+
 def scan_footers(spark: SparkSession, paths: list[str]) -> FooterTypes:
     jvm: Any = spark._jvm
     conf = spark._jsc.hadoopConfiguration()
     types = FooterTypes()
     for path in paths:
-        try:
-            source = jvm.org.apache.parquet.hadoop.util.HadoopInputFile.fromPath(
-                jvm.org.apache.hadoop.fs.Path(path), conf
-            )
-            reader = jvm.org.apache.parquet.hadoop.ParquetFileReader.open(source)
-            try:
-                schema = reader.getFooter().getFileMetaData().getSchema()
-            finally:
-                reader.close()
-        except Exception as exc:
-            raise JobRuntimeError(f"cannot read the Parquet footer of {path}: {str(exc).splitlines()[0]}") from exc
-        for f in schema.getFields():
-            if f.isPrimitive():
-                annotation = f.getLogicalTypeAnnotation()
-                classify(f.getName(), None if annotation is None else str(annotation.toString()), types)
+        primitives = [f for f in _read_footer_schema(jvm, conf, path).getFields() if f.isPrimitive()]
+        for column in primitives:
+            classify(column.getName(), _annotation_text(column), types)
     return types
 
 
 def nanos_to_timestamp(expr: str) -> str:
-    """INT64 nanoseconds since the epoch (``nanosAsLong``) -> TIMESTAMP, nearest micro (halves away from 0)."""
+    """INT64 nanoseconds since the epoch (``nanosAsLong``) -> TIMESTAMP,
+    nearest microsecond, halves away from 0."""
     micros = f"CASE WHEN {expr} >= 0 THEN ({expr} + 500) DIV 1000 ELSE -((500 - {expr}) DIV 1000) END"
     return f"timestamp_micros(CAST({micros} AS BIGINT))"
 
 
+class UnsignedRestorer:
+    """Rewrites staged Parquet files with pyarrow so the given columns get their unsigned type back."""
+
+    def __init__(self, storage: Storage, columns: dict[str, str], codec: str):
+        self.storage = storage
+        self.columns = columns
+        self.codec = codec
+
+    def restore(self, relatives: list[str]) -> None:
+        with tempfile.TemporaryDirectory(prefix="spark-silver-uint-") as workdir:
+            for index, relative in enumerate(relatives):
+                self._restore_file(relative, workdir, index)
+        log.info(
+            "restored unsigned type(s) of %s in %d file(s)", ", ".join(sorted(self.columns)), len(relatives)
+        )
+
+    def _restore_file(self, relative: str, workdir: str, index: int) -> None:
+        local_in = os.path.join(workdir, f"{index}.in.parquet")
+        local_out = os.path.join(workdir, f"{index}.out.parquet")
+        self.storage.copy_to_local(relative, local_in)
+        source = pq.ParquetFile(local_in)
+        target = self._target_schema(source.schema_arrow)
+        row_groups = source.metadata.num_row_groups
+        with pq.ParquetWriter(local_out, target, compression=self.codec) as writer:
+            if row_groups == 0:
+                writer.write_table(target.empty_table())
+            for row_group in range(row_groups):
+                writer.write_table(source.read_row_group(row_group).cast(target, safe=True))
+        self.storage.copy_from_local(local_out, relative)
+
+    def _target_schema(self, schema: pa.Schema) -> pa.Schema:
+        fields = [self._target_field(f) for f in schema]
+        metadata = {k: v for k, v in (schema.metadata or {}).items() if not k.startswith(b"org.apache.spark")}
+        return pa.schema(fields, metadata=metadata or None)
+
+    def _target_field(self, field: pa.Field) -> pa.Field:
+        if field.name not in self.columns:
+            return field
+        return pa.field(field.name, getattr(pa, self.columns[field.name])(), nullable=True)
+
+
 def restore_unsigned(storage: Storage, relatives: list[str], columns: dict[str, str], codec: str) -> None:
     """Rewrite staged Parquet files so ``columns`` get their unsigned type back."""
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     if not columns or not relatives:
         return
-    with tempfile.TemporaryDirectory(prefix="spark-silver-uint-") as tmp:
-        for n, relative in enumerate(relatives):
-            src, dst = os.path.join(tmp, f"{n}.in.parquet"), os.path.join(tmp, f"{n}.out.parquet")
-            storage.copy_to_local(relative, src)
-            source = pq.ParquetFile(src)
-            schema = source.schema_arrow
-            fields = [
-                pa.field(f.name, getattr(pa, columns[f.name])(), nullable=True) if f.name in columns else f
-                for f in schema
-            ]
-            metadata = {k: v for k, v in (schema.metadata or {}).items() if not k.startswith(b"org.apache.spark")}
-            target = pa.schema(fields, metadata=metadata or None)
-            with pq.ParquetWriter(dst, target, compression=codec) as writer:
-                if source.metadata.num_row_groups == 0:
-                    writer.write_table(target.empty_table())
-                for i in range(source.metadata.num_row_groups):
-                    writer.write_table(source.read_row_group(i).cast(target, safe=True))
-            storage.copy_from_local(dst, relative)
-    log.info("restored unsigned type(s) of %s in %d file(s)", ", ".join(sorted(columns)), len(relatives))
+    UnsignedRestorer(storage, columns, codec).restore(relatives)

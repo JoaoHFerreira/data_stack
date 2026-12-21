@@ -6,10 +6,20 @@ from decimal import Decimal
 import pytest
 
 from silver_spark import sqlgen as q
-from silver_spark.plan import BOOLEAN, DECIMAL, FLOAT, INTEGER, STRING, TIMESTAMP, Column, InputColumn, output_kind
+from silver_spark.plan import (
+    BOOLEAN,
+    DECIMAL,
+    FLOAT,
+    INTEGER,
+    STRING,
+    TIMESTAMP,
+    Column,
+    InputColumn,
+    output_kind,
+)
 from silver_spark.spec import _parse_cast
 
-UTC = dt.timezone.utc
+UTC = dt.UTC
 
 
 pytestmark = pytest.mark.integration
@@ -26,13 +36,20 @@ def _py(value):
     return value
 
 
+STRING_INPUT = InputColumn("x", STRING)
+INTEGER_INPUT = InputColumn("x", INTEGER)
+FLOAT_INPUT = InputColumn("x", FLOAT)
+DECIMAL_10_2_INPUT = InputColumn("x", DECIMAL, 10, 2)
+BOOLEAN_INPUT = InputColumn("x", BOOLEAN)
+TIMESTAMP_INPUT = InputColumn("x", TIMESTAMP)
+
+
 def scalar(spark, sql):
     return _py(spark.sql(sql).collect()[0][0])
 
 
-def cast_values(con, spec, values, category=STRING, sql_type="STRING", precision=None, scale=None):
+def cast_values(con, spec, values, column=STRING_INPUT, sql_type="STRING"):
     cast = _parse_cast("x", spec)
-    column = InputColumn("x", category, precision, scale)
     kind, silver_type = output_kind(column, cast)
     col = Column("x", "x", column, cast, kind, silver_type)
     expr = q.cast(col, "x")
@@ -104,7 +121,9 @@ def test_boolean(con):
 
 
 def test_date(con):
-    assert cast_values(con, "date", ["2026-12-19", "2026-02-30", "0000-01-01", "2026-1-1", " 2026-01-01 "]) == [
+    assert cast_values(
+        con, "date", ["2026-12-19", "2026-02-30", "0000-01-01", "2026-1-1", " 2026-01-01 "]
+    ) == [
         dt.date(2026, 12, 19),
         None,
         None,
@@ -152,13 +171,19 @@ def test_timestamp_format(con):
 
 
 def test_numeric_sources(con):
-    assert cast_values(con, "int", [42.0, 42.5, 3e10], FLOAT, "DOUBLE") == [42, None, None]
-    assert cast_values(con, "int", ["42.00", "42.50"], DECIMAL, "DECIMAL(10,2)", 10, 2) == [42, None]
-    assert cast_values(con, "boolean", [1, 0, 2], INTEGER, "BIGINT") == [True, False, None]
-    assert cast_values(con, "decimal(4,1)", [123, 12345], INTEGER, "BIGINT") == [Decimal("123.0"), None]
-    assert cast_values(con, "string", ["-0.50"], DECIMAL, "DECIMAL(10,2)", 10, 2) == ["-0.50"]
-    assert cast_values(con, "int", [True, False], BOOLEAN, "BOOLEAN") == [1, 0]
-    assert cast_values(con, "string", ["2026-01-02 03:04:05.5Z"], TIMESTAMP, "TIMESTAMP") == [
+    assert cast_values(con, "int", [42.0, 42.5, 3e10], FLOAT_INPUT, "DOUBLE") == [42, None, None]
+    assert cast_values(con, "int", ["42.00", "42.50"], DECIMAL_10_2_INPUT, "DECIMAL(10,2)") == [
+        42,
+        None,
+    ]
+    assert cast_values(con, "boolean", [1, 0, 2], INTEGER_INPUT, "BIGINT") == [True, False, None]
+    assert cast_values(con, "decimal(4,1)", [123, 12345], INTEGER_INPUT, "BIGINT") == [
+        Decimal("123.0"),
+        None,
+    ]
+    assert cast_values(con, "string", ["-0.50"], DECIMAL_10_2_INPUT, "DECIMAL(10,2)") == ["-0.50"]
+    assert cast_values(con, "int", [True, False], BOOLEAN_INPUT, "BOOLEAN") == [1, 0]
+    assert cast_values(con, "string", ["2026-01-02 03:04:05.5Z"], TIMESTAMP_INPUT, "TIMESTAMP") == [
         "2026-01-02T03:04:05.500000Z"
     ]
 
@@ -185,7 +210,10 @@ def test_numeric_sources(con):
 )
 def test_canonical_double(con, value, expected):
     text = {"nan": "NaN", "inf": "Infinity", "-inf": "-Infinity"}.get(repr(value), repr(value))
-    assert scalar(con, f"SELECT {q.canonical_double('x')} FROM (SELECT CAST('{text}' AS DOUBLE) AS x) t") == expected
+    assert (
+        scalar(con, f"SELECT {q.canonical_double('x')} FROM (SELECT CAST('{text}' AS DOUBLE) AS x) t")
+        == expected
+    )
 
 
 @pytest.mark.parametrize(
@@ -194,7 +222,12 @@ def test_canonical_double(con, value, expected):
         ("0.0000001", "DECIMAL(10,7)", 7, "0.0000001"),
         ("-0.50", "DECIMAL(10,2)", 2, "-0.50"),
         ("1234567.5", "DECIMAL(12,1)", 1, "1234567.5"),
-        ("12345678901234567890123456789012345.678", "DECIMAL(38,3)", 3, "12345678901234567890123456789012345.678"),
+        (
+            "12345678901234567890123456789012345.678",
+            "DECIMAL(38,3)",
+            3,
+            "12345678901234567890123456789012345.678",
+        ),
         ("42", "DECIMAL(5,0)", 0, "42"),
     ],
 )

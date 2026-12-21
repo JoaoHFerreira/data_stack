@@ -12,7 +12,14 @@ import time
 import uuid
 from pathlib import Path
 
+import boto3
 import pytest
+from pyspark.sql import SparkSession
+
+from helpers import SPARK_OPTIONS
+from silver_spark.pipeline import ENGINE, OPTIONS
+from silver_spark.session import build_session
+from silver_spark.spec import parse_job
 
 MOTO_PORT = int(os.environ.get("SILVER_MOTO_PORT", "9104"))
 
@@ -24,8 +31,6 @@ time.tzset()
 @pytest.fixture(scope="session", autouse=True)
 def _stop_spark_at_the_end():
     yield
-    from pyspark.sql import SparkSession
-
     active = SparkSession.getActiveSession()
     if active is not None:
         active.stop()
@@ -34,11 +39,6 @@ def _stop_spark_at_the_end():
 @pytest.fixture(scope="session")
 def spark():
     """A local session with the same settings the jobs use (two cores, 1 GB driver)."""
-    from helpers import SPARK_OPTIONS
-    from silver_spark.pipeline import ENGINE, OPTIONS
-    from silver_spark.session import build_session
-    from silver_spark.spec import parse_job
-
     job = parse_job(
         {
             "version": 1,
@@ -96,8 +96,6 @@ def aws_env():
 
 @pytest.fixture
 def bucket(s3_endpoint, aws_env):
-    import boto3
-
     client = boto3.client(
         "s3",
         endpoint_url=s3_endpoint,

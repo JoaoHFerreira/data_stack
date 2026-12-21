@@ -22,7 +22,12 @@ def test_bad_arguments_exit_2(capsys):
 
 
 def test_unknown_engine_option(capsys):
-    job = {"version": 1, "source": {"path": "/a/b"}, "target": {"path": "/a/c"}, "engine_options": {"spark": {"x": 1}}}
+    job = {
+        "version": 1,
+        "source": {"path": "/a/b"},
+        "target": {"path": "/a/c"},
+        "engine_options": {"spark": {"x": 1}},
+    }
     assert main(["--job-json", json.dumps(job)]) == 2
     assert "unknown key" in last_line(capsys)["error"]
 

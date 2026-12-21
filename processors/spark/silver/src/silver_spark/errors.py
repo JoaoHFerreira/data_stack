@@ -12,7 +12,7 @@ class SilverError(Exception):
     exit_code = 1
 
 
-class InvalidJob(SilverError):
+class InvalidJobError(SilverError):
     """The job file is invalid. Detected before any I/O; exit code 2."""
 
     status = "invalid"
@@ -23,7 +23,7 @@ class JobRuntimeError(SilverError):
     """The job is valid but cannot run: I/O, a missing column, an unsupported cast..."""
 
 
-class QualityGateFailed(SilverError):
+class QualityGateError(SilverError):
     """A rule with ``action: fail`` was violated, or a rejection threshold exceeded."""
 
     status = "failed"

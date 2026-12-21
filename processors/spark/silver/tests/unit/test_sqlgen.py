@@ -9,7 +9,7 @@ from silver_spark import sqlgen as q
 from silver_spark.plan import DECIMAL, FLOAT, INTEGER, STRING, TIMESTAMP
 from silver_spark.silver_types import SilverType
 
-UTC = dt.timezone.utc
+UTC = dt.UTC
 
 
 def test_ident_and_lit():

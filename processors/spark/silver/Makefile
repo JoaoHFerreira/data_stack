@@ -1,6 +1,6 @@
 # processors/spark/silver — targets from docs/component-contract.md (CI calls `make -C <dir> <target>`).
 #
-#   make lint              ruff (lint + format check) and mypy
+#   make lint              ruff (lint + format check), mypy and flake8 (complexity plugins)
 #   make test-unit         unit tests: no JVM, no S3, no Docker, no network
 #   make test-integration  Spark (local JVM) on local disk and S3 (TEST_S3_ENDPOINT, unset: own moto)
 #   make image             docker image $(IMAGE)
@@ -22,6 +22,7 @@ VENV              ?= .venv
 JARS_DIR          ?= .jars
 PY                := $(VENV)/bin/python
 PYTEST_ARGS       ?= -q -p no:cacheprovider
+FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 export RUFF_CACHE_DIR ?= $(VENV)/.ruff_cache
 export MYPY_CACHE_DIR ?= $(VENV)/.mypy_cache
 
@@ -53,6 +54,7 @@ lint: venv
 	$(VENV)/bin/ruff check src tests scripts
 	$(VENV)/bin/ruff format --check src tests scripts
 	$(VENV)/bin/mypy
+	$(FLAKE8) src tests scripts
 
 test-unit: venv  ## no JVM, no S3, no Docker
 	$(PY) -m pytest $(PYTEST_ARGS) tests/unit

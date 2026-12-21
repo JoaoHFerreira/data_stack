@@ -5,7 +5,14 @@ import pytest
 from silver_spark.errors import JobRuntimeError
 from silver_spark.spec import Location
 from silver_spark.storage import data_files, hadoop_uri, is_hidden
-from silver_spark.writer import WriteResult, check_error_if_exists, commit, doomed_files, final_names, staging_dir
+from silver_spark.writer import (
+    WriteResult,
+    check_error_if_exists,
+    commit,
+    doomed_files,
+    final_names,
+    staging_dir,
+)
 
 RUN = "11111111-2222-3333-4444-555555555555"
 
@@ -88,4 +95,8 @@ def test_data_files_rules():
 def test_paths():
     assert hadoop_uri(Location("s3://b/k/", "s3", "b/k")) == "s3a://b/k"
     assert hadoop_uri(Location("/lake/a", "file", "/lake/a")) == "file:///lake/a"
-    assert is_hidden("_silver_tmp_x/a.parquet") and is_hidden("d=1/.a.parquet") and not is_hidden("d=1/a.parquet")
+    assert (
+        is_hidden("_silver_tmp_x/a.parquet")
+        and is_hidden("d=1/.a.parquet")
+        and not is_hidden("d=1/a.parquet")
+    )

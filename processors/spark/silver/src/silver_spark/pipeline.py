@@ -10,11 +10,16 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+import posixpath
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import pyspark.sql.types as spark_types
+from pyspark import StorageLevel
+
 from . import sqlgen as q
-from .errors import JobRuntimeError, QualityGateFailed, SilverError
+from .errors import JobRuntimeError, QualityGateError, SilverError
 from .parquet_types import NANOS_CONF, FooterTypes, nanos_to_timestamp, restore_unsigned, scan_footers
 from .plan import (
     BINARY,
@@ -26,6 +31,7 @@ from .plan import (
     OTHER,
     STRING,
     TIMESTAMP,
+    Column,
     InputColumn,
     Plan,
     build_plan,
@@ -42,7 +48,7 @@ from .writer import (
 )
 
 if TYPE_CHECKING:
-    from pyspark.sql import DataFrame, SparkSession
+    from pyspark.sql import DataFrame, DataFrameWriter, SparkSession
     from pyspark.sql.types import DataType, StructType
 
 log = logging.getLogger(__name__)
@@ -71,27 +77,24 @@ class Counts:
     rows_out: int = 0
 
 
-def input_column(name: str, data_type: DataType) -> InputColumn:
-    from pyspark.sql import types as T
+_CATEGORY_TYPES: tuple[tuple[str, tuple[type[spark_types.DataType], ...]], ...] = (
+    (STRING, (spark_types.StringType, spark_types.CharType, spark_types.VarcharType)),
+    (INTEGER, (spark_types.ByteType, spark_types.ShortType, spark_types.IntegerType, spark_types.LongType)),
+    (FLOAT, (spark_types.FloatType, spark_types.DoubleType)),
+    (DECIMAL, (spark_types.DecimalType,)),
+    (BOOLEAN, (spark_types.BooleanType,)),
+    (DATE, (spark_types.DateType,)),
+    (TIMESTAMP, (spark_types.TimestampType, spark_types.TimestampNTZType)),
+    (BINARY, (spark_types.BinaryType,)),
+)
 
+
+def input_column(name: str, data_type: spark_types.DataType) -> InputColumn:
     detail = data_type.simpleString()
-    if isinstance(data_type, (T.StringType, T.CharType, T.VarcharType)):
-        return InputColumn(name, STRING, detail=detail)
-    if isinstance(data_type, (T.ByteType, T.ShortType, T.IntegerType, T.LongType)):
-        return InputColumn(name, INTEGER, detail=detail)
-    if isinstance(data_type, (T.FloatType, T.DoubleType)):
-        return InputColumn(name, FLOAT, detail=detail)
-    if isinstance(data_type, T.DecimalType):
+    category = next((c for c, classes in _CATEGORY_TYPES if isinstance(data_type, classes)), OTHER)
+    if isinstance(data_type, spark_types.DecimalType):
         return InputColumn(name, DECIMAL, data_type.precision, data_type.scale, detail=detail)
-    if isinstance(data_type, T.BooleanType):
-        return InputColumn(name, BOOLEAN, detail=detail)
-    if isinstance(data_type, T.DateType):
-        return InputColumn(name, DATE, detail=detail)
-    if isinstance(data_type, (T.TimestampType, T.TimestampNTZType)):
-        return InputColumn(name, TIMESTAMP, detail=detail)
-    if isinstance(data_type, T.BinaryType):
-        return InputColumn(name, BINARY, detail=detail)
-    return InputColumn(name, OTHER, detail=detail)
+    return InputColumn(name, category, detail=detail)
 
 
 def column_order(first_file: list[str], merged: list[str], partition_keys: tuple[str, ...]) -> list[str]:
@@ -101,16 +104,97 @@ def column_order(first_file: list[str], merged: list[str], partition_keys: tuple
     return [n for n in first_file if n in files] + extra + list(partition_keys)
 
 
+def _is_java_exception_line(line: str) -> bool:
+    return line.startswith(("Caused by:", "org.apache", "java.")) and "Exception" in line
+
+
 def spark_error(exc: Exception) -> JobRuntimeError:
     """A Spark/py4j exception as a one-line runtime error."""
-    text = str(exc).strip()
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    first = lines[0] if lines else type(exc).__name__
-    for line in lines:
-        if line.startswith(("Caused by:", "org.apache", "java.")) and "Exception" in line:
-            first = line
-            break
+    lines = [line.strip() for line in str(exc).strip().splitlines() if line.strip()]
+    fallback = lines[0] if lines else type(exc).__name__
+    first = next((line for line in lines if _is_java_exception_line(line)), fallback)
     return JobRuntimeError(f"Spark: {first[:2000]}")
+
+
+def _count_true(condition: str) -> str:
+    return f"sum(CASE WHEN {condition} THEN 1 ELSE 0 END)"
+
+
+def _quoted(name: str) -> str:
+    return f"`{name.replace('`', '``')}`"
+
+
+class StageQuery:
+    """Steps 1-5 as three nested SELECTs: clean, then cast, then defaults and cast-failure flags."""
+
+    def __init__(self, job: Job, plan: Plan, inputs: dict[str, InputColumn]):
+        self.job = job
+        self.plan = plan
+        self.inputs = inputs
+        self.cast_level: list[str] = []
+        self.default_level: list[str] = []
+
+    def sql(self) -> str:
+        for index, column in enumerate(self.plan.columns):
+            self._add_column(index, column)
+        lineage = [q.ident(n) for n in self.plan.lineage]
+        cast_level = ", ".join(self.cast_level + lineage)
+        default_level = ", ".join(self.default_level + lineage)
+        clean_level = ", ".join(self._clean_level())
+        return (
+            f"SELECT {default_level} FROM (SELECT {cast_level} "
+            f"FROM (SELECT {clean_level} FROM ({self._source()}) __s_q1) __s_q2) __s_q3"
+        )
+
+    def _source(self) -> str:
+        source = "SELECT * FROM __s_bronze"
+        if self.job.source.where:
+            source += f" WHERE ({q.portable_sql(self.job.source.where)})"
+        return source
+
+    def _clean_level(self) -> list[str]:
+        nulls = self.job.transform.null_values
+        cleaned = [
+            f"{q.clean(q.ident(c.source), c.name, self.plan, nulls)} AS {q.ident(c.name)}"
+            for c in self.plan.columns
+        ]
+        return cleaned + [f"{self._lineage_value(name)} AS {q.ident(name)}" for name in self.plan.lineage]
+
+    def _lineage_value(self, name: str) -> str:
+        if name == "_ingested_at" and self.inputs[name].category == TIMESTAMP:
+            return f"CAST({q.ident(name)} AS TIMESTAMP)"
+        return q.ident(name)
+
+    def _default_sql(self, column: Column) -> str | None:
+        default = self.plan.defaults.get(column.name)
+        if default is None or column.silver_type is None:
+            return None
+        return q.literal(default, column.silver_type)
+
+    def _add_column(self, index: int, column: Column) -> None:
+        name = q.ident(column.name)
+        default_sql = self._default_sql(column)
+        if column.cast is None:
+            self.cast_level.append(f"{q.passthrough(column, name)} AS {name}")
+            value = name if default_sql is None else f"coalesce({name}, {default_sql})"
+            self.default_level.append(f"{value} AS {name}")
+            return
+        typed, raw = f"__s_v{index}", f"__s_r{index}"
+        self.cast_level += [f"{q.cast(column, name)} AS {typed}", f"{name} AS {raw}"]
+        failed = f"({raw} IS NOT NULL AND {typed} IS NULL)"
+        self.default_level += [
+            f"{self._cast_value(typed, failed, default_sql)} AS {name}",
+            f"{failed} AS __s_cf{index}",
+        ]
+
+    def _cast_value(self, typed: str, failed: str, default_sql: str | None) -> str:
+        if default_sql is None:
+            return typed
+        filled = f"coalesce({typed}, {default_sql})"
+        # A default never hides a cast failure unless the policy turns failures into NULL.
+        if self.job.quality.on_cast_error == "null":
+            return filled
+        return f"CASE WHEN {failed} THEN NULL ELSE {filled} END"
 
 
 class Pipeline:
@@ -128,8 +212,6 @@ class Pipeline:
         self.bronze_types = FooterTypes()
         self.unsigned_out: dict[str, str] = {}
 
-    # ------------------------------------------------------------------ helpers
-
     def sql(self, statement: str) -> DataFrame:
         try:
             return self.spark.sql(statement)
@@ -138,7 +220,7 @@ class Pipeline:
         except Exception as exc:
             raise spark_error(exc) from exc
 
-    def row(self, statement: str) -> tuple:
+    def row(self, statement: str) -> tuple[Any, ...]:
         try:
             return tuple(self.spark.sql(statement).collect()[0])
         except Exception as exc:
@@ -146,8 +228,6 @@ class Pipeline:
 
     def view(self, name: str, frame: DataFrame, persist: bool = True) -> DataFrame:
         if persist:
-            from pyspark import StorageLevel
-
             frame = frame.persist(StorageLevel.MEMORY_AND_DISK)
             self._cached.append(frame)
         frame.createOrReplaceTempView(name)
@@ -156,17 +236,23 @@ class Pipeline:
 
     def close(self) -> None:
         for frame in self._cached:
-            try:
-                frame.unpersist()
-            except Exception:
-                log.debug("unpersist failed", exc_info=True)
+            self._unpersist_quietly(frame)
         for name in self._views:
-            try:
-                self.spark.catalog.dropTempView(name)
-            except Exception:
-                log.debug("drop view failed", exc_info=True)
+            self._drop_view_quietly(name)
 
-    # ---------------------------------------------------------------------- run
+    # Cleanup runs after the result is known: a failure here must not replace it.
+    @staticmethod
+    def _unpersist_quietly(frame: DataFrame) -> None:
+        try:
+            frame.unpersist()
+        except Exception:  # noqa: BLE001
+            log.debug("unpersist failed", exc_info=True)
+
+    def _drop_view_quietly(self, name: str) -> None:
+        try:
+            self.spark.catalog.dropTempView(name)
+        except Exception:  # noqa: BLE001
+            log.debug("drop view failed", exc_info=True)
 
     def run(self) -> dict[str, Any]:
         job = self.job
@@ -176,16 +262,14 @@ class Pipeline:
             raise JobRuntimeError(f"source path has no parquet files: {job.source.location.uri}")
         bronze = self.read(source, files)
         self.bronze_types = self.last_footer_types
-        log.info("bronze: %d file(s), %d column(s) at %s", len(files), len(bronze.columns), job.source.location.uri)
+        log.info(
+            "bronze: %d file(s), %d column(s) at %s", len(files), len(bronze.columns), job.source.location.uri
+        )
         self.view("__s_bronze", bronze, persist=False)
         inputs = [input_column(f.name, f.dataType) for f in bronze.schema.fields]
         plan = build_plan(job, inputs)
         self.plan = plan
-        unsigned = self.bronze_types.unsigned
-        # Uncast columns keep their bronze type (spec); Spark widened unsigned ones on read.
-        self.unsigned_out = {
-            c.name: unsigned[c.source] for c in plan.columns if c.cast is None and c.source in unsigned
-        }
+        self.unsigned_out = self._unsigned_output_columns(plan)
 
         self._stage(plan, {c.name: c for c in inputs})
         self._evaluate(plan)
@@ -193,6 +277,11 @@ class Pipeline:
         self._unique(plan)
         self._gates()
         return self._write(plan)
+
+    def _unsigned_output_columns(self, plan: Plan) -> dict[str, str]:
+        # Uncast columns keep their bronze type (spec); Spark widened unsigned ones on read.
+        unsigned = self.bronze_types.unsigned
+        return {c.name: unsigned[c.source] for c in plan.columns if c.cast is None and c.source in unsigned}
 
     def read(self, storage: Storage, files: list[DataFile]) -> DataFrame:
         """The dataset as one DataFrame: union schema in spec order, partitions as strings."""
@@ -203,24 +292,31 @@ class Pipeline:
         if types.nanos:
             # Spark refuses INT64 TIMESTAMP(NANOS); read it as INT64 and convert below.
             self.spark.conf.set(NANOS_CONF, "true")
+        first, frame = self._read_parquet(storage, paths, partition_keys)
+        file_columns = set(self._file_columns(frame.schema, partition_keys))
+        clash = [k for k in partition_keys if k in first or k in file_columns]
+        if clash:
+            raise JobRuntimeError(f"partition column(s) {', '.join(clash)} also stored inside the files")
+        order = column_order(first, list(frame.columns), partition_keys)
+        return frame.selectExpr(*(self._read_expression(n, types) for n in order))
+
+    def _read_parquet(
+        self, storage: Storage, paths: list[str], partition_keys: tuple[str, ...]
+    ) -> tuple[list[str], DataFrame]:
         try:
-            first = [f.name for f in self.spark.read.parquet(paths[0]).schema.fields if f.name not in partition_keys]
+            first_schema = self.spark.read.parquet(paths[0]).schema
             reader = self.spark.read.option("mergeSchema", "true")
             if partition_keys:
                 reader = reader.option("basePath", storage.uri)
             frame = reader.parquet(*paths)
         except Exception as exc:
             raise spark_error(exc) from exc
-        file_columns = set(self._file_columns(frame.schema, partition_keys))
-        clash = [k for k in partition_keys if k in first or k in file_columns]
-        if clash:
-            raise JobRuntimeError(f"partition column(s) {', '.join(clash)} also stored inside the files")
-        order = column_order(first, list(frame.columns), partition_keys)
-        exprs = []
-        for n in order:
-            ident = f"`{n.replace('`', '``')}`"
-            exprs.append(f"{nanos_to_timestamp(ident)} AS {ident}" if n in types.nanos else ident)
-        return frame.selectExpr(*exprs)
+        return [f.name for f in first_schema.fields if f.name not in partition_keys], frame
+
+    @staticmethod
+    def _read_expression(name: str, types: FooterTypes) -> str:
+        ident = _quoted(name)
+        return f"{nanos_to_timestamp(ident)} AS {ident}" if name in types.nanos else ident
 
     @staticmethod
     def _file_columns(schema: StructType, partition_keys: tuple[str, ...]) -> list[str]:
@@ -228,57 +324,10 @@ class Pipeline:
         # Spark appends the partition columns after the file columns.
         return names[: len(names) - len(partition_keys)] if partition_keys else names
 
-    # --------------------------------------------------- steps 1-5: stage view
-
     def _stage(self, plan: Plan, inputs: dict[str, InputColumn]) -> None:
-        job = self.job
-        source = "SELECT * FROM __s_bronze"
-        if job.source.where:
-            source += f" WHERE ({q.portable_sql(job.source.where)})"
-        nulls = job.transform.null_values
-
-        level1 = [f"{q.clean(q.ident(c.source), c.name, plan, nulls)} AS {q.ident(c.name)}" for c in plan.columns]
-        for name in plan.lineage:
-            expr = q.ident(name)
-            if name == "_ingested_at" and inputs[name].category == TIMESTAMP:
-                expr = f"CAST({expr} AS TIMESTAMP)"
-            level1.append(f"{expr} AS {q.ident(name)}")
-
-        level2, level3 = [], []
-        policy = job.quality.on_cast_error
-        for i, c in enumerate(plan.columns):
-            name = q.ident(c.name)
-            default = plan.defaults.get(c.name)
-            default_sql = None if default is None or c.silver_type is None else q.literal(default, c.silver_type)
-            if c.cast is not None:
-                level2 += [f"{q.cast(c, name)} AS __s_v{i}", f"{name} AS __s_r{i}"]
-                failed = f"(__s_r{i} IS NOT NULL AND __s_v{i} IS NULL)"
-                value = f"__s_v{i}"
-                if default_sql is not None:
-                    filled = f"coalesce(__s_v{i}, {default_sql})"
-                    value = filled if policy == "null" else f"CASE WHEN {failed} THEN NULL ELSE {filled} END"
-                level3 += [f"{value} AS {name}", f"{failed} AS __s_cf{i}"]
-            else:
-                level2.append(f"{q.passthrough(c, name)} AS {name}")
-                value = name if default_sql is None else f"coalesce({name}, {default_sql})"
-                level3.append(f"{value} AS {name}")
-        level2 += [q.ident(n) for n in plan.lineage]
-        level3 += [q.ident(n) for n in plan.lineage]
-
-        stage = self.sql(
-            "SELECT "
-            + ", ".join(level3)
-            + " FROM (SELECT "
-            + ", ".join(level2)
-            + " FROM (SELECT "
-            + ", ".join(level1)
-            + f" FROM ({source}) __s_q1) __s_q2) __s_q3"
-        )
-        self.view("__s_stage", stage)
+        self.view("__s_stage", self.sql(StageQuery(self.job, plan, inputs).sql()))
         self.counts.rows_in = int(self.row("SELECT count(*) FROM __s_stage")[0])
         log.info("read %d row(s)", self.counts.rows_in)
-
-    # ----------------------------------------------- steps 6-7: filters, row rules
 
     def _evaluate(self, plan: Plan) -> None:
         job = self.job
@@ -287,7 +336,8 @@ class Pipeline:
         names = [f"cast_failed:{c.name}" for c in plan.columns if c.cast is not None]
         actions = [policy] * len(cast_flags)
 
-        condition = " AND ".join(f"coalesce(({q.portable_sql(f)}), FALSE)" for f in job.transform.filters) or "TRUE"
+        filters = job.transform.filters
+        condition = " AND ".join(f"coalesce(({q.portable_sql(f)}), FALSE)" for f in filters) or "TRUE"
         if policy != "null" and cast_flags:
             condition = f"({condition}) OR {' OR '.join(cast_flags)}"
 
@@ -299,30 +349,26 @@ class Pipeline:
         flags = cast_flags + [f"__s_rv{j}" for j in range(len(job.quality.row_rules))]
         self.row_flags = list(zip(flags, names, actions, strict=False))
 
-        inner = "SELECT *" + "".join(", " + e for e in rule_exprs) + f" FROM __s_stage WHERE {condition}"
+        selected = ", ".join(["*", *rule_exprs])
+        inner = f"SELECT {selected} FROM __s_stage WHERE {condition}"
         evaluated = self.sql(
             f"SELECT *, {q.severity(flags, actions)} AS __s_sev, {q.reasons(flags, names)} AS __s_reason "
             f"FROM ({inner}) __s_q"
         )
         self.view("__s_eval", evaluated)
-        sums = [f"sum(CASE WHEN {flag} THEN 1 ELSE 0 END)" for flag in flags]
-        row = self.row(
-            "SELECT count(*), sum(CASE WHEN __s_sev IN (2, 3) THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev = 3 THEN 1 ELSE 0 END)" + "".join(", " + s for s in sums) + " FROM __s_eval"
-        )
+        totals = ["count(*)", _count_true("__s_sev IN (2, 3)"), _count_true("__s_sev = 3")]
+        totals += [_count_true(flag) for flag in flags]
+        row = self._totals(totals, "__s_eval")
         self.counts.rows_filtered = self.counts.rows_in - int(row[0])
         self.counts.rows_rejected = int(row[1] or 0)
         self.counts.rows_quarantined = int(row[2] or 0)
-        for (_flag, name, action), count in zip(self.row_flags, row[3:], strict=False):
-            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
+        self._record_violations(self.row_flags, row[3:])
         log.info(
             "filters removed %d row(s); row rules rejected %d (%d quarantined)",
             self.counts.rows_filtered,
             self.counts.rows_rejected,
             self.counts.rows_quarantined,
         )
-
-    # -------------------------------------------------------- step 8: deduplicate
 
     def _deduplicate(self, plan: Plan) -> None:
         dedup = self.job.deduplicate
@@ -343,8 +389,6 @@ class Pipeline:
         self.counts.rows_deduplicated = before - after
         log.info("deduplicate removed %d row(s)", self.counts.rows_deduplicated)
 
-    # ------------------------------------------------------- step 9: unique rules
-
     def _unique(self, plan: Plan) -> None:
         rules = self.job.quality.unique_rules
         if not rules:
@@ -362,38 +406,40 @@ class Pipeline:
                 f"FROM (SELECT *, {', '.join(exprs)} FROM __s_dedup) __s_q"
             )
         self.view("__s_final", frame)
-        sums = [f"sum(CASE WHEN {flag} THEN 1 ELSE 0 END)" for flag, _, _ in self.unique_flags]
-        row = self.row(
-            "SELECT sum(CASE WHEN __s_sev2 IN (2, 3) THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev2 = 3 THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN __s_sev2 NOT IN (2, 3) THEN 1 ELSE 0 END)"
-            + "".join(", " + s for s in sums)
-            + " FROM __s_final"
-        )
+        totals = [_count_true("__s_sev2 IN (2, 3)"), _count_true("__s_sev2 = 3")]
+        totals.append(_count_true("__s_sev2 NOT IN (2, 3)"))
+        totals += [_count_true(flag) for flag, _, _ in self.unique_flags]
+        row = self._totals(totals, "__s_final")
         self.counts.rows_rejected += int(row[0] or 0)
         self.counts.rows_quarantined += int(row[1] or 0)
         self.counts.rows_out = int(row[2] or 0)
-        for (_flag, name, action), count in zip(self.unique_flags, row[3:], strict=False):
-            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
+        self._record_violations(self.unique_flags, row[3:])
 
-    # ---------------------------------------------------------- step 10: gates
+    def _totals(self, aggregates: list[str], view: str) -> tuple[Any, ...]:
+        return self.row(f"SELECT {', '.join(aggregates)} FROM {view}")
+
+    def _record_violations(self, flags: list[tuple[str, str, str]], counts: Sequence[Any]) -> None:
+        for (_flag, name, action), count in zip(flags, counts, strict=False):
+            self.quality.append({"rule": name, "action": action, "violations": int(count or 0)})
 
     def _gates(self) -> None:
         quality = self.job.quality
         failing = [e for e in self.quality if e["action"] == "fail" and e["violations"] > 0]
         if failing:
             detail = "; ".join(f"{e['rule']} (action fail): {e['violations']} violation(s)" for e in failing)
-            raise QualityGateFailed(f"quality gate failed: {detail}", self.report())
+            raise QualityGateError(f"quality gate failed: {detail}", self.report())
         rejected, rows_in = self.counts.rows_rejected, self.counts.rows_in
         if quality.max_rejected_rows is not None and rejected > quality.max_rejected_rows:
-            raise QualityGateFailed(
-                f"quality gate failed: {rejected} rejected row(s) > max_rejected_rows {quality.max_rejected_rows}",
+            raise QualityGateError(
+                f"quality gate failed: {rejected} rejected row(s) > "
+                f"max_rejected_rows {quality.max_rejected_rows}",
                 self.report(),
             )
         ratio = rejected / rows_in if rows_in else 0.0
         if quality.max_rejected_ratio is not None and ratio > quality.max_rejected_ratio:
-            raise QualityGateFailed(
-                f"quality gate failed: rejected ratio {ratio:.4f} > max_rejected_ratio {quality.max_rejected_ratio}",
+            raise QualityGateError(
+                f"quality gate failed: rejected ratio {ratio:.4f} > "
+                f"max_rejected_ratio {quality.max_rejected_ratio}",
                 self.report(),
             )
 
@@ -401,8 +447,6 @@ class Pipeline:
         out: dict[str, Any] = dict(self.counts.__dict__)
         out["quality"] = list(self.quality)
         return out
-
-    # ---------------------------------------------------------- step 11: write
 
     def _output_columns(self, plan: Plan, severity: str) -> list[str]:
         """The output columns. Every expression is wrapped in a CASE on the row's severity
@@ -413,21 +457,20 @@ class Pipeline:
         if plan.keep_lineage:
             exprs += [(q.ident(n), n) for n in plan.lineage]
         if job.audit.processed_at:
-            stamp = self.started_at.astimezone(_dt.timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+            stamp = self.started_at.astimezone(_dt.UTC).replace(tzinfo=None).isoformat(sep=" ")
             exprs.append((f"TIMESTAMP {q.lit(stamp)}", PROCESSED_AT))
         if job.audit.record_hash:
             exprs.append((q.record_hash(plan), RECORD_HASH))
         return [f"CASE WHEN {severity} < 0 THEN NULL ELSE {e} END AS {q.ident(n)}" for e, n in exprs]
 
     def _write(self, plan: Plan) -> dict[str, Any]:
-        job = self.job
-        target = job.target
+        target = self.job.target
         cols = ", ".join(self._output_columns(plan, "__s_sev2"))
-        cols1 = ", ".join(self._output_columns(plan, "__s_sev"))
+        evaluated_cols = ", ".join(self._output_columns(plan, "__s_sev"))
         output_sql = f"SELECT {cols} FROM __s_final WHERE __s_sev2 NOT IN (2, 3)"
         reason = q.ident(REJECTION_REASON)
         quarantine_sql = (
-            f"SELECT {cols1}, CASE WHEN __s_sev < 0 THEN NULL ELSE __s_reason END AS {reason} "
+            f"SELECT {evaluated_cols}, CASE WHEN __s_sev < 0 THEN NULL ELSE __s_reason END AS {reason} "
             f"FROM __s_eval WHERE __s_sev = 3 UNION ALL "
             f"SELECT {cols}, CASE WHEN __s_sev2 < 0 THEN NULL ELSE __s_reason2 END AS {reason} "
             f"FROM __s_final WHERE __s_sev2 = 3"
@@ -436,88 +479,82 @@ class Pipeline:
         if target.mode == "error_if_exists":
             check_error_if_exists(storage)
         old = existing_files(storage) if target.mode in ("overwrite", "overwrite_partitions", "merge") else []
+        result, rows_total, quarantine_result = self._write_new_files(
+            plan, storage, output_sql, quarantine_sql
+        )
+        commit(storage, target.mode, old, result)
+        self._commit_quarantine(quarantine_result)
+        return self._final_report(result, rows_total, quarantine_result)
 
-        rows_total: int | None = None
+    def _write_new_files(
+        self, plan: Plan, storage: Storage, output_sql: str, quarantine_sql: str
+    ) -> tuple[WriteResult, int | None, tuple[Storage, WriteResult] | None]:
+        """Writes target then quarantine; on any failure deletes what this run wrote."""
         written: list[tuple[Storage, WriteResult]] = []
-        quarantine_result = None
         try:
-            if target.mode == "merge":
-                result, rows_total = self._merge(plan, storage, output_sql)
-            else:
-                empty_file = target.mode in ("overwrite", "error_if_exists")
-                result = self._write_frame(
-                    storage, self.sql(output_sql), target.partition_by, empty_file, self.counts.rows_out
-                )
-                if target.mode == "overwrite":
-                    rows_total = result.rows
+            result, rows_total = self._write_target(plan, storage, output_sql)
             written.append((storage, result))
             quarantine_result = self._write_quarantine(quarantine_sql)
             if quarantine_result is not None:
                 written.append(quarantine_result)
         except Exception:
-            for store, res in written:
-                store.delete(res.files)
+            for store, partial in written:
+                store.delete(partial.files)
             raise
+        return result, rows_total, quarantine_result
 
-        commit(storage, target.mode, old, result)
-        if quarantine_result is not None and job.quality.quarantine and job.quality.quarantine.mode == "overwrite":
-            q_store, q_res = quarantine_result
-            commit(q_store, "overwrite", self._quarantine_old, q_res)
+    def _write_target(self, plan: Plan, storage: Storage, output_sql: str) -> tuple[WriteResult, int | None]:
+        target = self.job.target
+        if target.mode == "merge":
+            return self._merge(plan, storage, output_sql)
+        empty_file = target.mode in ("overwrite", "error_if_exists")
+        result = self._write_frame(
+            storage, self.sql(output_sql), target.partition_by, empty_file, self.counts.rows_out
+        )
+        return result, result.rows if target.mode == "overwrite" else None
 
+    def _commit_quarantine(self, quarantine_result: tuple[Storage, WriteResult] | None) -> None:
+        quarantine = self.job.quality.quarantine
+        if quarantine_result is None or quarantine is None or quarantine.mode != "overwrite":
+            return
+        store, result = quarantine_result
+        commit(store, "overwrite", self._quarantine_old, result)
+
+    def _final_report(
+        self,
+        result: WriteResult,
+        rows_total: int | None,
+        quarantine_result: tuple[Storage, WriteResult] | None,
+    ) -> dict[str, Any]:
+        job = self.job
+        quarantine = None
+        if job.quality.quarantine is not None:
+            quarantine = {
+                "path": job.quality.quarantine.location.uri,
+                "files": quarantine_result[1].files if quarantine_result else [],
+            }
         report = self.report()
         report.update(
             rows_total=rows_total,
             source=job.source.location.uri,
-            target=target.location.uri,
+            target=job.target.location.uri,
             files=result.files,
-            quarantine=None
-            if job.quality.quarantine is None
-            else {
-                "path": job.quality.quarantine.location.uri,
-                "files": quarantine_result[1].files if quarantine_result else [],
-            },
+            quarantine=quarantine,
         )
         return report
 
     def _write_frame(
-        self, storage: Storage, frame: DataFrame, partition_by, empty_file: bool, rows: int
+        self, storage: Storage, frame: DataFrame, partition_by: Sequence[str], empty_file: bool, rows: int
     ) -> WriteResult:
         """Write ``frame`` (``rows`` rows) into the staging prefix, then rename the files into place."""
         partition_by = list(partition_by)
         result = WriteResult(rows=rows)
         if rows == 0 and (partition_by or not empty_file):
             return result
-        output_files = self.options.get("output_files")
-        if partition_by:
-            cols = [frame[c] for c in partition_by]
-            frame = frame.repartition(output_files, *cols) if output_files else frame.repartition(*cols)
-        elif rows == 0 or not output_files:
-            frame = frame.coalesce(1)
-        else:
-            frame = frame.repartition(output_files)
+        writer = self._parquet_writer(self._distribute(frame, partition_by, rows), partition_by)
         staging = staging_dir(self.run_id)
-        writer = frame.write.mode("errorifexists").option("compression", CODECS[self.job.target.compression])
-        if self.options.get("max_rows_per_file"):
-            writer = writer.option("maxRecordsPerFile", str(self.options["max_rows_per_file"]))
-        if partition_by:
-            writer = writer.partitionBy(*partition_by)
         try:
-            try:
-                writer.parquet(storage.full(staging))
-            except Exception as exc:
-                raise spark_error(exc) from exc
-            staged = [f[len(staging) + 1 :] for f in storage.list_all(staging)]
-            unsigned = {k: v for k, v in self.unsigned_out.items() if k not in partition_by}
-            restore_unsigned(
-                storage,
-                [f"{staging}/{f}" for f in staged if f.endswith(".parquet") and not is_hidden(f)],
-                unsigned,
-                CODECS[self.job.target.compression],
-            )
-            for staged_name, final in final_names(staged, self.run_id):
-                storage.rename(f"{staging}/{staged_name}", final)
-                result.files.append(final)
-                result.directories.add(final.rsplit("/", 1)[0] if "/" in final else "")
+            self._write_staged(storage, writer, staging, partition_by, result)
         except Exception:
             storage.delete(result.files)
             raise
@@ -526,7 +563,46 @@ class Pipeline:
         log.info("wrote %d row(s) in %d file(s) to %s", rows, len(result.files), storage.location.uri)
         return result
 
-    def _write_quarantine(self, sql: str):
+    def _distribute(self, frame: DataFrame, partition_by: list[str], rows: int) -> DataFrame:
+        output_files = self.options.get("output_files")
+        if partition_by:
+            cols = [frame[c] for c in partition_by]
+            return frame.repartition(output_files, *cols) if output_files else frame.repartition(*cols)
+        if rows == 0 or not output_files:
+            return frame.coalesce(1)
+        return frame.repartition(output_files)
+
+    def _parquet_writer(self, frame: DataFrame, partition_by: list[str]) -> DataFrameWriter:
+        codec = CODECS[self.job.target.compression]
+        writer = frame.write.mode("errorifexists").option("compression", codec)
+        if self.options.get("max_rows_per_file"):
+            writer = writer.option("maxRecordsPerFile", str(self.options["max_rows_per_file"]))
+        if partition_by:
+            writer = writer.partitionBy(*partition_by)
+        return writer
+
+    def _write_staged(
+        self,
+        storage: Storage,
+        writer: DataFrameWriter,
+        staging: str,
+        partition_by: list[str],
+        result: WriteResult,
+    ) -> None:
+        try:
+            writer.parquet(storage.full(staging))
+        except Exception as exc:
+            raise spark_error(exc) from exc
+        staged = [f[len(staging) + 1 :] for f in storage.list_all(staging)]
+        unsigned = {k: v for k, v in self.unsigned_out.items() if k not in partition_by}
+        staged_parquet = [f"{staging}/{f}" for f in staged if f.endswith(".parquet") and not is_hidden(f)]
+        restore_unsigned(storage, staged_parquet, unsigned, CODECS[self.job.target.compression])
+        for staged_name, final in final_names(staged, self.run_id):
+            storage.rename(f"{staging}/{staged_name}", final)
+            result.files.append(final)
+            result.directories.add(posixpath.dirname(final))
+
+    def _write_quarantine(self, sql: str) -> tuple[Storage, WriteResult] | None:
         quarantine = self.job.quality.quarantine
         self._quarantine_old: list[str] = []
         if quarantine is None:
@@ -539,11 +615,9 @@ class Pipeline:
         return storage, self._write_frame(storage, self.sql(sql), (), False, self.counts.rows_quarantined)
 
     def _merge(self, plan: Plan, storage: Storage, output_sql: str) -> tuple[WriteResult, int | None]:
-        job = self.job
-        target = job.target
+        target = self.job.target
         out = self.view("__s_out", self.sql(output_sql))
         out_types = {f.name: f.dataType for f in out.schema.fields}
-        names = list(out_types)
         files = storage.list_data_files() if storage.exists() else []
         if not files:
             log.info("merge: target is empty, writing %d row(s)", self.counts.rows_out)
@@ -552,51 +626,64 @@ class Pipeline:
         existing_raw = self.read(storage, files)
         if self.counts.rows_out == 0:
             log.info("merge: no incoming rows, target unchanged")
-            try:
-                return WriteResult(files=[]), int(existing_raw.count())
-            except Exception as exc:
-                raise spark_error(exc) from exc
-        if set(existing_raw.columns) != set(names):
+            return WriteResult(files=[]), self._count(existing_raw)
+        self._check_merge_columns(existing_raw, list(out_types))
+        self._register_existing(existing_raw, out_types, {k for k, _ in files[0].partitions})
+        # Materialise before the files it reads are replaced.
+        merged = self.view("__s_merged", self.sql(self._merged_sql(plan, out_types)))
+        rows = self._count(merged)
+        result = self._write_frame(storage, merged, target.partition_by, True, rows)
+        return result, result.rows
+
+    @staticmethod
+    def _count(frame: DataFrame) -> int:
+        try:
+            return int(frame.count())
+        except Exception as exc:
+            raise spark_error(exc) from exc
+
+    @staticmethod
+    def _check_merge_columns(existing: DataFrame, names: list[str]) -> None:
+        if set(existing.columns) != set(names):
             raise JobRuntimeError(
-                f"merge: existing silver columns ({', '.join(existing_raw.columns)}) differ from this run's "
+                f"merge: existing silver columns ({', '.join(existing.columns)}) differ from this run's "
                 f"output ({', '.join(names)})"
             )
-        partition_keys = {k for k, _ in files[0].partitions}
+
+    def _register_existing(
+        self, existing_raw: DataFrame, out_types: dict[str, DataType], partition_keys: set[str]
+    ) -> None:
+        """The target's rows as ``__s_existing``, partition strings cast to this run's output types."""
         self.view("__s_existing_raw", existing_raw, persist=False)
-        select = ", ".join(
-            f"CAST({q.ident(n)} AS {out_types[n].simpleString()}) AS {q.ident(n)}"
-            if n in partition_keys
-            else q.ident(n)
-            for n in names
-        )
+        select = ", ".join(self._existing_column(n, out_types[n], partition_keys) for n in out_types)
         existing = self.sql(f"SELECT {select} FROM __s_existing_raw")
         existing_types = {f.name: f.dataType for f in existing.schema.fields}
         mismatched = [
-            f"{n} ({existing_types[n].simpleString()} vs {out_types[n].simpleString()})"
-            for n in names
-            if existing_types[n] != out_types[n]
+            f"{n} ({existing_types[n].simpleString()} vs {data_type.simpleString()})"
+            for n, data_type in out_types.items()
+            if existing_types[n] != data_type
         ]
         if mismatched:
             raise JobRuntimeError(f"merge: existing silver column types differ: {', '.join(mismatched)}")
         self.view("__s_existing", existing, persist=False)
 
+    @staticmethod
+    def _existing_column(name: str, data_type: DataType, partition_keys: set[str]) -> str:
+        if name in partition_keys:
+            return f"CAST({q.ident(name)} AS {data_type.simpleString()}) AS {q.ident(name)}"
+        return q.ident(name)
+
+    def _merged_sql(self, plan: Plan, out_types: dict[str, DataType]) -> str:
+        job = self.job
         order_by = list(job.deduplicate.order_by) if job.deduplicate else ["_ingested_at"]
         keep = job.deduplicate.keep if job.deduplicate else "latest"
         rest = [n for n in plan.flow_names if n not in order_by and n in out_types]
         order = [*q.order_terms(order_by, keep), "__s_incoming DESC", *q.order_terms(rest, keep)]
-        keys = ", ".join(q.ident(k) for k in target.merge_keys or ())
-        cols = ", ".join(q.ident(n) for n in names)
-        merged = self.sql(
+        keys = ", ".join(q.ident(k) for k in job.target.merge_keys or ())
+        cols = ", ".join(q.ident(n) for n in out_types)
+        return (
             f"SELECT {cols} FROM (SELECT *, row_number() OVER "
             f"(PARTITION BY {keys} ORDER BY {', '.join(order)}) AS __s_rn "
             f"FROM (SELECT {cols}, 1 AS __s_incoming FROM __s_out UNION ALL "
             f"SELECT {cols}, 0 AS __s_incoming FROM __s_existing) __s_q1) __s_q2 WHERE __s_rn = 1"
         )
-        # Materialise before the files it reads are replaced.
-        merged = self.view("__s_merged", merged)
-        try:
-            rows = int(merged.count())
-        except Exception as exc:
-            raise spark_error(exc) from exc
-        result = self._write_frame(storage, merged, target.partition_by, True, rows)
-        return result, result.rows

@@ -1,6 +1,6 @@
 import pytest
 
-from silver_spark.errors import InvalidJob
+from silver_spark.errors import InvalidJobError
 from silver_spark.pipeline import ENGINE, OPTIONS
 from silver_spark.spec import parse_job
 
@@ -37,7 +37,10 @@ def test_full_job_parses():
             ]
         },
         target={"path": "/lake/silver/a", "mode": "merge"},
-        engine_options={"spark": {"cores": 2, "conf": {"spark.sql.shuffle.partitions": 4}}, "duckdb": {"anything": 1}},
+        engine_options={
+            "spark": {"cores": 2, "conf": {"spark.sql.shuffle.partitions": 4}},
+            "duckdb": {"anything": 1},
+        },
     )
     assert [r.name for r in job.quality.rules] == ["not_null:a", "not_null:b", "pos"]
     assert job.target.merge_keys == ("a",)
@@ -59,10 +62,17 @@ def test_full_job_parses():
         ({"transform": {"cast": {"a": {"type": "int", "format": "%Y"}}}}, "only valid"),
         ({"transform": {"cast": {"a": {"type": "boolean", "true_values": [True]}}}}, "quote"),
         (
-            {"transform": {"cast": {"a": {"type": "double", "decimal_separator": ",", "thousands_separator": ","}}}},
+            {
+                "transform": {
+                    "cast": {"a": {"type": "double", "decimal_separator": ",", "thousands_separator": ","}}
+                }
+            },
             "differ",
         ),
-        ({"quality": {"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]}}, "quarantine.path"),
+        (
+            {"quality": {"rules": [{"type": "not_null", "columns": ["a"], "action": "quarantine"}]}},
+            "quarantine.path",
+        ),
         ({"quality": {"rules": [{"type": "expression", "expression": "a"}]}}, "name"),
         ({"quality": {"rules": [{"type": "range", "column": "a"}]}}, "min, max"),
         (
@@ -91,7 +101,7 @@ def test_full_job_parses():
 )
 def test_invalid(extra, message):
     raw = {**BASE, **extra}
-    with pytest.raises(InvalidJob, match=message):
+    with pytest.raises(InvalidJobError, match=message):
         parse_job(raw, ENGINE, OPTIONS)
 
 
