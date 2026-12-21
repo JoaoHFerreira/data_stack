@@ -55,12 +55,12 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.3 | processors/spark/bronze | 7 | 2 | ✅ 74 → 0; _S3SpecResolver, split range_predicates, _roll_back; 170 unit + 18 integration pass |
 | 15.4 | processors/duckdb/silver | 23 | 18 | ✅ 284 findings under the full config → 0; ruff + flake8 in `make lint`; classes TransformParser, RuleParser, PlanBuilder, StageQuery, SilverCommand…; errors renamed `InvalidJobError`/`QualityGateError`; 114 unit + 6 integration + conformance (duckdb) pass |
 | 15.5 | processors/spark/silver | 22 | 26 | ✅ 185 → 0; shared modules identical to duckdb (diff empty); SilverCommand, StageQuery, S3ABucketSettings, UnsignedRestorer; generated SQL byte-identical (136 outputs); 92 unit + 75 integration + test-image 2 + conformance 90/90 on 3 engines |
-| 15.6 | processors/silver_conformance | 5 | 8 | ⬜ |
+| 15.6 | processors/silver_conformance | 5 | 8 | ✅ 44 → 0; DatasetReader, ConformanceReport, type table in canon; golden sha256 and probe output byte-identical; 111 unit + 90 integration (3 engines) pass |
 | 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass. Follow-up: unit test pinning the dataset hash |
 | 15.8 | cdc/applier | 24 | 12 | ✅ 279 findings → 0; ruff + flake8 in `make lint`; MergeSourceBuilder, MergePlanner, PartitionPositions, KafkaRecord, ApplierCommand, InstanceRenderer; `InvalidJobError`; 80 unit + 19 integration (+1 skip) pass; cdc-connect rebuild only verifiable in CI (Alpine CDN blocked here) |
 | 15.9 | ci/scripts | 9 | 6 | ✅ 65 ruff + 6 flake8 (+7 unformatted) → 0; ci/pyproject full rule set (line 110), `ci/.flake8`, flake8 in `make -C ci lint`; `_RegistryParser`, token-based `glob_to_regex`, `ChangeDetector`, `DiffUnavailableError`, release_info helpers; outputs/exit codes diffed against HEAD; lint + 120 unit + 1 Docker integration pass |
-| 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ⬜ |
-| 15.11 | Final full test run | | | ⬜ |
+| 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ✅ clippy pedantic 218 → 0 (bronze), 214 → 0 (silver); functions ≤ 60 lines (clippy.toml); 4 crate-wide allows with reasons; bronze 71 unit + 6 integration, silver 62 unit + 3 integration + conformance 30 (rust) pass |
+| 15.11 | Final full test run | | | ✅ 2026-12-21: `make lint test-unit` ok for all 13 components; integration: airflow 0 import errors, oltp 13, duckdb bronze 26 / silver 6, rust bronze 6 / silver 3, spark bronze 18 / silver 75, cdc 19 (+1 skip; cdc-connect image reused, Alpine CDN blocked here), ci 1, conformance 90 on 3 engines |
 
 ## TODO: CI items to fix later (parked 2026-12-21, not retried)
 
@@ -75,6 +75,7 @@ Rule: these are not re-run or worked around until their "Blocked on" clears. Nev
 
 ## Log
 
+- 2026-12-21: task 15 (code sanitization) finished: every component at 0 ruff/flake8/clippy-pedantic findings, final full run green. Open: CI TODO T1/T2 (MinIO image).
 - 2026-12-21: task 14 finished: all review items fixed, final full run green. Not runnable in this sandbox: kind smoke (k8s), Terraform local apply, AWS deploy — run in CI.
 - 2026-12-21: 14.4 + 14.5 done (Spark silver ns/uint/subnormal hash; spec updated; conformance green on all engines, no xfails). Next: 14.9 final run.
 - 2026-12-21: 14.3 (S3 env fallback) verified (unit 90/170/114/160; agent ran integration); 14.7 (Airflow 2.11.0) done.

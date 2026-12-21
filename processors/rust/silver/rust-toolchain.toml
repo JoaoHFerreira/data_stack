@@ -1,0 +1,6 @@
+# Same version as RUST_VERSION in the Dockerfile. Pinned because new clippy releases add
+# pedantic lints, which would fail CI without any change here.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

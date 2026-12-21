@@ -1,9 +1,9 @@
 //! SQL predicates (`source.where`, `transform.filters`, `expression` rules) with
-//! DataFusion's SQL parser, type coercion and physical expressions.
+//! `DataFusion`'s SQL parser, type coercion and physical expressions.
 //!
-//! Only expressions are used: DataFusion parses the text against the schema of the rows
+//! Only expressions are used: `DataFusion` parses the text against the schema of the rows
 //! it applies to and evaluates it on Arrow record batches. Every other step is plain Rust
-//! over Arrow arrays (see README, "Why DataFusion for SQL only").
+//! over Arrow arrays (see README, "Why `DataFusion` for SQL only").
 
 use std::sync::Arc;
 

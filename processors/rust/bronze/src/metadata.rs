@@ -94,15 +94,17 @@ mod tests {
             "postgres://h:5432/db/t".into(),
         )
         .unwrap();
-        for rows in [3, 2, 5] {
+        for rows in [3_usize, 2, 5] {
             let batch = RecordBatch::try_new(
                 schema.clone(),
-                vec![Arc::new(Int32Array::from_iter_values(0..rows))],
+                vec![Arc::new(Int32Array::from_iter_values(
+                    0..i32::try_from(rows).unwrap(),
+                ))],
             )
             .unwrap();
             let out = meta.apply(&batch).unwrap();
             assert_eq!(out.num_columns(), 3);
-            assert_eq!(out.num_rows(), rows as usize);
+            assert_eq!(out.num_rows(), rows);
             let ts = out
                 .column(1)
                 .as_any()
@@ -115,7 +117,7 @@ mod tests {
                 .as_any()
                 .downcast_ref::<StringArray>()
                 .unwrap();
-            assert_eq!(src.value(rows as usize - 1), "postgres://h:5432/db/t");
+            assert_eq!(src.value(rows - 1), "postgres://h:5432/db/t");
         }
     }
 

@@ -1,4 +1,4 @@
-//! Decimal helpers shared by the sources: parse decimal text (MySQL) into a scaled integer
+//! Decimal helpers shared by the sources: parse decimal text (`MySQL`) into a scaled integer
 //! and check it fits the declared precision.
 //!
 //! Generic over Arrow's decimal storage types (`i128` for precision <= 38, `i256` above).
@@ -13,13 +13,13 @@ pub trait DecimalInt: ArrowNativeTypeOp + Ord + Copy {
 
 impl DecimalInt for i128 {
     fn from_i64(value: i64) -> Self {
-        value as i128
+        i128::from(value)
     }
 }
 
 impl DecimalInt for i256 {
     fn from_i64(value: i64) -> Self {
-        i256::from_i128(value as i128)
+        i256::from_i128(i128::from(value))
     }
 }
 
@@ -35,7 +35,7 @@ pub fn pow10<T: DecimalInt>(exp: u32) -> Option<T> {
 
 /// True if `|value| < 10^precision`.
 pub fn fits_precision<T: DecimalInt>(value: T, precision: u8) -> bool {
-    match pow10::<T>(precision as u32) {
+    match pow10::<T>(u32::from(precision)) {
         Some(limit) => {
             let neg_limit = T::ZERO.sub_wrapping(limit);
             value < limit && value > neg_limit
@@ -70,23 +70,20 @@ pub fn parse_scaled<T: DecimalInt>(text: &str, scale: i8) -> Option<T> {
     }
 
     // value = digits * 10^(exponent - frac_len); we want value * 10^scale.
-    let shift = exponent as i64 - frac_part.len() as i64 + scale as i64;
+    let frac_len = i64::try_from(frac_part.len()).ok()?;
+    let shift = i64::from(exponent) - frac_len + i64::from(scale);
     let ten = T::from_i64(10);
     let mut acc = T::ZERO;
     let digits = int_part.bytes().chain(frac_part.bytes());
-    let total = int_part.len() + frac_part.len();
+    let total = i64::try_from(int_part.len() + frac_part.len()).ok()?;
     // When shift < 0 the last `-shift` digits are dropped (with rounding).
     // Index of the first dropped digit; negative when even that digit lies below the
     // rounding position (the value then rounds to zero).
-    let keep_signed = if shift < 0 {
-        total as i64 + shift
-    } else {
-        total as i64
-    };
-    let keep = keep_signed.max(0) as usize;
+    let keep_signed = if shift < 0 { total + shift } else { total };
+    let keep = usize::try_from(keep_signed.max(0)).ok()?;
     let mut round_up = false;
     for (index, digit) in digits.enumerate() {
-        let d = (digit - b'0') as i64;
+        let d = i64::from(digit - b'0');
         if index < keep {
             acc = acc
                 .mul_checked(ten)
@@ -99,7 +96,9 @@ pub fn parse_scaled<T: DecimalInt>(text: &str, scale: i8) -> Option<T> {
         }
     }
     if shift > 0 {
-        acc = acc.mul_checked(pow10::<T>(shift as u32)?).ok()?;
+        acc = acc
+            .mul_checked(pow10::<T>(u32::try_from(shift).ok()?)?)
+            .ok()?;
     }
     if round_up {
         acc = acc.add_checked(T::ONE).ok()?;

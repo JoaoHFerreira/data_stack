@@ -11,6 +11,7 @@ import hashlib
 import math
 import os
 import urllib.parse
+from collections.abc import Callable
 from decimal import Context, Decimal
 from typing import Any
 
@@ -39,44 +40,79 @@ def double_text(v: float) -> str:
         return "Infinity" if v > 0 else "-Infinity"
     if v == 0:
         return "0e0"
-    text = next(t for p in (15, 16, 17) if float(t := f"{abs(v):.{p - 1}e}") == abs(v))
-    _sign, digits, exp = Decimal(text).as_tuple()
-    ds = list(digits)
-    while len(ds) > 1 and ds[-1] == 0:
-        ds.pop()
-        assert isinstance(exp, int)
-        exp += 1
-    assert isinstance(exp, int)
-    e = exp + len(ds) - 1
-    mant = str(ds[0]) + ("." + "".join(map(str, ds[1:])) if len(ds) > 1 else "")
-    return ("-" if v < 0 else "") + f"{mant}e{e}"
+    sign = "-" if v < 0 else ""
+    return sign + _normalised_scientific(_round_trip_text(abs(v)))
+
+
+def _round_trip_text(magnitude: float) -> str:
+    for precision in (15, 16):
+        text = f"{magnitude:.{precision - 1}e}"
+        if float(text) == magnitude:
+            return text
+    return f"{magnitude:.16e}"
+
+
+def _normalised_scientific(text: str) -> str:
+    """`1.2300e5` -> `1.23e5`: no trailing zero digits, no `+`, no exponent padding."""
+    _sign, digit_tuple, exponent = Decimal(text).as_tuple()
+    assert isinstance(exponent, int)
+    digits = list(digit_tuple)
+    while len(digits) > 1 and digits[-1] == 0:
+        digits.pop()
+        exponent += 1
+    leading_exponent = exponent + len(digits) - 1
+    fraction = "".join(map(str, digits[1:]))
+    mantissa = f"{digits[0]}.{fraction}" if fraction else str(digits[0])
+    return f"{mantissa}e{leading_exponent}"
+
+
+def _decimal_text(v: Any, typ: pa.DataType) -> str:
+    assert isinstance(v, Decimal)
+    return f"{v.quantize(Decimal(1).scaleb(-typ.scale), context=_DEC_CTX):f}"
+
+
+def _timestamp_text(v: Any, _typ: pa.DataType) -> str:
+    assert isinstance(v, dt.datetime)
+    utc = v.astimezone(dt.UTC).replace(tzinfo=None) if v.tzinfo is not None else v
+    return (
+        f"{utc.year:04d}-{utc.month:02d}-{utc.day:02d}"
+        f"T{utc.hour:02d}:{utc.minute:02d}:{utc.second:02d}.{utc.microsecond:06d}Z"
+    )
+
+
+def _date_text(v: Any, _typ: pa.DataType) -> str:
+    assert isinstance(v, dt.date)
+    return f"{v.year:04d}-{v.month:02d}-{v.day:02d}"
+
+
+def _is_binary(typ: pa.DataType) -> bool:
+    return pa.types.is_binary(typ) or pa.types.is_large_binary(typ) or pa.types.is_fixed_size_binary(typ)
+
+
+def _is_string(typ: pa.DataType) -> bool:
+    return pa.types.is_string(typ) or pa.types.is_large_string(typ) or pa.types.is_string_view(typ)
+
+
+# Checked in order, first match wins (the order of the spec's `_record_hash` table).
+_CANONICAL_TEXT: tuple[tuple[Callable[[pa.DataType], bool], Callable[[Any, pa.DataType], str]], ...] = (
+    (pa.types.is_floating, lambda v, _t: double_text(float(v))),
+    (pa.types.is_boolean, lambda v, _t: "true" if v else "false"),
+    (pa.types.is_integer, lambda v, _t: str(int(v))),
+    (pa.types.is_decimal, _decimal_text),
+    (pa.types.is_timestamp, _timestamp_text),
+    (pa.types.is_date, _date_text),
+    (_is_binary, lambda v, _t: bytes(v).hex()),
+    (_is_string, lambda v, _t: str(v)),
+)
 
 
 def canonical(v: Any, typ: pa.DataType) -> str | None:
     """Canonical text of one value of an Arrow type, as in the spec's `_record_hash` table."""
     if v is None:
         return None
-    if pa.types.is_floating(typ):
-        return double_text(float(v))
-    if pa.types.is_boolean(typ):
-        return "true" if v else "false"
-    if pa.types.is_integer(typ):
-        return str(int(v))
-    if pa.types.is_decimal(typ):
-        assert isinstance(v, Decimal)
-        return f"{v.quantize(Decimal(1).scaleb(-typ.scale), context=_DEC_CTX):f}"
-    if pa.types.is_timestamp(typ):
-        assert isinstance(v, dt.datetime)
-        if v.tzinfo is not None:
-            v = v.astimezone(dt.UTC).replace(tzinfo=None)
-        return f"{v.year:04d}-{v.month:02d}-{v.day:02d}T{v.hour:02d}:{v.minute:02d}:{v.second:02d}.{v.microsecond:06d}Z"
-    if pa.types.is_date(typ):
-        assert isinstance(v, dt.date)
-        return f"{v.year:04d}-{v.month:02d}-{v.day:02d}"
-    if pa.types.is_binary(typ) or pa.types.is_large_binary(typ) or pa.types.is_fixed_size_binary(typ):
-        return bytes(v).hex()
-    if pa.types.is_string(typ) or pa.types.is_large_string(typ) or pa.types.is_string_view(typ):
-        return str(v)
+    for matches, to_text in _CANONICAL_TEXT:
+        if matches(typ):
+            return to_text(v, typ)
     raise TypeError(f"no canonical text for {typ}")
 
 
@@ -96,17 +132,72 @@ def type_name(typ: pa.DataType) -> str:
     return str(typ)
 
 
+def _is_data_name(name: str) -> bool:
+    return not name.startswith(("_", "."))
+
+
 def data_files(path: str) -> list[str]:
     """Parquet files of a dataset, relative to `path`, skipping `_*` / `.*` (spec: Source)."""
-    out: list[str] = []
     if not os.path.isdir(path):
-        return out
+        return []
+    found: list[str] = []
     for root, dirs, names in os.walk(path):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(("_", ".")))
-        for n in names:
-            if n.endswith(".parquet") and not n.startswith(("_", ".")):
-                out.append(os.path.relpath(os.path.join(root, n), path))
-    return sorted(out)
+        dirs[:] = sorted(d for d in dirs if _is_data_name(d))
+        found += [
+            os.path.relpath(os.path.join(root, n), path)
+            for n in names
+            if n.endswith(".parquet") and _is_data_name(n)
+        ]
+    return sorted(found)
+
+
+class DatasetReader:
+    """Accumulates the files of one dataset directory into its normalised document."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.schema: list[list[Any]] | None = None
+        self.mismatched_files = 0
+        self.partition_columns: list[str] = []
+        self.rows: list[Row] = []
+
+    def read_file(self, relative: str) -> None:
+        table = pq.read_table(os.path.join(self.path, relative))
+        self._record_schema([[f.name, type_name(f.type), f.nullable] for f in table.schema])
+        partitions = [segment.split("=", 1) for segment in relative.split("/")[:-1]]
+        for column, _ in partitions:
+            if column not in self.partition_columns:
+                self.partition_columns.append(column)
+        types = {f.name: f.type for f in table.schema}
+        for record in table.to_pylist():
+            row: Row = {k: canonical(v, types[k]) for k, v in record.items()}
+            row.update({k: None if v == HIVE_NULL else urllib.parse.unquote(v) for k, v in partitions})
+            self.rows.append(row)
+
+    def _record_schema(self, schema: list[list[Any]]) -> None:
+        if self.schema is None:
+            self.schema = schema
+        elif schema != self.schema:
+            self.mismatched_files += 1
+
+    def _mark_processed_runs(self) -> None:
+        stamps = sorted({p for r in self.rows if (p := r.get("_silver_processed_at")) is not None})
+        for row in self.rows:
+            stamp = row.get("_silver_processed_at")
+            if stamp is not None:
+                row["_silver_processed_at"] = f"p{stamps.index(stamp)}"
+
+    def document(self) -> dict[str, Any]:
+        self._mark_processed_runs()
+        self.rows.sort(key=row_key)
+        out: dict[str, Any] = {
+            "schema": self.schema,
+            "partition_by": self.partition_columns,
+            "rows": self.rows,
+        }
+        if self.mismatched_files:
+            out["schema_mismatch_files"] = self.mismatched_files
+        return out
 
 
 def read_dataset(path: str) -> dict[str, Any] | None:
@@ -119,37 +210,10 @@ def read_dataset(path: str) -> dict[str, Any] | None:
     files = data_files(path)
     if not files:
         return None
-    schema: list[list[Any]] | None = None
-    schemas_differ: list[str] = []
-    part_cols: list[str] = []
-    rows: list[Row] = []
-    for rel in files:
-        t = pq.read_table(os.path.join(path, rel))
-        s = [[f.name, type_name(f.type), f.nullable] for f in t.schema]
-        if schema is None:
-            schema = s
-        elif s != schema:
-            schemas_differ.append(rel)
-        parts = [seg.split("=", 1) for seg in rel.split("/")[:-1]]
-        for k, _ in parts:
-            if k not in part_cols:
-                part_cols.append(k)
-        types = {f.name: f.type for f in t.schema}
-        for r in t.to_pylist():
-            row: Row = {k: canonical(v, types[k]) for k, v in r.items()}
-            for k, v in parts:
-                row[k] = None if v == HIVE_NULL else urllib.parse.unquote(v)
-            rows.append(row)
-    stamps = sorted({p for r in rows if (p := r.get("_silver_processed_at")) is not None})
-    for r in rows:
-        p = r.get("_silver_processed_at")
-        if p is not None:
-            r["_silver_processed_at"] = f"p{stamps.index(p)}"
-    rows.sort(key=row_key)
-    out: dict[str, Any] = {"schema": schema, "partition_by": part_cols, "rows": rows}
-    if schemas_differ:
-        out["schema_mismatch_files"] = len(schemas_differ)
-    return out
+    reader = DatasetReader(path)
+    for relative in files:
+        reader.read_file(relative)
+    return reader.document()
 
 
 def row_key(r: Row) -> list[tuple[str, int, str]]:
