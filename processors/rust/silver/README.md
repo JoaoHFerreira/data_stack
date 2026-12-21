@@ -10,7 +10,7 @@ the three engines and gives the same rows (same Parquet logical types, same
 `_record_hash`, same counts and `quality` entries).
 
 It is one static-ish binary (Arrow, Parquet, object_store, DataFusion's SQL expressions)
-in a distroless image of about 70 MB that starts in milliseconds. Airflow only
+in a distroless image of about 180 MB that starts in milliseconds. Airflow only
 orchestrates: a `kubernetes_pod` task starts this image with a job.
 
 ```mermaid
@@ -40,7 +40,7 @@ flowchart LR
 
 | engine | pick it when |
 |--------|--------------|
-| **rust** (this) | small and medium tables (up to a few GB of bronze per run): smallest image (~70 MB vs 515 MB / 2.6 GB), no JVM/Python, fast start, low memory overhead |
+| **rust** (this) | small and medium tables (up to a few GB of bronze per run): smallest image (~180 MB vs 515 MB / 2.6 GB), no JVM/Python, fast start, low memory overhead |
 | duckdb | the run does not fit in memory (DuckDB spills to disk), or you want SQL debugging with DuckDB |
 | spark | very large batches in one pod, or teams that already run Spark |
 
@@ -238,7 +238,7 @@ failures are data problems.
 
 | Item | Value |
 |------|-------|
-| Image | `<registry>/rust-silver:<tag>` (~70 MB: `gcr.io/distroless/cc-debian12:nonroot` + one binary); nothing is downloaded at run time |
+| Image | `<registry>/rust-silver:<tag>` (~180 MB: `gcr.io/distroless/cc-debian12:nonroot` + one binary); nothing is downloaded at run time |
 | Runs as | a one-off Kubernetes pod per job (started by Airflow); exits when done |
 | User | non-root, uid/gid 65532 (distroless `nonroot`), workdir `/home/nonroot`; no shell in the image |
 | Ports | none exposed; outbound HTTPS (or HTTP with `allow_http`) to S3/MinIO only |
