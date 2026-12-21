@@ -24,7 +24,8 @@ serviceAccounts:
 
 rbac:
   create: true
-  namespace: data-pipelines
+  # namespaces where Airflow may launch task pods (data-pipelines: processors, cdc: applier DAGs)
+  namespaces: [data-pipelines, cdc]
   airflowNamespace: airflow
   airflowServiceAccounts: [airflow-worker, airflow-triggerer, airflow-scheduler]
 

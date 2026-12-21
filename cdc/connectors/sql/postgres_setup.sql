@@ -11,22 +11,22 @@
 --                                   -- invalidated beyond it: the connector then needs a
 --                                   -- new snapshot, but the primary does not fill its disk.
 --   wal_sender_timeout = 60s
--- On RDS/Aurora: rds.logical_replication = 1 and GRANT rds_replication TO cdc_debezium.
+-- On RDS/Aurora: rds.logical_replication = 1 and GRANT rds_replication TO debezium.
 
 -- 1. A dedicated login with REPLICATION (not a superuser).
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cdc_debezium') THEN
-    CREATE ROLE cdc_debezium WITH LOGIN REPLICATION;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'debezium') THEN
+    CREATE ROLE debezium WITH LOGIN REPLICATION;
   END IF;
 END $$;
-ALTER ROLE cdc_debezium WITH PASSWORD :cdc_password;
+ALTER ROLE debezium WITH PASSWORD :cdc_password;
 
 -- 2. Read access for the initial / incremental snapshots.
-GRANT CONNECT ON DATABASE commerce TO cdc_debezium;
-GRANT USAGE ON SCHEMA sales, crm TO cdc_debezium;
-GRANT SELECT ON ALL TABLES IN SCHEMA sales, crm TO cdc_debezium;
-ALTER DEFAULT PRIVILEGES IN SCHEMA sales, crm GRANT SELECT ON TABLES TO cdc_debezium;
+GRANT CONNECT ON DATABASE commerce TO debezium;
+GRANT USAGE ON SCHEMA sales, crm TO debezium;
+GRANT SELECT ON ALL TABLES IN SCHEMA sales, crm TO debezium;
+ALTER DEFAULT PRIVILEGES IN SCHEMA sales, crm GRANT SELECT ON TABLES TO debezium;
 
 -- 3. Signal table (incremental snapshots / resnapshots, see cdcctl signal-sql) and
 --    heartbeat table (heartbeat.action.query keeps the slot advancing on quiet tables).
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS public.debezium_heartbeat (
   id int PRIMARY KEY,
   ts timestamptz NOT NULL
 );
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.debezium_signal, public.debezium_heartbeat TO cdc_debezium;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.debezium_signal, public.debezium_heartbeat TO debezium;
 
 -- 4. Publication owned by the DBA (connector: PUBLICATION_AUTOCREATE_MODE=disabled).
 --    It must contain the captured tables, the signal table (watermarks travel through the

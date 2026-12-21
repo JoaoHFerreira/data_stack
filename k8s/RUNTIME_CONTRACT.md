@@ -72,7 +72,7 @@ audience `sts.amazonaws.com`.
 
 ## 3. RBAC
 
-`pipeline-runtime` creates, in `data-pipelines`:
+`pipeline-runtime` creates, in each namespace of `rbac.namespaces` (default `data-pipelines` and `cdc`, so the CDC applier DAGs can launch pods):
 
 - `Role/airflow-pod-launcher`:
   `pods` (create, get, list, watch, delete, patch), `pods/log` (get, list, watch),

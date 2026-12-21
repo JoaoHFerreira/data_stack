@@ -28,10 +28,16 @@ tests:
       - equal: {path: metadata.namespace, value: data-pipelines}
       - equal: {path: 'metadata.annotations["eks.amazonaws.com/role-arn"]', value: "arn:aws:iam::111111111111:role/data-stack-dev-bronze-runner"}
       - equal: {path: 'metadata.annotations["eks.amazonaws.com/sts-regional-endpoints"]', value: "true"}
-  - it: lets the Airflow service accounts launch pods in data-pipelines
+  - it: lets the Airflow service accounts launch pods in data-pipelines and cdc
     template: templates/rbac.yaml
     asserts:
-      - hasDocuments: {count: 2}
+      - hasDocuments: {count: 4}
+      - equal: {path: metadata.namespace, value: data-pipelines}
+        documentIndex: 0
+      - equal: {path: metadata.namespace, value: cdc}
+        documentIndex: 2
+      - equal: {path: metadata.namespace, value: cdc}
+        documentIndex: 3
       - contains:
           path: rules
           content: {apiGroups: [""], resources: [pods], verbs: [create, get, list, watch, delete, patch]}

@@ -36,7 +36,7 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 | 14.3 | Processors fall back to `AWS_ENDPOINT_URL_S3` / `AWS_REGION` / `AWS_ALLOW_HTTP` when the job has no `s3` block (DuckDB + Spark, bronze + silver); spec text | processors | ⬜ |
 | 14.4 | Spark silver: read ns timestamps (→ us UTC) and keep unsigned int types; remove the strict xfails | processors/spark/silver, silver_conformance | ⬜ |
 | 14.5 | Spec + contract: subnormal-double hash rule (adopt 15/16/17 round-trip, fix Spark), "all output columns nullable", conformance no longer "planned"; RUNTIME_CONTRACT bucket hash suffix, `quarantine` prefix + `LAKE_QUARANTINE_URI` in lake-config chart | processors/*SPEC.md, k8s | ⬜ |
-| 14.6 | CDC: connector DB user `cdc_debezium` vs simulator `debezium`; Airflow pod-launch RBAC in namespace `cdc` for the CDC DAGs | cdc, oltp_simulator, k8s | ⬜ |
+| 14.6 | CDC: connector DB user `cdc_debezium` vs simulator `debezium`; Airflow pod-launch RBAC in namespace `cdc` for the CDC DAGs | cdc, oltp_simulator, k8s | ✅ cdc uses the simulator user `debezium`; `rbac.namespaces` [data-pipelines, cdc]; k8s lint + 69 tests, cdc lint + 80 tests |
 | 14.7 | Airflow 2.7.3 → 2.11.0 (compose, Makefile, CI job, py version) to match the official chart | airflow, ci | ⬜ |
 | 14.8 | CI/Terraform: ecr-push role trusts `*/v*` release tags; per-image `image_tags` map; `data_stack_image_tag` Variable set by the airflow chart | terraform, ci, k8s | ⬜ |
 | 14.9 | Final: full test run of every component, folder tree, summary | all | ⬜ |

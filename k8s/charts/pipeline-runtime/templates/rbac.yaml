@@ -1,11 +1,13 @@
 {{- if .Values.rbac.create }}
+{{- range $ns := .Values.rbac.namespaces }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: airflow-pod-launcher
-  namespace: {{ .Values.rbac.namespace }}
+  namespace: {{ $ns }}
   labels:
-    {{- include "ds.labels" (dict "ctx" . "component" "rbac") | nindent 4 }}
+    {{- include "ds.labels" (dict "ctx" $ "component" "rbac") | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: [pods]
@@ -27,17 +29,18 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: airflow-pod-launcher
-  namespace: {{ .Values.rbac.namespace }}
+  namespace: {{ $ns }}
   labels:
-    {{- include "ds.labels" (dict "ctx" . "component" "rbac") | nindent 4 }}
+    {{- include "ds.labels" (dict "ctx" $ "component" "rbac") | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: airflow-pod-launcher
 subjects:
-  {{- range .Values.rbac.airflowServiceAccounts }}
+  {{- range $.Values.rbac.airflowServiceAccounts }}
   - kind: ServiceAccount
     name: {{ . }}
     namespace: {{ $.Values.rbac.airflowNamespace }}
   {{- end }}
+{{- end }}
 {{- end }}

@@ -19,7 +19,7 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 
 - `templates/namespaces.yaml`: the six contract namespaces with PSA labels and keep policy
 - `templates/serviceaccounts.yaml`: one SA per runtime role, IRSA annotation from `roleArn`
-- `templates/rbac.yaml`: Role/RoleBinding `airflow-pod-launcher` in data-pipelines
+- `templates/rbac.yaml`: Role/RoleBinding `airflow-pod-launcher` in each namespace of `rbac.namespaces` (data-pipelines, cdc)
 - `templates/lake-config.yaml`: `lake-config` ConfigMap (+ `lake-s3-credentials`) per namespace
 - `templates/quota.yaml`: ResourceQuota + LimitRange of data-pipelines
 - `templates/networkpolicies.yaml`: default-deny-ingress + allow-same-namespace

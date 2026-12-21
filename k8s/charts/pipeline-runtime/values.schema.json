@@ -207,8 +207,9 @@
         "create": {
           "type": "boolean"
         },
-        "namespace": {
-          "type": "string"
+        "namespaces": {
+          "type": "array",
+          "items": {"type": "string"}
         },
         "airflowNamespace": {
           "type": "string"
