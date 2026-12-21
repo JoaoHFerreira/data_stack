@@ -9,16 +9,12 @@ CARGO_JOBS        ?=
 JOBS              := $(if $(CARGO_JOBS),-j $(CARGO_JOBS),)
 TARGET_DIR        := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 
-# `-W clippy::pedantic` on the command line overrides the allows in Cargo.toml [lints.clippy],
-# so they are repeated here; the reason for each one is next to it in Cargo.toml.
-CLIPPY_ALLOW      := -A clippy::missing_errors_doc -A clippy::missing_panics_doc \
-                     -A clippy::must_use_candidate -A clippy::cast_precision_loss
-
 .PHONY: lint test-unit test-integration image smoke clean
 
+# `pedantic` and its exceptions live only in Cargo.toml [lints.clippy]: a command-line `-W` would override them.
 lint:  ## rustfmt check + clippy pedantic (Cargo.toml [lints], clippy.toml) with warnings as errors
 	$(CARGO) fmt --check
-	$(CARGO) clippy $(JOBS) --all-targets --locked -- -D warnings -W clippy::pedantic $(CLIPPY_ALLOW)
+	$(CARGO) clippy $(JOBS) --all-targets --locked -- -D warnings
 
 test-unit:  ## no S3, no Docker, no network: every step, rule, cast and mode on local temp dirs
 	$(CARGO) test $(JOBS) --locked

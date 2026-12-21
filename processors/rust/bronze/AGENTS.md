@@ -55,7 +55,7 @@ processors/rust/bronze/
 
 ```bash
 export CARGO_TARGET_DIR=/tmp/<scratch>/rust-bronze/target   # optional: keep builds out of the repo
-make lint                     # cargo fmt --check + cargo clippy --all-targets --locked -D warnings -W clippy::pedantic
+make lint                     # cargo fmt --check + cargo clippy --all-targets --locked -D warnings (pedantic via Cargo.toml)
 make test-unit                # cargo test --locked (71 tests, nothing external)
 make test-integration         # needs TEST_PG_* / TEST_MYSQL_* (defaults localhost, test/test); moto auto-started
 make image                    # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
@@ -67,11 +67,11 @@ cargo test --test integration -- --ignored postgres_   # one group, TEST_S3_ENDP
 ## Code style
 
 [docs/code-style.md](../../../docs/code-style.md), Rust line: `make lint` runs
-`cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic`. `clippy.toml` sets
+`cargo clippy --all-targets --locked -- -D warnings`. `clippy.toml` sets
 `too-many-lines-threshold = 60`. Crate-wide allows (`missing_errors_doc`,
 `missing_panics_doc`, `must_use_candidate`, `cast_precision_loss`) are listed with their
-reason in `Cargo.toml [lints.clippy]` and repeated in the Makefile's `CLIPPY_ALLOW`, because a
-`-W` on the command line overrides Cargo.toml. Any other exception is a local
+reason in `Cargo.toml [lints.clippy]`, the only place that turns `pedantic` on. Never pass
+`-W clippy::pedantic` on the command line: it overrides those exceptions. Any other exception is a local
 `#[expect(..., reason = "...")]` (narrowing casts that the format bounds, `match_same_arms`
 in `classify`). Narrowing casts use `try_from`; long functions are split into named steps
 (`plan::build_source` -> `password_from_env`, `parse_relation`, `resolve_batch_size`, ...;

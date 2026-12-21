@@ -16,7 +16,7 @@ all three engines together.
 ## Commands
 ```bash
 export CARGO_TARGET_DIR=/tmp/somewhere   # keep build output out of the repo
-make lint test-unit                          # lint = fmt --check + clippy -D warnings -W clippy::pedantic
+make lint test-unit                          # lint = fmt --check + clippy -D warnings (pedantic via Cargo.toml)
 TEST_VENV=/path/venv make test-integration   # or TEST_S3_ENDPOINT=http://host:port
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<ca.crt>"
 make smoke clean
@@ -24,10 +24,11 @@ make smoke clean
 
 ## Code style
 [docs/code-style.md](../../../docs/code-style.md), Rust line: `make lint` runs
-`cargo clippy --all-targets --locked -- -D warnings -W clippy::pedantic`; `clippy.toml` sets
+`cargo clippy --all-targets --locked -- -D warnings`; `clippy.toml` sets
 `too-many-lines-threshold = 60`. Crate-wide allows (`missing_errors_doc`, `missing_panics_doc`,
 `must_use_candidate`, `cast_precision_loss`) carry their reason in `Cargo.toml [lints.clippy]`
-and are repeated in the Makefile's `CLIPPY_ALLOW` (a command-line `-W` overrides Cargo.toml).
+the only place that turns `pedantic` on. Never pass `-W clippy::pedantic` on the command line:
+it overrides those exceptions.
 Other exceptions are local `#[expect(..., reason = "...")]`. Structure after the cleanup:
 - `plan.rs`: `BronzeColumns` (bronze lookup, select/exclude/rename), `silver_names`, `SilverNames`
   (silver lookup), `build_column` + `check_cast`, and `Plan::resolve_cleaning / resolve_defaults /

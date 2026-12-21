@@ -279,7 +279,7 @@ no static keys; requests = limits for memory; `activeDeadlineSeconds` /
 
 ```bash
 export CARGO_TARGET_DIR=/somewhere/outside/the/repo   # optional
-make lint               # cargo fmt --check + clippy --all-targets -D warnings -W clippy::pedantic (docs/code-style.md)
+make lint               # cargo fmt --check + clippy --all-targets -D warnings, pedantic via Cargo.toml (docs/code-style.md)
 make test-unit          # cargo test: no S3, no Docker, no network (unit + pipeline + CLI tests)
 make test-integration   # S3: TEST_S3_ENDPOINT, else moto on a free port (venv under $CARGO_TARGET_DIR/test-venv)
 make image              # docker build; behind a TLS proxy:
