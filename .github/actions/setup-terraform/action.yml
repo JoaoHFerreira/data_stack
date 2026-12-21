@@ -12,7 +12,7 @@ runs:
         path: |
           ${{ inputs.working-directory }}/.bin
           ~/.terraform.d/plugin-cache
-        key: terraform-tools-${{ runner.os }}-${{ hashFiles(format('{0}/scripts/versions.env', inputs.working-directory), format('{0}/scripts/install-tools.sh', inputs.working-directory), format('{0}/**/.terraform.lock.hcl', inputs.working-directory)) }}
+        key: terraform-tools-${{ runner.os }}-${{ hashFiles(format('{0}/scripts/versions.env', inputs.working-directory), format('{0}/scripts/install-tools.sh', inputs.working-directory), format('{0}/envs/*/.terraform.lock.hcl', inputs.working-directory), format('{0}/modules/*/.terraform.lock.hcl', inputs.working-directory)) }}
     - name: make tools
       shell: bash
       env:

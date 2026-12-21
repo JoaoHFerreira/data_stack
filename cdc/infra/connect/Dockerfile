@@ -23,6 +23,9 @@ ARG MAVEN_REPO=https://repo1.maven.org/maven2
 
 USER root
 
+# The upstream image lags Alpine security fixes (e.g. brotli-libs); Trivy fails CI on fixable CRITICALs.
+RUN apk upgrade --no-cache
+
 # ADD fetches the archives through the Docker daemon (which already honours its proxy and
 # trust store), and --checksum makes the build fail if a byte differs.
 ADD --checksum=sha256:${DEBEZIUM_POSTGRES_SHA256} \

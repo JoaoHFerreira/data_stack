@@ -1,7 +1,8 @@
+# Docker Hub no longer serves minio/minio and minio/mc; quay.io is MinIO's official registry.
 enabled: true                 # false renders nothing (AWS)
 global: {environment: local, imageRegistry: ""}
-image: {registry: docker.io, repository: minio/minio, tag: RELEASE.2025-09-07T16-13-09Z, pullPolicy: IfNotPresent}
-clientImage: {registry: docker.io, repository: minio/mc, tag: RELEASE.2025-08-13T08-35-41Z, pullPolicy: IfNotPresent}
+image: {registry: quay.io, repository: minio/minio, tag: RELEASE.2025-09-07T16-13-09Z, pullPolicy: IfNotPresent}
+clientImage: {registry: quay.io, repository: minio/mc, tag: RELEASE.2025-08-13T08-35-41Z, pullPolicy: IfNotPresent}
 serviceAccount: {create: true, name: minio}
 auth:
   existingSecret: ""          # keys rootUser / rootPassword
