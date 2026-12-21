@@ -19,7 +19,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── setup-component/      # meta: installs the toolchains listed in components.toml
 │   ├── setup-python-uv/      # uv (pinned) + cache + Python from .python-version
 │   ├── setup-rust/           # rustup (rust-toolchain.toml or stable) + rust-cache
-│   ├── setup-java-spark/     # Temurin + Ivy/Maven/jar cache
+│   ├── setup-java-spark/     # Temurin + cache of <component>/.jars, keyed by jars.lock (no restore-keys)
 │   ├── setup-terraform/      # make -C terraform tools (+cache)
 │   ├── setup-helm-tools/     # make -C k8s tools (+cache)
 │   ├── setup-docker-build/   # buildx (docker-container) + GHA cache runtime env
