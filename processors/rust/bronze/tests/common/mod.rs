@@ -66,7 +66,6 @@ pub fn run_job(job: &serde_json::Value, envs: &[(&str, String)]) -> Run {
 
 /// Every data file below `dir` (skipping `_`/`.` prefixed paths), sorted.
 pub fn data_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -81,6 +80,7 @@ pub fn data_files(dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
+    let mut out = Vec::new();
     walk(dir, &mut out);
     out.sort();
     out
@@ -88,7 +88,6 @@ pub fn data_files(dir: &Path) -> Vec<PathBuf> {
 
 /// All paths below `dir` (including hidden ones), relative, sorted.
 pub fn all_paths(dir: &Path) -> Vec<String> {
-    let mut out = Vec::new();
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -103,6 +102,7 @@ pub fn all_paths(dir: &Path) -> Vec<String> {
             }
         }
     }
+    let mut out = Vec::new();
     walk(dir, dir, &mut out);
     out.sort();
     out

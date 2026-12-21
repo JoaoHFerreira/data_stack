@@ -113,6 +113,8 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 - Config values come from YAML with `${VAR:-default}`. Passwords are only ever read from env vars.
 - SQL is written per engine with native types (PG: uuid, numeric, timestamptz, jsonb, enums; MySQL: DECIMAL,
   DATETIME(6), JSON, ENUM). Timestamps are UTC on both sessions.
+- Long SQL strings break before a clause (`FROM`, `WHERE`, `SET`, `VALUES`, `ORDER BY`...), never inside one. When
+  only rewrapping, compare `ast.dump` of the old and new file: it must be identical.
 - CLI: `--json` prints a machine-readable summary as the last stdout line. Exit codes are 0 ok, 1 runtime error,
   2 config/usage error.
 

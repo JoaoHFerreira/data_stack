@@ -31,7 +31,7 @@ variable "releases" {
 
 variable "release_overrides" {
   description = "Extra values per release."
-  type        = map(any)
+  type        = any
   default     = {}
 }
 

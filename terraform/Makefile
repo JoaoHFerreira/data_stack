@@ -64,7 +64,9 @@ test-unit: ## terraform test with mock providers: no credentials, no network, no
 
 # Real apply of envs/local (kind + pipeline-runtime + MinIO + OLTP sources), then destroy.
 # Needs Docker and ~4 GB free RAM. KEEP=1 keeps the cluster.
-LOCAL_VARS ?=
+# Seed and workload are off, as in the k8s smoke test: they need oltp-simulator:dev inside the
+# cluster, which this apply creates. The databases, their users and CDC settings are installed.
+LOCAL_VARS ?= -var 'release_overrides={oltp={seed={enabled=false},workload={enabled=false}}}'
 test-integration:
 	$(MAKE) -C ../k8s deps
 	cd envs/local && $(TF) init -input=false >/dev/null && \

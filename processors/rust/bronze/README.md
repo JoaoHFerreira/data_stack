@@ -439,7 +439,7 @@ tokio uses the CPU quota of the container (cgroup-aware) for its worker threads.
 ## Development and testing
 
 ```bash
-make lint               # cargo fmt --check + clippy --all-targets -D warnings
+make lint               # cargo fmt --check + clippy --all-targets -D warnings, pedantic via Cargo.toml (docs/code-style.md)
 make test-unit          # cargo test: 71 tests, no database / S3 / Docker / network
 make test-integration   # 6 suites against Postgres + MySQL + S3 (starts moto on :9103 if TEST_S3_ENDPOINT is unset)
 make image              # docker build -> rust-bronze:dev

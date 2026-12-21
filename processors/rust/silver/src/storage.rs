@@ -173,7 +173,7 @@ impl Storage {
                     path.file_name().unwrap_or_default().to_string_lossy()
                 ));
                 std::fs::write(&tmp, &data)
-                    .and_then(|_| std::fs::rename(&tmp, &path))
+                    .and_then(|()| std::fs::rename(&tmp, &path))
                     .map_err(|e| {
                         let _ = std::fs::remove_file(&tmp);
                         Error::runtime(format!("cannot write {}: {e}", path.display()))

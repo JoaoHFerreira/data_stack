@@ -1,6 +1,6 @@
-//! PostgreSQL type mapping and binary decoding into Arrow builders.
+//! `PostgreSQL` type mapping and binary decoding into Arrow builders.
 //!
-//! Values arrive in PostgreSQL's binary wire format (both from `COPY ... (FORMAT binary)` and
+//! Values arrive in `PostgreSQL`'s binary wire format (both from `COPY ... (FORMAT binary)` and
 //! from the extended protocol). [`RawValue`] grabs the raw bytes of any column; a
 //! [`PgColumn`] decodes them straight into an Arrow builder, without intermediate Rust values.
 //!
@@ -12,19 +12,20 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow, bail};
-use arrow_array::ArrayRef;
+use arrow_array::builder::PrimitiveBuilder;
 use arrow_array::builder::{
     ArrayBuilder, BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder,
     Decimal256Builder, Float32Builder, Float64Builder, Int16Builder, Int32Builder, Int64Builder,
     StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder, UInt32Builder,
 };
+use arrow_array::{ArrayRef, ArrowPrimitiveType};
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use tokio_postgres::types::{FromSql, Kind, Type};
 
 use crate::decimal::{DecimalInt, fits_precision, pow10};
 
-/// Days between 1970-01-01 and 2000-01-01 (the PostgreSQL epoch).
+/// Days between 1970-01-01 and 2000-01-01 (the `PostgreSQL` epoch).
 const PG_EPOCH_DAYS: i32 = 10_957;
 /// Microseconds between 1970-01-01 and 2000-01-01.
 const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
@@ -45,7 +46,7 @@ impl<'a> FromSql<'a> for RawValue<'a> {
     }
 }
 
-/// How a PostgreSQL column is decoded.
+/// How a `PostgreSQL` column is decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgKind {
     Bool,
@@ -155,7 +156,7 @@ pub fn classify(ty: &Type, typmod: i32, unconstrained_numeric_scale: Option<i8>)
 }
 
 /// `numeric(p, s)` typmod: `((p << 16) | (s & 0x7ff)) + 4`; -1 when unconstrained.
-/// PostgreSQL 15+ allows a negative scale and a scale larger than the precision.
+/// `PostgreSQL` 15+ allows a negative scale and a scale larger than the precision.
 fn classify_numeric(typmod: i32, unconstrained_numeric_scale: Option<i8>) -> PgKind {
     if typmod < 4 {
         return match unconstrained_numeric_scale {
@@ -174,17 +175,14 @@ fn classify_numeric(typmod: i32, unconstrained_numeric_scale: Option<i8>) -> PgK
     } else {
         (precision.max(scale), scale)
     };
-    if (1..=76).contains(&precision) {
-        PgKind::Numeric {
-            precision: precision as u8,
-            scale: scale as i8,
-        }
-    } else {
-        PgKind::NumericText
+    // scale <= precision here, so a precision in 1..=76 also fits the scale into an i8.
+    match (u8::try_from(precision), i8::try_from(scale)) {
+        (Ok(precision @ 1..=76), Ok(scale)) => PgKind::Numeric { precision, scale },
+        _ => PgKind::NumericText,
     }
 }
 
-/// The PostgreSQL type name for the field metadata (`numeric(12,2)`, `jsonb`, `my_enum`).
+/// The `PostgreSQL` type name for the field metadata (`numeric(12,2)`, `jsonb`, `my_enum`).
 pub fn type_label(ty: &Type, typmod: i32) -> String {
     if *ty == Type::NUMERIC && typmod >= 4 {
         let t = typmod - 4;
@@ -200,7 +198,7 @@ pub struct PgColumn {
     kind: PgKind,
     builder: Builder,
     scratch: String,
-    /// Values that PostgreSQL can hold but Arrow cannot (`infinity` dates and timestamps,
+    /// Values that `PostgreSQL` can hold but Arrow cannot (`infinity` dates and timestamps,
     /// `NaN`/`Infinity` numerics written to a decimal): they become NULL and are counted.
     pub nulled_specials: u64,
 }
@@ -303,7 +301,7 @@ impl PgColumn {
         }
     }
 
-    /// Append one value (`None` = SQL NULL) in PostgreSQL binary format.
+    /// Append one value (`None` = SQL NULL) in `PostgreSQL` binary format.
     pub fn append(&mut self, raw: Option<&[u8]>) -> anyhow::Result<()> {
         self.append_inner(raw)
             .with_context(|| format!("column {:?} ({:?})", self.name, self.kind))
@@ -314,6 +312,7 @@ impl PgColumn {
             self.append_null();
             return Ok(());
         };
+        let nulled = &mut self.nulled_specials;
         match (&mut self.builder, self.kind) {
             (Builder::Bool(b), _) => b.append_value(fixed::<1>(raw)?[0] != 0),
             (Builder::I16(b), _) => b.append_value(i16::from_be_bytes(fixed(raw)?)),
@@ -324,73 +323,27 @@ impl PgColumn {
             (Builder::F64(b), _) => b.append_value(f64::from_be_bytes(fixed(raw)?)),
             (Builder::D128(b, precision, scale), _) => {
                 let numeric = Numeric::parse(raw)?;
-                match numeric_to_i128(&numeric, *scale)? {
-                    Some(v) if fits_precision(v, *precision) => b.append_value(v),
-                    Some(_) => bail!(
-                        "value {} does not fit decimal({precision},{scale})",
-                        numeric.to_text()
-                    ),
-                    None => {
-                        b.append_null();
-                        self.nulled_specials += 1;
-                    }
-                }
+                let value = numeric_to_i128(&numeric, *scale)?;
+                append_or_count(
+                    b,
+                    check_precision(value, &numeric, *precision, *scale)?,
+                    nulled,
+                );
             }
             (Builder::D256(b, precision, scale), _) => {
                 let numeric = Numeric::parse(raw)?;
-                match numeric.to_scaled::<i256>(*scale)? {
-                    Some(v) if fits_precision(v, *precision) => b.append_value(v),
-                    Some(_) => bail!(
-                        "value {} does not fit decimal({precision},{scale})",
-                        numeric.to_text()
-                    ),
-                    None => {
-                        b.append_null();
-                        self.nulled_specials += 1;
-                    }
-                }
+                let value = numeric.to_scaled::<i256>(*scale)?;
+                append_or_count(
+                    b,
+                    check_precision(value, &numeric, *precision, *scale)?,
+                    nulled,
+                );
             }
             (Builder::Bin(b), _) => b.append_value(raw),
-            (Builder::Date(b), _) => {
-                let days = i32::from_be_bytes(fixed(raw)?);
-                if days == i32::MAX || days == i32::MIN {
-                    b.append_null();
-                    self.nulled_specials += 1;
-                } else {
-                    b.append_value(
-                        days.checked_add(PG_EPOCH_DAYS)
-                            .ok_or_else(|| anyhow!("date out of range"))?,
-                    );
-                }
-            }
+            (Builder::Date(b), _) => append_or_count(b, decode_date(raw)?, nulled),
             (Builder::Time(b), _) => b.append_value(i64::from_be_bytes(fixed(raw)?)),
-            (Builder::Ts(b), _) => {
-                let micros = i64::from_be_bytes(fixed(raw)?);
-                if micros == i64::MAX || micros == i64::MIN {
-                    b.append_null();
-                    self.nulled_specials += 1;
-                } else {
-                    b.append_value(
-                        micros
-                            .checked_add(PG_EPOCH_MICROS)
-                            .ok_or_else(|| anyhow!("timestamp out of range"))?,
-                    );
-                }
-            }
-            (Builder::Str(b), kind) => {
-                if matches!(kind, PgKind::Text | PgKind::CastText) {
-                    b.append_value(utf8(raw)?);
-                } else if kind == PgKind::Jsonb {
-                    match raw.split_first() {
-                        Some((1, json)) => b.append_value(utf8(json)?),
-                        _ => bail!("unsupported jsonb binary version"),
-                    }
-                } else {
-                    self.scratch.clear();
-                    format_special(kind, raw, &mut self.scratch)?;
-                    b.append_value(&self.scratch);
-                }
-            }
+            (Builder::Ts(b), _) => append_or_count(b, decode_timestamp(raw)?, nulled),
+            (Builder::Str(b), kind) => append_text(b, kind, raw, &mut self.scratch)?,
         }
         Ok(())
     }
@@ -415,6 +368,79 @@ impl PgColumn {
     }
 }
 
+/// `None` marks a value Arrow cannot hold (infinity, NaN): it becomes NULL and is counted.
+fn append_or_count<T: ArrowPrimitiveType>(
+    builder: &mut PrimitiveBuilder<T>,
+    value: Option<T::Native>,
+    nulled_specials: &mut u64,
+) {
+    if let Some(value) = value {
+        builder.append_value(value);
+    } else {
+        builder.append_null();
+        *nulled_specials += 1;
+    }
+}
+
+fn check_precision<T: DecimalInt>(
+    value: Option<T>,
+    numeric: &Numeric,
+    precision: u8,
+    scale: i8,
+) -> anyhow::Result<Option<T>> {
+    match value {
+        Some(v) if !fits_precision(v, precision) => bail!(
+            "value {} does not fit decimal({precision},{scale})",
+            numeric.to_text()
+        ),
+        other => Ok(other),
+    }
+}
+
+/// `infinity` / `-infinity` are `i32::MAX` / `i32::MIN` days.
+fn decode_date(raw: &[u8]) -> anyhow::Result<Option<i32>> {
+    let days = i32::from_be_bytes(fixed(raw)?);
+    if days == i32::MAX || days == i32::MIN {
+        return Ok(None);
+    }
+    days.checked_add(PG_EPOCH_DAYS)
+        .map(Some)
+        .ok_or_else(|| anyhow!("date out of range"))
+}
+
+/// `infinity` / `-infinity` are `i64::MAX` / `i64::MIN` microseconds.
+fn decode_timestamp(raw: &[u8]) -> anyhow::Result<Option<i64>> {
+    let micros = i64::from_be_bytes(fixed(raw)?);
+    if micros == i64::MAX || micros == i64::MIN {
+        return Ok(None);
+    }
+    micros
+        .checked_add(PG_EPOCH_MICROS)
+        .map(Some)
+        .ok_or_else(|| anyhow!("timestamp out of range"))
+}
+
+fn append_text(
+    builder: &mut StringBuilder,
+    kind: PgKind,
+    raw: &[u8],
+    scratch: &mut String,
+) -> anyhow::Result<()> {
+    match kind {
+        PgKind::Text | PgKind::CastText => builder.append_value(utf8(raw)?),
+        PgKind::Jsonb => match raw.split_first() {
+            Some((1, json)) => builder.append_value(utf8(json)?),
+            _ => bail!("unsupported jsonb binary version"),
+        },
+        _ => {
+            scratch.clear();
+            format_special(kind, raw, scratch)?;
+            builder.append_value(&*scratch);
+        }
+    }
+    Ok(())
+}
+
 fn fixed<const N: usize>(raw: &[u8]) -> anyhow::Result<[u8; N]> {
     raw.try_into()
         .map_err(|_| anyhow!("expected {N} bytes, got {}", raw.len()))
@@ -436,7 +462,7 @@ fn format_special(kind: PgKind, raw: &[u8], out: &mut String) -> anyhow::Result<
             // PostgreSQL stores the zone as seconds WEST of UTC
             let zone = i32::from_be_bytes(fixed(&raw[8..])?);
             format_time(micros, out);
-            let east = -(zone as i64);
+            let east = -i64::from(zone);
             let (sign, abs) = if east < 0 { ('-', -east) } else { ('+', east) };
             let _ = write!(out, "{sign}{:02}", abs / 3600);
             if abs % 3600 != 0 {
@@ -488,7 +514,7 @@ fn format_special(kind: PgKind, raw: &[u8], out: &mut String) -> anyhow::Result<
     Ok(())
 }
 
-/// `HH:MM:SS[.ffffff]` with trailing fractional zeros removed (PostgreSQL style).
+/// `HH:MM:SS[.ffffff]` with trailing fractional zeros removed (`PostgreSQL` style).
 pub fn format_time(micros: i64, out: &mut String) {
     let secs = micros / 1_000_000;
     let frac = micros % 1_000_000;
@@ -510,7 +536,7 @@ fn push_fraction(frac_micros: i64, out: &mut String) {
     }
 }
 
-/// ISO 8601 duration, as PostgreSQL prints it with `IntervalStyle = iso_8601`
+/// ISO 8601 duration, as `PostgreSQL` prints it with `IntervalStyle = iso_8601`
 /// (`P1Y2M3DT4H5M6.5S`, `PT0S`, `P-1DT-1S`).
 pub fn format_interval(micros: i64, days: i32, months: i32, out: &mut String) {
     if micros == 0 && days == 0 && months == 0 {
@@ -550,7 +576,7 @@ pub fn format_interval(micros: i64, days: i32, months: i32, out: &mut String) {
     }
 }
 
-/// inet / cidr: family (2 = IPv4, 3 = IPv6), bits, is_cidr, address length, address.
+/// inet / cidr: family (2 = IPv4, 3 = IPv6), bits, `is_cidr`, address length, address.
 fn format_inet(raw: &[u8], out: &mut String) -> anyhow::Result<()> {
     if raw.len() < 4 || raw.len() != 4 + raw[3] as usize {
         bail!("malformed inet value");
@@ -612,11 +638,13 @@ impl<'a> Numeric<'a> {
 
     /// Base-10000 digit at `index` (0 outside the stored digits).
     fn digit(&self, index: i64) -> i64 {
-        if index < 0 || index as usize >= self.ndigits() {
+        let Some(i) = usize::try_from(index).ok().filter(|&i| i < self.ndigits()) else {
             return 0;
-        }
-        let i = index as usize * 2;
-        u16::from_be_bytes([self.digits[i], self.digits[i + 1]]) as i64
+        };
+        i64::from(u16::from_be_bytes([
+            self.digits[2 * i],
+            self.digits[2 * i + 1],
+        ]))
     }
 
     fn is_special(&self) -> bool {
@@ -630,14 +658,14 @@ impl<'a> Numeric<'a> {
             return Ok(None);
         }
         let overflow = || anyhow!("numeric {} overflows decimal storage", self.to_text());
-        let scale = scale as i64;
-        let weight = self.weight as i64;
+        let scale = i64::from(scale);
+        let weight = i64::from(self.weight);
         // Keep the digit groups down to the first decimal digit below the scale (for
         // rounding); groups below that cannot change the result.
         let mut used = 0i64;
         let mut acc = T::ZERO;
         let base = T::from_i64(10_000);
-        for index in 0..self.ndigits() as i64 {
+        for index in (0i64..).take(self.ndigits()) {
             if 4 * (weight - index) + 3 < -(scale + 1) {
                 break;
             }
@@ -649,11 +677,14 @@ impl<'a> Numeric<'a> {
         }
         // acc * 10^(4 * (weight - used + 1)) is the value; we want value * 10^scale.
         let exp10 = 4 * (weight - used + 1) + scale;
+        let power = u32::try_from(exp10.unsigned_abs())
+            .ok()
+            .and_then(pow10::<T>)
+            .ok_or_else(overflow)?;
         let mut value = if exp10 >= 0 {
-            acc.mul_checked(pow10::<T>(exp10 as u32).ok_or_else(overflow)?)
-                .map_err(|_| overflow())?
+            acc.mul_checked(power).map_err(|_| overflow())?
         } else {
-            let divisor = pow10::<T>((-exp10) as u32).ok_or_else(overflow)?;
+            let divisor = power;
             let quotient = acc.div_wrapping(divisor);
             let remainder = acc.sub_wrapping(quotient.mul_wrapping(divisor));
             // round half away from zero (acc is non-negative here)
@@ -669,7 +700,7 @@ impl<'a> Numeric<'a> {
         Ok(Some(value))
     }
 
-    /// Exact decimal text, as PostgreSQL prints it (`-12.3400`, `NaN`, `Infinity`).
+    /// Exact decimal text, as `PostgreSQL` prints it (`-12.3400`, `NaN`, `Infinity`).
     pub fn to_text(&self) -> String {
         match self.sign {
             NUMERIC_NAN => return "NaN".into(),
@@ -684,7 +715,7 @@ impl<'a> Numeric<'a> {
         if self.weight < 0 {
             out.push('0');
         } else {
-            for index in 0..=self.weight as i64 {
+            for index in 0..=i64::from(self.weight) {
                 let d = self.digit(index);
                 if index == 0 {
                     let _ = write!(out, "{d}");
@@ -696,7 +727,7 @@ impl<'a> Numeric<'a> {
         if self.dscale > 0 {
             out.push('.');
             let mut remaining = self.dscale as usize;
-            let mut index = self.weight as i64 + 1;
+            let mut index = i64::from(self.weight) + 1;
             while remaining > 0 {
                 let group = format!("{:04}", self.digit(index));
                 let take = remaining.min(4);
@@ -728,7 +759,12 @@ mod tests {
     use super::*;
     use arrow_array::{Array, Decimal128Array, StringArray};
 
-    /// Encode a decimal string the way PostgreSQL's numeric_send does (test helper).
+    /// Encode a decimal string the way `PostgreSQL`'s `numeric_send` does (test helper).
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "test inputs are short decimal literals"
+    )]
     fn numeric_bytes(text: &str) -> Vec<u8> {
         let (sign, body) = match text.strip_prefix('-') {
             Some(rest) => (NUMERIC_NEG, rest),

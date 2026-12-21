@@ -12,7 +12,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
 │   ├── _component.yml    # reusable: lint, test-unit, test-integration, image of one component
-│   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.7.3 / Python 3.8
+│   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.11.0 / Python 3.12
 │   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
 │   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke
 ├── actions/
@@ -40,6 +40,8 @@ make -C ci lint test-unit
 
 ## Conventions
 
+- `pull_request_template.md` implements the PR rule of the root [AGENTS.md](../AGENTS.md#pull-requests)
+  (What, Why, Reference docs, checks). Change the rule and the template together.
 - File names: entry workflows plain (`ci.yml`), reusable ones `_name.yml`. Job ids kebab-case;
   matrix legs are named after the component so checks read `<component> / <target>`.
 - Top-level `permissions: {}` (entry) or `contents: read` (reusable); each job widens only what it needs.
@@ -54,5 +56,5 @@ make -C ci lint test-unit
 - `services:` is not used: service containers cannot take server arguments (WAL/GTID flags).
 - `vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)]` relies on case-insensitive lookup.
 - Fork PRs get no terraform plan (no OIDC token for forks).
-- The ECR push role trusts `refs/tags/v*`, but releases are `<component>/v*`: images reach
-  ECR through deploy-time promotion on main (allowed), not from tag workflows.
+- Images reach ECR through deploy-time promotion on main, not from tag workflows. The ECR push
+  role also trusts release tags (`refs/tags/v*`, `refs/tags/*/v*`).

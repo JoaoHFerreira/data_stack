@@ -11,7 +11,8 @@ TARGET_DIR        := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 
 .PHONY: lint test-unit test-integration image smoke test-e2e clean
 
-lint:  ## rustfmt check + clippy with warnings as errors
+# `pedantic` and its exceptions live only in Cargo.toml [lints.clippy]: a command-line `-W` would override them.
+lint:  ## rustfmt check + clippy pedantic (Cargo.toml [lints], clippy.toml) with warnings as errors
 	$(CARGO) fmt --check
 	$(CARGO) clippy $(JOBS) --all-targets --locked -- -D warnings
 
