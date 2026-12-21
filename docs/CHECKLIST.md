@@ -62,6 +62,17 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ⬜ |
 | 15.11 | Final full test run | | | ⬜ |
 
+## TODO: CI items to fix later (parked 2026-12-21, not retried)
+
+| ID | CI check (PR #1) | Cause | Fix to make | Blocked on |
+|---|---|---|---|---|
+| T1 | `k8s / test-integration` | Docker Hub no longer serves `minio/minio`; `quay.io/minio/minio` answers `unauthorized` (MinIO stopped free images) | point `k8s/charts/minio/values.yaml` and `k8s/scripts/kind-smoke.sh` at a pullable S3 server. Candidate `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` + `pgsty/mc:RELEASE.2026-12-16T00-00-00Z` (Pigsty community build; local smoke test passed: server up, `mc mb`/`mc ls` OK) | owner decision on using an unofficial image |
+| T2 | `terraform / test-integration` | same MinIO image (the local env installs the `minio` chart) | same as T1 | T1 |
+| T3 | `cdc / image` (cdc-connect) | not yet confirmed green after `apk upgrade` (brotli CVE); Alpine CDN is blocked in the dev sandbox | check the next CI run; if still red, pin a newer `apache/kafka` base | next CI run |
+| T4 | `spark-bronze / image`, `spark-silver / image` | netty 4.2.7 inside pyspark's own jars (CVE-2026-75595) | dated exception in `ci/trivyignore` (exp 2027-03-31); remove when pyspark ships netty ≥ 4.2.17 | next CI run to confirm |
+
+Rule: these are not re-run or worked around until their "Blocked on" clears. Never skip or disable the tests to get green.
+
 ## Log
 
 - 2026-12-21: task 14 finished: all review items fixed, final full run green. Not runnable in this sandbox: kind smoke (k8s), Terraform local apply, AWS deploy — run in CI.
