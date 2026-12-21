@@ -166,6 +166,33 @@ def test_publish_requires_config(fake_bin, tmp_path):
     assert run("publish-images.sh", str(tmp_path / "r"), env=fake_bin.env).returncode == 2
 
 
+# -------------------------------------------------------------------- last-published.sh
+@pytest.mark.parametrize("published", ["an ancestor", "unknown commit", "none"])
+def test_last_published(fake_bin, tmp_path, published):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    for message in ("published", "cancelled run", "head"):
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], cwd=repo, check=True)
+    first = subprocess.run(
+        ["git", "rev-parse", "HEAD~2"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    answer = {"an ancestor": first, "unknown commit": "f" * 40, "none": ""}[published]
+    fake_bin("gh", f'echo "{answer}"')
+    proc = subprocess.run(
+        [str(SCRIPTS / "last-published.sh")],
+        cwd=repo,
+        env={**fake_bin.env, "GITHUB_REPOSITORY": "o/r"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == (first if published == "an ancestor" else "")
+    assert "event=push&status=success" in fake_bin.log.read_text()
+
+
 # -------------------------------------------------------------------- promote-images.sh
 def test_promote_images(fake_bin):
     # target never exists; source has :abc for a, only :main for b, nothing for c

@@ -31,6 +31,7 @@ ci/
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check
+│   ├── last-published.sh      # commit of the last successful CD run: CD builds what changed since then
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
 │   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
@@ -88,6 +89,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 
 ## Gotchas
 
+- GitHub cancels a queued CD run when a newer push arrives, and a failed run publishes only part. So CD compares
+  with the last successful run (`last-published.sh`), never with the previous push.
 - GHCR can answer `unknown blob` when several images are pushed at the same time (one image per run, seen twice).
   `publish-images.sh` retries; a push that never succeeds still fails the job and reports nothing to attest.
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
