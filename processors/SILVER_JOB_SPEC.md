@@ -125,8 +125,24 @@ Never in the job file. S3 uses the **AWS default credential chain** of each engi
 SDK: the env vars `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional
 `AWS_SESSION_TOKEN` (local MinIO, CI), or web identity (`AWS_ROLE_ARN` +
 `AWS_WEB_IDENTITY_TOKEN_FILE`, i.e. IRSA on EKS), or the instance/container role. No
-static keys are needed in the cloud. The region is `s3.region` when set, else
-`AWS_REGION` / `AWS_DEFAULT_REGION`, else `us-east-1`.
+static keys are needed in the cloud. Endpoint, region and plain-http come from the job or the environment, see below.
+
+### S3 settings from the environment
+
+For an `s3://` source or target, each `source.s3` / `target.s3` key the job leaves out (or the whole block) falls
+back to the standard AWS variables, and a key set in the job always wins:
+
+| Key | Fallback, in order | Default |
+|---|---|---|
+| `endpoint_url` | `AWS_ENDPOINT_URL_S3`, then `AWS_ENDPOINT_URL` | AWS S3 |
+| `region` | `AWS_REGION`, then `AWS_DEFAULT_REGION` | `us-east-1` |
+| `allow_http` | `AWS_ALLOW_HTTP` (`true` / `false`) | `false` |
+
+Empty variables count as unset. An endpoint taken from the environment is validated like
+a job value (a plain-http one needs `allow_http` or `AWS_ALLOW_HTTP=true`, exit 2).
+Local paths ignore these variables. Credentials still come from the standard AWS chain.
+Rust silver does not read `AWS_ALLOW_HTTP` yet: with an http endpoint from the
+environment, set `allow_http: true` in the job.
 
 ### Pipeline
 

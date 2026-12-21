@@ -60,3 +60,19 @@ def make_job(target: Path | str, query: str | None = None, **target_options: Any
     if engine is not None:
         job["engine_options"] = {"duckdb": engine}
     return job
+
+
+S3_ENV_VARS = (
+    "AWS_ENDPOINT_URL_S3",
+    "AWS_ENDPOINT_URL",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+    "AWS_ALLOW_HTTP",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_s3_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The S3 settings fall back to AWS_* variables; keep the developer's shell out of it."""
+    for name in S3_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)

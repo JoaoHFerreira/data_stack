@@ -242,6 +242,7 @@ tasks whose failures are data problems.
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | `/tmp` writable (an `emptyDir`; Spark spill, shuffle files, S3A upload buffers; size ≥ 2× the curated data for large jobs); optional ConfigMap for job files |
 | Filesystem | writes only to target, quarantine (incl. their `_silver_tmp_<run id>/` staging prefix) and `/tmp` |
+| S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing: `cores` = CPU limit, `driver_memory` ≈ 60-70% of the memory limit (the rest is
 JVM off-heap, Python and the page cache):

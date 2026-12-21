@@ -92,6 +92,7 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
    Append never deletes.
 8. No downloads at run time: jars are baked into the image and verified by sha256.
 9. Unit tests never start a JVM or touch a network service.
+10. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). `tests/unit/test_s3_env.py` covers the precedence.
 
 ## How to
 

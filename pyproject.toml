@@ -15,9 +15,9 @@ dependencies = [
 line-length = 110
 
 [tool.ruff.per-file-target-version]
-# The DAG factory runs in the apache/airflow:2.7.3 image, whose Python is 3.8.
-"airflow/dags/**" = "py38"
-"tests/dag_factory/**" = "py38"
+# The DAG factory must run on every Python the apache/airflow:2.11.0 images ship (3.9-3.12).
+"airflow/dags/**" = "py39"
+"tests/dag_factory/**" = "py39"
 
 [tool.pytest.ini_options]
 # Root tests only; every component runs its own suite through its Makefile.

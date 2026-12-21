@@ -43,7 +43,7 @@ flowchart LR
 
 ```bash
 cd airflow
-docker compose up -d          # Airflow 2.7.3, CeleryExecutor, Postgres, Redis
+docker compose up -d          # Airflow 2.11.0, CeleryExecutor, Postgres, Redis
 open http://localhost:8080    # user / password default to airflow / airflow (see .env)
 ```
 
@@ -239,8 +239,8 @@ every pipeline strictly, so run them before merging.
 
 ```bash
 make -C airflow test-unit          # YAML validation (+ DAG building with the Airflow venv)
-make -C airflow airflow-venv       # once: Airflow 2.7.3 / Python 3.8, as in the image
-make -C airflow test-integration   # parse the DAGs in apache/airflow:2.7.3
+make -C airflow airflow-venv       # once: Airflow 2.11.0 / Python 3.12, as in the image
+make -C airflow test-integration   # parse the DAGs in apache/airflow:2.11.0
 make -C airflow lint
 ```
 
@@ -250,21 +250,21 @@ What those run, from the repository root:
 uv run pytest tests/dag_factory      # YAML validation; DAG-building tests skip without Airflow
 ```
 
-To run all of them, use an environment with Airflow 2.7.3 (the image's version; its
-Python is 3.8, so the factory avoids newer syntax):
+To run all of them, use an environment with Airflow 2.11.0 (the image's version; its
+Python is 3.12; the factory keeps 3.9 syntax, the oldest Python of the 2.11 images):
 
 ```bash
-uv venv --python 3.8 .venv-airflow
-VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.7.3" \
+uv venv --python 3.12 .venv-airflow
+VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.11.0" \
   apache-airflow-providers-cncf-kubernetes apache-airflow-providers-docker pytest \
-  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.7.3/constraints-3.8.txt
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.11.0/constraints-3.12.txt
 AIRFLOW_HOME=$(mktemp -d) .venv-airflow/bin/python -m pytest tests/dag_factory
 ```
 
 Or check against the real image:
 
 ```bash
-docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.7.3 \
+docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.11.0 \
   bash -c 'airflow db migrate >/dev/null && airflow dags list && airflow dags list-import-errors'
 ```
 

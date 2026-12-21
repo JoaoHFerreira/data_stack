@@ -83,6 +83,7 @@ cargo test --test integration -- --ignored postgres_   # one group, TEST_S3_ENDP
 7. Types: integers keep width/sign, decimals stay decimal, timestamptz/MySQL TIMESTAMP are
    `timestamp[us, UTC]`. Any mapping change must update the README tables and the tests.
 8. `cargo test` must never need a service: integration tests are `#[ignore]`.
+9. S3 settings: `AmazonS3Builder::from_env()` first, then the job's `target.s3` keys override (spec "S3 settings from the environment"); keep that order.
 
 ## How to extend
 

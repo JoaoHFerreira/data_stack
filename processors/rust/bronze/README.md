@@ -389,6 +389,7 @@ lake mount a PVC (`volumes: [{name: lake, mount_path: /lake, pvc: lake}]`).
 | Ports | none (no server, no probes needed; it is a batch pod that exits) |
 | Network egress | the source database; S3 endpoint (443, or MinIO port); STS (`sts.<region>.amazonaws.com`) with IRSA |
 | Exit codes | 0 ok, 1 runtime (retry makes sense), 2 invalid job (do not retry) |
+| S3 settings from env | job `target.s3` keys win; unset ones come from `AmazonS3Builder::from_env` (`AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP`), as in the spec |
 
 Environment variables:
 

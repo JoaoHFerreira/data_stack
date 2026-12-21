@@ -233,6 +233,7 @@ A task in a DAG factory pipeline (`airflow/dags/domains/<domain>/<pipeline>.yaml
 | Secrets | the database password; S3 keys only where IRSA is not available (local MinIO) |
 | Volumes | none required; for spills, mount an `emptyDir` and set `temp_directory` |
 | Filesystem | writes only to the target (and `temp_directory` when set) |
+| S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing (set `memory_limit` to about 75% of the memory limit and `threads` to the CPU limit):
 

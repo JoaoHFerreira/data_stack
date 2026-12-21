@@ -327,16 +327,45 @@ def _location(value: Any, where: str) -> Location:
     return Location(uri=local, scheme="file", path=local.rstrip("/") or "/")
 
 
-def _s3(value: Any, where: str) -> S3Options:
+def _env(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    return value or None
+
+
+def _no_env(name: str) -> str | None:
+    return None
+
+
+def _is_s3_path(path: Any) -> bool:
+    return isinstance(path, str) and path.strip().startswith("s3://")
+
+
+def _s3(value: Any, where: str, use_env: bool = True) -> S3Options:
+    """Job values win; for S3 locations unset keys fall back to the AWS_* environment variables."""
+    env = _env if use_env else _no_env
     data = _mapping(value, where, ("endpoint_url", "region", "allow_http"))
     endpoint = _opt_str(data.get("endpoint_url"), _join(where, "endpoint_url"))
-    allow_http = _bool(data.get("allow_http"), _join(where, "allow_http"), False)
+    source = ""
+    if endpoint is None:
+        endpoint = env("AWS_ENDPOINT_URL_S3") or env("AWS_ENDPOINT_URL")
+        source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if endpoint else ""
+    region = _opt_str(data.get("region"), _join(where, "region")) or env("AWS_REGION") or env("AWS_DEFAULT_REGION")
+    if data.get("allow_http") is not None:
+        allow_http = _bool(data.get("allow_http"), _join(where, "allow_http"), False)
+    else:
+        raw = env("AWS_ALLOW_HTTP")
+        if raw is not None and raw.lower() not in ("true", "false"):
+            raise InvalidJob(f"AWS_ALLOW_HTTP must be true or false, got {raw!r}")
+        allow_http = raw is not None and raw.lower() == "true"
     if endpoint is not None:
         if not endpoint.startswith(("http://", "https://")):
-            raise InvalidJob(f"{_join(where, 'endpoint_url')} must start with http:// or https://")
+            raise InvalidJob(f"{_join(where, 'endpoint_url')}{source} must start with http:// or https://")
         if endpoint.startswith("http://") and not allow_http:
-            raise InvalidJob(f"{_join(where, 'endpoint_url')} is plain http; set {_join(where, 'allow_http')}: true")
-    return S3Options(endpoint, _opt_str(data.get("region"), _join(where, "region")), allow_http)
+            raise InvalidJob(
+                f"{_join(where, 'endpoint_url')}{source} is plain http; "
+                f"set {_join(where, 'allow_http')}: true or AWS_ALLOW_HTTP=true"
+            )
+    return S3Options(endpoint, region, allow_http)
 
 
 # ------------------------------------------------------------------------------ parse
@@ -370,7 +399,7 @@ def _parse_source(value: Any) -> Source:
     return Source(
         location=_location(data["path"], "source.path"),
         where=_opt_str(data.get("where"), "source.where"),
-        s3=_s3(data.get("s3"), "source.s3"),
+        s3=_s3(data.get("s3"), "source.s3", _is_s3_path(data["path"])),
     )
 
 
@@ -691,7 +720,7 @@ def _parse_target(value: Any, dedup: Deduplicate | None) -> Target:
         merge_keys=merge_keys,
         partition_by=partition_by,
         compression=_enum(data.get("compression"), "target.compression", COMPRESSIONS, "snappy"),
-        s3=_s3(data.get("s3"), "target.s3"),
+        s3=_s3(data.get("s3"), "target.s3", _is_s3_path(data["path"])),
     )
 
 

@@ -21,7 +21,7 @@ flowchart LR
     PR[pull_request / merge_group / push] --> CH["changes<br/>changed_components.py<br/>(ci/components.toml)"]
     CH -->|matrix of affected components| C["component (x N)<br/>_component.yml"]
     C --> L[lint] & U[test-unit] & I["test-integration<br/>+ test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy"]
-    CH -->|airflow affected| AF["airflow<br/>Airflow 2.7.3 / Py 3.8"]
+    CH -->|airflow affected| AF["airflow<br/>Airflow 2.11.0 / Py 3.12"]
     CH -->|root-python group| RP[root-python<br/>pytest tests/]
     CH -->|terraform affected, same-repo PR| TP["terraform-plan<br/>OIDC, aws-dev, PR comment"]
     C & AF & RP & TP --> OK{{ci-success}}
@@ -70,7 +70,7 @@ therefore always converges the whole stack, so a superseded queued deploy loses 
 | `release.yml` | tag `<component>/vX.Y.Z[-pre]` | semver images, SBOM, provenance, cosign, GitHub Release |
 | `deploy.yml` | manual (environment, image-tag) | plan + apply one environment (rollback) |
 | `_component.yml` | `workflow_call` | lint, test-unit, test-integration, image of one component |
-| `_airflow.yml` | `workflow_call` | DAG factory on Airflow 2.7.3 / Python 3.8 with constraints |
+| `_airflow.yml` | `workflow_call` | DAG factory on Airflow 2.11.0 / Python 3.12 with constraints |
 | `_publish.yml` | `workflow_call` | build, scan, push, attest one component's images |
 | `_terraform.yml` | `workflow_call` | plan (PR comment) / plan + promote + apply + smoke of `aws-<env>` |
 
@@ -96,8 +96,8 @@ moto (`TEST_S3_ENDPOINT`, keys `test`/`test`). They are started by a script rath
 verifies `wal_level`, GTID and binlog settings before tests run.
 
 Specials: the Airflow component's `test-unit` covers Python 3.12 and its
-`test-integration` runs `airflow dags list-import-errors` inside `apache/airflow:2.7.3`;
-`airflow / dag-factory (Airflow 2.7.3, Python 3.8)` runs the full factory tests with the
+`test-integration` runs `airflow dags list-import-errors` inside `apache/airflow:2.11.0`;
+`airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
 official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
 `terraform` and `k8s` install their own pinned tools (`make tools`).

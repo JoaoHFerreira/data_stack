@@ -1,7 +1,7 @@
 # airflow/ — targets from docs/component-contract.md
 ROOT            := $(abspath ..)
-AIRFLOW_VERSION ?= 2.7.3
-AIRFLOW_PYTHON  ?= 3.8
+AIRFLOW_VERSION ?= 2.11.0
+AIRFLOW_PYTHON  ?= 3.12
 AIRFLOW_IMAGE   ?= apache/airflow:$(AIRFLOW_VERSION)
 AIRFLOW_VENV    ?= $(ROOT)/.venv-airflow
 CONSTRAINTS     := https://raw.githubusercontent.com/apache/airflow/constraints-$(AIRFLOW_VERSION)/constraints-$(AIRFLOW_PYTHON).txt

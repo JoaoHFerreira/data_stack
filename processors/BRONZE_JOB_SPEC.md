@@ -78,6 +78,21 @@ Never in the job file. The database password comes from the env var named by
 `AWS_SECRET_ACCESS_KEY` and optional `AWS_SESSION_TOKEN`. In Airflow these env vars come
 from Kubernetes secrets.
 
+### S3 settings from the environment
+
+For an `s3://` target, each `target.s3` key the job leaves out (or the whole block) falls
+back to the standard AWS variables, and a key set in the job always wins:
+
+| Key | Fallback, in order | Default |
+|---|---|---|
+| `endpoint_url` | `AWS_ENDPOINT_URL_S3`, then `AWS_ENDPOINT_URL` | AWS S3 |
+| `region` | `AWS_REGION`, then `AWS_DEFAULT_REGION` | `us-east-1` |
+| `allow_http` | `AWS_ALLOW_HTTP` (`true` / `false`) | `false` |
+
+Empty variables count as unset. An endpoint taken from the environment is validated like
+a job value (a plain-http one needs `allow_http` or `AWS_ALLOW_HTTP=true`, exit 2).
+Local targets ignore these variables. Credentials still come from the standard AWS chain.
+
 ## Semantics
 
 - **overwrite**: after a successful write, `target.path` holds only this run's files. A

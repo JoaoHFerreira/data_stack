@@ -78,6 +78,7 @@ own `test` keys, so run them as is (or `env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_A
 6. No downloads at run time: no DuckDB extension is used; all I/O is pyarrow.
 7. Hidden working columns start with `__s_`; bronze columns with that prefix are refused.
 8. Unit tests never touch a network service. Anything that does goes in `tests/integration`.
+9. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). `tests/unit/test_s3_env.py` covers the precedence.
 
 ## How to
 

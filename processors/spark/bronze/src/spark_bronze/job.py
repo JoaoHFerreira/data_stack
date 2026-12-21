@@ -197,7 +197,7 @@ def _parse_source(fields: Fields) -> SourceSpec:
 def _parse_target(fields: Fields) -> TargetSpec:
     path = _required(fields, "path")
     location = parse_location(path, fields.where("path"))
-    s3 = _parse_s3(fields.section("s3", S3_KEYS))
+    s3 = _parse_s3(fields.section("s3", S3_KEYS), use_env=path.strip().startswith("s3://"))
     return TargetSpec(
         path=path,
         location=location,
@@ -209,21 +209,44 @@ def _parse_target(fields: Fields) -> TargetSpec:
     )
 
 
-def _parse_s3(fields: Fields) -> S3Spec:
+def _env(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    return value or None
+
+
+def _no_env(name: str) -> str | None:
+    return None
+
+
+def _parse_s3(fields: Fields, *, use_env: bool) -> S3Spec:
+    """Job values win; for an S3 target unset keys fall back to the AWS_* variables."""
+    env = _env if use_env else _no_env
     endpoint_url = fields.string("endpoint_url")
-    allow_http = fields.boolean("allow_http", default=False)
+    source = ""
+    if endpoint_url is None:
+        endpoint_url = env("AWS_ENDPOINT_URL_S3") or env("AWS_ENDPOINT_URL")
+        source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if endpoint_url else ""
+    if fields.has("allow_http"):
+        allow_http = fields.boolean("allow_http", default=False)
+    else:
+        raw = env("AWS_ALLOW_HTTP")
+        if raw is not None and raw.lower() not in ("true", "false"):
+            raise JobValidationError(f"AWS_ALLOW_HTTP: must be true or false, got {raw!r}")
+        allow_http = raw is not None and raw.lower() == "true"
     if endpoint_url is not None:
         if not re.match(r"^https?://[^/\s]+/?$", endpoint_url):
             raise JobValidationError(
-                f"{fields.where('endpoint_url')}: must be http(s)://host[:port], got {endpoint_url!r}"
+                f"{fields.where('endpoint_url')}{source}: must be http(s)://host[:port], got {endpoint_url!r}"
             )
         if endpoint_url.startswith("http://") and not allow_http:
             raise JobValidationError(
-                f"{fields.where('endpoint_url')}: is plain http; set {fields.where('allow_http')}: true to allow it"
+                f"{fields.where('endpoint_url')}{source}: is plain http; "
+                f"set {fields.where('allow_http')}: true or AWS_ALLOW_HTTP=true to allow it"
             )
+    region = fields.string("region") or env("AWS_REGION") or env("AWS_DEFAULT_REGION") or DEFAULT_REGION
     return S3Spec(
         endpoint_url=endpoint_url.rstrip("/") if endpoint_url else None,
-        region=fields.string("region", default=DEFAULT_REGION) or DEFAULT_REGION,
+        region=region,
         allow_http=allow_http,
     )
 

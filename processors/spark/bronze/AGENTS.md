@@ -104,6 +104,7 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
 - Sessions are read-only and in UTC unless the job overrides `session_init_statement`.
 - `hadoop-aws` in `jars.lock` must equal the Hadoop bundled in pyspark (a unit test checks it).
 - `spark.hadoop.fs.file.impl=RawLocalFileSystem` only for local targets (S3A needs the checksummed one).
+- S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). Unit tests clear these variables.
 
 ## How to
 

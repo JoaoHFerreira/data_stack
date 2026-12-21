@@ -355,6 +355,7 @@ A quality gate failure exits 1, so the task fails and retries follow the DAG's
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | optional: an `emptyDir` for `temp_directory` (large dedups/merges); a ConfigMap for job files |
 | Filesystem | writes only to target, quarantine, and `temp_directory` |
+| S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing (`threads` = CPU limit, `memory_limit` ≈ 75% of the memory limit):
 

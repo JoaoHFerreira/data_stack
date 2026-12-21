@@ -33,11 +33,11 @@ Legend: ✅ done · 🟡 in progress (partial) · ⬜ not started
 |---|---|---|---|
 | 14.1 | Repo hygiene: untrack `__pycache__`/`.pyc`; root `pytest` must not fail at collection without `~/.config/kaggle/kaggle.json` | root, src, tests | ✅ pyc untracked; tests/conftest.py dummy creds; testpaths=[tests]; 70 passed |
 | 14.2 | Rust bronze Dockerfile: empty `CARGO_BUILD_JOBS` build arg breaks cargo (fixed in silver as `BUILD_JOBS`) | processors/rust/bronze | ✅ renamed to BUILD_JOBS; image + smoke OK |
-| 14.3 | Processors fall back to `AWS_ENDPOINT_URL_S3` / `AWS_REGION` / `AWS_ALLOW_HTTP` when the job has no `s3` block (DuckDB + Spark, bronze + silver); spec text | processors | ⬜ |
+| 14.3 | Processors fall back to `AWS_ENDPOINT_URL_S3` / `AWS_REGION` / `AWS_ALLOW_HTTP` when the job has no `s3` block (DuckDB + Spark, bronze + silver); spec text | processors | ✅ |
 | 14.4 | Spark silver: read ns timestamps (→ us UTC) and keep unsigned int types; remove the strict xfails | processors/spark/silver, silver_conformance | ⬜ |
 | 14.5 | Spec + contract: subnormal-double hash rule (adopt 15/16/17 round-trip, fix Spark), "all output columns nullable", conformance no longer "planned"; RUNTIME_CONTRACT bucket hash suffix, `quarantine` prefix + `LAKE_QUARANTINE_URI` in lake-config chart | processors/*SPEC.md, k8s | 🟡 contract part done (LAKE_QUARANTINE_URI, bucket hash suffix); spec hash rule waits for 14.3 |
 | 14.6 | CDC: connector DB user `cdc_debezium` vs simulator `debezium`; Airflow pod-launch RBAC in namespace `cdc` for the CDC DAGs | cdc, oltp_simulator, k8s | ✅ cdc uses the simulator user `debezium`; `rbac.namespaces` [data-pipelines, cdc]; k8s lint + 69 tests, cdc lint + 80 tests |
-| 14.7 | Airflow 2.7.3 → 2.11.0 (compose, Makefile, CI job, py version) to match the official chart | airflow, ci | ⬜ |
+| 14.7 | Airflow 2.7.3 → 2.11.0 (compose, Makefile, CI job, py version) to match the official chart | airflow, ci | ✅ 2.11.0 / Python 3.12 (ruff target py39), cncf.kubernetes 10.5.0; 62 tests on 2.11 venv; 4 DAGs parse in apache/airflow:2.11.0 with 0 import errors; old tracked airflow/logs untracked |
 | 14.8 | CI/Terraform: ecr-push role trusts `*/v*` release tags; per-image `image_tags` map; `data_stack_image_tag` Variable set by the airflow chart | terraform, ci, k8s | ✅ push_refs + `refs/tags/*/v*`; `image_tags` map (platform, aws_stack, envs) + `IMAGE_TAGS_JSON` in ci; airflow chart sets `runtime.imageTag` and `LAKE_QUARANTINE_URI` Variables; terraform lint + tests, k8s lint + 69, ci lint + 120 pass |
 | 14.9 | Final: full test run of every component, folder tree, summary | all | ⬜ |
 
@@ -45,6 +45,7 @@ Accepted / documented, not fixed here: kind smoke + Terraform local apply need a
 
 ## Log
 
+- 2026-12-21: 14.3 (S3 env fallback) verified (unit 90/170/114/160; agent ran integration); 14.7 (Airflow 2.11.0) done.
 - 2026-12-21: task 8 (silver conformance) finished and verified; task 13 (integration) finished and verified (airflow 62 tests, ci 120). Task 14 (review + fixes) next.
 - 2026-12-21: task 13 (integration) finished: root README/AGENTS/CLAUDE/Makefile, commerce example DAGs, factory security-context defaults + config_map volumes; airflow + ci tests pass. Task 14 (review) next, next to task 8.
 - 2026-12-21: task 12 (CI/CD) finished and verified locally; task 13 (integration) next, next to task 8.

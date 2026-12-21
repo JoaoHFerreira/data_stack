@@ -318,6 +318,7 @@ The task fails when the container exits non-zero (1 or 2); the result line is in
 | Volumes | `/tmp` must be writable: Spark scratch and S3A upload buffers (an `emptyDir`, size ≈ 2 × the largest output file per core); a volume for local-disk targets |
 | Network | egress to the database port and to S3 (or the MinIO endpoint); nothing else, no downloads at run time |
 | Filesystem | writes only to the target and `/tmp` |
+| S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing (`cores` = CPU limit; `driver_memory` ≈ 65 % of the memory limit):
 

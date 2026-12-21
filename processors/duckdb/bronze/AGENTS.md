@@ -60,6 +60,7 @@ make smoke              # extensions load inside the image
 6. Passwords never reach logs or error messages (`redact.py`); they come only from the
    env var named in `password_env`.
 7. Unit tests never touch a network service. Anything that does goes in `tests/integration`.
+8. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). Unit tests clear these variables.
 
 ## How to
 

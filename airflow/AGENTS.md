@@ -17,7 +17,7 @@ airflow/
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
-├── docker-compose.yml             # Airflow 2.7.3 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
+├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 ├── Dockerfile.processor           # Kaggle downloader image used by kaggle__dataset_ingestion
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
@@ -48,10 +48,10 @@ and that they build).
 Targets from [docs/component-contract.md](../docs/component-contract.md):
 
 ```bash
-make -C airflow lint              # ruff (py38 target for dags/ and tests/dag_factory) + compose syntax
+make -C airflow lint              # ruff (py39 target for dags/ and tests/dag_factory) + compose syntax
 make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
-make -C airflow airflow-venv      # once: Airflow 2.7.3 on Python 3.8 in .venv-airflow (as in the image)
-make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.7.3; fails on import errors
+make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
+make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.11.0; fails on import errors
 ```
 
 The same, by hand:
@@ -60,15 +60,15 @@ The same, by hand:
 # from the repository root
 uv run pytest tests/dag_factory                      # config tests; builder tests skip
 
-# full suite against Airflow 2.7.3 / Python 3.8 (the image's versions)
-uv venv --python 3.8 .venv-airflow
-VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.7.3" \
+# full suite against Airflow 2.11.0 / Python 3.12 (the image's versions)
+uv venv --python 3.12 .venv-airflow
+VIRTUAL_ENV=.venv-airflow uv pip install "apache-airflow==2.11.0" \
   apache-airflow-providers-cncf-kubernetes apache-airflow-providers-docker pytest \
-  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.7.3/constraints-3.8.txt
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-2.11.0/constraints-3.12.txt
 AIRFLOW_HOME=$(mktemp -d) .venv-airflow/bin/python -m pytest tests/dag_factory
 
 # against the real image
-docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.7.3 \
+docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.11.0 \
   bash -c 'airflow db migrate >/dev/null && airflow dags list && airflow dags list-import-errors'
 
 docker compose -f airflow/docker-compose.yml config -q  # compose syntax
@@ -86,9 +86,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
    rest through untouched, so Airflow keeps rejecting unknown arguments.
 4. **`config.py` and `operator_factory.py` import without Airflow.** Airflow/provider
    imports go inside builder functions or under `TYPE_CHECKING`.
-5. **Python 3.8 syntax** (the `apache/airflow:2.7.3` image): `from __future__ import
-   annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside
-   annotations, no `str.removeprefix`.
+5. **Python 3.9 syntax** (the oldest Python of the `apache/airflow:2.11.0` images): `from __future__ import
+   annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside annotations.
 6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
    that context. `build_all` skips broken files (logged) unless `strict=True`.
 7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come

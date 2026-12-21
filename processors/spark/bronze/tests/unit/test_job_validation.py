@@ -267,3 +267,52 @@ def test_missing_job_file(tmp_path: Path):
 def test_bad_job_json(text, match):
     with pytest.raises(JobValidationError, match=match):
         load_job_json(text)
+
+
+# ------------------------------------------------------------------ S3 env fallback
+
+
+def _s3(document: dict) -> tuple:
+    s3 = parse_job(document).target.s3
+    return (s3.endpoint_url, s3.region, s3.allow_http)
+
+
+def test_s3_env_fallback_without_block(job_doc, monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://generic:9000")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://minio:9000/")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-central-1")
+    monkeypatch.setenv("AWS_REGION", "eu-west-1")
+    monkeypatch.setenv("AWS_ALLOW_HTTP", "true")
+    assert _s3(job_doc()) == ("http://minio:9000", "eu-west-1", True)
+
+
+def test_s3_env_second_choices(job_doc, monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://generic:9000")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-central-1")
+    assert _s3(job_doc()) == ("https://generic:9000", "eu-central-1", False)
+
+
+def test_s3_job_values_win_over_env(job_doc, monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
+    monkeypatch.setenv("AWS_REGION", "eu-west-1")
+    monkeypatch.setenv("AWS_ALLOW_HTTP", "true")
+    doc = job_doc(target={"s3": {"endpoint_url": "https://job:9000", "region": "ap-south-1", "allow_http": False}})
+    assert _s3(doc) == ("https://job:9000", "ap-south-1", False)
+
+
+def test_s3_partial_block_fills_from_env(job_doc, monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
+    monkeypatch.setenv("AWS_ALLOW_HTTP", "true")
+    assert _s3(job_doc(target={"s3": {"region": "ap-south-1"}})) == ("http://env:9000", "ap-south-1", True)
+
+
+def test_s3_env_http_endpoint_needs_allow_http(job_doc, monkeypatch):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
+    invalid(job_doc(), "AWS_ALLOW_HTTP=true")
+    monkeypatch.setenv("AWS_ALLOW_HTTP", "yes")
+    invalid(job_doc(), "AWS_ALLOW_HTTP: must be true or false")
+
+
+def test_local_target_ignores_s3_env(job_doc, monkeypatch, tmp_path):
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
+    assert _s3(job_doc(target={"path": str(tmp_path)}))[0] is None

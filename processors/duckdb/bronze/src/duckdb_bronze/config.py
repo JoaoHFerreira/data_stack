@@ -390,7 +390,7 @@ def _parse_target(sec: _Section) -> TargetConfig | None:
     partition_by = sec.string_list("partition_by")
     add_metadata = sec.boolean("add_metadata_columns")
     s3_section = sec.section("s3")
-    s3 = _parse_s3(s3_section) if s3_section else S3Config()
+    s3 = _parse_s3(s3_section, sec, use_env=(path or "").strip().startswith("s3://"))
     sec.finish()
 
     location = _parse_location(path, sec) if path is not None else None
@@ -446,17 +446,47 @@ def _parse_s3_location(path: str, sec: _Section) -> S3Location | None:
     return None
 
 
-def _parse_s3(sec: _Section) -> S3Config:
-    endpoint = sec.string("endpoint_url")
-    region = sec.string("region")
-    allow_http = sec.boolean("allow_http")
-    sec.finish()
+def _env(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    return value or None
+
+
+def _no_env(name: str) -> str | None:
+    return None
+
+
+def _parse_s3(sec: _Section | None, parent: _Section, *, use_env: bool) -> S3Config:
+    """Job values win; for an S3 target unset keys fall back to the AWS_* variables."""
+    env = _env if use_env else _no_env
+    endpoint = region = allow_http = None
+    if sec is not None:
+        endpoint = sec.string("endpoint_url")
+        region = sec.string("region")
+        allow_http = sec.boolean("allow_http")
+        sec.finish()
+    where = sec or parent
+    key = "endpoint_url" if sec is not None else "s3"
+    from_env = endpoint is None
+    if endpoint is None:
+        endpoint = env("AWS_ENDPOINT_URL_S3") or env("AWS_ENDPOINT_URL")
+    region = region or env("AWS_REGION") or env("AWS_DEFAULT_REGION")
+    if allow_http is None:
+        raw = env("AWS_ALLOW_HTTP")
+        if raw is not None:
+            if raw.lower() not in ("true", "false"):
+                where.problem(key, f"AWS_ALLOW_HTTP must be true or false, got {raw!r}")
+            allow_http = raw.lower() == "true"
     if endpoint is not None:
+        source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if from_env else ""
         parts = urlsplit(endpoint)
         if parts.scheme not in ("http", "https") or not parts.netloc or parts.path not in ("", "/"):
-            sec.problem("endpoint_url", f"expected http(s)://host[:port], got {endpoint!r}")
+            where.problem(key, f"expected http(s)://host[:port], got {endpoint!r}{source}")
         elif parts.scheme == "http" and not allow_http:
-            sec.problem("endpoint_url", "is plain http; set target.s3.allow_http: true to allow it")
+            where.problem(
+                key,
+                f"is plain http{source}; set target.s3.allow_http: true "
+                "or AWS_ALLOW_HTTP=true to allow it",
+            )
         endpoint = endpoint.rstrip("/")
     return S3Config(
         endpoint_url=endpoint, region=region or "us-east-1", allow_http=bool(allow_http)
