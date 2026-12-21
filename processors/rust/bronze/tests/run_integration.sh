@@ -15,8 +15,9 @@ export AWS_SECRET_ACCESS_KEY=${TEST_AWS_SECRET_ACCESS_KEY:-test}
 export AWS_REGION=${AWS_REGION:-us-east-1}
 export TEST_S3_BUCKET=${TEST_S3_BUCKET:-rust-bronze-test}
 
-if [ ! -x "$VENV/bin/python" ]; then
-  python3 -m venv "$VENV"
+# The CI Rust cache restores target/ only partly: a venv can come back without its packages.
+if ! "$VENV/bin/python" -c "import pyarrow, moto, boto3" 2>/dev/null; then
+  python3 -m venv --clear "$VENV"
   "$VENV/bin/pip" install --quiet "pyarrow>=15" "moto[server]>=5" boto3
 fi
 export TEST_PYTHON="$VENV/bin/python"

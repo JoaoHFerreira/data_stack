@@ -22,8 +22,9 @@ export AWS_EC2_METADATA_DISABLED=true
 export TEST_S3_BUCKET=${TEST_S3_BUCKET:-rust-silver-test}
 
 mkdir -p "$TARGET_DIR"
-if [ ! -x "$VENV/bin/python" ]; then
-  python3 -m venv "$VENV"
+# The CI Rust cache restores target/ only partly: a venv can come back without its packages.
+if ! "$VENV/bin/python" -c "import moto, boto3" 2>/dev/null; then
+  python3 -m venv --clear "$VENV"
   "$VENV/bin/pip" install --quiet "moto[server]>=5" boto3
 fi
 

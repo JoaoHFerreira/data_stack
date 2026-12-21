@@ -29,8 +29,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ ! -x "$VENV/bin/python" ]; then
-  python3 -m venv "$VENV" && "$VENV/bin/pip" install --quiet "pyarrow>=15" "moto[server]>=5" boto3
+# The CI Rust cache restores target/ only partly: a venv can come back without its packages.
+if ! "$VENV/bin/python" -c "import pyarrow, moto, boto3" 2>/dev/null; then
+  python3 -m venv --clear "$VENV" && "$VENV/bin/pip" install --quiet "pyarrow>=15" "moto[server]>=5" boto3
 fi
 if [ -z "${TEST_S3_ENDPOINT:-}" ]; then
   "$VENV/bin/moto_server" -H 127.0.0.1 -p "${TEST_MOTO_PORT:-9103}" >"$TARGET_DIR/moto-e2e.log" 2>&1 &
