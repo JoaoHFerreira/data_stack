@@ -48,7 +48,7 @@ ci/
 ## Commands (exact)
 
 ```bash
-make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff, registry load
+make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
 make -C ci test-unit         # pytest (120 tests) + node --test
 make -C ci test-integration  # Docker: test-services up/verify/down on ports 25432/23306/25000
 make -C ci act-lint          # act: ci.yml `changes` job
@@ -68,6 +68,10 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 6. **Deploys converge**: one tag (commit SHA) for all images; never deploy only the
    images of one run.
 7. Release builds never use a build cache.
+8. Python in `scripts/` and `tests/` follows [docs/code-style.md](../docs/code-style.md):
+   ruff config in `ci/pyproject.toml` (plus `RUF`, `PTH`), flake8 in `ci/.flake8`.
+   `changed_components.py` selects through `ChangeDetector(registry, root).detect(...)`;
+   an unknown base commit raises `DiffUnavailableError`.
 
 ## How to
 

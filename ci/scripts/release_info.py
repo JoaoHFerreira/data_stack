@@ -111,7 +111,9 @@ def git_tags(root: Path) -> list[str]:
 
 
 def is_ancestor(root: Path, sha: str, ref: str) -> bool:
-    proc = subprocess.run(["git", "merge-base", "--is-ancestor", sha, ref], cwd=root, capture_output=True, check=False)
+    proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", sha, ref], cwd=root, capture_output=True, check=False
+    )
     if proc.returncode not in (0, 1):
         raise ReleaseError(f"cannot compare {sha} with {ref}: {proc.stderr.decode(errors='replace').strip()}")
     return proc.returncode == 0
@@ -142,8 +144,31 @@ def resolve(registry: Registry, tag: str, root: Path, existing: Iterable[str]) -
     }
 
 
+def _existing_tags(args: argparse.Namespace, root: Path) -> list[str]:
+    if args.existing_tags_from:
+        return Path(args.existing_tags_from).read_text(encoding="utf-8").split()
+    return git_tags(root)
+
+
+def _check_ancestor(root: Path, sha: str | None, required_ref: str | None) -> None:
+    if required_ref and not is_ancestor(root, sha, required_ref):
+        raise ReleaseError(
+            f"commit {sha} is not on {required_ref}: release tags must point at "
+            "a commit that went through review on main"
+        )
+
+
+def _append_github_output(target: str, info: dict[str, Any]) -> None:
+    with open(target, "a", encoding="utf-8") as handle:
+        for key, value in info.items():
+            text = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+            handle.write(f"{key}={text}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--tag", required=True)
     parser.add_argument("--root", default=".")
     parser.add_argument("--registry", default=str(DEFAULT_REGISTRY))
@@ -159,31 +184,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"release_info: {exc}", file=sys.stderr)
         return 2
     try:
-        if args.existing_tags_from:
-            existing = Path(args.existing_tags_from).read_text(encoding="utf-8").split()
-        else:
-            existing = git_tags(root)
-        info = resolve(registry, args.tag, root, existing)
-        if args.require_ancestor:
-            if not args.sha:
-                parser.error("--require-ancestor needs --sha")
-            if not is_ancestor(root, args.sha, args.require_ancestor):
-                raise ReleaseError(
-                    f"commit {args.sha} is not on {args.require_ancestor}: release tags must point at "
-                    "a commit that went through review on main"
-                )
+        info = resolve(registry, args.tag, root, _existing_tags(args, root))
+        if args.require_ancestor and not args.sha:
+            parser.error("--require-ancestor needs --sha")
+        _check_ancestor(root, args.sha, args.require_ancestor)
     except (ReleaseError, OSError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as exc:
         print(f"::error title=release::{exc}", file=sys.stderr)
         return 1
+    if args.github_output and not os.environ.get("GITHUB_OUTPUT"):
+        print("release_info: GITHUB_OUTPUT is not set", file=sys.stderr)
+        return 2
     if args.github_output:
-        target = os.environ.get("GITHUB_OUTPUT")
-        if not target:
-            print("release_info: GITHUB_OUTPUT is not set", file=sys.stderr)
-            return 2
-        with open(target, "a", encoding="utf-8") as handle:
-            for key, value in info.items():
-                text = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
-                handle.write(f"{key}={text}\n")
+        _append_github_output(os.environ["GITHUB_OUTPUT"], info)
     print(json.dumps(info, indent=2))
     return 0
 

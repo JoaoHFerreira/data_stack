@@ -141,15 +141,7 @@ def _bash(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
 
 
 @OperatorFactory.register("kubernetes_pod")
-def _kubernetes_pod(
-    task_id: str,
-    dag: DAG,
-    resources: dict[str, Any] | None = None,
-    volumes: list[dict[str, Any]] | None = None,
-    secrets: list[dict[str, Any]] | None = None,
-    env_from: list[dict[str, Any]] | None = None,
-    **kwargs: Any,
-) -> BaseOperator:
+def _kubernetes_pod(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
     """Run a container image as a pod in Kubernetes.
 
     Which cluster to use (in-cluster or a kubeconfig, and the namespace) comes from the
@@ -184,44 +176,60 @@ def _kubernetes_pod(
     from airflow.providers.cncf.kubernetes.secret import Secret
     from kubernetes.client import models as k8s
 
-    kwargs.setdefault("name", task_id.replace("_", "-"))
-    if "image" in kwargs:
-        kwargs["image"] = qualify_image(kwargs["image"])
+    arguments = _PodArgumentsBuilder(k8s, Secret).build(task_id, dag, kwargs)
+    return KubernetesPodOperator(task_id=task_id, dag=dag, **arguments)
 
-    if resources is not None:
-        kwargs["container_resources"] = k8s.V1ResourceRequirements(
-            requests=resources.get("requests"), limits=resources.get("limits")
-        )
 
-    if volumes:
-        kwargs["volumes"] = list(kwargs.get("volumes") or [])
+# Opting out with a falsy value: the pod context becomes {} and the container one None,
+# the empty values KubernetesPodOperator accepts for each.
+_SECURITY_CONTEXTS: tuple[tuple[str, dict[str, Any], dict[str, Any] | None], ...] = (
+    ("security_context", DEFAULT_POD_SECURITY_CONTEXT, {}),
+    ("container_security_context", DEFAULT_CONTAINER_SECURITY_CONTEXT, None),
+)
+
+
+class _PodArgumentsBuilder:
+    """Turns the YAML shorthands of a kubernetes_pod task into KubernetesPodOperator arguments.
+
+    Receives the Kubernetes models and the Secret class from the caller, so that this
+    module keeps loading without Airflow.
+    """
+
+    def __init__(self, k8s: Any, secret_class: Any) -> None:
+        self._k8s = k8s
+        self._secret_class = secret_class
+
+    def build(self, task_id: str, dag: DAG, kwargs: dict[str, Any]) -> dict[str, Any]:
+        resources = kwargs.pop("resources", None)
+        volumes = kwargs.pop("volumes", None)
+        secrets = kwargs.pop("secrets", None)
+        env_from = kwargs.pop("env_from", None)
+
+        kwargs.setdefault("name", task_id.replace("_", "-"))
+        if "image" in kwargs:
+            kwargs["image"] = qualify_image(kwargs["image"])
+        if resources is not None:
+            kwargs["container_resources"] = self._k8s.V1ResourceRequirements(
+                requests=resources.get("requests"), limits=resources.get("limits")
+            )
+        if volumes:
+            self._add_volumes(kwargs, volumes)
+        if secrets:
+            kwargs["secrets"] = [self._secret(index, item) for index, item in enumerate(secrets)]
+        if env_from:
+            kwargs["env_from"] = [self._env_source(index, item) for index, item in enumerate(env_from)]
+        self._apply_security_contexts(kwargs, getattr(dag, "default_args", None) or {})
+        return kwargs
+
+    def _add_volumes(self, kwargs: dict[str, Any], volumes: list[dict[str, Any]]) -> None:
+        kwargs["volumes"] = []
         kwargs["volume_mounts"] = list(kwargs.get("volume_mounts") or [])
         for index, item in enumerate(volumes):
             where = f"volumes[{index}]"
             name = _require(item, "name", where)
-            if "host_path" in item:
-                source = {
-                    "host_path": k8s.V1HostPathVolumeSource(
-                        path=item["host_path"], type=item.get("host_path_type", "DirectoryOrCreate")
-                    )
-                }
-            elif "pvc" in item:
-                source = {
-                    "persistent_volume_claim": k8s.V1PersistentVolumeClaimVolumeSource(
-                        claim_name=item["pvc"], read_only=item.get("read_only", False)
-                    )
-                }
-            elif "config_map" in item:
-                source = {
-                    "config_map": k8s.V1ConfigMapVolumeSource(
-                        name=item["config_map"], optional=item.get("optional")
-                    )
-                }
-            else:
-                raise OperatorBuildError(f"{where} needs 'host_path', 'pvc' or 'config_map'")
-            kwargs["volumes"].append(k8s.V1Volume(name=name, **source))
+            kwargs["volumes"].append(self._k8s.V1Volume(name=name, **self._volume_source(item, where)))
             kwargs["volume_mounts"].append(
-                k8s.V1VolumeMount(
+                self._k8s.V1VolumeMount(
                     name=name,
                     mount_path=_require(item, "mount_path", where),
                     sub_path=item.get("sub_path"),
@@ -229,44 +237,57 @@ def _kubernetes_pod(
                 )
             )
 
-    if secrets:
-        built = []
-        for index, item in enumerate(secrets):
-            where = f"secrets[{index}]"
-            secret_name = _require(item, "secret", where)
-            if "mount_path" in item:
-                built.append(Secret("volume", item["mount_path"], secret_name))
-            elif "key" in item:
-                built.append(Secret("env", _require(item, "env", where), secret_name, item["key"]))
-            else:
-                built.append(Secret("env", None, secret_name))
-        kwargs["secrets"] = built
+    def _volume_source(self, item: dict[str, Any], where: str) -> dict[str, Any]:
+        if "host_path" in item:
+            return {
+                "host_path": self._k8s.V1HostPathVolumeSource(
+                    path=item["host_path"], type=item.get("host_path_type", "DirectoryOrCreate")
+                )
+            }
+        if "pvc" in item:
+            return {
+                "persistent_volume_claim": self._k8s.V1PersistentVolumeClaimVolumeSource(
+                    claim_name=item["pvc"], read_only=item.get("read_only", False)
+                )
+            }
+        if "config_map" in item:
+            return {
+                "config_map": self._k8s.V1ConfigMapVolumeSource(
+                    name=item["config_map"], optional=item.get("optional")
+                )
+            }
+        raise OperatorBuildError(f"{where} needs 'host_path', 'pvc' or 'config_map'")
 
-    if env_from:
-        sources = []
-        for index, item in enumerate(env_from):
-            where = f"env_from[{index}]"
-            optional = item.get("optional", False) if isinstance(item, dict) else False
-            if isinstance(item, dict) and "config_map" in item:
-                ref = {"config_map_ref": k8s.V1ConfigMapEnvSource(name=item["config_map"], optional=optional)}
-            elif isinstance(item, dict) and "secret" in item:
-                ref = {"secret_ref": k8s.V1SecretEnvSource(name=item["secret"], optional=optional)}
-            else:
-                raise OperatorBuildError(f"{where} needs 'config_map' or 'secret'")
-            sources.append(k8s.V1EnvFromSource(prefix=item.get("prefix"), **ref))
-        kwargs["env_from"] = sources
+    def _secret(self, index: int, item: dict[str, Any]) -> Any:
+        where = f"secrets[{index}]"
+        secret_name = _require(item, "secret", where)
+        if "mount_path" in item:
+            return self._secret_class("volume", item["mount_path"], secret_name)
+        if "key" in item:
+            return self._secret_class("env", _require(item, "env", where), secret_name, item["key"])
+        return self._secret_class("env", None, secret_name)
 
-    dag_defaults = getattr(dag, "default_args", None) or {}
-    for key, default in (
-        ("security_context", DEFAULT_POD_SECURITY_CONTEXT),
-        ("container_security_context", DEFAULT_CONTAINER_SECURITY_CONTEXT),
-    ):
-        if key not in kwargs and key not in dag_defaults:
-            kwargs[key] = copy.deepcopy(default)
-        elif key in kwargs and not kwargs[key]:
-            kwargs[key] = None if key == "container_security_context" else {}
+    def _env_source(self, index: int, item: Any) -> Any:
+        if not isinstance(item, dict):
+            raise OperatorBuildError(f"env_from[{index}] needs 'config_map' or 'secret'")
+        optional = item.get("optional", False)
+        if "config_map" in item:
+            reference = {
+                "config_map_ref": self._k8s.V1ConfigMapEnvSource(name=item["config_map"], optional=optional)
+            }
+        elif "secret" in item:
+            reference = {"secret_ref": self._k8s.V1SecretEnvSource(name=item["secret"], optional=optional)}
+        else:
+            raise OperatorBuildError(f"env_from[{index}] needs 'config_map' or 'secret'")
+        return self._k8s.V1EnvFromSource(prefix=item.get("prefix"), **reference)
 
-    return KubernetesPodOperator(task_id=task_id, dag=dag, **kwargs)
+    @staticmethod
+    def _apply_security_contexts(kwargs: dict[str, Any], dag_defaults: dict[str, Any]) -> None:
+        for key, default, disabled in _SECURITY_CONTEXTS:
+            if key not in kwargs and key not in dag_defaults:
+                kwargs[key] = copy.deepcopy(default)
+            elif key in kwargs and not kwargs[key]:
+                kwargs[key] = disabled
 
 
 @OperatorFactory.register("docker")

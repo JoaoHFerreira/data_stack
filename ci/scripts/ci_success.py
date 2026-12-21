@@ -26,7 +26,9 @@ OK = {"success", "skipped"}
 BAD = {"failure", "cancelled"}
 
 
-def evaluate(needs: dict[str, dict[str, object]], required: set[str]) -> tuple[bool, list[tuple[str, str, str]]]:
+def evaluate(
+    needs: dict[str, dict[str, object]], required: set[str]
+) -> tuple[bool, list[tuple[str, str, str]]]:
     rows: list[tuple[str, str, str]] = []
     ok = True
     for job in sorted(needs):
@@ -51,7 +53,9 @@ def evaluate(needs: dict[str, dict[str, object]], required: set[str]) -> tuple[b
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--require", default="", help="comma-separated jobs that must succeed")
     args = parser.parse_args(argv)
     raw = os.environ.get("NEEDS_JSON", "")

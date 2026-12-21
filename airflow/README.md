@@ -241,7 +241,7 @@ every pipeline strictly, so run them before merging.
 make -C airflow test-unit          # YAML validation (+ DAG building with the Airflow venv)
 make -C airflow airflow-venv       # once: Airflow 2.11.0 / Python 3.12, as in the image
 make -C airflow test-integration   # parse the DAGs in apache/airflow:2.11.0
-make -C airflow lint
+make -C airflow lint               # ruff + flake8 (docs/code-style.md) + compose syntax
 ```
 
 What those run, from the repository root:

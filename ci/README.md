@@ -175,7 +175,7 @@ Nothing else: no workflow changes. A new toolchain means a composite action in
 ## Running locally
 
 ```bash
-make -C ci lint test-unit                  # actionlint, shellcheck, yamllint, zizmor, ruff; pytest + node --test
+make -C ci lint test-unit                  # actionlint, shellcheck, yamllint, zizmor, ruff, flake8; pytest + node --test
 make -C ci test-integration                # real Docker: services up, verified, down
 python3 ci/scripts/changed_components.py --base origin/main --head HEAD   # what CI would run
 eval "$(ci/scripts/test-services.sh up postgres mysql s3 | sed 's/^/export /')"

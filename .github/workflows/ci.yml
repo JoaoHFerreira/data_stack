@@ -90,6 +90,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-uv
+      - name: lint (root project)
+        run: make lint-root
       - name: pytest (root project)
         run: uv run --frozen pytest -q tests --ignore=tests/dag_factory
 

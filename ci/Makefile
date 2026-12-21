@@ -5,19 +5,21 @@ WORKFLOWS  := $(ROOT)/.github/workflows
 YAML       := $(ROOT)/.github $(CURDIR)/services $(CURDIR)/yamllint.yaml $(ROOT)/.pre-commit-config.yaml
 SHELL_SRC  := $(wildcard scripts/*.sh)
 UV         := uv run --project $(CURDIR) --frozen --quiet
+FLAKE8     := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
 .PHONY: tools lint test-unit test-integration image clean act-lint
 
 tools:  ## pinned actionlint + shellcheck into ci/.bin (checksummed)
 	@scripts/install-tools.sh actionlint shellcheck
 
-lint: tools  ## actionlint (+shellcheck on run: blocks), shellcheck, yamllint, zizmor, ruff
+lint: tools  ## actionlint (+shellcheck on run: blocks), shellcheck, yamllint, zizmor, ruff, flake8
 	cd $(ROOT) && $(BIN)/actionlint -config-file .github/actionlint.yaml -shellcheck $(BIN)/shellcheck
 	$(BIN)/shellcheck -x $(SHELL_SRC)
 	$(UV) yamllint -s -c yamllint.yaml $(YAML)
 	cd $(ROOT) && $(UV) zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions
 	$(UV) ruff check scripts tests
 	$(UV) ruff format --check scripts tests
+	$(FLAKE8) scripts tests
 	$(UV) python -c 'import sys; sys.path.insert(0, "scripts"); import registry; registry.load()'
 
 test-unit:  ## pytest (scripts, registry, workflow policy) + node --test (plan comment)

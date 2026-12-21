@@ -144,33 +144,14 @@ def _merge_dag_args(
 def _parse_tasks(raw_tasks: list[Any]) -> tuple[TaskSpec, ...]:
     entries: dict[str, dict[str, Any]] = {}
     for index, raw in enumerate(raw_tasks):
-        if not isinstance(raw, dict):
-            raise ConfigError(f"tasks[{index}] must be a mapping")
-        task_id = raw.get("task_id")
-        if not task_id or not isinstance(task_id, str):
-            raise ConfigError(f"tasks[{index}] needs a 'task_id'")
-        if task_id in entries:
-            raise ConfigError(f"task_id {task_id!r} is declared twice")
-        operator = raw.get("operator")
-        if operator not in OperatorFactory.available():
-            raise ConfigError(
-                f"task {task_id!r}: unknown operator {operator!r}; "
-                f"available: {', '.join(OperatorFactory.available())}"
-            )
-        entries[task_id] = raw
+        entries[_validated_task_id(index, raw, entries)] = raw
 
     # Normalise "downstream" into "upstream" so there is a single kind of edge.
     upstream: dict[str, list[str]] = {task_id: [] for task_id in entries}
     for task_id, raw in entries.items():
-        for key in ("upstream", "downstream"):
-            for other in _as_list(raw.get(key), f"task {task_id!r}: '{key}'"):
-                if other not in entries:
-                    raise ConfigError(f"task {task_id!r}: '{key}' names unknown task {other!r}")
-                if other == task_id:
-                    raise ConfigError(f"task {task_id!r} depends on itself")
-                edge_from, edge_to = (other, task_id) if key == "upstream" else (task_id, other)
-                if edge_from not in upstream[edge_to]:
-                    upstream[edge_to].append(edge_from)
+        for edge_from, edge_to in _declared_edges(task_id, raw, entries):
+            if edge_from not in upstream[edge_to]:
+                upstream[edge_to].append(edge_from)
     _check_acyclic(upstream)
 
     return tuple(
@@ -184,6 +165,36 @@ def _parse_tasks(raw_tasks: list[Any]) -> tuple[TaskSpec, ...]:
         )
         for task_id, raw in entries.items()
     )
+
+
+def _validated_task_id(index: int, raw: Any, entries: dict[str, dict[str, Any]]) -> str:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"tasks[{index}] must be a mapping")
+    task_id = raw.get("task_id")
+    if not task_id or not isinstance(task_id, str):
+        raise ConfigError(f"tasks[{index}] needs a 'task_id'")
+    if task_id in entries:
+        raise ConfigError(f"task_id {task_id!r} is declared twice")
+    operator = raw.get("operator")
+    if operator not in OperatorFactory.available():
+        raise ConfigError(
+            f"task {task_id!r}: unknown operator {operator!r}; "
+            f"available: {', '.join(OperatorFactory.available())}"
+        )
+    return task_id
+
+
+def _declared_edges(
+    task_id: str, raw: dict[str, Any], entries: dict[str, dict[str, Any]]
+) -> Iterator[tuple[str, str]]:
+    """Yield (parent, child) for every 'upstream' and 'downstream' entry of one task."""
+    for key in ("upstream", "downstream"):
+        for other in _as_list(raw.get(key), f"task {task_id!r}: '{key}'"):
+            if other not in entries:
+                raise ConfigError(f"task {task_id!r}: '{key}' names unknown task {other!r}")
+            if other == task_id:
+                raise ConfigError(f"task {task_id!r} depends on itself")
+            yield (other, task_id) if key == "upstream" else (task_id, other)
 
 
 def _check_acyclic(upstream: dict[str, list[str]]) -> None:

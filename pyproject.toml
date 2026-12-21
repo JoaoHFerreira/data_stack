@@ -13,6 +13,31 @@ dependencies = [
 
 [tool.ruff]
 line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: a ConfigError/OperatorBuildError message names the file, task and problem for the
+# pipeline author; one exception class per message would add nothing to that.
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"tests/**" = ["PLR2004"]
+# PLC0415: Airflow imports stay inside the functions that need them, so the factory and
+# its YAML validation load without Airflow (airflow/AGENTS.md) and a DAG imports only the
+# providers it uses; the tests that build DAGs import Airflow the same way, then skip.
+"airflow/dags/dag_factory/builder.py" = ["PLC0415"]
+"airflow/dags/dag_factory/operator_factory.py" = ["PLC0415"]
+"tests/dag_factory/test_builder.py" = ["PLC0415"]
+"tests/dag_factory/test_example_pipelines.py" = ["PLC0415"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
 
 [tool.ruff.per-file-target-version]
 # The DAG factory must run on every Python the apache/airflow:2.11.0 images ship (3.9-3.12).

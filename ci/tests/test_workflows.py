@@ -14,8 +14,7 @@ USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)(.*)$", re.M)
 
 
 def load(path: Path):
-    data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # BaseLoader keeps `on` a string key
-    return data
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)  # BaseLoader keeps `on` a string key
 
 
 @pytest.mark.parametrize("path", WORKFLOWS + ACTIONS, ids=lambda p: str(p.relative_to(ROOT)))
@@ -43,7 +42,9 @@ def test_workflow_hygiene(path):
             assert "permissions" in job, f"{path.name}:{job_id}: no job permissions"
         for step in job.get("steps", []):
             if str(step.get("uses", "")).startswith("actions/checkout"):
-                assert step.get("with", {}).get("persist-credentials") == "false", f"{job_id}: persist-credentials"
+                assert step.get("with", {}).get("persist-credentials") == "false", (
+                    f"{job_id}: persist-credentials"
+                )
 
 
 def test_entry_workflows_have_concurrency():

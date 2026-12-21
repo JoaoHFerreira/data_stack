@@ -50,7 +50,7 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | ID | Component | ruff | flake8 | Status |
 |---|---|---|---|---|
 | 15.0 | Shared standard `docs/code-style.md` | | | ✅ |
-| 15.1 | Kaggle CLI (`src/`, `main.py`) + airflow factory | 7 | 2 | ⬜ |
+| 15.1 | Kaggle CLI (`src/`, `main.py`) + airflow factory | 7 | 2 | ✅ CLI 133 → 0 (+5 unformatted), factory 47 ruff + 2 flake8 → 0; root `.flake8` + `[tool.ruff.lint]`, `make lint-root` (in `make lint`), flake8 in `make -C airflow lint`; MainMenu/DatasetManagementMenu, `_PodArgumentsBuilder`, `_parse_tasks` split; TRY003 + per-file PLC0415 ignored with reasons; built DAG args diffed identical; root 70 + factory 62 (Airflow venv) + integration (5 DAGs, no import errors) pass. Note: `build_all` now logs skipped files with `log.exception` (traceback) |
 | 15.2 | processors/duckdb/bronze | 3 | 2 | ✅ 21 → 0; BronzeRun, ParquetWriter, BronzeCommand, _S3SettingsResolver; 160 unit + 26 integration pass |
 | 15.3 | processors/spark/bronze | 7 | 2 | ✅ 74 → 0; _S3SpecResolver, split range_predicates, _roll_back; 170 unit + 18 integration pass |
 | 15.4 | processors/duckdb/silver | 23 | 18 | ✅ 284 findings under the full config → 0; ruff + flake8 in `make lint`; classes TransformParser, RuleParser, PlanBuilder, StageQuery, SilverCommand…; errors renamed `InvalidJobError`/`QualityGateError`; 114 unit + 6 integration + conformance (duckdb) pass |
@@ -58,7 +58,7 @@ Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): f
 | 15.6 | processors/silver_conformance | 5 | 8 | ⬜ |
 | 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass. Follow-up: unit test pinning the dataset hash |
 | 15.8 | cdc/applier | 24 | 12 | ✅ 279 findings → 0; ruff + flake8 in `make lint`; MergeSourceBuilder, MergePlanner, PartitionPositions, KafkaRecord, ApplierCommand, InstanceRenderer; `InvalidJobError`; 80 unit + 19 integration (+1 skip) pass; cdc-connect rebuild only verifiable in CI (Alpine CDN blocked here) |
-| 15.9 | ci/scripts | 9 | 6 | ⬜ |
+| 15.9 | ci/scripts | 9 | 6 | ✅ 65 ruff + 6 flake8 (+7 unformatted) → 0; ci/pyproject full rule set (line 110), `ci/.flake8`, flake8 in `make -C ci lint`; `_RegistryParser`, token-based `glob_to_regex`, `ChangeDetector`, `DiffUnavailableError`, release_info helpers; outputs/exit codes diffed against HEAD; lint + 120 unit + 1 Docker integration pass |
 | 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ⬜ |
 | 15.11 | Final full test run | | | ⬜ |
 

@@ -103,7 +103,7 @@ JDK for the Rust and Spark components; kind/helm/kubectl (pinned by `make -C k8s
 ```bash
 scripts/dev-services.sh up        # PostgreSQL (logical WAL) :5432, MySQL (binlog, GTID) :3306, Docker
 make components                   # list the components (from ci/components.toml)
-make lint test-unit               # every component (keeps going, prints the failures)
+make lint test-unit               # every component (keeps going, prints the failures); lint also runs lint-root (Kaggle CLI)
 make test-unit COMPONENTS="airflow duckdb-bronze"   # some of them (names or folders)
 make test-integration COMPONENTS=cdc                # needs scripts/dev-services.sh
 make image IMAGE_TAG=dev          # build every image (docs/component-contract.md)

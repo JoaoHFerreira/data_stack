@@ -37,7 +37,7 @@ Every component follows [docs/component-contract.md](docs/component-contract.md)
 
 - `src/ingestion/kaggle.py` - KaggleDatasetDownloader class for downloading Kaggle datasets
 - `src/cleanup/dataset.py` - DatasetCleaner class for managing downloaded datasets
-- `main.py` - Interactive CLI menu: download a dataset by name, list, delete one, delete all
+- `main.py` - Interactive CLI menu (`MainMenu`, `DatasetManagementMenu`): download a dataset by name, list, delete one, delete all
 - `data/raw/datasets/` - Raw downloaded datasets are stored here
 - Python 3.12 (`.python-version`), dependencies in `pyproject.toml` with uv; copy
   `.env.example` to `.env` (Kaggle credentials, or `~/.config/kaggle/kaggle.json`)
@@ -54,6 +54,7 @@ make image IMAGE_TAG=dev            # build every image
 scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoints/*)
 
 # Kaggle CLI
+make lint-root                      # ruff + flake8 (docs/code-style.md); also part of `make lint`
 uv sync                             # install dependencies
 python main.py                      # interactive menu
 pytest                              # root tests (tests/; dummy Kaggle credentials via tests/conftest.py)

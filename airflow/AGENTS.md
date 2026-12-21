@@ -48,7 +48,7 @@ and that they build).
 Targets from [docs/component-contract.md](../docs/component-contract.md):
 
 ```bash
-make -C airflow lint              # ruff (py39 target for dags/ and tests/dag_factory) + compose syntax
+make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 target) on dags/ and tests/dag_factory + compose syntax
 make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
 make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
 make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.11.0; fails on import errors
@@ -94,6 +94,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
    from the `kubernetes_default` connection; the image registry from
    `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`
    in `env_from` for secrets that only exist in some environments, e.g. MinIO keys).
+8. **Code style.** [docs/code-style.md](../docs/code-style.md); the config is the root
+   `pyproject.toml` (`[tool.ruff]`, py39 per-file target) and the root `.flake8`. Airflow
+   imports stay inside the builders (`PLC0415` is ignored per file for that reason);
+   kubernetes_pod shorthands are translated by `_PodArgumentsBuilder` in operator_factory.py.
 
 ## How to
 

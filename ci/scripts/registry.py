@@ -19,6 +19,10 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9-]*[a-z0-9]$")
 IMAGE_RE = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
 DEFAULT_REGISTRY = Path(__file__).resolve().parent.parent / "components.toml"
 
+SCHEMA_VERSION = 1
+MAX_INTEGRATION_TIMEOUT_MINUTES = 360
+TOP_LEVEL_KEYS = frozenset({"schema_version", "defaults", "run_all", "groups", "components"})
+GROUP_KEYS = frozenset({"paths", "description"})
 COMPONENT_KEYS = frozenset(
     {
         "path",
@@ -40,6 +44,11 @@ class RegistryError(ValueError):
     """The registry file is invalid."""
 
 
+# One glob token: "**/", "**", "*", "?" or a run of literal characters.
+_GLOB_TOKEN_RE = re.compile(r"\*\*/|\*\*|\*|\?|[^*?]+")
+_WILDCARD_REGEX = {"**": ".*", "*": "[^/]*", "?": "[^/]"}
+
+
 @functools.lru_cache(maxsize=512)
 def glob_to_regex(pattern: str) -> re.Pattern[str]:
     """Translate a path glob (without a leading "!") into an anchored regex.
@@ -49,34 +58,16 @@ def glob_to_regex(pattern: str) -> re.Pattern[str]:
     """
     if not pattern or pattern.startswith("/"):
         raise RegistryError(f"invalid pattern {pattern!r}: must be relative and non-empty")
-    out: list[str] = []
-    i = 0
-    n = len(pattern)
-    while i < n:
-        if pattern.startswith("**", i):
-            at_segment_start = i == 0 or pattern[i - 1] == "/"
-            followed_by_slash = pattern.startswith("**/", i)
-            at_end = i + 2 == n
-            if at_segment_start and followed_by_slash:
-                out.append("(?:[^/]+/)*")  # "**/": zero or more directories
-                i += 3
-                continue
-            if at_segment_start and at_end:
-                out.append(".*")  # trailing "**": everything below
-                i += 2
-                continue
-            out.append(".*")
-            i += 2
-            continue
-        char = pattern[i]
-        if char == "*":
-            out.append("[^/]*")
-        elif char == "?":
-            out.append("[^/]")
-        else:
-            out.append(re.escape(char))
-        i += 1
-    return re.compile("".join(out))
+    return re.compile("".join(_token_regex(pattern, token) for token in _GLOB_TOKEN_RE.finditer(pattern)))
+
+
+def _token_regex(pattern: str, token: re.Match[str]) -> str:
+    text = token.group()
+    if text == "**/":
+        at_segment_start = token.start() == 0 or pattern[token.start() - 1] == "/"
+        # "**/" at a segment start is zero or more directories; elsewhere "**" then "/".
+        return "(?:[^/]+/)*" if at_segment_start else ".*/"
+    return _WILDCARD_REGEX.get(text) or re.escape(text)
 
 
 def matches(path: str, patterns: list[str] | tuple[str, ...]) -> bool:
@@ -152,77 +143,55 @@ def _check_patterns(patterns: tuple[str, ...], where: str) -> None:
 
 
 def parse(data: dict[str, Any]) -> Registry:
-    if data.get("schema_version") != 1:
-        raise RegistryError("schema_version must be 1")
-    unknown_top = set(data) - {"schema_version", "defaults", "run_all", "groups", "components"}
-    if unknown_top:
-        raise RegistryError(f"unknown top-level keys: {sorted(unknown_top)}")
+    return _RegistryParser(data).parse()
 
-    defaults = data.get("defaults", {})
-    default_paths = _str_list(defaults.get("paths", []), "defaults.paths")
-    _check_patterns(default_paths, "defaults.paths")
-    run_all = _str_list(data.get("run_all", {}).get("paths", []), "run_all.paths")
-    _check_patterns(run_all, "run_all.paths")
 
-    groups: dict[str, Group] = {}
-    for name, raw in data.get("groups", {}).items():
-        if not NAME_RE.match(name):
-            raise RegistryError(f"groups.{name}: invalid name")
-        unknown = set(raw) - {"paths", "description"}
-        if unknown:
-            raise RegistryError(f"groups.{name}: unknown keys {sorted(unknown)}")
-        patterns = _str_list(raw.get("paths", []), f"groups.{name}.paths")
-        if not patterns:
-            raise RegistryError(f"groups.{name}: paths must not be empty")
-        _check_patterns(patterns, f"groups.{name}.paths")
-        groups[name] = Group(name=name, patterns=patterns, description=raw.get("description", ""))
+class _RegistryParser:
+    """Validates the TOML document of ci/components.toml and builds the Registry."""
 
-    components: dict[str, Component] = {}
-    paths_seen: dict[str, str] = {}
-    for name, raw in data.get("components", {}).items():
+    def __init__(self, document: dict[str, Any]) -> None:
+        self._document = document
+        self._groups: dict[str, Group] = {}
+        self._components: dict[str, Component] = {}
+        self._paths_seen: dict[str, str] = {}
+        self._default_paths: tuple[str, ...] = ()
+
+    def parse(self) -> Registry:
+        self._check_top_level()
+        defaults = self._document.get("defaults", {})
+        self._default_paths = _patterns(defaults.get("paths", []), "defaults.paths")
+        run_all = _patterns(self._document.get("run_all", {}).get("paths", []), "run_all.paths")
+        for name, raw in self._document.get("groups", {}).items():
+            self._groups[name] = _parse_group(name, raw)
+        for name, raw in self._document.get("components", {}).items():
+            self._components[name] = self._parse_component(name, raw)
+        _check_cross_references(self._components)
+        _check_cycles(self._components)
+        return Registry(components=self._components, groups=self._groups, run_all=run_all)
+
+    def _check_top_level(self) -> None:
+        if self._document.get("schema_version") != SCHEMA_VERSION:
+            raise RegistryError("schema_version must be 1")
+        unknown_top = set(self._document) - TOP_LEVEL_KEYS
+        if unknown_top:
+            raise RegistryError(f"unknown top-level keys: {sorted(unknown_top)}")
+
+    def _parse_component(self, name: str, raw: dict[str, Any]) -> Component:
         where = f"components.{name}"
-        if not NAME_RE.match(name):
-            raise RegistryError(f"{where}: invalid name (lowercase letters, digits, dashes)")
-        if name in groups:
-            raise RegistryError(f"{where}: name already used by a group")
-        unknown = set(raw) - COMPONENT_KEYS
-        if unknown:
-            raise RegistryError(f"{where}: unknown keys {sorted(unknown)}")
-        path = raw.get("path")
-        if not isinstance(path, str) or not path or path.startswith(("/", ".")) or path.endswith("/"):
-            raise RegistryError(f"{where}.path: a relative folder without leading ./ or trailing /")
-        if path in paths_seen:
-            raise RegistryError(f"{where}.path: {path!r} already used by {paths_seen[path]}")
-        paths_seen[path] = name
-        toolchains = _str_list(raw.get("toolchains", []), f"{where}.toolchains")
-        if bad := set(toolchains) - TOOLCHAINS:
-            raise RegistryError(f"{where}.toolchains: unknown {sorted(bad)}; known {sorted(TOOLCHAINS)}")
-        services = _str_list(raw.get("services", []), f"{where}.services")
-        if bad := set(services) - SERVICES:
-            raise RegistryError(f"{where}.services: unknown {sorted(bad)}; known {sorted(SERVICES)}")
-        images = _str_list(raw.get("images", []), f"{where}.images")
-        for image in images:
-            if not IMAGE_RE.match(image):
-                raise RegistryError(f"{where}.images: invalid image name {image!r}")
+        self._check_component_name(name, raw, where)
+        path = self._claim_path(name, raw.get("path"), where)
+        toolchains = _known_values(raw, "toolchains", TOOLCHAINS, where)
+        services = _known_values(raw, "services", SERVICES, where)
+        images = _image_names(raw, where)
         extra = _str_list(raw.get("paths", []), f"{where}.paths")
         depends_on = _str_list(raw.get("depends_on", []), f"{where}.depends_on")
-        timeout = raw.get("integration_timeout_minutes", 30)
-        if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= 360:
-            raise RegistryError(f"{where}.integration_timeout_minutes: an integer in 1..360")
-        java_version = raw.get("java_version", "17")
-        if isinstance(java_version, int) and not isinstance(java_version, bool):
-            java_version = str(java_version)
-        if not isinstance(java_version, str):
-            raise RegistryError(f"{where}.java_version: a string such as '17'")
-        enabled = raw.get("enabled", True)
-        if not isinstance(enabled, bool):
-            raise RegistryError(f"{where}.enabled: true or false")
-        version_file = raw.get("version_file")
-        if version_file is not None and (not isinstance(version_file, str) or not version_file):
-            raise RegistryError(f"{where}.version_file: a file name relative to path")
-        patterns = (f"{path}/**", *default_paths, *extra)
+        timeout = _integration_timeout(raw, where)
+        java_version = _java_version(raw, where)
+        enabled = _enabled(raw, where)
+        version_file = _version_file(raw, where)
+        patterns = (f"{path}/**", *self._default_paths, *extra)
         _check_patterns(patterns, f"{where}.paths")
-        components[name] = Component(
+        return Component(
             name=name,
             path=path,
             description=raw.get("description", ""),
@@ -238,34 +207,120 @@ def parse(data: dict[str, Any]) -> Registry:
             patterns=patterns,
         )
 
-    all_images: dict[str, str] = {}
+    def _check_component_name(self, name: str, raw: dict[str, Any], where: str) -> None:
+        if not NAME_RE.match(name):
+            raise RegistryError(f"{where}: invalid name (lowercase letters, digits, dashes)")
+        if name in self._groups:
+            raise RegistryError(f"{where}: name already used by a group")
+        unknown = set(raw) - COMPONENT_KEYS
+        if unknown:
+            raise RegistryError(f"{where}: unknown keys {sorted(unknown)}")
+
+    def _claim_path(self, name: str, path: Any, where: str) -> str:
+        if not isinstance(path, str) or not path or path.startswith(("/", ".")) or path.endswith("/"):
+            raise RegistryError(f"{where}.path: a relative folder without leading ./ or trailing /")
+        if path in self._paths_seen:
+            raise RegistryError(f"{where}.path: {path!r} already used by {self._paths_seen[path]}")
+        self._paths_seen[path] = name
+        return path
+
+
+def _patterns(value: Any, where: str) -> tuple[str, ...]:
+    patterns = _str_list(value, where)
+    _check_patterns(patterns, where)
+    return patterns
+
+
+def _parse_group(name: str, raw: dict[str, Any]) -> Group:
+    if not NAME_RE.match(name):
+        raise RegistryError(f"groups.{name}: invalid name")
+    unknown = set(raw) - GROUP_KEYS
+    if unknown:
+        raise RegistryError(f"groups.{name}: unknown keys {sorted(unknown)}")
+    patterns = _str_list(raw.get("paths", []), f"groups.{name}.paths")
+    if not patterns:
+        raise RegistryError(f"groups.{name}: paths must not be empty")
+    _check_patterns(patterns, f"groups.{name}.paths")
+    return Group(name=name, patterns=patterns, description=raw.get("description", ""))
+
+
+def _known_values(raw: dict[str, Any], key: str, known: frozenset[str], where: str) -> tuple[str, ...]:
+    values = _str_list(raw.get(key, []), f"{where}.{key}")
+    if bad := set(values) - known:
+        raise RegistryError(f"{where}.{key}: unknown {sorted(bad)}; known {sorted(known)}")
+    return values
+
+
+def _image_names(raw: dict[str, Any], where: str) -> tuple[str, ...]:
+    images = _str_list(raw.get("images", []), f"{where}.images")
+    invalid = [image for image in images if not IMAGE_RE.match(image)]
+    if invalid:
+        raise RegistryError(f"{where}.images: invalid image name {invalid[0]!r}")
+    return images
+
+
+def _integration_timeout(raw: dict[str, Any], where: str) -> int:
+    timeout = raw.get("integration_timeout_minutes", 30)
+    is_integer = isinstance(timeout, int) and not isinstance(timeout, bool)
+    if not is_integer or not 1 <= timeout <= MAX_INTEGRATION_TIMEOUT_MINUTES:
+        raise RegistryError(f"{where}.integration_timeout_minutes: an integer in 1..360")
+    return timeout
+
+
+def _java_version(raw: dict[str, Any], where: str) -> str:
+    java_version = raw.get("java_version", "17")
+    if isinstance(java_version, int) and not isinstance(java_version, bool):
+        java_version = str(java_version)
+    if not isinstance(java_version, str):
+        raise RegistryError(f"{where}.java_version: a string such as '17'")
+    return java_version
+
+
+def _enabled(raw: dict[str, Any], where: str) -> bool:
+    enabled = raw.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise RegistryError(f"{where}.enabled: true or false")
+    return enabled
+
+
+def _version_file(raw: dict[str, Any], where: str) -> str | None:
+    version_file = raw.get("version_file")
+    if version_file is not None and (not isinstance(version_file, str) or not version_file):
+        raise RegistryError(f"{where}.version_file: a file name relative to path")
+    return version_file
+
+
+def _check_cross_references(components: dict[str, Component]) -> None:
+    image_owners: dict[str, str] = {}
     for comp in components.values():
-        for dep in comp.depends_on:
-            if dep not in components:
-                raise RegistryError(f"components.{comp.name}.depends_on: unknown component {dep!r}")
-            if dep == comp.name:
-                raise RegistryError(f"components.{comp.name}.depends_on: depends on itself")
+        _check_dependencies(comp, components)
         for image in comp.images:
-            if image in all_images:
-                raise RegistryError(f"image {image!r} declared by {all_images[image]} and {comp.name}")
-            all_images[image] = comp.name
-    _check_cycles(components)
-    return Registry(components=components, groups=groups, run_all=run_all)
+            if image in image_owners:
+                raise RegistryError(f"image {image!r} declared by {image_owners[image]} and {comp.name}")
+            image_owners[image] = comp.name
+
+
+def _check_dependencies(comp: Component, components: dict[str, Component]) -> None:
+    for dep in comp.depends_on:
+        if dep not in components:
+            raise RegistryError(f"components.{comp.name}.depends_on: unknown component {dep!r}")
+        if dep == comp.name:
+            raise RegistryError(f"components.{comp.name}.depends_on: depends on itself")
 
 
 def _check_cycles(components: dict[str, Component]) -> None:
-    state: dict[str, int] = {}  # 1 = visiting, 2 = done
+    state: dict[str, str] = {}
 
     def visit(name: str, trail: list[str]) -> None:
-        if state.get(name) == 2:
+        if state.get(name) == "done":
             return
-        if state.get(name) == 1:
+        if state.get(name) == "visiting":
             cycle = [*trail[trail.index(name) :], name]
             raise RegistryError(f"depends_on cycle: {' -> '.join(cycle)}")
-        state[name] = 1
+        state[name] = "visiting"
         for dep in components[name].depends_on:
             visit(dep, [*trail, name])
-        state[name] = 2
+        state[name] = "done"
 
     for name in components:
         visit(name, [])

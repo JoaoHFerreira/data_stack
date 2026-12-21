@@ -86,8 +86,9 @@ def test_build_images_discovers_and_checks(fake_bin, tmp_path):
     }
     proc = run("build-images.sh", "cdc", "cdc-connect", "cdc-applier", env=env)
     assert proc.returncode == 0, proc.stderr
-    assert "make -C cdc image IMAGE_REGISTRY=ci.local/data-stack IMAGE_TAG=build-1-1 DOCKER_BUILD_ARGS=--load" in (
-        fake_bin.log.read_text()
+    assert (
+        "make -C cdc image IMAGE_REGISTRY=ci.local/data-stack IMAGE_TAG=build-1-1 DOCKER_BUILD_ARGS=--load"
+        in (fake_bin.log.read_text())
     )
     assert 'names=["cdc-applier", "cdc-connect"]' in out.read_text()
     assert "ci.local/data-stack/cdc-connect:build-1-1" in proc.stdout
@@ -147,7 +148,12 @@ if [[ "$3" == inspect ]]; then
 fi
 exit 0""",
     )
-    env = {**fake_bin.env, "SOURCE_REGISTRY": "ghcr.io/O/data-stack", "TARGET_REGISTRY": "ecr/x", "IMAGE_TAG": "abc"}
+    env = {
+        **fake_bin.env,
+        "SOURCE_REGISTRY": "ghcr.io/O/data-stack",
+        "TARGET_REGISTRY": "ecr/x",
+        "IMAGE_TAG": "abc",
+    }
     proc = run("promote-images.sh", env=env, stdin="a\nb\nc\n")
     assert proc.returncode == 0, proc.stderr
     calls = fake_bin.log.read_text()
@@ -162,7 +168,13 @@ def test_terraform_env_init_writes_backend(fake_bin, tmp_path):
     fake_bin("make")
     tf_dir = tmp_path / "env"
     tf_dir.mkdir()
-    env = {**fake_bin.env, "TF_ENV": "dev", "TF_DIR": str(tf_dir), "TF_STATE_BUCKET": "b", "AWS_REGION": "eu-west-1"}
+    env = {
+        **fake_bin.env,
+        "TF_ENV": "dev",
+        "TF_DIR": str(tf_dir),
+        "TF_STATE_BUCKET": "b",
+        "AWS_REGION": "eu-west-1",
+    }
     proc = run("terraform-env.sh", "init", env=env)
     assert proc.returncode == 0, proc.stderr
     backend = (tf_dir / "backend.hcl").read_text()
@@ -176,7 +188,12 @@ def test_terraform_env_plan_passes_image_tag(fake_bin, tmp_path):
     fake_bin("terraform", 'echo "Plan: 1 to add, 0 to change, 0 to destroy."; exit 2')
     env = {**fake_bin.env, "TF_ENV": "dev", "TF_DIR": str(tmp_path), "IMAGE_TAG": "abc"}
     proc = subprocess.run(
-        [str(SCRIPTS / "terraform-env.sh"), "plan"], env=env, cwd=tmp_path, capture_output=True, text=True, check=False
+        [str(SCRIPTS / "terraform-env.sh"), "plan"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr  # exit 2 (changes) is not a failure
     assert "-var image_tag=abc" in fake_bin.log.read_text()

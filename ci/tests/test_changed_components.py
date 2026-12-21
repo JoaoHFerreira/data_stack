@@ -12,7 +12,12 @@ REG = parse(
         "run_all": {"paths": [".github/**", "!**/*.md", "docs/contract.md"]},
         "groups": {"root": {"paths": ["src/**", "main.py"]}},
         "components": {
-            "bronze": {"path": "p/bronze", "images": ["bronze"], "paths": ["p/SPEC.md"], "toolchains": ["python"]},
+            "bronze": {
+                "path": "p/bronze",
+                "images": ["bronze"],
+                "paths": ["p/SPEC.md"],
+                "toolchains": ["python"],
+            },
             "silver": {"path": "p/silver", "images": ["silver"], "services": ["s3"]},
             "conf": {"path": "p/conf", "depends_on": ["silver"]},
             "late": {"path": "p/late"},
@@ -30,7 +35,7 @@ def root(tmp_path):
 
 
 def names(files, root, **kw):
-    return cc.detect(REG, files, root, **kw).components
+    return cc.ChangeDetector(REG, root).detect(files, **kw).components
 
 
 def test_component_change(root):
@@ -50,7 +55,7 @@ def test_dependents_are_added(root):
 
 
 def test_run_all(root):
-    result = cc.detect(REG, ["docs/contract.md"], root)
+    result = cc.ChangeDetector(REG, root).detect(["docs/contract.md"])
     assert result.components == ["bronze", "silver", "conf"]
     assert result.reason == "run_all: docs/contract.md"
     assert result.groups == ["root"]
@@ -61,13 +66,13 @@ def test_run_all_ignores_docs_of_github(root):
 
 
 def test_missing_and_disabled(root):
-    result = cc.detect(REG, None, root, all_reason="requested")
+    result = cc.ChangeDetector(REG, root).detect(None, all_reason="requested")
     assert result.missing == ["late"]
     assert "off" not in result.components and "late" not in result.components
 
 
 def test_groups(root):
-    assert cc.detect(REG, ["main.py"], root).groups == ["root"]
+    assert cc.ChangeDetector(REG, root).detect(["main.py"]).groups == ["root"]
 
 
 def test_only_and_images_only(root):
@@ -78,7 +83,7 @@ def test_only_and_images_only(root):
 
 
 def test_outputs_shape(root):
-    out = cc.detect(REG, ["p/silver/a"], root).outputs(REG)
+    out = cc.ChangeDetector(REG, root).detect(["p/silver/a"]).outputs(REG)
     assert out["any"] is True
     assert out["images"] == ["silver"]
     leg = out["matrix"]["include"][0]
@@ -120,9 +125,9 @@ def test_git_diff_and_cli(tmp_path, monkeypatch):
     git(repo, "commit", "-qm", "move")
     # --no-renames: a move affects both folders
     assert sorted(cc.git_changed_files("HEAD~1", "HEAD", repo)) == ["p/bronze/a.py", "p/silver/a.py"]
-    with pytest.raises(cc.DiffUnavailable):
+    with pytest.raises(cc.DiffUnavailableError):
         cc.git_changed_files("0" * 40, "HEAD", repo)
-    with pytest.raises(cc.DiffUnavailable):
+    with pytest.raises(cc.DiffUnavailableError):
         cc.git_changed_files("deadbeef" * 5, "HEAD", repo)
 
     registry = tmp_path / "components.toml"
@@ -132,7 +137,17 @@ def test_git_diff_and_cli(tmp_path, monkeypatch):
     out_file = tmp_path / "out"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out_file))
     code = cc.main(
-        ["--base", "HEAD~1", "--head", "HEAD", "--registry", str(registry), "--root", str(repo), "--github-output"]
+        [
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--registry",
+            str(registry),
+            "--root",
+            str(repo),
+            "--github-output",
+        ]
     )
     assert code == 0
     lines = dict(line.split("=", 1) for line in out_file.read_text().splitlines())
@@ -148,6 +163,6 @@ def test_cli_bad_registry(tmp_path):
 
 
 def test_summary_mentions_every_component(root):
-    text = cc.summary_markdown(REG, cc.detect(REG, ["p/bronze/x"], root))
+    text = cc.summary_markdown(REG, cc.ChangeDetector(REG, root).detect(["p/bronze/x"]))
     for name in ("bronze", "silver", "late", "off"):
         assert f"`{name}`" in text

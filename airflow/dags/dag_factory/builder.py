@@ -42,8 +42,8 @@ def build_all(domains_dir: Path, strict: bool = False) -> dict[str, DAG]:
         try:
             spec = load_pipeline(path)
             dags[spec.dag_id] = build_dag(spec)
-        except Exception as exc:
+        except Exception:
             if strict:
                 raise
-            log.error("Skipping pipeline %s: %s", path, exc)
+            log.exception("Skipping pipeline %s", path)
     return dags

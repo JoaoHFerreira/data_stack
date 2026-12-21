@@ -24,7 +24,9 @@ def test_bad_tags(tag):
 
 def test_parse_tag():
     parsed = ri.parse_tag("refs/tags/cdc/v2.1.0-rc.1")
-    assert parsed["component"] == "cdc" and parsed["version"] == "2.1.0-rc.1" and parsed["prerelease"] == "rc.1"
+    assert (
+        parsed["component"] == "cdc" and parsed["version"] == "2.1.0-rc.1" and parsed["prerelease"] == "rc.1"
+    )
 
 
 @pytest.mark.parametrize(
@@ -57,7 +59,9 @@ def test_resolve_cargo_and_missing_file(tmp_path):
     assert ri.declared_version(tmp_path / "r.toml") == "0.2.0"
 
 
-@pytest.mark.parametrize(("tag", "message"), [("nope/v1.0.0", "unknown component"), ("terraform/v1.0.0", "no images")])
+@pytest.mark.parametrize(
+    ("tag", "message"), [("nope/v1.0.0", "unknown component"), ("terraform/v1.0.0", "no images")]
+)
 def test_resolve_errors(tmp_path, tag, message):
     with pytest.raises(ri.ReleaseError, match=message):
         ri.resolve(REG, tag, tmp_path, [])

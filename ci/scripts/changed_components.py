@@ -41,7 +41,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from registry import DEFAULT_REGISTRY, Registry, RegistryError, load, matches
+from registry import DEFAULT_REGISTRY, Component, Registry, RegistryError, load, matches
 
 ZERO_SHA = "0" * 40
 
@@ -67,13 +67,13 @@ class Result:
         }
 
 
-class DiffUnavailable(Exception):
+class DiffUnavailableError(Exception):
     """The base commit is not known (new branch, force push, shallow clone)."""
 
 
 def git_changed_files(base: str, head: str, cwd: Path) -> list[str]:
     if not base or base == ZERO_SHA:
-        raise DiffUnavailable("no base commit (new branch or first push)")
+        raise DiffUnavailableError("no base commit (new branch or first push)")
     for sha in (base, head):
         probe = subprocess.run(
             ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
@@ -82,7 +82,7 @@ def git_changed_files(base: str, head: str, cwd: Path) -> list[str]:
             check=False,
         )
         if probe.returncode != 0:
-            raise DiffUnavailable(f"commit {sha} is not in the clone (force push or shallow clone)")
+            raise DiffUnavailableError(f"commit {sha} is not in the clone (force push or shallow clone)")
     proc = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}"],
         cwd=cwd,
@@ -90,56 +90,67 @@ def git_changed_files(base: str, head: str, cwd: Path) -> list[str]:
         check=False,
     )
     if proc.returncode != 0:
-        raise DiffUnavailable(proc.stderr.decode(errors="replace").strip() or "git diff failed")
+        raise DiffUnavailableError(proc.stderr.decode(errors="replace").strip() or "git diff failed")
     return [p for p in proc.stdout.decode().split("\0") if p]
 
 
-def detect(
-    registry: Registry,
-    files: Iterable[str] | None,
-    root: Path,
-    *,
-    all_reason: str | None = None,
-    only: list[str] | None = None,
-    images_only: bool = False,
-) -> Result:
-    """`files` None (or `all_reason` set) selects everything."""
-    enabled = registry.enabled()
-    missing = sorted(c.name for c in enabled if not (root / c.path).is_dir())
-    run_all = files is None or all_reason is not None
-    reason = f"all: {all_reason}" if all_reason else "all"
-    changed: list[str] = []
-    if not run_all:
-        assert files is not None
+class ChangeDetector:
+    """Selects the components and groups of `registry` that a set of changed files affects."""
+
+    def __init__(self, registry: Registry, root: Path) -> None:
+        self._registry = registry
+        self._root = root
+
+    def detect(
+        self,
+        files: Iterable[str] | None,
+        *,
+        all_reason: str | None = None,
+        only: list[str] | None = None,
+        images_only: bool = False,
+    ) -> Result:
+        """`files` None (or `all_reason` set) selects everything."""
+        enabled = self._registry.enabled()
+        missing = sorted(c.name for c in enabled if not (self._root / c.path).is_dir())
+        changed, reason = self._changed_and_reason(files, all_reason)
+        run_all = changed is None
+        selected, groups = self._select_all() if changed is None else self._select_changed(changed)
+        if only is not None:
+            selected, groups = self._keep_only(selected, only), []
+        if images_only:
+            selected = {n for n in selected if self._registry.components[n].images}
+        order = list(self._registry.components)  # registry order is the display order
+        names = [n for n in order if n in selected and n not in missing]
+        return Result(components=names, groups=groups, missing=missing, reason=reason, run_all=run_all)
+
+    def _changed_and_reason(
+        self, files: Iterable[str] | None, all_reason: str | None
+    ) -> tuple[list[str] | None, str]:
+        """The changed paths and the reason; None paths when everything runs."""
+        if files is None or all_reason is not None:
+            return None, f"all: {all_reason}" if all_reason else "all"
         changed = sorted({f.strip().removeprefix("./") for f in files if f.strip()})
-        trigger = next((f for f in changed if matches(f, registry.run_all)), None)
+        trigger = next((f for f in changed if matches(f, self._registry.run_all)), None)
         if trigger is not None:
-            run_all = True
-            reason = f"run_all: {trigger}"
-        else:
-            reason = "diff"
+            return None, f"run_all: {trigger}"
+        return changed, "diff"
 
-    if run_all:
-        selected = {c.name for c in enabled}
-        groups = sorted(registry.groups)
-    else:
+    def _select_all(self) -> tuple[set[str], list[str]]:
+        return {c.name for c in self._registry.enabled()}, sorted(self._registry.groups)
+
+    def _select_changed(self, changed: list[str]) -> tuple[set[str], list[str]]:
+        enabled = self._registry.enabled()
         selected = {c.name for c in enabled if any(matches(f, c.patterns) for f in changed)}
-        selected = _with_dependents(registry, selected)
-        groups = sorted(g.name for g in registry.groups.values() if any(matches(f, g.patterns) for f in changed))
+        groups = sorted(
+            g.name for g in self._registry.groups.values() if any(matches(f, g.patterns) for f in changed)
+        )
+        return _with_dependents(self._registry, selected), groups
 
-    if only is not None:
-        unknown = sorted(set(only) - set(registry.components))
+    def _keep_only(self, selected: set[str], only: list[str]) -> set[str]:
+        unknown = sorted(set(only) - set(self._registry.components))
         if unknown:
             raise RegistryError(f"--only: unknown components {unknown}")
-        selected &= set(only)
-        groups = []
-
-    if images_only:
-        selected = {n for n in selected if registry.components[n].images}
-
-    order = list(registry.components)  # registry order is the display order
-    names = [n for n in order if n in selected and n not in missing]
-    return Result(components=names, groups=groups, missing=missing, reason=reason, run_all=run_all)
+        return selected & set(only)
 
 
 def _with_dependents(registry: Registry, selected: set[str]) -> set[str]:
@@ -163,15 +174,19 @@ def event_range(event_name: str, event: dict[str, Any]) -> tuple[str, str] | str
         group = event["merge_group"]
         return group["base_sha"], group["head_sha"]
     if event_name == "push":
-        if event.get("deleted"):
-            return "branch deleted"
-        if str(event.get("ref", "")).startswith("refs/tags/"):
-            return "tag push"
-        before = event.get("before") or ""
-        if not before or before == ZERO_SHA:
-            return "new branch"
-        return before, event["after"]
+        return _push_range(event)
     return f"{event_name or 'unknown'} event"
+
+
+def _push_range(event: dict[str, Any]) -> tuple[str, str] | str:
+    if event.get("deleted"):
+        return "branch deleted"
+    if str(event.get("ref", "")).startswith("refs/tags/"):
+        return "tag push"
+    before = event.get("before") or ""
+    if not before or before == ZERO_SHA:
+        return "new branch"
+    return before, event["after"]
 
 
 def _write_github_output(outputs: dict[str, Any]) -> None:
@@ -184,6 +199,20 @@ def _write_github_output(outputs: dict[str, Any]) -> None:
             handle.write(f"{key}={text}\n")
 
 
+def _affected_state(comp: Component, result: Result) -> str:
+    if not comp.enabled:
+        return "disabled"
+    if comp.name in result.missing:
+        return "folder missing"
+    if comp.name in result.components:
+        return "**yes**"
+    return "no"
+
+
+def _cell(values: tuple[str, ...]) -> str:
+    return ", ".join(values) or "-"
+
+
 def summary_markdown(registry: Registry, result: Result) -> str:
     lines = [
         "### Affected components",
@@ -194,24 +223,19 @@ def summary_markdown(registry: Registry, result: Result) -> str:
         "|---|---|---|---|---|---|",
     ]
     for comp in registry.components.values():
-        if not comp.enabled:
-            state = "disabled"
-        elif comp.name in result.missing:
-            state = "folder missing"
-        elif comp.name in result.components:
-            state = "**yes**"
-        else:
-            state = "no"
         lines.append(
-            f"| `{comp.name}` | `{comp.path}` | {state} | {', '.join(comp.toolchains) or '-'} "
-            f"| {', '.join(comp.services) or '-'} | {', '.join(comp.images) or '-'} |"
+            f"| `{comp.name}` | `{comp.path}` | {_affected_state(comp, result)} | {_cell(comp.toolchains)} "
+            f"| {_cell(comp.services)} | {_cell(comp.images)} |"
         )
-    lines += ["", f"Groups: {', '.join(f'`{g}`' for g in result.groups) or 'none'}", ""]
+    group_names = ", ".join(f"`{g}`" for g in result.groups) or "none"
+    lines += ["", f"Groups: {group_names}", ""]
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def _argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--base", help="base commit (with --head)")
     source.add_argument("--files-from", help="file with one changed path per line, '-' for stdin")
@@ -225,40 +249,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--images-only", action="store_true")
     parser.add_argument("--github-output", action="store_true")
     parser.add_argument("--summary", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
 
-    if args.base is not None and not args.head:
-        parser.error("--base needs --head")
-    root = Path(args.root)
+
+def changed_files(args: argparse.Namespace, root: Path) -> tuple[list[str] | None, str | None]:
+    """The changed paths named by the arguments, or None and the reason everything runs."""
+    if args.all:
+        return None, "requested"
+    if args.files_from:
+        return _read_lines(args.files_from), None
+    if args.event_path:
+        with open(args.event_path, encoding="utf-8") as handle:
+            span = event_range(args.event_name, json.load(handle))
+    else:
+        span = (args.base, args.head)
+    if isinstance(span, str):
+        return None, span
     try:
-        registry = load(args.registry)
-        only = [o.strip() for o in args.only.split(",") if o.strip()] if args.only else None
-        files: list[str] | None = None
-        all_reason: str | None = None
-        if args.all:
-            all_reason = "requested"
-        elif args.files_from:
-            stream = sys.stdin if args.files_from == "-" else open(args.files_from, encoding="utf-8")  # noqa: SIM115
-            with stream:
-                files = stream.read().splitlines()
-        else:
-            if args.event_path:
-                with open(args.event_path, encoding="utf-8") as handle:
-                    span = event_range(args.event_name, json.load(handle))
-            else:
-                span = (args.base, args.head)
-            if isinstance(span, str):
-                all_reason = span
-            else:
-                try:
-                    files = git_changed_files(span[0], span[1], root)
-                except DiffUnavailable as exc:
-                    all_reason = str(exc)
-        result = detect(registry, files, root, all_reason=all_reason, only=only, images_only=args.images_only)
-    except (RegistryError, OSError, KeyError, json.JSONDecodeError) as exc:
-        print(f"changed_components: {exc}", file=sys.stderr)
-        return 2
+        return git_changed_files(span[0], span[1], root), None
+    except DiffUnavailableError as exc:
+        return None, str(exc)
 
+
+def _read_lines(source: str) -> list[str]:
+    if source == "-":
+        return sys.stdin.read().splitlines()
+    with open(source, encoding="utf-8") as handle:
+        return handle.read().splitlines()
+
+
+def _report(args: argparse.Namespace, registry: Registry, result: Result) -> None:
     outputs = result.outputs(registry)
     if args.github_output:
         _write_github_output(outputs)
@@ -268,6 +288,25 @@ def main(argv: list[str] | None = None) -> int:
     for name in result.missing:
         print(f"::notice title=component folder missing::{name}: skipped (no folder yet)", file=sys.stderr)
     print(json.dumps(outputs, indent=2))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _argument_parser()
+    args = parser.parse_args(argv)
+    if args.base is not None and not args.head:
+        parser.error("--base needs --head")
+    root = Path(args.root)
+    try:
+        registry = load(args.registry)
+        only = [o.strip() for o in args.only.split(",") if o.strip()] if args.only else None
+        files, all_reason = changed_files(args, root)
+        result = ChangeDetector(registry, root).detect(
+            files, all_reason=all_reason, only=only, images_only=args.images_only
+        )
+    except (RegistryError, OSError, KeyError, json.JSONDecodeError) as exc:
+        print(f"changed_components: {exc}", file=sys.stderr)
+        return 2
+    _report(args, registry, result)
     return 0
 
 
