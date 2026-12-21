@@ -16,7 +16,7 @@ use parquet::file::properties::WriterProperties;
 use tracing::info;
 
 use crate::cast::canonical;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::job::Mode;
 use crate::naming::partition_segment;
 use crate::plan::Category;
@@ -110,7 +110,9 @@ impl DatasetWriter<'_> {
                 .iter()
                 .map(|t| t[row].clone().filter(|s| !s.is_empty()))
                 .collect();
-            groups.entry(key).or_default().push(row as u32);
+            let row = u32::try_from(row)
+                .map_err(|_| Error::runtime("more than 2^32 rows to partition"))?;
+            groups.entry(key).or_default().push(row);
         }
         let keep: Vec<usize> = batch
             .schema()
@@ -205,7 +207,7 @@ pub async fn commit(
         Mode::OverwritePartitions => old_files
             .iter()
             .filter(|f| {
-                let dir = f.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+                let dir = f.rsplit_once('/').map_or("", |(d, _)| d);
                 written.directories.contains(dir) && !new.contains(f)
             })
             .cloned()

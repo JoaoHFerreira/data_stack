@@ -58,7 +58,7 @@ pub fn bronze(
     name: &str,
     lineage: Lineage,
 ) -> PathBuf {
-    let n = columns.first().map(|(_, a)| a.len()).unwrap_or(0);
+    let n = columns.first().map_or(0, |(_, a)| a.len());
     let mut columns = columns;
     let stamps = match lineage {
         Lineage::Default => Some(vec![T0; n]),
@@ -98,14 +98,15 @@ pub fn job(src: &Path, dst: &Path, sections: Value) -> Value {
         "source": {"path": src.display().to_string()},
         "target": {"path": dst.display().to_string()},
     });
-    for (key, value) in sections.as_object().unwrap() {
-        if key == "target" || key == "source" {
-            out[key]
-                .as_object_mut()
-                .unwrap()
-                .extend(value.as_object().unwrap().clone());
-        } else {
-            out[key] = value.clone();
+    let Value::Object(sections) = sections else {
+        panic!("job sections must be an object");
+    };
+    for (key, value) in sections {
+        match value {
+            Value::Object(fields) if key == "target" || key == "source" => {
+                out[&key].as_object_mut().unwrap().extend(fields);
+            }
+            value => out[&key] = value,
         }
     }
     out
@@ -240,6 +241,10 @@ pub fn column(rows: &[Row], key: &str) -> Vec<Option<String>> {
     rows.iter().map(|r| get(r, key)).collect()
 }
 
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "expected cells are compared with nullable row values"
+)]
 pub fn s(v: &str) -> Option<String> {
     Some(v.to_string())
 }

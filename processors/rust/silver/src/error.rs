@@ -1,5 +1,5 @@
 //! Error kinds. Each maps to one exit code and one `status` of the result line
-//! (SILVER_JOB_SPEC.md, "CLI" and "Result").
+//! (`SILVER_JOB_SPEC.md`, "CLI" and "Result").
 
 use serde_json::{Map, Value};
 

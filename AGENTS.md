@@ -47,6 +47,25 @@ applies everywhere.
 - **Generated and heavy files** (`.venv*`, `target/`, `data/`, images, caches) are never
   committed; see `.gitignore`.
 
+## Pull requests
+
+Every change reaches `main` through a pull request, also when an agent writes it.
+
+1. **One open point per PR**, on its own branch from an up-to-date `main`. Unrelated fixes
+   get their own PR.
+2. **The description always has What, Why and Reference docs**, in that order, from
+   [.github/pull_request_template.md](.github/pull_request_template.md):
+   - *What*: the change and the components it touches.
+   - *Why*: the problem or decision behind it, and the alternatives rejected.
+   - *Reference docs*: links to the repository docs it changes or relies on (AGENTS.md,
+     specs, contracts, the CHECKLIST row) and to external docs. "None" needs a reason.
+3. **Persist the change in AGENTS.md, in the same PR.** The AGENTS.md of each touched
+   component records new behaviour, decisions, commands and gotchas; this file records what
+   applies everywhere. A PR whose knowledge exists only in its description is not finished.
+4. **Report checks honestly**: commands and numbers, and what was not run and why. Never
+   skip or disable a test to get green.
+5. Merging is the owner's decision; agents open PRs and do not merge them unless asked.
+
 ## Commands
 
 ```bash
@@ -55,7 +74,7 @@ make components                                 # registry: name -> folder
 make lint test-unit                             # every component (KEEP_GOING=0 to stop early)
 make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
 make -C <component> test-integration            # one component
-make root-test                                  # the root Kaggle CLI tests (tests/, needs kaggle.json)
+make root-test                                  # the root Kaggle CLI tests (tests/, dummy credentials)
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)
 ```
 

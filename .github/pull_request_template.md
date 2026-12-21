@@ -1,17 +1,28 @@
-## What and why
+<!-- One open point per PR. Rule: AGENTS.md, "Pull requests". -->
 
-<!-- One paragraph: the change and the reason. Link the issue: Closes #123 -->
+## What
 
-## Components touched
+<!-- What changes, in one short paragraph or a few bullets. Name the components (ci/components.toml). -->
 
-<!-- CI runs only the affected components (ci/components.toml); list them. -->
+## Why
 
-- [ ] `make lint test-unit` pass locally for each touched component
-- [ ] `make test-integration` passes (or CI ran it) when behaviour changed
-- [ ] README.md / AGENTS.md updated (contract: every component documents itself)
-- [ ] Contract or runtime-contract change? Updated `docs/component-contract.md` / `k8s/RUNTIME_CONTRACT.md` and every consumer in this PR
+<!-- The problem or decision behind it, and the alternatives you rejected. -->
+
+## Reference docs
+
+<!-- Links to what a reviewer needs: repo docs changed or relied on (AGENTS.md, specs, contracts,
+     the docs/CHECKLIST.md row) and external docs. Write "none" with a reason if there are none. -->
+
+## Checks
+
+<!-- Commands run and their numbers. Say what was not run and why. -->
+
+- [ ] `make -C <component> lint test-unit` pass for each touched component
+- [ ] `make -C <component> test-integration` passes, or CI runs it, when behaviour changed
+- [ ] The AGENTS.md of each touched component records the change; README.md too if behaviour changed
+- [ ] Contract change? The spec / `k8s/RUNTIME_CONTRACT.md` and every consumer change in this PR
 - [ ] Infra change? Read the `terraform plan` comment on this PR
 
 ## Release / deploy notes
 
-<!-- New image version? Tag `<component>/vX.Y.Z` after merge (bump the version file in this PR). -->
+<!-- New image version, manual step, or "none". -->

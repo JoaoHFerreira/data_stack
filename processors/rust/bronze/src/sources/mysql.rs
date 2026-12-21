@@ -1,4 +1,4 @@
-//! MySQL source (mysql_async, binary protocol).
+//! `MySQL` source (`mysql_async`, binary protocol).
 //!
 //! 1. Connect (optionally TLS) with session settings: `time_zone = '+00:00'` (TIMESTAMP
 //!    values arrive in UTC) and a long `net_write_timeout` (the server must not give up while
@@ -59,61 +59,24 @@ pub async fn run(
         if columns.is_empty() {
             return Err(anyhow!("the source query returns no columns"));
         }
-
-        let mut infos = Vec::with_capacity(columns.len());
-        let mut builders = Vec::with_capacity(columns.len());
-        for column in columns.iter() {
-            let meta = ColumnMeta::of(column);
-            let kind = classify(&meta, plan.tinyint1_as_boolean);
-            let name = column.name_str().to_string();
-            infos.push(ColumnInfo {
-                name: name.clone(),
-                source_type: type_label(&meta, kind),
-                data_type: kind.data_type(),
-            });
-            builders.push(MyColumn::new(name, kind, plan.batch_size.min(65_536))?);
-        }
+        let (infos, mut builders) = column_builders(&columns, &plan)?;
         let schema = schema_of(&infos);
         let _ = schema_tx.send(Opened {
             columns: infos,
             schema: schema.clone(),
         });
-
-        let limits = BatchLimits::of(&plan);
-        let (mut rows, mut bytes) = (0usize, 0usize);
-        let mut completed = true;
-        while let Some(row) = result.next().await.context("reading rows")? {
-            for (column, value) in builders.iter_mut().zip(row.unwrap()) {
-                bytes += column.append(value)?;
-            }
-            rows += 1;
-            if limits.full(rows, bytes) {
-                if !send(&schema, &mut builders, &batch_tx).await? {
-                    completed = false;
-                    break;
-                }
-                rows = 0;
-                bytes = 0;
-            }
-        }
-        if completed && rows > 0 && !send(&schema, &mut builders, &batch_tx).await? {
-            completed = false;
-        }
-        for column in &builders {
-            if column.nulled_invalid > 0 {
-                warn!(
-                    column = %column.name,
-                    values = column.nulled_invalid,
-                    "invalid dates (such as 0000-00-00) were written as NULL"
-                );
-            }
-        }
-        if !completed {
-            // The consumer is gone (the writer failed): stop reading, drop the connection.
-            return Ok(());
-        }
+        let completed = stream_rows(
+            &mut result,
+            &schema,
+            &mut builders,
+            BatchLimits::of(&plan),
+            &batch_tx,
+        )
+        .await?;
+        warn_about_nulled_dates(&builders);
         completed
     };
+    // When the consumer is gone (the writer failed), stop reading and drop the connection.
     if completed {
         conn.query_drop("COMMIT")
             .await
@@ -121,6 +84,65 @@ pub async fn run(
         let _ = conn.disconnect().await;
     }
     Ok(())
+}
+
+fn column_builders(
+    columns: &[mysql_async::Column],
+    plan: &SourcePlan,
+) -> anyhow::Result<(Vec<ColumnInfo>, Vec<MyColumn>)> {
+    let mut infos = Vec::with_capacity(columns.len());
+    let mut builders = Vec::with_capacity(columns.len());
+    for column in columns {
+        let meta = ColumnMeta::of(column);
+        let kind = classify(&meta, plan.tinyint1_as_boolean);
+        let name = column.name_str().to_string();
+        infos.push(ColumnInfo {
+            name: name.clone(),
+            source_type: type_label(&meta, kind),
+            data_type: kind.data_type(),
+        });
+        builders.push(MyColumn::new(name, kind, plan.batch_size.min(65_536))?);
+    }
+    Ok((infos, builders))
+}
+
+/// Returns `false` when the receiver hung up before every row was sent.
+async fn stream_rows(
+    result: &mut mysql_async::QueryResult<'_, '_, mysql_async::BinaryProtocol>,
+    schema: &arrow_schema::SchemaRef,
+    builders: &mut [MyColumn],
+    limits: BatchLimits,
+    batch_tx: &mpsc::Sender<RecordBatch>,
+) -> anyhow::Result<bool> {
+    let (mut rows, mut bytes) = (0usize, 0usize);
+    while let Some(row) = result.next().await.context("reading rows")? {
+        for (column, value) in builders.iter_mut().zip(row.unwrap()) {
+            bytes += column.append(value)?;
+        }
+        rows += 1;
+        if !limits.full(rows, bytes) {
+            continue;
+        }
+        if !send(schema, builders, batch_tx).await? {
+            return Ok(false);
+        }
+        rows = 0;
+        bytes = 0;
+    }
+    if rows == 0 {
+        return Ok(true);
+    }
+    send(schema, builders, batch_tx).await
+}
+
+fn warn_about_nulled_dates(builders: &[MyColumn]) {
+    for column in builders.iter().filter(|column| column.nulled_invalid > 0) {
+        warn!(
+            column = %column.name,
+            values = column.nulled_invalid,
+            "invalid dates (such as 0000-00-00) were written as NULL"
+        );
+    }
 }
 
 async fn send(

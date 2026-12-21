@@ -1,5 +1,7 @@
-//! Column naming (snake_case) and hive partition path segments. Same rules as
-//! `naming.py` of the DuckDB/Spark engines (SILVER_JOB_SPEC.md, "snake_case" and "Files").
+//! Column naming (`snake_case`) and hive partition path segments. Same rules as
+//! `naming.py` of the DuckDB/Spark engines (`SILVER_JOB_SPEC.md`, "`snake_case`" and "Files").
+
+use std::fmt::Write as _;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -8,7 +10,7 @@ pub const HIVE_DEFAULT_PARTITION: &str = "__HIVE_DEFAULT_PARTITION__";
 /// `Preço Unitário (R$)` -> `preco_unitario_r`.
 pub fn snake_case(name: &str) -> String {
     // 1. NFKD, drop non-ASCII.
-    let ascii: Vec<char> = name.nfkd().filter(|c| c.is_ascii()).collect();
+    let ascii: Vec<char> = name.nfkd().filter(char::is_ascii).collect();
     // 2a. Acronym boundary: ([A-Z]+)([A-Z][a-z]) -> \1_\2 (regex semantics: greedy,
     //     non-overlapping, left to right).
     let step1 = acronym_split(&ascii);
@@ -19,7 +21,7 @@ pub fn snake_case(name: &str) -> String {
         let c = step1[i];
         step2.push(c);
         if (c.is_ascii_lowercase() || c.is_ascii_digit())
-            && step1.get(i + 1).is_some_and(|n| n.is_ascii_uppercase())
+            && step1.get(i + 1).is_some_and(char::is_ascii_uppercase)
         {
             step2.push('_');
             step2.push(step1[i + 1]);
@@ -56,7 +58,7 @@ fn acronym_split(chars: &[char]) -> Vec<char> {
             }
             // the match needs at least one char in group 1 and "[A-Z][a-z]" after it:
             // group 1 = chars[i..end-1], group 2 = chars[end-1], chars[end]
-            if end - i >= 2 && chars.get(end).is_some_and(|c| c.is_ascii_lowercase()) {
+            if end - i >= 2 && chars.get(end).is_some_and(char::is_ascii_lowercase) {
                 out.extend_from_slice(&chars[i..end - 1]);
                 out.push('_');
                 out.push(chars[end - 1]);
@@ -82,7 +84,7 @@ pub fn escape_partition_value(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if needs_escape(c) {
-            out.push_str(&format!("%{:02X}", c as u32));
+            let _ = write!(out, "%{:02X}", u32::from(c));
         } else {
             out.push(c);
         }

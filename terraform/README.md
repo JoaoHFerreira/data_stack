@@ -164,15 +164,15 @@ the VPC, or set `endpoint_public_access_cidrs` to the runners' egress CIDRs.
 ```bash
 make -C k8s deps                                   # once
 cd terraform/envs/local && terraform init
-terraform apply                                    # kind + runtime + MinIO + OLTP sources
-kind load docker-image oltp-simulator:dev --name data-stack   # images are loaded, not pulled
+terraform apply -target=module.cluster             # the cluster first: the seed Job needs our image in it
+make -C ../../../oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
+terraform apply                                    # runtime + MinIO + OLTP sources
 terraform apply -var 'releases={kafka=true,cdc_applier=true,airflow=true,metabase=true}'
 terraform destroy
 ```
 
-Or `make -C terraform test-integration` (apply + destroy; `KEEP=1` keeps it). The OLTP
-release runs hook Jobs with the `oltp-simulator` image: load it first, or pass
-`releases={oltp_simulator=false}`.
+Or `make -C terraform test-integration` (apply + destroy; `KEEP=1` keeps it). It installs the
+databases without seed and workload, which need the `oltp-simulator` image inside the cluster.
 
 ## GitHub Actions roles (for CI/CD)
 
