@@ -1,0 +1,302 @@
+{
+ "description": "numeric/date/timestamp casts from typed columns, on_cast_error quarantine",
+ "case": "casts_quarantine",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 7,
+    "rows_quarantined": 7,
+    "rows_out": 1,
+    "quality": [
+     {
+      "rule": "cast_failed:f",
+      "action": "quarantine",
+      "violations": 2
+     },
+     {
+      "rule": "cast_failed:dec",
+      "action": "quarantine",
+      "violations": 5
+     },
+     {
+      "rule": "cast_failed:i",
+      "action": "quarantine",
+      "violations": 2
+     },
+     {
+      "rule": "cast_failed:b",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:d",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:ts",
+      "action": "quarantine",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:t_ts",
+      "action": "quarantine",
+      "violations": 5
+     }
+    ],
+    "rows_total": 1,
+    "quarantine": {
+     "path": "@quarantine",
+     "has_files": true
+    }
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "f",
+    "decimal128(5, 2)",
+    true
+   ],
+   [
+    "dec",
+    "int32",
+    true
+   ],
+   [
+    "i",
+    "decimal128(4, 1)",
+    true
+   ],
+   [
+    "b",
+    "double",
+    true
+   ],
+   [
+    "d",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "ts",
+    "date32[day]",
+    true
+   ],
+   [
+    "t_ts",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "f": "42.00",
+    "dec": "42",
+    "i": "1.0",
+    "b": "1e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": "2026-01-01",
+    "t_ts": "2026-12-19T07:00:15.123456Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "c81a6c302c8bfed8127deff096f6fe9d2329ac84bd3162e56c8afc0b3fe54b58"
+   }
+  ]
+ },
+ "quarantine": {
+  "schema": [
+   [
+    "f",
+    "decimal128(5, 2)",
+    true
+   ],
+   [
+    "dec",
+    "int32",
+    true
+   ],
+   [
+    "i",
+    "decimal128(4, 1)",
+    true
+   ],
+   [
+    "b",
+    "double",
+    true
+   ],
+   [
+    "d",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "ts",
+    "date32[day]",
+    true
+   ],
+   [
+    "t_ts",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ],
+   [
+    "_rejection_reason",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "f": null,
+    "dec": "1",
+    "i": null,
+    "b": "0e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "09b197e322b5fd6eba0f5246a10d7d8ebf00b728cefcfe4afd00f3d45d9849b5",
+    "_rejection_reason": "cast_failed:f; cast_failed:t_ts"
+   },
+   {
+    "f": null,
+    "dec": null,
+    "i": null,
+    "b": "1e0",
+    "d": null,
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "125782fda3c07be62b4c351ca498175cf67f630398f08d224c235c821a02af42",
+    "_rejection_reason": "cast_failed:dec; cast_failed:i"
+   },
+   {
+    "f": null,
+    "dec": null,
+    "i": "123.0",
+    "b": "0e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "125782fda3c07be62b4c351ca498175cf67f630398f08d224c235c821a02af42",
+    "_rejection_reason": "cast_failed:f; cast_failed:dec; cast_failed:t_ts"
+   },
+   {
+    "f": "1.00",
+    "dec": null,
+    "i": "-1.0",
+    "b": "1e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "1bea7a5bef747f8c0dda9f1cf8be3d7723dfb5a05e9ddfa64c3670951c55adf8",
+    "_rejection_reason": "cast_failed:dec; cast_failed:t_ts"
+   },
+   {
+    "f": "42.50",
+    "dec": null,
+    "i": "0.0",
+    "b": "0e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": "1969-12-31",
+    "t_ts": "2026-12-19T00:00:00.000000Z",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "2a9256bd1bde3d80b966f6f85d56164ec1f39742100fd9b451df6d621d141a84",
+    "_rejection_reason": "cast_failed:dec"
+   },
+   {
+    "f": "2.68",
+    "dec": null,
+    "i": "2.0",
+    "b": null,
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "58a466046b19d697d451c11ad957ade52a8645c17083ca8a4ffe363d2f3d3488",
+    "_rejection_reason": "cast_failed:dec; cast_failed:t_ts"
+   },
+   {
+    "f": "-0.50",
+    "dec": null,
+    "i": null,
+    "b": "1e0",
+    "d": "2026-01-01T00:00:00.000000Z",
+    "ts": null,
+    "t_ts": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "dcbb17f66a91e658dd046549e8245a60327a741c8eefcbe51bb2d4818d71fd31",
+    "_rejection_reason": "cast_failed:i; cast_failed:t_ts"
+   }
+  ]
+ }
+}

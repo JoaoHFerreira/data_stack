@@ -1,0 +1,35 @@
+{
+ "description": "quality gate: max_rejected_rows exceeded",
+ "case": "gate_max_rejected_rows",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 7,
+    "rows_quarantined": 6,
+    "rows_out": 1,
+    "quality": [
+     {
+      "rule": "cast_failed:txt",
+      "action": "quarantine",
+      "violations": 6
+     },
+     {
+      "rule": "not_null:f",
+      "action": "drop",
+      "violations": 1
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

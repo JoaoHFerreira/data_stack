@@ -1,0 +1,15 @@
+{
+ "description": "unknown key: exit 2, status invalid",
+ "case": "error_invalid_job",
+ "runs": [
+  {
+   "exit_code": 2,
+   "result": {
+    "status": "invalid",
+    "layer": "silver"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

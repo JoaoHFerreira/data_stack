@@ -1,0 +1,151 @@
+{
+ "description": "on_cast_error null, defaults fill the NULLs of failed casts",
+ "case": "casts_null",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 8,
+    "quality": [
+     {
+      "rule": "cast_failed:f",
+      "action": "null",
+      "violations": 6
+     },
+     {
+      "rule": "cast_failed:dec",
+      "action": "null",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:i",
+      "action": "null",
+      "violations": 5
+     },
+     {
+      "rule": "cast_failed:b",
+      "action": "null",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:txt",
+      "action": "null",
+      "violations": 4
+     }
+    ],
+    "rows_total": 8,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "f",
+    "int64",
+    true
+   ],
+   [
+    "dec",
+    "string",
+    true
+   ],
+   [
+    "i",
+    "bool",
+    true
+   ],
+   [
+    "b",
+    "int32",
+    true
+   ],
+   [
+    "txt",
+    "double",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "f": "-1",
+    "dec": "0.05",
+    "i": null,
+    "b": "0",
+    "txt": "7e0",
+    "_record_hash": "4d48c7adaaa4b11adea7053494919e382a72dcf2fe25992d4086449852721f89"
+   },
+   {
+    "f": "-1",
+    "dec": "-1.25",
+    "i": null,
+    "b": null,
+    "txt": "5e-1",
+    "_record_hash": "5c93b174bc6654c13fae7d170386624a9fdcc3386703caba34bd36b874f585e4"
+   },
+   {
+    "f": "-1",
+    "dec": "42.50",
+    "i": "false",
+    "b": "0",
+    "txt": "5e-1",
+    "_record_hash": "650dc93e8e3e5e99b9e0afdc80ab857a9e133f5ccf56b720dd92e172f17e16e2"
+   },
+   {
+    "f": "-1",
+    "dec": null,
+    "i": null,
+    "b": "1",
+    "txt": "5e-1",
+    "_record_hash": "7385bb745becb33473f7cd3ee4e5ff167249a2220d7ab60df7d535bc3d7f35dc"
+   },
+   {
+    "f": "-1",
+    "dec": "1.00",
+    "i": null,
+    "b": "0",
+    "txt": "1e0",
+    "_record_hash": "7e57eeb032d15ea74e3bbe011f357bae7c01b9e0bb5689cb9b5fc5fa0b61004a"
+   },
+   {
+    "f": "-1",
+    "dec": "-0.50",
+    "i": null,
+    "b": "1",
+    "txt": "5e-1",
+    "_record_hash": "96ba821b1da29abe4264b4b8993e34dc26e5871afb908c51192ed035694d829d"
+   },
+   {
+    "f": "-1",
+    "dec": "999.99",
+    "i": null,
+    "b": "1",
+    "txt": "1e3",
+    "_record_hash": "b802df9118ee23a894cc30ea41573f341ac365faedb58059299a8d37103ad8ff"
+   },
+   {
+    "f": "42",
+    "dec": "42.00",
+    "i": "true",
+    "b": "1",
+    "txt": "5e-1",
+    "_record_hash": "d19cc9faa52a2d7fe1a293a2e230d8980a726143c2ba9c53f3c84f9f55ae0d14"
+   }
+  ]
+ },
+ "quarantine": null
+}

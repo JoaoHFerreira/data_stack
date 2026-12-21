@@ -1,0 +1,120 @@
+{
+ "description": "unsigned integer passthrough keeps uint8/16/32/64",
+ "case": "types_unsigned",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 4,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 4,
+    "quality": [],
+    "rows_total": 4,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "u8",
+    "uint8",
+    true
+   ],
+   [
+    "u16",
+    "uint16",
+    true
+   ],
+   [
+    "u32",
+    "uint32",
+    true
+   ],
+   [
+    "u64",
+    "uint64",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "0",
+    "u8": "0",
+    "u16": "0",
+    "u32": "0",
+    "u64": "0",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "1c4202f8d6f62d18ec728b62acc92dada162090c162634126ea30e0f40db28c9"
+   },
+   {
+    "id": "3",
+    "u8": "7",
+    "u16": "7",
+    "u32": "7",
+    "u64": "7",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "4fe264a9eb81dd1e1f460cdb81f7f346471e185c27a36ad16c2050bb43d182d5"
+   },
+   {
+    "id": "1",
+    "u8": "255",
+    "u16": "65535",
+    "u32": "4294967295",
+    "u64": "18446744073709551615",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "8982fab3d7e1b0b9a04113f9a3da5598e403a4c88e134b1c38d9a5f363b9c529"
+   },
+   {
+    "id": "2",
+    "u8": null,
+    "u16": null,
+    "u32": null,
+    "u64": null,
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "d74f592594ab5d6afc46fc2f6af55ae347103c6cee26c07d7b9cd78ac221ac05"
+   }
+  ]
+ },
+ "quarantine": null
+}

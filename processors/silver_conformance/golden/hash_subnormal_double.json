@@ -1,0 +1,93 @@
+{
+ "description": "_record_hash of subnormal doubles (shortest round-trip text)",
+ "case": "hash_subnormal_double",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 4,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 4,
+    "quality": [],
+    "rows_total": 4,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "id",
+    "int32",
+    true
+   ],
+   [
+    "f",
+    "double",
+    true
+   ],
+   [
+    "_ingested_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_source",
+    "string",
+    true
+   ],
+   [
+    "_silver_processed_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "_record_hash",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "id": "1",
+    "f": "1e-310",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "7929c9e23bc60bfb4d8d36619330fc47d3c9168b727199c3f5c9846f61e433ee"
+   },
+   {
+    "id": "0",
+    "f": "5e-324",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "8460b6ad9fa50acc7d90bad16d6bd7c45aeb7e6bd0b99d3fe3402619c56c2411"
+   },
+   {
+    "id": "2",
+    "f": "-2.5e-320",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "8c9bf0dc7affcfe37c5f9f23877ee350a46f29ac7cd34ddd37bc0a6b33abab64"
+   },
+   {
+    "id": "3",
+    "f": "2.2250738585072014e-308",
+    "_ingested_at": "2026-12-19T10:00:00.000000Z",
+    "_source": "src",
+    "_silver_processed_at": "p0",
+    "_record_hash": "d8a667dadae8aaf44bb092035ef67f262aa045f2f9d1559b303c84e4a7b4bc9a"
+   }
+  ]
+ },
+ "quarantine": null
+}

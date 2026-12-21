@@ -1,0 +1,25 @@
+{
+ "description": "0 rows, partitioned: nothing written",
+ "case": "empty_input_partitioned",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 0,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 0,
+    "quality": [],
+    "rows_total": 0,
+    "quarantine": null
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

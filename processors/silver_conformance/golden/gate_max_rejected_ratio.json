@@ -1,0 +1,30 @@
+{
+ "description": "quality gate: max_rejected_ratio exceeded",
+ "case": "gate_max_rejected_ratio",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 3,
+    "rows_quarantined": 0,
+    "rows_out": 5,
+    "quality": [
+     {
+      "rule": "range:i",
+      "action": "drop",
+      "violations": 3
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}

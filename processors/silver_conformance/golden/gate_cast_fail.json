@@ -1,0 +1,30 @@
+{
+ "description": "quality gate: default on_cast_error fail",
+ "case": "gate_cast_fail",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 8,
+    "quality": [
+     {
+      "rule": "cast_failed:txt",
+      "action": "fail",
+      "violations": 6
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null
+}
