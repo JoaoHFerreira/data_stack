@@ -22,7 +22,7 @@ engines either through their local CLIs or through their images.
 ```bash
 cd processors/silver_conformance
 export UV_PROJECT_ENVIRONMENT=/tmp/conf-venv        # optional: venv outside the repo
-make lint
+make lint                                          # ruff + flake8 (docs/code-style.md) + mypy
 make test-unit                                     # the comparator itself, no engine
 # Point at the engines (defaults below), then:
 make test-integration                              # all engines
