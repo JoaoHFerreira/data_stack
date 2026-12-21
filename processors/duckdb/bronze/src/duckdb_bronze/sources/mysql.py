@@ -33,20 +33,15 @@ class MySQLSource(Source):
         columns = self._columns(con, schema, table)
         if not columns:
             raise JobRuntimeError(
-                f"MySQL table {schema}.{table} not found "
-                f"(or user {self.config.user!r} cannot see it)"
+                f"MySQL table {schema}.{table} not found (or user {self.config.user!r} cannot see it)"
             )
         select = ", ".join(_select_item(name, kind, precision) for name, kind, precision in columns)
-        relation = self._query(
-            f"SELECT {select} FROM {sql.mysql_ident(schema)}.{sql.mysql_ident(table)}"
-        )
+        relation = self._query(f"SELECT {select} FROM {sql.mysql_ident(schema)}.{sql.mysql_ident(table)}")
         instants = [name for name, kind, _ in columns if kind == "timestamp"]
         if not instants:
             return relation
         # MySQL TIMESTAMP is an instant (read in UTC above): mark it as timestamptz
-        replace = ", ".join(
-            f"CAST({sql.ident(c)} AS TIMESTAMPTZ) AS {sql.ident(c)}" for c in instants
-        )
+        replace = ", ".join(f"CAST({sql.ident(c)} AS TIMESTAMPTZ) AS {sql.ident(c)}" for c in instants)
         return f"SELECT * REPLACE ({replace}) FROM ({relation})"
 
     def _query(self, mysql_sql: str) -> str:

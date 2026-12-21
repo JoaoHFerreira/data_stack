@@ -26,7 +26,10 @@ def test_repository_lock_file_is_complete():
 
 def test_hadoop_aws_matches_the_hadoop_bundled_with_pyspark():
     jars = Path(pyspark.__file__).parent / "jars"
-    bundled = {p.name.removeprefix("hadoop-client-api-").removesuffix(".jar") for p in jars.glob("hadoop-client-api-*")}
+    bundled = {
+        p.name.removeprefix("hadoop-client-api-").removesuffix(".jar")
+        for p in jars.glob("hadoop-client-api-*")
+    }
     hadoop_aws = next(a for a in fetch_jars.read_lock(ROOT / "jars.lock") if a.name == "hadoop-aws")
     assert bundled == {hadoop_aws.version}
 

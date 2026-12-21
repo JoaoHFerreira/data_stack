@@ -57,7 +57,8 @@ def parse_location(path: str, where: str = "target.path") -> LakeLocation:
             raise JobValidationError(f"{where}: {path!r} has no bucket (use s3://bucket/prefix)")
         if not prefix:
             raise JobValidationError(
-                f"{where}: {path!r} is a whole bucket; use s3://bucket/prefix so overwrite cannot empty the bucket"
+                f"{where}: {path!r} is a whole bucket; "
+                "use s3://bucket/prefix so overwrite cannot empty the bucket"
             )
         return LakeLocation(scheme="s3", uri=f"s3a://{bucket}/{prefix}")
     raise JobValidationError(
@@ -82,9 +83,6 @@ def parent(relative: str) -> str:
     return posixpath.dirname(relative)
 
 
-# ------------------------------------------------------------------ operations
-
-
 class FileSystem(Protocol):
     """The file operations the writer needs. Paths are absolute URIs."""
 
@@ -105,9 +103,9 @@ class HadoopFileSystem:
     """:class:`FileSystem` over Hadoop's ``FileSystem`` API (``file://`` and ``s3a://``)."""
 
     def __init__(self, spark: SparkSession, root: str) -> None:
-        jvm: Any = spark._jvm  # noqa: SLF001 (py4j gateway; PySpark has no public accessor)
+        jvm: Any = spark._jvm  # py4j gateway; PySpark has no public accessor
         self._path_class = jvm.org.apache.hadoop.fs.Path
-        conf = spark._jsc.hadoopConfiguration()  # noqa: SLF001
+        conf = spark._jsc.hadoopConfiguration()
         self._fs = self._path(root).getFileSystem(conf)
         self._known_dirs: set[str] = set()
 

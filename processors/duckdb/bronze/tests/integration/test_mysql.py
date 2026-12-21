@@ -160,9 +160,7 @@ def test_query_mode(run_cli: RunCli, mysql_job: Any, mysql_database: str, tmp_pa
     assert set(table.column("_source").to_pylist()) == {source}
 
 
-def test_schema_qualified_table(
-    run_cli: RunCli, mysql_job: Any, mysql_database: str, tmp_path: Path
-) -> None:
+def test_schema_qualified_table(run_cli: RunCli, mysql_job: Any, mysql_database: str, tmp_path: Path) -> None:
     run = run_cli(mysql_job(tmp_path / "s", table=f"{mysql_database}.orders"))
     assert run.code == 0, run.stderr
     assert run.result["rows"] == 3

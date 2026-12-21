@@ -52,9 +52,7 @@ def s3_job(pg_job: Any, s3: S3, prefix: str, **target: Any) -> Any:
 
 def test_overwrite_partitioned_dataset_on_s3(run_cli: RunCli, pg_job: Any, s3: S3) -> None:
     prefix = "bronze/sales/events"
-    s3.client.put_object(
-        Bucket=s3.bucket, Key=f"{prefix}/country=XX/part-00000-old.parquet", Body=b"old"
-    )
+    s3.client.put_object(Bucket=s3.bucket, Key=f"{prefix}/country=XX/part-00000-old.parquet", Body=b"old")
     s3.client.put_object(Bucket=s3.bucket, Key=f"{prefix}/_staging-crashed/x.parquet", Body=b"old")
     s3.client.put_object(Bucket=s3.bucket, Key=f"{prefix}_v2/keep.parquet", Body=b"sibling")
     run = run_cli(s3_job(pg_job, s3, prefix, partition_by=["country"]))
@@ -115,15 +113,11 @@ def test_missing_bucket_fails(run_cli: RunCli, pg_job: Any, s3: S3) -> None:
     assert "NoSuchBucket" in run.stderr or "does not exist" in run.stderr
 
 
-def test_local_and_s3_files_are_identical(
-    run_cli: RunCli, pg_job: Any, s3: S3, tmp_path: Path
-) -> None:
+def test_local_and_s3_files_are_identical(run_cli: RunCli, pg_job: Any, s3: S3, tmp_path: Path) -> None:
     prefix = "bronze/sales/events_same"
     query = "SELECT * FROM public.events ORDER BY id"
     local = run_cli(pg_job(tmp_path / "l", query=query, add_metadata_columns=False))
-    remote = run_cli(
-        pg_job(s3.path(prefix), query=query, s3=s3.options, add_metadata_columns=False)
-    )
+    remote = run_cli(pg_job(s3.path(prefix), query=query, s3=s3.options, add_metadata_columns=False))
     assert local.code == remote.code == 0
     local_table = pq.read_table(tmp_path / "l" / local.result["files"][0])
     assert read_s3(s3, prefix).equals(local_table)

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 log = logging.getLogger(__name__)
-SECRET = "bronze_target"  # noqa: S105 - the name of a DuckDB secret, not a password
+SECRET = "bronze_target"  # name of a DuckDB secret, not a password
 DELETE_BATCH = 1000  # S3 DeleteObjects limit
 
 
@@ -49,8 +49,6 @@ class S3Storage(Storage):
             ),
         )
 
-    # ------------------------------------------------------------------ paths
-
     def key(self, rel: str) -> str:
         return f"{self.prefix}/{rel}" if rel else self.prefix
 
@@ -62,8 +60,6 @@ class S3Storage(Storage):
         if not uri.startswith(root):
             raise ValueError(f"{uri} is not under {root}")
         return uri[len(root) :]
-
-    # ------------------------------------------------------------- operations
 
     def _keys(self, rel: str = "") -> Iterator[str]:
         prefix = self.key(rel) + "/"  # the "/" keeps s3://b/orders from matching orders_v2/
@@ -90,7 +86,7 @@ class S3Storage(Storage):
     def remove_tree(self, rel: str) -> None:
         try:
             self._delete_keys(list(self._keys(rel)))
-        except Exception as exc:  # best effort: the "_" prefix hides leftovers from readers
+        except Exception as exc:  # noqa: BLE001 - best effort: the "_" prefix hides leftovers from readers
             log.warning("could not remove %s: %s", self.uri(rel), exc)
 
     def _delete_keys(self, keys: list[str]) -> None:
@@ -101,11 +97,7 @@ class S3Storage(Storage):
             )
             errors = response.get("Errors", [])
             if errors:
-                raise JobRuntimeError(
-                    f"S3 refused to delete {len(errors)} object(s), first: {errors[0]}"
-                )
-
-    # ----------------------------------------------------------------- duckdb
+                raise JobRuntimeError(f"S3 refused to delete {len(errors)} object(s), first: {errors[0]}")
 
     def configure_duckdb(self, con: duckdb.DuckDBPyConnection) -> None:
         extensions.load(con, "httpfs")

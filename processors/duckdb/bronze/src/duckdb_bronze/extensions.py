@@ -101,9 +101,7 @@ def pypi_extension_file(name: str) -> Path:
     return path
 
 
-def install(
-    source: str = "pypi", directory: str | None = None, repository: str | None = None
-) -> None:
+def install(source: str = "pypi", directory: str | None = None, repository: str | None = None) -> None:
     """Install every required extension into ``directory`` (verifying signatures)."""
     if directory:
         Path(directory).mkdir(parents=True, exist_ok=True)
@@ -136,15 +134,11 @@ def verify(directory: str | None = None) -> list[tuple[str, str, str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="duckdb-bronze-extensions", description=__doc__.split("\n")[0]
-    )
+    parser = argparse.ArgumentParser(prog="duckdb-bronze-extensions", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     inst = sub.add_parser("install", help="install the required extensions")
     inst.add_argument("--source", choices=("pypi", "official"), default="pypi")
-    inst.add_argument(
-        "--repository", help="custom extension repository URL (with --source official)"
-    )
+    inst.add_argument("--repository", help="custom extension repository URL (with --source official)")
     inst.add_argument("--dir", help=f"extension directory (default: ${DIR_ENV} or ~/.duckdb)")
     ver = sub.add_parser("verify", help="load every required extension")
     ver.add_argument("--dir", help=f"extension directory (default: ${DIR_ENV} or ~/.duckdb)")
@@ -156,9 +150,13 @@ def main(argv: list[str] | None = None) -> int:
         for name, version, path in verify(args.dir):
             print(f"{name}\t{version}\t{path}")
     except ExtensionError as exc:
-        log.error("%s", exc)
-        return 1
+        return _report_failure(exc)
     return 0
+
+
+def _report_failure(exc: ExtensionError) -> int:
+    log.error("%s", exc)
+    return 1
 
 
 if __name__ == "__main__":

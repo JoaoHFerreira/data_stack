@@ -19,6 +19,7 @@ processors/spark/bronze/
 ├── Dockerfile                 image spark-bronze (JRE from eclipse-temurin, python slim, jars baked in)
 ├── Makefile                   lint / test-unit / test-integration / image / test-image / clean (+ venv, jars)
 ├── pyproject.toml             package metadata, ruff, mypy, pytest config
+├── .flake8                    complexity plugins only (CCR001, ECE001); ruff does the rest
 ├── requirements.txt           pinned runtime deps (pyspark 4.1.4, py4j, PyYAML) used by the image
 ├── requirements-dev.txt       pinned lint/test deps
 ├── jars.lock                  JDBC drivers + hadoop-aws + AWS SDK bundle, with sha256
@@ -29,7 +30,7 @@ processors/spark/bronze/
 │   ├── cli.py                 argparse, exit codes, stdout reservation, result/error line
 │   ├── errors.py              JobValidationError (2) / JobRuntimeError (1), describe() for Java errors
 │   ├── fields.py              strict typed access to a job mapping (unknown keys, suggestions)
-│   ├── job.py                 job spec v1: load YAML/JSON, validate, dataclasses, password lookup
+│   ├── job.py                 job spec v1: load YAML/JSON, validate, dataclasses, password lookup, S3 env fallback
 │   ├── spark_options.py       engine_options.spark: dataclass + validation
 │   ├── storage.py             target path parsing (s3:// -> s3a://), FileSystem protocol, Hadoop FS via py4j
 │   ├── session.py             spark_conf() (pure) and build_session()
@@ -69,7 +70,7 @@ processors/spark/bronze/
 cd processors/spark/bronze
 make venv                 # .venv from requirements-dev.txt (uses uv when present)
 make jars                 # .jars/ from jars.lock (sha256-checked)
-make lint                 # ruff check + ruff format --check + mypy --strict (src)
+make lint                 # ruff check + ruff format --check + mypy --strict (src) + flake8 (docs/code-style.md)
 make test-unit            # < 1 s, no services
 make test-integration     # needs Postgres/MySQL (TEST_PG_*, TEST_MYSQL_*); starts moto on 9101 unless TEST_S3_ENDPOINT
 make image                # spark-bronze:dev; IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA
@@ -84,6 +85,13 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
 
 ## Invariants: do not break
 
+- Code style is [docs/code-style.md](../../../docs/code-style.md), enforced by `make lint`
+  (ruff rule set + mccabe 10 + PLR1702 3, flake8 CCR001 12 / ECE001 7, line length 110).
+  Fix findings by refactoring; the only ignores are `TRY003` (messages are the result-line
+  contract), and `PLR2004` / `PLR0913` / `PLR0917` in tests (literal counts, pytest fixtures),
+  each with its reason in `pyproject.toml`. Per-line `noqa: BLE001` only where a broad catch
+  is the point (cleanup or close must never hide the original error, JVM may be gone, any
+  `custom_schema` parse failure is an invalid job), with the reason on the line.
 - CLI: exactly one of `--job` / `--job-json`; exit 0 / 1 / 2; **stdout holds only the
   result line** (`reserve_stdout()` points fd 1 at stderr before the JVM starts). Logs on stderr.
 - Exit 2 happens before any I/O: validation lives in `job.py` / `spark_options.py` /

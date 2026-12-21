@@ -81,14 +81,14 @@ class Dialect(ABC):
     #: Driver properties the job may not override, because the contract depends on them.
     protected_properties: frozenset[str] = frozenset()
 
-    # ---------------------------------------------------------------- connection
-
     def jdbc_url(self, host: str, port: int, database: str) -> str:
         if ":" in host and not host.startswith("["):  # IPv6 literal
             host = f"[{host}]"
         return f"jdbc:{self.jdbc_scheme}://{host}:{port}/{urllib.parse.quote(database, safe='')}"
 
-    def driver_properties(self, overrides: Mapping[str, str], tinyint1_as_boolean: bool = True) -> dict[str, str]:
+    def driver_properties(
+        self, overrides: Mapping[str, str], tinyint1_as_boolean: bool = True
+    ) -> dict[str, str]:
         """Driver properties: the dialect's defaults, then the job's ``connection_properties``."""
         properties = self.default_properties(tinyint1_as_boolean)
         properties.update(overrides)
@@ -102,8 +102,6 @@ class Dialect(ABC):
     @abstractmethod
     def session_init_statement(self) -> str:
         """SQL run on every new connection: UTC session time zone, read-only session."""
-
-    # --------------------------------------------------------------------- SQL
 
     def quote_identifier(self, name: str) -> str:
         return f"{self.quote}{name.replace(self.quote, self.quote * 2)}{self.quote}"
@@ -121,8 +119,6 @@ class Dialect(ABC):
             return table
         assert query is not None
         return f"({strip_query(query)}) AS spark_bronze_query"
-
-    # -------------------------------------------------------------------- types
 
     def type_overrides(self, columns: Sequence[ColumnInfo]) -> dict[str, str]:
         """Spark SQL types (``customSchema``) for the columns Spark would map badly."""

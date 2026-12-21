@@ -17,9 +17,7 @@ import pytest
 from duckdb_bronze import sources
 from duckdb_bronze.sources.base import Source
 
-DEFAULT_SQL = (
-    "SELECT range::BIGINT AS id, 'name-' || range AS name, range % 3 AS bucket FROM range(10)"
-)
+DEFAULT_SQL = "SELECT range::BIGINT AS id, 'name-' || range AS name, range % 3 AS bucket FROM range(10)"
 
 
 class DuckDBOnlySource(Source):

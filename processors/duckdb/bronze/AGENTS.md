@@ -16,22 +16,23 @@ processors/duckdb/bronze/
 ├── AGENTS.md / README.md
 ├── Dockerfile                 # multi-stage; uv from PyPI; extensions baked in; non-root
 ├── Makefile                   # lint, test-unit, test-integration, image, smoke, clean
+├── .flake8                    # complexity plugins only (CCR001, ECE001); ruff does the rest
 ├── pyproject.toml / uv.lock   # duckdb pinned exactly + duckdb-extension-* wheels (group "extensions")
 ├── src/duckdb_bronze/
-│   ├── cli.py                 # argparse, exit codes 0/1/2, logging to stderr with redaction, JSON result line
+│   ├── cli.py                 # BronzeCommand: argparse, exit codes 0/1/2, logging to stderr with redaction, JSON result line
 │   ├── config.py              # strict job parsing (unknown keys, duplicate keys) -> frozen dataclasses
 │   ├── errors.py              # BronzeError / JobValidationError hierarchy -> exit codes
-│   ├── runner.py              # run(job): extract -> staging -> publish (rename) -> overwrite cleanup
+│   ├── runner.py              # run(job) -> BronzeRun: extract -> staging -> publish (rename) -> overwrite cleanup
 │   ├── engine.py              # DuckDB connection with engine_options applied
 │   ├── extensions.py          # install (build time) / verify / load (run time); duckdb-bronze-extensions CLI
 │   ├── sql.py                 # identifier/literal quoting (Postgres and MySQL); all SQL text goes through it
 │   ├── projection.py          # per-column casts so types follow the spec, metadata columns
 │   ├── sources/{base,postgres,mysql}.py  # ATTACH / *_query scans per database
 │   ├── storage/{base,local,s3}.py        # list / move / delete for local paths and S3 (boto3)
-│   ├── writer.py              # COPY ... TO (FORMAT parquet) into staging, file splitting, final names
+│   ├── writer.py              # ParquetWriter: COPY ... TO (FORMAT parquet) into staging, file splitting, final names
 │   └── redact.py              # strips passwords from log lines and errors
 └── tests/
-    ├── unit/                  # no DB, no S3, no Docker (154 tests)
+    ├── unit/                  # no DB, no S3, no Docker (160 tests)
     └── integration/           # real Postgres/MySQL + S3 (moto or TEST_S3_ENDPOINT) (26 tests)
 ```
 
@@ -39,7 +40,7 @@ processors/duckdb/bronze/
 
 ```bash
 export UV_PROJECT_ENVIRONMENT=/tmp/<scratch>/venv   # optional: keep the venv out of the repo
-make lint               # ruff check + ruff format --check + mypy (strict on src)
+make lint               # ruff check + ruff format --check + mypy (strict on src) + flake8 (docs/code-style.md)
 make test-unit
 make test-integration   # needs TEST_PG_* / TEST_MYSQL_* (defaults: localhost, test/test)
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
@@ -48,6 +49,12 @@ make smoke              # extensions load inside the image
 
 ## Invariants: do not break
 
+0. Code style is [docs/code-style.md](../../../docs/code-style.md), enforced by `make lint`
+   (ruff rule set + mccabe 10 + PLR1702 3, flake8 CCR001 12 / ECE001 7, line length 110).
+   Fix findings by refactoring; the only ignores are `TRY003` (messages are the result-line
+   contract), and `PLR2004` / `PLR0913` / `PLR0917` in tests (literal counts, pytest fixtures),
+   each with its reason in `pyproject.toml`. Per-line `noqa` only for `B027` (optional storage
+   hooks) and one `BLE001` (best-effort S3 cleanup), with the reason on the line.
 1. The spec is the contract: CLI flags, exit codes, the last-stdout-line JSON, file names
    `part-NNNNN-<uuid>.parquet`, metadata columns, modes. A change there goes into
    `BRONZE_JOB_SPEC.md` first and then into all three engines.

@@ -41,7 +41,8 @@ def test_s3_settings_default_aws(job_doc):
 
 def test_s3_settings_for_minio(job_doc):
     conf = conf_for(
-        job_doc, target={"s3": {"endpoint_url": "http://minio:9000/", "allow_http": True, "region": "sa-east-1"}}
+        job_doc,
+        target={"s3": {"endpoint_url": "http://minio:9000/", "allow_http": True, "region": "sa-east-1"}},
     )
     assert conf["spark.hadoop.fs.s3a.endpoint"] == "http://minio:9000"
     assert conf["spark.hadoop.fs.s3a.path.style.access"] == "true"
@@ -55,7 +56,11 @@ def test_engine_options_shape_the_session(job_doc):
     conf = conf_for(
         job_doc,
         engine_options={
-            "spark": {"cores": 2, "driver_memory": "2g", "spark_conf": {"spark.hadoop.fs.s3a.endpoint.region": "x"}}
+            "spark": {
+                "cores": 2,
+                "driver_memory": "2g",
+                "spark_conf": {"spark.hadoop.fs.s3a.endpoint.region": "x"},
+            }
         },
     )
     assert conf["spark.master"] == "local[2]"
@@ -66,9 +71,6 @@ def test_engine_options_shape_the_session(job_doc):
 def test_jars_dir_from_env():
     assert jars_dir({"SPARK_BRONZE_JARS": "/x"}) == "/x"
     assert jars_dir({}) == "/opt/spark-bronze/jars"
-
-
-# ------------------------------------------------------------------ locations
 
 
 @pytest.mark.parametrize(

@@ -7,11 +7,11 @@ from typing import ClassVar
 
 import duckdb
 
-from duckdb_bronze import sql
+from duckdb_bronze import extensions, sql
 from duckdb_bronze.config import DuckDBOptions, SourceConfig
 
 ALIAS = "src"  # name of the attached source database inside DuckDB
-SECRET = "bronze_source"  # noqa: S105 - the name of a DuckDB secret, not a password
+SECRET = "bronze_source"  # name of a DuckDB secret, not a password
 
 
 class Source(ABC):
@@ -29,8 +29,6 @@ class Source(ABC):
 
     def attach(self, con: duckdb.DuckDBPyConnection) -> None:
         """Load the extension, apply settings, create the secret and ATTACH the database."""
-        from duckdb_bronze import extensions
-
         extensions.load(con, self.extension)
         for statement in self.settings():
             con.execute(statement)

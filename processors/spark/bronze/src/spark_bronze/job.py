@@ -54,7 +54,9 @@ class SourceSpec:
     @property
     def uri(self) -> str:
         """The ``_source`` value: ``<type>://<host>:<port>/<database>/<table or 'query'>``."""
-        return f"{self.type}://{self.host}:{self.port}/{self.database}/{self.table if self.table else 'query'}"
+        return (
+            f"{self.type}://{self.host}:{self.port}/{self.database}/{self.table if self.table else 'query'}"
+        )
 
     @property
     def jdbc_url(self) -> str:
@@ -100,9 +102,6 @@ class Job:
         return environ[name]
 
 
-# ---------------------------------------------------------------------- loading
-
-
 def load_job_file(path: str | Path) -> dict[str, Any]:
     """Read a job from a YAML or JSON file (JSON is valid YAML)."""
     try:
@@ -128,9 +127,6 @@ def _as_document(document: Any) -> dict[str, Any]:
     if not isinstance(document, dict):
         raise JobValidationError("the job must be a mapping at the top level")
     return document
-
-
-# ------------------------------------------------------------------- validation
 
 
 def parse_job(document: Mapping[str, Any]) -> Job:
@@ -184,7 +180,8 @@ def _parse_source(fields: Fields) -> SourceSpec:
     return SourceSpec(
         type=source_type,
         host=_required(fields, "host"),
-        port=fields.integer("port", default=dialect.default_port, minimum=1, maximum=65535) or dialect.default_port,
+        port=fields.integer("port", default=dialect.default_port, minimum=1, maximum=65535)
+        or dialect.default_port,
         database=_required(fields, "database"),
         user=_required(fields, "user"),
         password_env=password_env,
@@ -197,7 +194,8 @@ def _parse_source(fields: Fields) -> SourceSpec:
 def _parse_target(fields: Fields) -> TargetSpec:
     path = _required(fields, "path")
     location = parse_location(path, fields.where("path"))
-    s3 = _parse_s3(fields.section("s3", S3_KEYS), use_env=path.strip().startswith("s3://"))
+    s3_fields = fields.section("s3", S3_KEYS)
+    s3 = _S3SpecResolver(s3_fields, use_env=path.strip().startswith("s3://")).resolve()
     return TargetSpec(
         path=path,
         location=location,
@@ -214,41 +212,54 @@ def _env(name: str) -> str | None:
     return value or None
 
 
-def _no_env(name: str) -> str | None:
-    return None
-
-
-def _parse_s3(fields: Fields, *, use_env: bool) -> S3Spec:
+class _S3SpecResolver:
     """Job values win; for an S3 target unset keys fall back to the AWS_* variables."""
-    env = _env if use_env else _no_env
-    endpoint_url = fields.string("endpoint_url")
-    source = ""
-    if endpoint_url is None:
-        endpoint_url = env("AWS_ENDPOINT_URL_S3") or env("AWS_ENDPOINT_URL")
-        source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if endpoint_url else ""
-    if fields.has("allow_http"):
-        allow_http = fields.boolean("allow_http", default=False)
-    else:
-        raw = env("AWS_ALLOW_HTTP")
+
+    def __init__(self, fields: Fields, *, use_env: bool) -> None:
+        self._fields = fields
+        self._use_env = use_env
+
+    def resolve(self) -> S3Spec:
+        endpoint_url = self._fields.string("endpoint_url")
+        source = ""
+        if endpoint_url is None:
+            endpoint_url = self._env("AWS_ENDPOINT_URL_S3") or self._env("AWS_ENDPOINT_URL")
+            source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if endpoint_url else ""
+        allow_http = self._allow_http()
+        if endpoint_url is not None:
+            self._check_endpoint(endpoint_url, source, allow_http=allow_http)
+        region = (
+            self._fields.string("region")
+            or self._env("AWS_REGION")
+            or self._env("AWS_DEFAULT_REGION")
+            or DEFAULT_REGION
+        )
+        return S3Spec(
+            endpoint_url=endpoint_url.rstrip("/") if endpoint_url else None,
+            region=region,
+            allow_http=allow_http,
+        )
+
+    def _env(self, name: str) -> str | None:
+        return _env(name) if self._use_env else None
+
+    def _allow_http(self) -> bool:
+        if self._fields.has("allow_http"):
+            return self._fields.boolean("allow_http", default=False)
+        raw = self._env("AWS_ALLOW_HTTP")
         if raw is not None and raw.lower() not in ("true", "false"):
             raise JobValidationError(f"AWS_ALLOW_HTTP: must be true or false, got {raw!r}")
-        allow_http = raw is not None and raw.lower() == "true"
-    if endpoint_url is not None:
+        return raw is not None and raw.lower() == "true"
+
+    def _check_endpoint(self, endpoint_url: str, source: str, *, allow_http: bool) -> None:
+        where = f"{self._fields.where('endpoint_url')}{source}"
         if not re.match(r"^https?://[^/\s]+/?$", endpoint_url):
-            raise JobValidationError(
-                f"{fields.where('endpoint_url')}{source}: must be http(s)://host[:port], got {endpoint_url!r}"
-            )
+            raise JobValidationError(f"{where}: must be http(s)://host[:port], got {endpoint_url!r}")
         if endpoint_url.startswith("http://") and not allow_http:
             raise JobValidationError(
-                f"{fields.where('endpoint_url')}{source}: is plain http; "
-                f"set {fields.where('allow_http')}: true or AWS_ALLOW_HTTP=true to allow it"
+                f"{where}: is plain http; "
+                f"set {self._fields.where('allow_http')}: true or AWS_ALLOW_HTTP=true to allow it"
             )
-    region = fields.string("region") or env("AWS_REGION") or env("AWS_DEFAULT_REGION") or DEFAULT_REGION
-    return S3Spec(
-        endpoint_url=endpoint_url.rstrip("/") if endpoint_url else None,
-        region=region,
-        allow_http=allow_http,
-    )
 
 
 def _parse_engine_options(raw: Any) -> SparkOptions:

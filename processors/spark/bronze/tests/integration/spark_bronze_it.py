@@ -69,9 +69,6 @@ AWS = {
 }
 
 
-# ------------------------------------------------------------------ databases
-
-
 @dataclass
 class Database:
     """A database created for this test session."""
@@ -147,9 +144,6 @@ def mysql() -> Iterator[Database]:
         Database("mysql", MYSQL, "").execute(f"DROP DATABASE IF EXISTS {name}")
 
 
-# ------------------------------------------------------------------------- S3
-
-
 @dataclass
 class S3:
     endpoint: str
@@ -169,17 +163,26 @@ class S3:
         start = prefix.rstrip("/") + "/" if prefix else ""
         keys = []
         for page in paginator.paginate(Bucket=self.bucket, Prefix=start):
-            keys += [item["Key"][len(start) :] for item in page.get("Contents", [])]
+            keys += [item["Key"].removeprefix(start) for item in page.get("Contents", [])]
         return sorted(keys)
 
+    def data_files(self, prefix: str) -> list[str]:
+        """Parquet keys under ``prefix`` that a reader would see (no ``_``/``.`` files)."""
+        return [key for key in self.keys(prefix) if _is_data_file(key)]
+
     def read_table(self, prefix: str, tmp_path: Path) -> pa.Table:
-        local = tmp_path / f"s3-{uuid.uuid4().hex[:6]}"
-        for key in self.keys(prefix):
-            if key.endswith(".parquet") and not key.split("/")[-1].startswith(("_", ".")):
-                destination = local / key
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                self.client.download_file(self.bucket, f"{prefix}/{key}", str(destination))
+        download_id = uuid.uuid4().hex[:6]
+        local = tmp_path / f"s3-{download_id}"
+        for key in self.data_files(prefix):
+            destination = local / key
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            self.client.download_file(self.bucket, f"{prefix}/{key}", str(destination))
         return read_dataset(local)
+
+
+def _is_data_file(key: str) -> bool:
+    hidden = key.rsplit("/", 1)[-1].startswith(("_", "."))
+    return key.endswith(".parquet") and not hidden
 
 
 def _free(port: int) -> bool:
@@ -232,9 +235,6 @@ def s3() -> Iterator[S3]:
             client.delete_bucket(Bucket=bucket)
 
 
-# ------------------------------------------------------------------------ CLI
-
-
 @dataclass
 class CliResult:
     code: int
@@ -265,7 +265,9 @@ def cli_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return environment
 
 
-def run_cli(job: dict[str, Any], password: str | None = None, extra_env: dict[str, str] | None = None) -> CliResult:
+def run_cli(
+    job: dict[str, Any], password: str | None = None, extra_env: dict[str, str] | None = None
+) -> CliResult:
     document = {"version": 1, **job}
     # Keep the JVM small on shared machines (other suites may run at the same time).
     spark = document.setdefault("engine_options", {}).setdefault("spark", {})
@@ -298,9 +300,6 @@ def cli() -> Callable[..., CliResult]:
         return result
 
     return call
-
-
-# --------------------------------------------------------------------- output
 
 
 def read_dataset(path: Path) -> pa.Table:

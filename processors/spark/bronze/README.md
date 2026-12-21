@@ -352,9 +352,9 @@ Database privileges, read only:
 ## Development
 
 ```bash
-make lint               # ruff check, ruff format --check, mypy --strict
-make test-unit          # 164 tests in < 1 s: no database, no S3, no Docker, no JVM
-make test-integration   # 18 tests (~4 min): real Postgres + MySQL + S3, one Spark JVM per CLI run
+make lint               # ruff check, ruff format --check, mypy --strict, flake8 complexity (docs/code-style.md)
+make test-unit          # 170 tests in < 1 s: no database, no S3, no Docker, no JVM
+make test-integration   # 18 tests (~7 min): real Postgres + MySQL + S3, one Spark JVM per CLI run
 make image              # spark-bronze:dev   (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA)
 make test-image         # 3 end-to-end runs of the image (Postgres -> volume, MySQL -> S3, invalid job)
 make clean

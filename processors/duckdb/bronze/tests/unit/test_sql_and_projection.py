@@ -21,9 +21,8 @@ def test_identifier_and_literal_quoting() -> None:
 
 def test_quoted_literals_round_trip_through_duckdb() -> None:
     nasty = "x'); DROP TABLE t; --\\n"
-    assert duckdb.connect().execute(
-        f"SELECT {sql.literal(nasty)} AS {sql.ident(nasty)}"
-    ).fetchone() == (nasty,)
+    statement = f"SELECT {sql.literal(nasty)} AS {sql.ident(nasty)}"
+    assert duckdb.connect().execute(statement).fetchone() == (nasty,)
 
 
 @pytest.mark.parametrize(

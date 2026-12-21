@@ -6,7 +6,7 @@ import datetime as dt
 from collections.abc import Iterable
 
 from pyspark.sql import DataFrame
-from pyspark.sql import functions as F
+from pyspark.sql.functions import lit
 from pyspark.sql.types import StringType, TimestampType
 
 from spark_bronze.errors import JobRuntimeError
@@ -35,7 +35,7 @@ def add_metadata_columns(df: DataFrame, source_uri: str, ingested_at: dt.datetim
     check_no_conflict(df.columns)
     return df.withColumns(
         {
-            INGESTED_AT: F.lit(ingested_at).cast(TimestampType()),
-            SOURCE: F.lit(source_uri).cast(StringType()),
+            INGESTED_AT: lit(ingested_at).cast(TimestampType()),
+            SOURCE: lit(source_uri).cast(StringType()),
         }
     )

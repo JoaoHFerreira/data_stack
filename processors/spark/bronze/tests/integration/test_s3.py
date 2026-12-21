@@ -41,7 +41,10 @@ def test_overwrite_append_error_if_exists_on_s3(pg_orders: Database, s3: S3, cli
 
 def test_partitioned_overwrite_on_s3(pg_orders: Database, s3: S3, cli, tmp_path: Path):
     prefix = "bronze/sales/orders_by_status"
-    job = {"source": pg_orders.source(table="public.orders"), "target": s3.target(prefix, partition_by=["status"])}
+    job = {
+        "source": pg_orders.source(table="public.orders"),
+        "target": s3.target(prefix, partition_by=["status"]),
+    }
     cli(job)
     assert {key.split("/")[0] for key in s3.keys(prefix)} == {"status=new", "status=paid", "status=shipped"}
 

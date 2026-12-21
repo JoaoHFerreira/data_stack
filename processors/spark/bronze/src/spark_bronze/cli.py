@@ -50,17 +50,21 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     try:
         result = run(load_job(args))
     except BronzeError as exc:
-        log.error("%s: %s", exc.kind, exc)
-        if exc.__cause__ is not None and log.isEnabledFor(logging.DEBUG):
-            log.debug("cause", exc_info=exc.__cause__)
-        emit(out, error_payload(exc.kind, str(exc)))
-        return exc.exit_code
+        return report_failure(out, exc)
     except Exception as exc:  # a bug: say so loudly, still honour the contract
         log.exception("unexpected error")
         emit(out, error_payload("runtime_error", describe(exc)))
         return EXIT_RUNTIME
     emit(out, result.as_dict())
     return 0
+
+
+def report_failure(out: TextIO, exc: BronzeError) -> int:
+    log.error("%s: %s", exc.kind, exc)
+    if exc.__cause__ is not None and log.isEnabledFor(logging.DEBUG):
+        log.debug("cause", exc_info=exc.__cause__)
+    emit(out, error_payload(exc.kind, str(exc)))
+    return exc.exit_code
 
 
 def error_payload(kind: str, message: str) -> dict[str, Any]:

@@ -71,9 +71,7 @@ def test_metadata_columns_can_be_disabled(run_cli: RunCli, tmp_path: Path) -> No
 
 def test_query_source_uri(run_cli: RunCli, tmp_path: Path) -> None:
     run_cli(make_job(tmp_path / "t", query="SELECT 1 AS x"))
-    assert read_dataset(tmp_path / "t").column("_source").to_pylist() == [
-        "postgres://fake:5432/db/query"
-    ]
+    assert read_dataset(tmp_path / "t").column("_source").to_pylist() == ["postgres://fake:5432/db/query"]
 
 
 def test_metadata_column_clash_fails(run_cli: RunCli, tmp_path: Path) -> None:
@@ -124,9 +122,7 @@ def test_error_if_exists_accepts_an_empty_directory(run_cli: RunCli, tmp_path: P
 def test_failed_overwrite_keeps_the_previous_dataset(run_cli: RunCli, tmp_path: Path) -> None:
     target = tmp_path / "t"
     good = run_cli(make_job(target))
-    failing = (
-        "SELECT CASE WHEN range = 300000 THEN error('boom') ELSE range END AS id FROM range(400000)"
-    )
+    failing = "SELECT CASE WHEN range = 300000 THEN error('boom') ELSE range END AS id FROM range(400000)"
     bad = run_cli(make_job(target, query=failing))
     assert bad.code == 1
     assert "boom" in bad.stderr
@@ -145,10 +141,9 @@ def test_partition_by(run_cli: RunCli, tmp_path: Path) -> None:
 
 
 def test_partition_by_can_keep_the_column(run_cli: RunCli, tmp_path: Path) -> None:
-    run = run_cli(
-        make_job(tmp_path / "t", partition_by=["bucket"], duckdb={"write_partition_columns": True})
-    )
-    assert "bucket" in pq.read_table(tmp_path / "t" / run.result["files"][0]).column_names
+    run = run_cli(make_job(tmp_path / "t", partition_by=["bucket"], duckdb={"write_partition_columns": True}))
+    first_file = tmp_path / "t" / run.result["files"][0]
+    assert "bucket" in pq.read_table(first_file).column_names
 
 
 def test_partition_by_unknown_column_fails(run_cli: RunCli, tmp_path: Path) -> None:
@@ -173,9 +168,7 @@ def test_empty_result_writes_one_file_with_the_schema(run_cli: RunCli, tmp_path:
 
 
 def test_empty_partitioned_result_writes_nothing(run_cli: RunCli, tmp_path: Path) -> None:
-    run = run_cli(
-        make_job(tmp_path / "t", query="SELECT 1 AS a, 2 AS p WHERE false", partition_by=["p"])
-    )
+    run = run_cli(make_job(tmp_path / "t", query="SELECT 1 AS a, 2 AS p WHERE false", partition_by=["p"]))
     assert run.code == 0, run.stderr
     assert (run.result["rows"], run.result["files"]) == (0, [])
 
@@ -196,25 +189,20 @@ def test_file_splitting_by_row_groups(run_cli: RunCli, tmp_path: Path) -> None:
     files = run.result["files"]
     assert len(files) == 5  # ceil(10000 / 2048)
     assert_part_names(files)
-    assert [pq.ParquetFile(tmp_path / "t" / f).metadata.num_rows for f in files] == [2048] * 4 + [
-        1808
-    ]
+    rows_per_file = [pq.ParquetFile(tmp_path / "t" / f).metadata.num_rows for f in files]
+    assert rows_per_file == [2048] * 4 + [1808]
     assert sorted(read_dataset(tmp_path / "t").column("id").to_pylist()) == list(range(10000))
 
 
 def test_file_splitting_by_size(run_cli: RunCli, tmp_path: Path) -> None:
     query = "SELECT range AS id, md5(range::VARCHAR) AS h FROM range(200000)"
-    run = run_cli(
-        make_job(tmp_path / "t", query=query, duckdb={"file_size_bytes": "1MB", "threads": 1})
-    )
+    run = run_cli(make_job(tmp_path / "t", query=query, duckdb={"file_size_bytes": "1MB", "threads": 1}))
     assert run.code == 0, run.stderr
     assert len(run.result["files"]) > 1
     assert read_dataset(tmp_path / "t").num_rows == 200000
 
 
-def test_splitting_with_partitions_numbers_files_across_partitions(
-    run_cli: RunCli, tmp_path: Path
-) -> None:
+def test_splitting_with_partitions_numbers_files_across_partitions(run_cli: RunCli, tmp_path: Path) -> None:
     query = "SELECT range AS id, range % 2 AS p FROM range(10000)"
     options = {"row_group_size": 2048, "row_groups_per_file": 1}
     run = run_cli(make_job(tmp_path / "t", query=query, partition_by=["p"], duckdb=options))

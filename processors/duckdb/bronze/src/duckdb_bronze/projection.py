@@ -59,9 +59,7 @@ def describe(con: duckdb.DuckDBPyConnection, relation_sql: str) -> list[Column]:
 def column_expression(column: Column) -> str:
     """SELECT item for one source column under the type rule."""
     name = sql.ident(column.name)
-    if column.type_id in KEEP and not (
-        column.type_id == "varchar" and column.type_name != "VARCHAR"
-    ):
+    if column.type_id in KEEP and not (column.type_id == "varchar" and column.type_name != "VARCHAR"):
         return name  # (a VARCHAR alias such as JSON falls through to the cast)
     target = "TIMESTAMP" if column.type_id in TO_MICROS else "VARCHAR"
     return f"CAST({name} AS {target}) AS {name}"
@@ -87,13 +85,9 @@ def build_select(
             )
         stamp = ingested_at.strftime("%Y-%m-%d %H:%M:%S.%f+00")
         items.append(f"TIMESTAMPTZ {sql.literal(stamp)} AS {sql.ident(METADATA_COLUMNS[0])}")
-        items.append(
-            f"CAST({sql.literal(source_uri)} AS VARCHAR) AS {sql.ident(METADATA_COLUMNS[1])}"
-        )
+        items.append(f"CAST({sql.literal(source_uri)} AS VARCHAR) AS {sql.ident(METADATA_COLUMNS[1])}")
         names.extend(METADATA_COLUMNS)
     missing = [p for p in partition_by if p not in names]
     if missing:
-        raise JobRuntimeError(
-            f"partition_by column(s) {missing} are not in the result columns {names}"
-        )
+        raise JobRuntimeError(f"partition_by column(s) {missing} are not in the result columns {names}")
     return f"SELECT {', '.join(items)} FROM ({relation_sql}) AS source_rows"

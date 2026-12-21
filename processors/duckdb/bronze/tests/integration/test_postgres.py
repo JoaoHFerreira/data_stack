@@ -122,9 +122,7 @@ def test_table_types_values_and_metadata(
 
 
 def test_query_mode(run_cli: RunCli, pg_job: Any, pg_database: str, tmp_path: Path) -> None:
-    query = (
-        "SELECT id, amount, status FROM sales.orders WHERE status = 'paid' OR id = 2 ORDER BY id;"
-    )
+    query = "SELECT id, amount, status FROM sales.orders WHERE status = 'paid' OR id = 2 ORDER BY id;"
     run = run_cli(pg_job(tmp_path / "q", query=query))
     assert run.code == 0, run.stderr
     table = read_dataset(tmp_path / "q")

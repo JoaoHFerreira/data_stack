@@ -20,10 +20,7 @@ def test_local_storage_lifecycle(tmp_path: Path) -> None:
     (tmp_path / "t" / "_staging-1" / "a=1" / "part-0.parquet").write_bytes(b"x")
     (tmp_path / "t" / ".hidden").write_bytes(b"x")
     assert storage.list_files() == [".hidden", "_staging-1/a=1/part-0.parquet"]
-    assert (
-        storage.relative(storage.uri("_staging-1/a=1/part-0.parquet"))
-        == "_staging-1/a=1/part-0.parquet"
-    )
+    assert storage.relative(storage.uri("_staging-1/a=1/part-0.parquet")) == "_staging-1/a=1/part-0.parquet"
     storage.move_many([("_staging-1/a=1/part-0.parquet", "a=1/part-00000-r.parquet")])
     storage.remove_tree("_staging-1")
     assert storage.list_files() == [".hidden", "a=1/part-00000-r.parquet"]

@@ -16,8 +16,9 @@ from spark_bronze_it import S3, Database, read_dataset, schema_of
 def mysql_tables(mysql: Database) -> Database:
     mysql.execute(
         """CREATE TABLE all_types (
-            id int PRIMARY KEY AUTO_INCREMENT, c_tinyint tinyint, c_tinyint1 tinyint(1), c_smallint smallint,
-            c_mediumint mediumint, c_int int, c_int_u int unsigned, c_bigint bigint, c_bigint_u bigint unsigned,
+            id int PRIMARY KEY AUTO_INCREMENT, c_tinyint tinyint, c_tinyint1 tinyint(1),
+            c_smallint smallint, c_mediumint mediumint, c_int int, c_int_u int unsigned, c_bigint bigint,
+            c_bigint_u bigint unsigned,
             c_float float, c_double double, c_dec decimal(12,3), c_dec_big decimal(65,10), c_char char(5),
             c_varchar varchar(20), c_text text, c_json json, c_date date, c_datetime datetime(6),
             c_timestamp timestamp(6) NULL, c_time time(6), c_year year, c_bit1 bit(1), c_bit8 bit(8),
@@ -25,7 +26,8 @@ def mysql_tables(mysql: Database) -> Database:
         """INSERT INTO all_types VALUES (NULL, -128, 1, -32768, 8388607, 2147483647, 4294967295,
             9223372036854775807, 18446744073709551615, 1.5, 2.25, 123456789.123,
             12345678901234567890123456789.0123456789, 'ab', 'héllo ✓', 'txt', '{"a": 1}', '2024-02-29',
-            '2024-03-10 02:30:00.123456', '2024-01-01 12:00:00.654321', '-838:59:59.000000', 2024, b'1', b'101',
+            '2024-03-10 02:30:00.123456', '2024-01-01 12:00:00.654321', '-838:59:59.000000', 2024,
+            b'1', b'101',
             'b', 'x,y', x'deadbeef', '0000-00-00 00:00:00')""",
         "INSERT INTO all_types (c_int) VALUES (NULL)",
         """CREATE TABLE events (id bigint PRIMARY KEY, country char(2), created_at datetime)""",

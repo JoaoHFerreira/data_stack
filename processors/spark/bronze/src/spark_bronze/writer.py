@@ -60,7 +60,10 @@ def plan_moves(staged: Iterable[str], run_id: str) -> list[tuple[str, str]]:
     partition directory (``country=BR/``).
     """
     data_files = sorted(path for path in staged if is_data_file(path))
-    return [(path, posixpath.join(parent(path), final_name(index, run_id))) for index, path in enumerate(data_files)]
+    return [
+        (path, posixpath.join(parent(path), final_name(index, run_id)))
+        for index, path in enumerate(data_files)
+    ]
 
 
 def check_target_empty(fs: FileSystem, location: LakeLocation, path: str) -> None:
@@ -68,7 +71,8 @@ def check_target_empty(fs: FileSystem, location: LakeLocation, path: str) -> Non
     existing = fs.list_files(location.uri)
     if existing:
         raise JobRuntimeError(
-            f"target {path} already holds {len(existing)} file(s) (e.g. {existing[0]}) and mode is error_if_exists"
+            f"target {path} already holds {len(existing)} file(s) (e.g. {existing[0]}) "
+            "and mode is error_if_exists"
         )
 
 
@@ -115,10 +119,14 @@ def _move_all(fs: FileSystem, location: LakeLocation, staging: str, moves: Seque
             fs.move(join(staging, source), location.child(destination))
             moved.append(destination)
     except Exception:
-        log.error("moving the new files failed; removing the %d already moved", len(moved))
-        for destination in moved:
-            _best_effort(fs.delete, location.child(destination))
+        _roll_back(fs, location, moved)
         raise
+
+
+def _roll_back(fs: FileSystem, location: LakeLocation, moved: Sequence[str]) -> None:
+    log.error("moving the new files failed; removing the %d already moved", len(moved))
+    for destination in moved:
+        _best_effort(fs.delete, location.child(destination))
 
 
 def _remove_empty_dirs(fs: FileSystem, location: LakeLocation, old_files: Iterable[str]) -> None:
@@ -140,5 +148,5 @@ def _cleanup(fs: FileSystem, staging: str) -> None:
 def _best_effort(operation, *args) -> None:  # type: ignore[no-untyped-def]
     try:
         operation(*args)
-    except Exception as exc:  # cleanup must never hide the original error
+    except Exception as exc:  # noqa: BLE001 - cleanup must never hide the original error
         log.warning("cleanup step %s%s failed: %s", getattr(operation, "__name__", operation), args, exc)

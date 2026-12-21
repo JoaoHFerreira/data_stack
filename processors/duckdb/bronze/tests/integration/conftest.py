@@ -60,9 +60,6 @@ PG = _service("TEST_PG", "localhost", 5432)
 MYSQL = _service("TEST_MYSQL", "127.0.0.1", 3306)
 
 
-# ----------------------------------------------------------------------- extensions
-
-
 @pytest.fixture(scope="session", autouse=True)
 def installed_extensions() -> None:
     """Use $DUCKDB_BRONZE_EXTENSION_DIR (default .duckdb-extensions); install from PyPI wheels."""
@@ -72,9 +69,6 @@ def installed_extensions() -> None:
     except extensions.ExtensionError:
         extensions.install("pypi", os.environ[extensions.DIR_ENV])
         extensions.verify()
-
-
-# ---------------------------------------------------------------------- postgres
 
 
 @pytest.fixture(scope="session")
@@ -119,15 +113,10 @@ def pg(pg_database: str) -> Iterator[psycopg.Connection[Any]]:
 def pg_job(pg_database: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv(PASSWORD_ENV, PG.password)
 
-    def build(
-        target: str | Path, *, table: str | None = None, query: str | None = None, **kw: Any
-    ) -> Any:
-        return _job("postgres", PG, pg_database, target, table, query, kw)
+    def build(target: str | Path, *, table: str | None = None, query: str | None = None, **kw: Any) -> Any:
+        return _job("postgres", PG, pg_database, target, {"table": table, "query": query, **kw})
 
     return build
-
-
-# ------------------------------------------------------------------------- mysql
 
 
 @pytest.fixture(scope="session")
@@ -164,10 +153,8 @@ def mysql(mysql_database: str) -> Iterator[pymysql.connections.Connection[Any]]:
 def mysql_job(mysql_database: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv(PASSWORD_ENV, MYSQL.password)
 
-    def build(
-        target: str | Path, *, table: str | None = None, query: str | None = None, **kw: Any
-    ) -> Any:
-        return _job("mysql", MYSQL, mysql_database, target, table, query, kw)
+    def build(target: str | Path, *, table: str | None = None, query: str | None = None, **kw: Any) -> Any:
+        return _job("mysql", MYSQL, mysql_database, target, {"table": table, "query": query, **kw})
 
     return build
 
@@ -177,10 +164,10 @@ def _job(
     service: Service,
     database: str,
     target: str | Path,
-    table: str | None,
-    query: str | None,
     options: dict[str, Any],
 ) -> dict[str, Any]:
+    table = options.pop("table", None)
+    query = options.pop("query", None)
     source: dict[str, Any] = {
         "type": kind,
         "host": service.host,
@@ -204,9 +191,6 @@ def _job(
     if engine is not None:
         job["engine_options"] = {"duckdb": engine}
     return job
-
-
-# ---------------------------------------------------------------------------- s3
 
 
 @dataclass(frozen=True)
@@ -289,9 +273,7 @@ def s3(s3_endpoint: str, s3_credentials: None) -> Iterator[S3]:
         "s3",
         endpoint_url=s3_endpoint,
         region_name=os.environ["AWS_REGION"],
-        config=BotoConfig(
-            s3={"addressing_style": "path"}, request_checksum_calculation="when_required"
-        ),
+        config=BotoConfig(s3={"addressing_style": "path"}, request_checksum_calculation="when_required"),
     )
     bucket = f"duckdb-bronze-{SUFFIX}"
     client.create_bucket(Bucket=bucket)

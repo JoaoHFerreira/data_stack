@@ -30,9 +30,7 @@ _SIZE = re.compile(r"^\s*\d+(\.\d+)?\s*(b|kb|mb|gb|tb|kib|mib|gib|tib)\s*$", re.
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
 _BUCKET = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 _MISSING: Final = object()
-
-
-# ----------------------------------------------------------------------------- model
+_MAX_TABLE_PARTS: Final = 2  # [schema.]table
 
 
 @dataclass(frozen=True)
@@ -127,9 +125,6 @@ class Job:
     other_engines: tuple[str, ...] = ()  # engine_options entries this engine ignores
 
 
-# ---------------------------------------------------------------------------- loading
-
-
 def load_job_file(path: str) -> Job:
     """Read a YAML or JSON job file (``--job``)."""
     try:
@@ -171,23 +166,16 @@ def _construct_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict[
     for key_node, _ in node.value:
         key = loader.construct_object(key_node, deep=True)
         if key in seen:
-            raise yaml.constructor.ConstructorError(
-                None, None, f"duplicate key {key!r}", key_node.start_mark
-            )
+            raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
         seen.add(key)
     return loader.construct_mapping(node, deep=True)
 
 
-_StrictYamlLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
-)
+_StrictYamlLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
 
 
 def _load_yaml(text: str) -> Any:
-    return yaml.load(text, Loader=_StrictYamlLoader)  # noqa: S506 - SafeLoader subclass
-
-
-# ------------------------------------------------------------------------- validation
+    return yaml.load(text, Loader=_StrictYamlLoader)
 
 
 class _Section:
@@ -338,23 +326,15 @@ def _parse_source(sec: _Section) -> SourceConfig | None:
     port = sec.integer("port", minimum=1, maximum=65535)
     database = sec.string("database", required=True)
     user = sec.string("user", required=True)
-    password_env = sec.string(
-        "password_env", pattern=_ENV_NAME, hint="expected an environment variable NAME"
-    )
+    password_env = sec.string("password_env", pattern=_ENV_NAME, hint="expected an environment variable NAME")
     table = sec.string("table")
     query = sec.string("query")
     fetch_size = sec.integer("fetch_size", minimum=1)
     sec.finish()
 
-    if (table is None) == (query is None) and not _has_problem(sec, "table", "query"):
-        sec.problems.append(f"{sec.path}: exactly one of 'table' or 'query' is required")
-    if table is not None and not _valid_table(table):
-        sec.problem("table", f"expected [schema.]table, got {table!r}")
-        table = None
-    if query is not None:
-        query = query.strip().rstrip(";").rstrip()
-        if not query:
-            sec.problem("query", "is empty")
+    _check_one_relation(sec, table, query)
+    table = _validated_table(sec, table)
+    query = _normalised_query(sec, query)
 
     if kind is None or host is None or database is None or user is None:
         return None
@@ -373,6 +353,27 @@ def _parse_source(sec: _Section) -> SourceConfig | None:
     )
 
 
+def _check_one_relation(sec: _Section, table: str | None, query: str | None) -> None:
+    if (table is None) == (query is None) and not _has_problem(sec, "table", "query"):
+        sec.problems.append(f"{sec.path}: exactly one of 'table' or 'query' is required")
+
+
+def _validated_table(sec: _Section, table: str | None) -> str | None:
+    if table is not None and not _valid_table(table):
+        sec.problem("table", f"expected [schema.]table, got {table!r}")
+        return None
+    return table
+
+
+def _normalised_query(sec: _Section, query: str | None) -> str | None:
+    if query is None:
+        return None
+    query = query.strip().rstrip(";").rstrip()
+    if not query:
+        sec.problem("query", "is empty")
+    return query
+
+
 def _has_problem(sec: _Section, *keys: str) -> bool:
     prefixes = tuple(f"{sec.where(key)}:" for key in keys)
     return any(problem.startswith(prefixes) for problem in sec.problems)
@@ -380,7 +381,7 @@ def _has_problem(sec: _Section, *keys: str) -> bool:
 
 def _valid_table(table: str) -> bool:
     parts = table.split(".")
-    return len(parts) <= 2 and all(part.strip() == part and part for part in parts)
+    return len(parts) <= _MAX_TABLE_PARTS and all(part.strip() == part and part for part in parts)
 
 
 def _parse_target(sec: _Section) -> TargetConfig | None:
@@ -390,7 +391,7 @@ def _parse_target(sec: _Section) -> TargetConfig | None:
     partition_by = sec.string_list("partition_by")
     add_metadata = sec.boolean("add_metadata_columns")
     s3_section = sec.section("s3")
-    s3 = _parse_s3(s3_section, sec, use_env=(path or "").strip().startswith("s3://"))
+    s3 = _S3SettingsResolver(s3_section, sec, use_env=(path or "").strip().startswith("s3://")).resolve()
     sec.finish()
 
     location = _parse_location(path, sec) if path is not None else None
@@ -438,9 +439,7 @@ def _parse_s3_location(path: str, sec: _Section) -> S3Location | None:
     elif not _BUCKET.match(parts.netloc):
         sec.problem("path", f"invalid S3 bucket name {parts.netloc!r}")
     elif not prefix:
-        sec.problem(
-            "path", "needs a prefix after the bucket (s3://bucket/prefix); a bucket root is refused"
-        )
+        sec.problem("path", "needs a prefix after the bucket (s3://bucket/prefix); a bucket root is refused")
     else:
         return S3Location(parts.netloc, prefix)
     return None
@@ -451,46 +450,55 @@ def _env(name: str) -> str | None:
     return value or None
 
 
-def _no_env(name: str) -> str | None:
-    return None
-
-
-def _parse_s3(sec: _Section | None, parent: _Section, *, use_env: bool) -> S3Config:
+class _S3SettingsResolver:
     """Job values win; for an S3 target unset keys fall back to the AWS_* variables."""
-    env = _env if use_env else _no_env
-    endpoint = region = allow_http = None
-    if sec is not None:
-        endpoint = sec.string("endpoint_url")
-        region = sec.string("region")
-        allow_http = sec.boolean("allow_http")
-        sec.finish()
-    where = sec or parent
-    key = "endpoint_url" if sec is not None else "s3"
-    from_env = endpoint is None
-    if endpoint is None:
-        endpoint = env("AWS_ENDPOINT_URL_S3") or env("AWS_ENDPOINT_URL")
-    region = region or env("AWS_REGION") or env("AWS_DEFAULT_REGION")
-    if allow_http is None:
-        raw = env("AWS_ALLOW_HTTP")
-        if raw is not None:
-            if raw.lower() not in ("true", "false"):
-                where.problem(key, f"AWS_ALLOW_HTTP must be true or false, got {raw!r}")
-            allow_http = raw.lower() == "true"
-    if endpoint is not None:
+
+    def __init__(self, sec: _Section | None, parent: _Section, *, use_env: bool) -> None:
+        self._section = sec
+        self._where = sec or parent
+        self._key = "endpoint_url" if sec is not None else "s3"
+        self._use_env = use_env
+
+    def resolve(self) -> S3Config:
+        endpoint = region = allow_http = None
+        if self._section is not None:
+            endpoint = self._section.string("endpoint_url")
+            region = self._section.string("region")
+            allow_http = self._section.boolean("allow_http")
+            self._section.finish()
+        from_env = endpoint is None
+        if endpoint is None:
+            endpoint = self._env("AWS_ENDPOINT_URL_S3") or self._env("AWS_ENDPOINT_URL")
+        region = region or self._env("AWS_REGION") or self._env("AWS_DEFAULT_REGION")
+        if allow_http is None:
+            allow_http = self._allow_http_from_env()
+        endpoint = self._validated_endpoint(endpoint, from_env=from_env, allow_http=bool(allow_http))
+        return S3Config(endpoint_url=endpoint, region=region or "us-east-1", allow_http=bool(allow_http))
+
+    def _env(self, name: str) -> str | None:
+        return _env(name) if self._use_env else None
+
+    def _allow_http_from_env(self) -> bool | None:
+        raw = self._env("AWS_ALLOW_HTTP")
+        if raw is None:
+            return None
+        if raw.lower() not in ("true", "false"):
+            self._where.problem(self._key, f"AWS_ALLOW_HTTP must be true or false, got {raw!r}")
+        return raw.lower() == "true"
+
+    def _validated_endpoint(self, endpoint: str | None, *, from_env: bool, allow_http: bool) -> str | None:
+        if endpoint is None:
+            return None
         source = " (from AWS_ENDPOINT_URL_S3/AWS_ENDPOINT_URL)" if from_env else ""
         parts = urlsplit(endpoint)
         if parts.scheme not in ("http", "https") or not parts.netloc or parts.path not in ("", "/"):
-            where.problem(key, f"expected http(s)://host[:port], got {endpoint!r}{source}")
+            self._where.problem(self._key, f"expected http(s)://host[:port], got {endpoint!r}{source}")
         elif parts.scheme == "http" and not allow_http:
-            where.problem(
-                key,
-                f"is plain http{source}; set target.s3.allow_http: true "
-                "or AWS_ALLOW_HTTP=true to allow it",
+            self._where.problem(
+                self._key,
+                f"is plain http{source}; set target.s3.allow_http: true or AWS_ALLOW_HTTP=true to allow it",
             )
-        endpoint = endpoint.rstrip("/")
-    return S3Config(
-        endpoint_url=endpoint, region=region or "us-east-1", allow_http=bool(allow_http)
-    )
+        return endpoint.rstrip("/")
 
 
 def _parse_engine_options(

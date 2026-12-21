@@ -48,35 +48,44 @@ def copy_options(target: TargetConfig, options: DuckDBOptions) -> list[str]:
     return items
 
 
-def copy_statement(
-    select_sql: str, destination: str, target: TargetConfig, options: DuckDBOptions
-) -> str:
+def copy_statement(select_sql: str, destination: str, target: TargetConfig, options: DuckDBOptions) -> str:
     options_sql = ", ".join(copy_options(target, options))
     return f"COPY ({select_sql}) TO {sql.literal(destination)} ({options_sql})"
 
 
-def write(
-    con: duckdb.DuckDBPyConnection,
-    select_sql: str,
-    storage: Storage,
-    staging: str,
-    target: TargetConfig,
-    options: DuckDBOptions,
-) -> tuple[int, list[str]]:
-    """Run COPY into ``staging``; return (rows, files relative to ``staging``)."""
-    if writes_directory(target, options):
-        storage.prepare_dir("")  # DuckDB creates the staging directory, not its parents
-        destination = storage.uri(staging)
-    else:
-        destination = storage.uri(f"{staging}/part-0.parquet")
-        storage.prepare_dir(staging)
-    row = con.execute(copy_statement(select_sql, destination, target, options)).fetchone()
-    if row is None:  # pragma: no cover - COPY always returns one row
-        raise RuntimeError("COPY returned no result")
-    rows, files = int(row[0]), list(row[1])
-    root = staging + "/"
-    staged = [storage.relative(str(f)) for f in files]
-    return rows, [path[len(root) :] if path.startswith(root) else path for path in staged]
+class ParquetWriter:
+    """Runs ``COPY ... TO`` for one target with the job's DuckDB options."""
+
+    def __init__(
+        self,
+        con: duckdb.DuckDBPyConnection,
+        storage: Storage,
+        target: TargetConfig,
+        options: DuckDBOptions,
+    ) -> None:
+        self._con = con
+        self._storage = storage
+        self._target = target
+        self._options = options
+
+    def write(self, select_sql: str, staging: str) -> tuple[int, list[str]]:
+        """Run COPY into ``staging``; return (rows, files relative to ``staging``)."""
+        destination = self._prepare_destination(staging)
+        statement = copy_statement(select_sql, destination, self._target, self._options)
+        row = self._con.execute(statement).fetchone()
+        if row is None:  # pragma: no cover - COPY always returns one row
+            raise RuntimeError("COPY returned no result")
+        rows, files = int(row[0]), list(row[1])
+        root = staging + "/"
+        staged = [self._storage.relative(str(f)) for f in files]
+        return rows, [path.removeprefix(root) for path in staged]
+
+    def _prepare_destination(self, staging: str) -> str:
+        if writes_directory(self._target, self._options):
+            self._storage.prepare_dir("")  # DuckDB creates the staging directory, not its parents
+            return self._storage.uri(staging)
+        self._storage.prepare_dir(staging)
+        return self._storage.uri(f"{staging}/part-0.parquet")
 
 
 def final_names(staged: Sequence[str], run_id: str) -> list[tuple[str, str]]:

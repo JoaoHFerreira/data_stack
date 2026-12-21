@@ -84,9 +84,6 @@ def stage(root: Path, *spark_files: str) -> None:
     touch(root / staging_name(RUN), "_SUCCESS", *spark_files)
 
 
-# ------------------------------------------------------------------ naming
-
-
 def test_final_names_follow_the_spec():
     assert final_name(0, RUN) == f"part-00000-{RUN}.parquet"
     assert final_name(123, RUN) == f"part-00123-{RUN}.parquet"
@@ -121,12 +118,14 @@ def test_plan_moves_numbers_files_across_partitions():
     ]
 
 
-# -------------------------------------------------------------------- modes
-
-
 def test_overwrite_replaces_everything_including_old_partitions_and_debris(target):
     root, location, staging = target
-    touch(root, "part-00000-old.parquet", "country=CL/part-00000-old.parquet", "_tmp-spark-bronze-dead/x.parquet")
+    touch(
+        root,
+        "part-00000-old.parquet",
+        "country=CL/part-00000-old.parquet",
+        "_tmp-spark-bronze-dead/x.parquet",
+    )
     stage(root, "country=BR/part-00000-a-c000.snappy.parquet", "country=AR/part-00001-a-c000.snappy.parquet")
 
     new = commit(LocalFileSystem(), location, staging, "overwrite", RUN)

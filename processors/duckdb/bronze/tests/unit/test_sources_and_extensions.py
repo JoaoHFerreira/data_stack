@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
+import duckdb
 import pytest
 
 from duckdb_bronze import extensions
@@ -66,9 +67,7 @@ def test_mysql_settings() -> None:
     default = MySQLSource(config("mysql", table="t"), DuckDBOptions(), None).settings()
     assert "SET mysql_tinyint1_as_boolean = false" in default
     assert "SET mysql_session_time_zone = '+00:00'" in default
-    as_bool = MySQLSource(
-        config("mysql", table="t"), DuckDBOptions(mysql_tinyint1_as_boolean=True), None
-    )
+    as_bool = MySQLSource(config("mysql", table="t"), DuckDBOptions(mysql_tinyint1_as_boolean=True), None)
     assert "SET mysql_tinyint1_as_boolean = true" in as_bool.settings()
 
 
@@ -93,9 +92,7 @@ def test_mysql_table_in_another_schema_and_missing_table() -> None:
 
 
 def test_mysql_query_is_passed_through() -> None:
-    source = MySQLSource(
-        config("mysql", query="SELECT * FROM t WHERE s = 'x'"), DuckDBOptions(), None
-    )
+    source = MySQLSource(config("mysql", query="SELECT * FROM t WHERE s = 'x'"), DuckDBOptions(), None)
     expected = "SELECT * FROM mysql_query('src', 'SELECT * FROM t WHERE s = ''x''')"
     assert source.relation_sql(None) == expected  # type: ignore[arg-type]
 
@@ -120,15 +117,11 @@ def test_pypi_extension_file_is_found_in_the_installed_wheel() -> None:
 
 def test_pypi_extension_file_explains_a_missing_package(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(
-        extensions.ExtensionError, match="pip install duckdb-extension-mysql-scanner"
-    ):
+    with pytest.raises(extensions.ExtensionError, match="pip install duckdb-extension-mysql-scanner"):
         extensions.pypi_extension_file("mysql_scanner")
 
 
 def test_missing_extension_has_a_fix_it_hint(tmp_path: Any) -> None:
-    import duckdb
-
     con = duckdb.connect(config=extensions.base_config(str(tmp_path)))
     with pytest.raises(extensions.ExtensionError, match="duckdb-bronze-extensions install"):
         extensions.load(con, "mysql_scanner")

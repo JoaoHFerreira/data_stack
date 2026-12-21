@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+# Shorter values would blank unrelated text.
+_MIN_SECRET_LENGTH = 3
 _SECRETS: set[str] = set()
 
 
 def register(value: str | None) -> None:
     """Remember a secret value so that :func:`redact` hides it."""
-    if value and len(value) >= 3:  # very short values would blank unrelated text
+    if value and len(value) >= _MIN_SECRET_LENGTH:
         _SECRETS.add(value)
 
 

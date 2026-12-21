@@ -15,6 +15,7 @@ import sys
 from duckdb_bronze import __version__, redact
 from duckdb_bronze.config import load_job_file, load_job_text
 from duckdb_bronze.errors import BronzeError, JobValidationError
+from duckdb_bronze.runner import RunResult, run
 
 log = logging.getLogger("duckdb_bronze")
 
@@ -27,9 +28,7 @@ class _RedactingFormatter(logging.Formatter):
 def _setup_logging() -> None:
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(
-        _RedactingFormatter(
-            "%(asctime)s %(levelname)s %(name)s: %(message)s", "%Y-%m-%dT%H:%M:%S%z"
-        )
+        _RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%Y-%m-%dT%H:%M:%S%z")
     )
     root = logging.getLogger()
     root.handlers[:] = [handler]
@@ -58,21 +57,38 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    _setup_logging()
-    try:
+class BronzeCommand:
+    """One CLI invocation: parse the arguments, run the job, report the result or the error."""
+
+    def execute(self, argv: list[str] | None) -> int:
+        try:
+            result = self._run_job(argv)
+        except BronzeError as exc:
+            return self._report_failure(exc)
+        except Exception:
+            log.exception("unexpected error")
+            return 1
+        self._report_success(result)
+        return 0
+
+    @staticmethod
+    def _run_job(argv: list[str] | None) -> RunResult:
         args = _parser().parse_args(argv)
         job = load_job_file(args.job) if args.job is not None else load_job_text(args.job_json)
-        from duckdb_bronze.runner import run  # heavy imports only once the job is valid
+        return run(job)
 
-        result = run(job)
-    except BronzeError as exc:
+    @staticmethod
+    def _report_failure(exc: BronzeError) -> int:
         log.error("%s", exc)
         return exc.exit_code
-    except Exception:
-        log.exception("unexpected error")
-        return 1
-    log.info("done: %d row(s), %d file(s) in %s", result.rows, len(result.files), result.target)
-    sys.stdout.write(json.dumps(result.as_dict()) + "\n")
-    sys.stdout.flush()
-    return 0
+
+    @staticmethod
+    def _report_success(result: RunResult) -> None:
+        log.info("done: %d row(s), %d file(s) in %s", result.rows, len(result.files), result.target)
+        sys.stdout.write(json.dumps(result.as_dict()) + "\n")
+        sys.stdout.flush()
+
+
+def main(argv: list[str] | None = None) -> int:
+    _setup_logging()
+    return BronzeCommand().execute(argv)

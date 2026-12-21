@@ -26,7 +26,10 @@ pytestmark = pytest.mark.docker
 def image_available() -> None:
     if shutil.which("docker") is None:
         pytest.skip("docker is not installed")
-    if subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False).returncode != 0:
+    if (
+        subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False).returncode
+        != 0
+    ):
         pytest.fail(f"image {IMAGE} not found: run `make image` first")
 
 
@@ -47,7 +50,10 @@ def docker_run(job: dict[str, Any], volume: Path | None = None) -> tuple[int, di
 
 @pytest.fixture(scope="module")
 def tables(pg: Database, mysql: Database) -> tuple[Database, Database]:
-    pg.execute("CREATE TABLE image_orders AS SELECT g AS id, now() AS at, g * 0.5 AS v FROM generate_series(1, 200) g")
+    pg.execute(
+        "CREATE TABLE image_orders AS SELECT g AS id, now() AS at, g * 0.5 AS v "
+        "FROM generate_series(1, 200) g"
+    )
     mysql.execute("CREATE TABLE image_orders (id int PRIMARY KEY, flag tinyint(1), at datetime(6))")
     mysql.execute("INSERT INTO image_orders VALUES (1, 1, '2024-01-01 10:00:00'), (2, 0, NULL)")
     return pg, mysql
@@ -74,7 +80,10 @@ def test_image_mysql_to_s3(tables, s3: S3, tmp_path: Path):
     assert code == 0, stderr[-3000:]
     assert payload["rows"] == 2
     assert [k for k in s3.keys("image/mysql_orders") if k.endswith(".parquet")] == payload["files"]
-    assert s3.read_table("image/mysql_orders", tmp_path).column("flag").to_pylist() in ([True, False], [False, True])
+    assert s3.read_table("image/mysql_orders", tmp_path).column("flag").to_pylist() in (
+        [True, False],
+        [False, True],
+    )
 
 
 def test_image_invalid_job_is_exit_2():

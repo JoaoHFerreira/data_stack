@@ -40,7 +40,7 @@ def describe(exc: BaseException) -> str:
         while root.getCause() is not None and root.getCause() != root:
             root = root.getCause()
         cause = str(root.toString())
-    except Exception:  # the JVM may already be gone
+    except Exception:  # noqa: BLE001 - the JVM may already be gone
         return str(exc).strip().splitlines()[-1]
     top = top.splitlines()[0]
     cause = cause.splitlines()[0]

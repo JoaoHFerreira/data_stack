@@ -110,7 +110,9 @@ def _check_partitioning(options: SparkOptions, fields: Fields) -> None:
         raise JobValidationError(f"{fields.path}: partition_column and predicates cannot be combined")
     bounds = (options.lower_bound, options.upper_bound)
     if all(isinstance(bound, int) for bound in bounds) and bounds[0] > bounds[1]:  # type: ignore[operator]
-        raise JobValidationError(f"{fields.path}: lower_bound must be <= upper_bound, got {bounds[0]} > {bounds[1]}")
+        raise JobValidationError(
+            f"{fields.path}: lower_bound must be <= upper_bound, got {bounds[0]} > {bounds[1]}"
+        )
     if isinstance(bounds[0], int) != isinstance(bounds[1], int) and options.lower_bound is not None:
         raise JobValidationError(f"{fields.path}: lower_bound and upper_bound must be of the same kind")
 
@@ -123,7 +125,9 @@ def _check_session(options: SparkOptions, fields: Fields) -> None:
         )
     for key in options.spark_conf:
         if not key.startswith("spark."):
-            raise JobValidationError(f"{fields.where('spark_conf')}.{key}: Spark settings start with 'spark.'")
+            raise JobValidationError(
+                f"{fields.where('spark_conf')}.{key}: Spark settings start with 'spark.'"
+            )
         if key in PROTECTED_SPARK_CONF:
             raise JobValidationError(
                 f"{fields.where('spark_conf')}.{key}: is managed by the processor"

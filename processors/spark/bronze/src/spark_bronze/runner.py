@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyspark.sql import DataFrame, Observation, SparkSession
-from pyspark.sql import functions as F
+from pyspark.sql.functions import count, lit
 
 from spark_bronze.errors import BronzeError, JobRuntimeError, describe
 from spark_bronze.job import ENGINE, LAYER, Job
@@ -72,9 +72,16 @@ def run(
     finally:
         _stop(spark)
     finished_at = dt.datetime.now(dt.UTC)
-    log.info("wrote %d row(s) in %d file(s) in %.1fs", rows, len(files), (finished_at - started_at).total_seconds())
+    log.info(
+        "wrote %d row(s) in %d file(s) in %.1fs", rows, len(files), (finished_at - started_at).total_seconds()
+    )
     return RunResult(
-        rows=rows, target=job.target.path, files=files, started_at=started_at, finished_at=finished_at, run_id=run_id
+        rows=rows,
+        target=job.target.path,
+        files=files,
+        started_at=started_at,
+        finished_at=finished_at,
+        run_id=run_id,
     )
 
 
@@ -100,7 +107,7 @@ def _extract(
 
     # Counted while writing: the source is read exactly once.
     observation = Observation("spark_bronze")
-    df = df.observe(observation, F.count(F.lit(1)).alias("rows"))
+    df = df.observe(observation, count(lit(1)).alias("rows"))
     settings = WriteSettings(
         mode=target.mode,
         compression=target.compression,
@@ -118,7 +125,8 @@ def prepare(df: DataFrame, job: Job, ingested_at: dt.datetime) -> DataFrame:
     missing = [column for column in job.target.partition_by if column not in df.columns]
     if missing:
         raise JobRuntimeError(
-            f"target.partition_by: column(s) {', '.join(missing)} not in the result (columns: {', '.join(df.columns)})"
+            f"target.partition_by: column(s) {', '.join(missing)} not in the result "
+            f"(columns: {', '.join(df.columns)})"
         )
     if job.spark.coalesce:
         df = df.coalesce(job.spark.coalesce)
@@ -128,5 +136,5 @@ def prepare(df: DataFrame, job: Job, ingested_at: dt.datetime) -> DataFrame:
 def _stop(spark: SparkSession) -> None:
     try:
         spark.stop()
-    except Exception as exc:  # pragma: no cover - never hide the run's own outcome
+    except Exception as exc:  # noqa: BLE001 - never hide the run's own outcome  # pragma: no cover
         log.warning("stopping Spark failed: %s", exc)

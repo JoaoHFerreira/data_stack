@@ -41,8 +41,6 @@ class Fields:
     def raw(self, key: str) -> Any:
         return self._data.get(key)
 
-    # ------------------------------------------------------------------ scalars
-
     def string(self, key: str, *, required: bool = False, default: str | None = None) -> str | None:
         value = self._data.get(key)
         if value is None:
@@ -82,7 +80,8 @@ class Fields:
         value = self.string(key, required=required, default=default)
         if value is not None and value not in choices:
             raise JobValidationError(
-                f"{self.where(key)}: must be one of {', '.join(choices)}, got {value!r}{_suggestion(value, choices)}"
+                f"{self.where(key)}: must be one of {', '.join(choices)}, "
+                f"got {value!r}{_suggestion(value, choices)}"
             )
         return value
 
@@ -92,7 +91,9 @@ class Fields:
         if value is None:
             return None
         if isinstance(value, bool):
-            raise JobValidationError(f"{self.where(key)}: must be an integer, a date or a timestamp, got {value!r}")
+            raise JobValidationError(
+                f"{self.where(key)}: must be an integer, a date or a timestamp, got {value!r}"
+            )
         if isinstance(value, int):
             return value
         if isinstance(value, dt.datetime):
@@ -101,9 +102,9 @@ class Fields:
             return value.isoformat()
         if isinstance(value, str) and value.strip():
             return value.strip()
-        raise JobValidationError(f"{self.where(key)}: must be an integer, a date or a timestamp, got {value!r}")
-
-    # -------------------------------------------------------------- collections
+        raise JobValidationError(
+            f"{self.where(key)}: must be an integer, a date or a timestamp, got {value!r}"
+        )
 
     def str_list(self, key: str, *, unique: bool = True) -> tuple[str, ...]:
         value = self._data.get(key)

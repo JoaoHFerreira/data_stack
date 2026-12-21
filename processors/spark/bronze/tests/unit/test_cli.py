@@ -98,9 +98,6 @@ def test_subprocess_keeps_stdout_for_the_result_line(job_doc):
     assert "invalid_job: version: must be 1" in completed.stderr
 
 
-# ------------------------------------------------------------- runner pieces
-
-
 def test_session_start_failure_is_a_runtime_error(job_doc):
     def broken_factory(_job):
         raise RuntimeError("JAVA_HOME is not set")

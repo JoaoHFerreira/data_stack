@@ -6,7 +6,13 @@ import pytest
 
 from spark_bronze.dialects import ColumnInfo, get_dialect
 from spark_bronze.job import parse_job
-from spark_bronze.reader import Partitioning, driver_properties, jdbc_options, merge_custom_schema, range_predicates
+from spark_bronze.reader import (
+    Partitioning,
+    driver_properties,
+    jdbc_options,
+    merge_custom_schema,
+    range_predicates,
+)
 
 POSTGRES = get_dialect("postgres")
 MYSQL = get_dialect("mysql")
@@ -14,9 +20,6 @@ MYSQL = get_dialect("mysql")
 
 def column(name: str, type_name: str, precision: int = 0, scale: int = 0, jdbc_type: int = 0) -> ColumnInfo:
     return ColumnInfo(name=name, jdbc_type=jdbc_type, type_name=type_name, precision=precision, scale=scale)
-
-
-# --------------------------------------------------------------------- dialects
 
 
 def test_jdbc_urls():
@@ -38,7 +41,9 @@ def test_relation_wraps_queries_and_strips_semicolons():
 
 def test_session_statements_set_utc_and_read_only():
     assert "UTC" in POSTGRES.session_init_statement and "READ ONLY" in POSTGRES.session_init_statement
-    assert "+00:00" in MYSQL.session_init_statement and "transaction_read_only" in MYSQL.session_init_statement
+    assert (
+        "+00:00" in MYSQL.session_init_statement and "transaction_read_only" in MYSQL.session_init_statement
+    )
 
 
 def test_mysql_default_properties():
@@ -86,9 +91,6 @@ def test_type_overrides_by_column():
     assert POSTGRES.type_overrides(columns) == {"at": "STRING", "big": "STRING"}
 
 
-# -------------------------------------------------------------- read options
-
-
 def test_merge_custom_schema():
     overrides = {"at": "STRING", "Big Num": "STRING"}
     assert merge_custom_schema(None, [], overrides) == "`at` STRING, `Big Num` STRING"
@@ -98,7 +100,9 @@ def test_merge_custom_schema():
 
 
 def test_driver_properties_carry_credentials(job_doc):
-    job = parse_job(job_doc(source={"type": "mysql"}, engine_options={"spark": {"tinyint1_as_boolean": False}}))
+    job = parse_job(
+        job_doc(source={"type": "mysql"}, engine_options={"spark": {"tinyint1_as_boolean": False}})
+    )
     properties = driver_properties(job, "pw")
     assert properties["user"] == "reader"
     assert properties["password"] == "pw"
@@ -121,7 +125,9 @@ def test_jdbc_options_for_a_plain_read(job_doc):
 
 def test_jdbc_options_for_a_parallel_read(job_doc):
     job = parse_job(
-        job_doc(engine_options={"spark": {"query_timeout": 600, "session_init_statement": "SET search_path TO x"}})
+        job_doc(
+            engine_options={"spark": {"query_timeout": 600, "session_init_statement": "SET search_path TO x"}}
+        )
     )
     options = jdbc_options(job, {}, "`at` STRING", Partitioning("id", 1, 1000, 8))
     assert options["partitionColumn"] == "id"

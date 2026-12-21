@@ -1,6 +1,6 @@
 # processors/spark/bronze — targets from docs/component-contract.md (CI calls `make -C <dir> <target>`).
 #
-#   make lint              ruff (lint + format check) and mypy
+#   make lint              ruff (lint + format check), mypy and flake8 complexity plugins
 #   make test-unit         unit tests: no database, no S3, no Docker, no JVM
 #   make test-integration  real PostgreSQL / MySQL / S3 (TEST_PG_*, TEST_MYSQL_*, TEST_S3_ENDPOINT)
 #   make image             docker image $(IMAGE)
@@ -22,6 +22,7 @@ VENV              ?= .venv
 JARS_DIR          ?= .jars
 PY                := $(VENV)/bin/python
 PYTEST_ARGS       ?= -q -p no:cacheprovider
+FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 export RUFF_CACHE_DIR ?= $(VENV)/.ruff_cache
 export MYPY_CACHE_DIR ?= $(VENV)/.mypy_cache
 
@@ -51,6 +52,7 @@ lint: venv
 	$(VENV)/bin/ruff check src tests scripts
 	$(VENV)/bin/ruff format --check src tests scripts
 	$(VENV)/bin/mypy
+	$(FLAKE8) src tests scripts
 
 test-unit: venv  ## no database, no S3, no Docker, no JVM
 	$(PY) -m pytest $(PYTEST_ARGS) tests/unit

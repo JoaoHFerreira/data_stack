@@ -26,6 +26,9 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+_COORDINATE_PARTS = len(("group", "artifact", "version"))
+_FIELDS_WITH_HASH = len(("coordinates", "sha256"))
+
 DEFAULT_REPOSITORY = "https://repo1.maven.org/maven2"
 CHUNK = 1 << 20
 
@@ -53,9 +56,9 @@ def read_lock(path: Path) -> list[Artifact]:
             continue
         parts = line.split()
         coordinates = parts[0].split(":")
-        if len(coordinates) != 3 or len(parts) > 2:
+        if len(coordinates) != _COORDINATE_PARTS or len(parts) > _FIELDS_WITH_HASH:
             raise SystemExit(f"{path}:{number}: expected 'group:artifact:version sha256', got {raw!r}")
-        artifacts.append(Artifact(*coordinates, sha256=parts[1] if len(parts) == 2 else None))
+        artifacts.append(Artifact(*coordinates, sha256=parts[1] if len(parts) == _FIELDS_WITH_HASH else None))
     return artifacts
 
 
@@ -89,16 +92,22 @@ def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
     actual = sha256_of(target)
     if artifact.sha256 and actual != artifact.sha256:
         target.unlink()
-        raise SystemExit(f"checksum mismatch for {artifact.file_name}: expected {artifact.sha256}, got {actual}")
+        raise SystemExit(
+            f"checksum mismatch for {artifact.file_name}: expected {artifact.sha256}, got {actual}"
+        )
     return target
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--lock", type=Path, required=True, help="path to jars.lock")
     parser.add_argument("--dest", type=Path, help="directory to download the jars into")
     parser.add_argument("--repository", default=os.environ.get("MAVEN_REPOSITORY", DEFAULT_REPOSITORY))
-    parser.add_argument("--print-sha256", action="store_true", help="download and print lock lines with checksums")
+    parser.add_argument(
+        "--print-sha256", action="store_true", help="download and print lock lines with checksums"
+    )
     args = parser.parse_args()
 
     artifacts = read_lock(args.lock)

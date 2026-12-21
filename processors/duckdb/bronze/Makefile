@@ -6,6 +6,7 @@ DOCKER_BUILD_ARGS ?=
 IMAGE             := $(if $(IMAGE_REGISTRY),$(IMAGE_REGISTRY)/,)$(IMAGE_NAME):$(IMAGE_TAG)
 UV                := uv run --quiet --all-groups
 PYTEST_ARGS       ?= -q -p no:cacheprovider
+FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
 .PHONY: lint test-unit test-integration image smoke clean
 
@@ -13,6 +14,7 @@ lint:
 	$(UV) ruff check src tests
 	$(UV) ruff format --check src tests
 	$(UV) mypy src
+	$(FLAKE8) src tests
 
 test-unit:  ## no database, no S3, no Docker
 	$(UV) pytest $(PYTEST_ARGS) tests/unit

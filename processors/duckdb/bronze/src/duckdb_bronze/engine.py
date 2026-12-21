@@ -24,7 +24,5 @@ def connect(options: DuckDBOptions, spill_directory: str) -> duckdb.DuckDBPyConn
         config["threads"] = options.threads
     con = duckdb.connect(":memory:", config=config)
     con.execute("SET TimeZone = 'UTC'")  # ICU is built in; timestamptz values are UTC instants
-    con.execute(
-        "SET enable_progress_bar = false"
-    )  # never write to stdout: its last line is the result
+    con.execute("SET enable_progress_bar = false")  # never write to stdout: its last line is the result
     return con

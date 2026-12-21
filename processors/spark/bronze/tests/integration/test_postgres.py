@@ -23,16 +23,18 @@ def pg_tables(pg: Database) -> Database:
         "CREATE TYPE sales.mood AS ENUM ('sad', 'happy')",
         """CREATE TABLE sales.all_types (
             id serial PRIMARY KEY, c_smallint smallint, c_int int, c_bigint bigint, c_real real,
-            c_double double precision, c_numeric numeric(12,3), c_numeric_wide numeric(50,10), c_numeric_free numeric,
+            c_double double precision, c_numeric numeric(12,3), c_numeric_wide numeric(50,10),
+            c_numeric_free numeric,
             c_bool boolean, c_text text, c_varchar varchar(10), c_char char(5), c_date date, c_ts timestamp,
             c_tstz timestamptz, c_time time, c_json json, c_jsonb jsonb, c_uuid uuid, c_bytea bytea,
             c_int_arr int[], c_mood sales.mood)""",
-        """INSERT INTO sales.all_types (c_smallint, c_int, c_bigint, c_real, c_double, c_numeric, c_numeric_wide,
-            c_numeric_free, c_bool, c_text, c_varchar, c_char, c_date, c_ts, c_tstz, c_time, c_json, c_jsonb, c_uuid,
-            c_bytea, c_int_arr, c_mood) VALUES
+        """INSERT INTO sales.all_types (c_smallint, c_int, c_bigint, c_real, c_double, c_numeric,
+            c_numeric_wide, c_numeric_free, c_bool, c_text, c_varchar, c_char, c_date, c_ts, c_tstz, c_time,
+            c_json, c_jsonb, c_uuid, c_bytea, c_int_arr, c_mood) VALUES
             (-32768, 2147483647, 9223372036854775807, 1.5, 2.25, 123456789.123,
              12345678901234567890123456789.0123456789, 1.5, true, 'héllo ✓', 'abc', 'ab', '2024-02-29',
-             '2024-03-10 02:30:00.123456', '2024-01-01 12:00:00.654321+03', '13:14:15.5', '{"a": 1}', '{"b": [1, 2]}',
+             '2024-03-10 02:30:00.123456', '2024-01-01 12:00:00.654321+03', '13:14:15.5', '{"a": 1}',
+             '{"b": [1, 2]}',
              'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '\\xdeadbeef', '{1,2,3}', 'happy')""",
         "INSERT INTO sales.all_types (c_int) VALUES (NULL)",
         "INSERT INTO sales.all_types (c_text, c_bool) VALUES ('line1\nline2, \"quoted\"', false)",
@@ -97,12 +99,16 @@ def test_all_types_to_local_with_metadata(pg_tables: Database, cli, lake: Path):
     assert full["c_char"] == "ab   "  # PostgreSQL pads char(n) itself
     assert full["c_date"] == dt.date(2024, 2, 29)
     assert full["c_ts"] == dt.datetime(2024, 3, 10, 2, 30, 0, 123456)  # wall clock kept (a DST gap elsewhere)
-    assert full["c_tstz"] == dt.datetime(2024, 1, 1, 9, 0, 0, 654321, tzinfo=UTC)  # database default is not UTC
+    assert full["c_tstz"] == dt.datetime(
+        2024, 1, 1, 9, 0, 0, 654321, tzinfo=UTC
+    )  # database default is not UTC
     assert full["c_time"] == "13:14:15.5"
     assert full["c_jsonb"] == '{"b": [1, 2]}'
     assert full["c_bytea"] == b"\xde\xad\xbe\xef"
     assert full["c_int_arr"] == [1, 2, 3]
-    assert all(value is None for key, value in rows[2].items() if key not in ("id", "_ingested_at", "_source"))
+    assert all(
+        value is None for key, value in rows[2].items() if key not in ("id", "_ingested_at", "_source")
+    )
     assert rows[3]["c_text"] == 'line1\nline2, "quoted"'
 
     ingested = {row["_ingested_at"] for row in rows.values()}
@@ -110,7 +116,9 @@ def test_all_types_to_local_with_metadata(pg_tables: Database, cli, lake: Path):
     started = dt.datetime.fromisoformat(payload["started_at"].replace("Z", "+00:00"))
     assert started <= ingested.pop() < started + dt.timedelta(seconds=1)
     host, port = pg_tables.service.host, pg_tables.service.port
-    assert {row["_source"] for row in rows.values()} == {f"postgres://{host}:{port}/{pg_tables.name}/sales.all_types"}
+    assert {row["_source"] for row in rows.values()} == {
+        f"postgres://{host}:{port}/{pg_tables.name}/sales.all_types"
+    }
 
 
 def test_query_without_metadata_and_small_fetch_size(pg_tables: Database, cli, lake: Path):
@@ -173,7 +181,10 @@ def test_partition_by_and_overwrite_removes_old_partitions(pg_tables: Database, 
     metadata = pq.ParquetFile(next(target.rglob("*.parquet"))).metadata
     assert metadata.row_group(0).column(0).compression == "ZSTD"
 
-    narrowed = {**job, "source": pg_tables.source(query="SELECT * FROM sales.events WHERE country IN ('BR', 'AR')")}
+    narrowed = {
+        **job,
+        "source": pg_tables.source(query="SELECT * FROM sales.events WHERE country IN ('BR', 'AR')"),
+    }
     cli(narrowed)
     assert sorted(p.name for p in target.iterdir()) == ["country=AR", "country=BR"]
     assert read_dataset(target).num_rows == 500
@@ -228,7 +239,9 @@ def test_parallel_read_on_a_timestamp_column_and_predicates(pg_tables: Database,
     job = {
         "source": pg_tables.source(table="sales.events"),
         "target": {"path": str(by_predicate)},
-        "engine_options": {"spark": {"predicates": ["country = 'BR'", "country <> 'BR'"], "max_records_per_file": 300}},
+        "engine_options": {
+            "spark": {"predicates": ["country = 'BR'", "country <> 'BR'"], "max_records_per_file": 300}
+        },
     }
     result = cli(job).payload
     assert result["rows"] == 1000
@@ -266,7 +279,9 @@ def test_bad_custom_schema_is_exit_2(pg_tables: Database, lake: Path):
         ({"partition_by": ["nope"]}, "column(s) nope not in the result"),
     ],
 )
-def test_runtime_failures_are_exit_1_and_leave_the_target_alone(pg_tables: Database, lake: Path, change, message):
+def test_runtime_failures_are_exit_1_and_leave_the_target_alone(
+    pg_tables: Database, lake: Path, change, message
+):
     target = lake / "untouched"
     target.mkdir(parents=True)
     (target / "part-00000-old.parquet").write_bytes(b"old")

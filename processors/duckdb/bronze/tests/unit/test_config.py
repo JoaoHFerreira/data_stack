@@ -314,9 +314,6 @@ def test_missing_job_file(tmp_path: Path) -> None:
     assert "cannot read the file" in str(info.value)
 
 
-# ------------------------------------------------------------------ S3 env fallback
-
-
 def test_s3_falls_back_to_env_without_an_s3_block(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ENDPOINT_URL", "http://generic:9000")
     monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://minio:9000/")

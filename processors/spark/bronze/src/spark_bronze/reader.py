@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+_ISO_DATE_LENGTH = len("YYYY-MM-DD")
+
 
 @dataclass(frozen=True)
 class Partitioning:
@@ -41,9 +43,6 @@ class Partitioning:
         if self.column is None:
             return "a single partition"
         return f"{self.num_partitions} partition(s) on {self.column} in [{self.lower}, {self.upper}]"
-
-
-# ----------------------------------------------------------------- pure helpers
 
 
 def driver_properties(job: Job, password: str | None) -> dict[str, str]:
@@ -114,9 +113,6 @@ def jdbc_options(
     return options
 
 
-# ------------------------------------------------------------------------ read
-
-
 def read_source(spark: SparkSession, job: Job, password: str | None) -> tuple[DataFrame, Partitioning]:
     source = job.source
     dialect = source.dialect
@@ -124,7 +120,9 @@ def read_source(spark: SparkSession, job: Job, password: str | None) -> tuple[Da
     user_columns = _custom_schema_columns(spark, job.spark.custom_schema)
 
     log.info("connecting to %s (%s)", source.uri, source.jdbc_url)
-    with JdbcClient(spark, source.jdbc_url, dialect.driver_class, properties, session_init_statement(job)) as client:
+    with JdbcClient(
+        spark, source.jdbc_url, dialect.driver_class, properties, session_init_statement(job)
+    ) as client:
         columns = client.columns(source.relation)
         overrides = dialect.type_overrides(columns)
         if overrides:
@@ -174,36 +172,51 @@ def _partitioning(job: Job, client: JdbcClient, default_partitions: int) -> Part
 def range_predicates(quoted_column: str, lower: str, upper: str, num_partitions: int) -> tuple[str, ...]:
     """``num_partitions`` WHERE clauses covering every row, like Spark's own column partitioning:
     the first also takes NULLs and values below ``lower``, the last values above ``upper``."""
-    is_date = len(lower) == 10 and len(upper) == 10
+    cuts = _range_cuts(lower, upper, num_partitions)
+    if not cuts:
+        return ("1 = 1",)
+    first = f"{quoted_column} < '{cuts[0]}' OR {quoted_column} IS NULL"
+    middle = [_between(quoted_column, low, high) for low, high in itertools.pairwise(cuts)]
+    last = f"{quoted_column} >= '{cuts[-1]}'"
+    return (first, *middle, last)
+
+
+def _between(quoted_column: str, low: str, high: str) -> str:
+    return f"{quoted_column} >= '{low}' AND {quoted_column} < '{high}'"
+
+
+def _range_cuts(lower: str, upper: str, num_partitions: int) -> list[str]:
+    is_date = len(lower) == _ISO_DATE_LENGTH and len(upper) == _ISO_DATE_LENGTH
     start, end = dt.datetime.fromisoformat(lower), dt.datetime.fromisoformat(upper)
     if end < start:
         raise JobValidationError(f"engine_options.spark: lower_bound {lower} is after upper_bound {upper}")
     stride = (end - start) / max(num_partitions, 1)
-
-    def literal(moment: dt.datetime) -> str:
-        return moment.date().isoformat() if is_date else moment.strftime("%Y-%m-%d %H:%M:%S.%f")
-
+    literal = _date_literal if is_date else _timestamp_literal
     cuts: list[str] = []
     for index in range(1, num_partitions):
         text = literal(start + stride * index)
         if text > (cuts[-1] if cuts else literal(start)):
             cuts.append(text)
-    if not cuts:
-        return ("1 = 1",)
-    predicates = [f"{quoted_column} < '{cuts[0]}' OR {quoted_column} IS NULL"]
-    predicates += [f"{quoted_column} >= '{a}' AND {quoted_column} < '{b}'" for a, b in itertools.pairwise(cuts)]
-    predicates.append(f"{quoted_column} >= '{cuts[-1]}'")
-    return tuple(predicates)
+    return cuts
+
+
+def _date_literal(moment: dt.datetime) -> str:
+    return moment.date().isoformat()
+
+
+def _timestamp_literal(moment: dt.datetime) -> str:
+    return moment.strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
 def _custom_schema_columns(spark: SparkSession, ddl: str | None) -> list[str]:
     """Column names of the job's ``custom_schema`` (parsed by Spark, no I/O)."""
     if not ddl:
         return []
-    jvm: Any = spark._jvm  # noqa: SLF001
+    jvm: Any = spark._jvm  # py4j gateway; PySpark has no public accessor
+    struct_type = jvm.org.apache.spark.sql.types.StructType
     try:
-        return list(jvm.org.apache.spark.sql.types.StructType.fromDDL(ddl).fieldNames())
-    except Exception as exc:
+        return list(struct_type.fromDDL(ddl).fieldNames())
+    except Exception as exc:  # noqa: BLE001 - any parse failure in the JVM is an invalid job
         raise JobValidationError(
             f"engine_options.spark.custom_schema: is not a Spark DDL schema: {describe(exc)}"
         ) from None

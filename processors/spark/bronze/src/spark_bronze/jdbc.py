@@ -44,7 +44,7 @@ class JdbcClient:
         properties: Mapping[str, str],
         init_statement: str | None,
     ) -> None:
-        self._jvm: Any = spark._jvm  # noqa: SLF001 (py4j gateway)
+        self._jvm: Any = spark._jvm  # py4j gateway; PySpark has no public accessor
         self._url = url
         self._driver_class = driver_class
         self._properties = properties
@@ -71,7 +71,7 @@ class JdbcClient:
         if self._connection is not None:
             try:
                 self._connection.close()
-            except Exception as close_error:  # never hide the original error
+            except Exception as close_error:  # noqa: BLE001 - never hide the original error
                 log.warning("closing the JDBC connection failed: %s", close_error)
             self._connection = None
 
@@ -119,5 +119,6 @@ def _bound(result: Any, index: int, jdbc_type: int, rounding: Any) -> Bound:
         # which Spark parses back in the session time zone (also UTC).
         return str(result.getTimestamp(index).toString())
     raise JobRuntimeError(
-        f"the partition column has JDBC type {jdbc_type}; partition_column must be a numeric, date or timestamp column"
+        f"the partition column has JDBC type {jdbc_type}; "
+        "partition_column must be a numeric, date or timestamp column"
     )
