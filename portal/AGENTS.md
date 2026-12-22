@@ -51,6 +51,18 @@ make -C portal format
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
 - No secret in the portal, ever: it is a public file.
 
+## The lake
+
+- `connections/lake.py`: a table with `madeBy.engine` `cdc`, or with a `_delta_log`, is Delta. Never read its
+  folder as Parquet: old files stay there and give wrong rows with no error.
+- The catalog reads listings, footers and Delta logs only. Rows come from `/api/lake/rows/<table id>`: only
+  columns that a definition names as not personal, never `_record_hash`, at most `MAX_ROWS` rows and
+  `MAX_STORED_BYTES`.
+- `age` is the newest data file (Parquet) or the last commit that changed rows (Delta; `OPTIMIZE` and `VACUUM`
+  are not loads). `changesOnly` tables are never late. Unknown age: no health mark (`health` is `unknown`).
+- Integration tests need Docker and `uv`: they run `processors/duckdb/silver` to write the files, and use the
+  policy file of the minio chart.
+
 ## How to extend
 
 - **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).

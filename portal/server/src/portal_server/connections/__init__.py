@@ -54,7 +54,10 @@ class Connection(Protocol):
 
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
-KNOWN: tuple[Connect, ...] = ()
+# Here, below what the modules import from this one.
+from portal_server.connections import lake  # noqa: E402
+
+KNOWN: tuple[Connect, ...] = (lake.connect,)
 
 
 def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:

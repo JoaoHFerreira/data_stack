@@ -284,6 +284,8 @@ paths = [
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
     "k8s/charts/cdc-applier/values.yaml",
+    "k8s/charts/minio/files/**",
+    "processors/duckdb/silver/**",
 ]
 
 [components.ci]

@@ -3,7 +3,8 @@ import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from
 import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
-import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
+import { count, LAYERS, show, toCsv } from '../ui/format';
+import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
 import {
   Bars,
@@ -215,13 +216,7 @@ export function TablePage({ id }: { id: string }) {
             <div>
               <dt>Loaded</dt>
               <dd>
-                {has('lake')
-                  ? table.age === null
-                    ? 'Not yet'
-                    : ageText(table.age)
-                  : away('lake')
-                    ? 'Cannot be read now'
-                    : 'Not connected yet'}
+                {has('lake') ? loadedText(table) : away('lake') ? 'Cannot be read now' : 'Not connected yet'}
               </dd>
             </div>
             <div>
@@ -238,6 +233,7 @@ export function TablePage({ id }: { id: string }) {
             <dd>{table.system}</dd>
           </div>
         )}
+        <LakeFacts table={table} />
         <div>
           <dt>Used by</dt>
           <dd>
@@ -259,7 +255,8 @@ export function TablePage({ id }: { id: string }) {
         <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
       )}
 
-      {usable && has('lake') && (
+      {usable && catalog && has('lake') && <LakeRows key={table.id} table={table} />}
+      {usable && !catalog && (
         <section>
           <h2>{table.layer === 'gold' ? 'The numbers' : 'A look inside'}</h2>
           {firstNumber && (
@@ -313,7 +310,10 @@ export function TablePage({ id }: { id: string }) {
                     <span className="lock">{column.masked ? 'Personal, masked' : 'Personal'}</span>
                   )}
                 </td>
-                <td data-l="What it means">{column.meaning || '–'}</td>
+                <td data-l="What it means">
+                  {column.meaning || '–'}
+                  {column.missing && <small> Not in the files of the lake.</small>}
+                </td>
                 {traced && (
                   <td data-l="Comes from">
                     {column.from.length === 0

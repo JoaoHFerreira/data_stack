@@ -10,6 +10,9 @@ dependencies = [
     # Pipelines are Airflow templates; queries say which columns and tables a job reads.
     "jinja2>=3.1.6,<4",
     "sqlglot>=26",
+    # The lake: Parquet and S3 as the processors read them, Delta as cdc-applier writes it.
+    "pyarrow>=17",
+    "deltalake>=1.7,<2",
 ]
 
 [project.scripts]

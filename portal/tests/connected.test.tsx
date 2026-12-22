@@ -178,6 +178,67 @@ describe('with the real catalog', () => {
   });
 });
 
+describe('with the lake', () => {
+  const answer = (body: unknown, ok = true) => {
+    const fetched = vi.fn(async () => ({ ok, json: async () => body }));
+    vi.stubGlobal('fetch', fetched);
+    return fetched;
+  };
+  const rows = {
+    columns: [{ name: 'order_id', title: 'Order id', type: 'number' }],
+    rows: [{ order_id: 4711 }],
+    hidden: 1,
+    why: '',
+  };
+  const lake = (more: Partial<Table>): Catalog => ({
+    ...CATALOG,
+    connected: ['files', 'lake'],
+    tables: CATALOG.tables.map((item) => (item.id === 'silver-shop-orders' ? { ...item, ...more } : item)),
+  });
+  const loaded: Partial<Table> = {
+    age: 30,
+    lake: { format: 'parquet', rows: 1200, bytes: 2048, written: '2026-01-01T00:00:00+00:00' },
+  };
+
+  it('shows rows, size, age and a few rows', async () => {
+    const fetched = answer(rows);
+    await open('table-silver-shop-orders', lake(loaded));
+    expect(fetched).toHaveBeenCalledWith('api/lake/rows/silver-shop-orders', expect.anything());
+    expect(text()).toContain('1,200 rows');
+    expect(text()).toContain('2.0 KB');
+    expect(text()).toContain('30 hours ago');
+    expect(text()).toContain('4711');
+    expect(text()).toContain('1 column not shown');
+  });
+
+  it('calls a late table late, and says for which tables it cannot tell', async () => {
+    await open('home', lake(loaded));
+    expect(text()).toContain('Loaded 30 hours ago');
+    expect(text()).not.toContain('Everything is up to date');
+    expect(text()).toContain('cannot tell for 2 tables');
+  });
+
+  it('does not ask for rows of a page that is not open', async () => {
+    const fetched = answer(rows);
+    await open('data', lake(loaded));
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('never calls a quiet live table late, or anything without a result good', async () => {
+    answer(rows);
+    await open('table-silver-shop-orders', lake({ age: 500, changesOnly: true }));
+    expect(text()).not.toMatch(/Late|Up to date|Being built|all passed/);
+  });
+
+  it('says why there is nothing', async () => {
+    answer({ error: 'The lake does not answer.' }, false);
+    await open('table-silver-shop-orders', lake({ unread: 'Nothing in the lake yet.' }));
+    expect(text()).toContain('LoadedNothing in the lake yet.');
+    expect(text()).toContain('The lake does not answer.');
+    expect(text()).not.toMatch(/Being built|Up to date|all passed/);
+  });
+});
+
 describe('the server', () => {
   const answer = (body: unknown, ok = true) =>
     vi.stubGlobal('fetch', async () => ({ ok, status: ok ? 200 : 503, json: async () => body }));

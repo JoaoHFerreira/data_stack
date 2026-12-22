@@ -7,7 +7,7 @@ export const LayerTag = ({ layer }: { layer: Layer }) => (
   <span className={`tag ${layer}`}>{LAYERS[layer].short}</span>
 );
 
-const HEALTH: Record<Health, [sign: string, text: string]> = {
+const HEALTH: Record<Exclude<Health, 'unknown'>, [sign: string, text: string]> = {
   good: ['✓', 'Up to date'],
   late: ['!', 'Late'],
   broken: ['×', 'Bad rows found'],
@@ -15,6 +15,8 @@ const HEALTH: Record<Health, [sign: string, text: string]> = {
 };
 export function HealthMark({ table }: { table: Table }) {
   const state = health(table);
+  // Nothing to go by: no mark, and no tick.
+  if (state === 'unknown') return null;
   const [sign, text] = HEALTH[state];
   return (
     <span className={`health ${state}`}>

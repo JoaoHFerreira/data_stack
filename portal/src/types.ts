@@ -23,6 +23,8 @@ export interface Column {
   masked?: boolean;
   /** The columns it is made from, one step back. */
   from: Ref[];
+  /** Written down for this table, but not in its files. */
+  missing?: boolean;
 }
 
 export interface Check {
@@ -99,6 +101,12 @@ export interface Table {
   sql?: string;
   /** False: nobody has written down what it means yet. */
   described?: boolean;
+  // From the lake (connections/lake.py).
+  lake?: { format: 'parquet' | 'delta'; rows: number | null; bytes: number; written: string | null };
+  /** Why the lake has nothing to say about it, in words. */
+  unread?: string;
+  /** It follows a database, and is only written when that changes: an old load is not a late one. */
+  changesOnly?: boolean;
 }
 
 export interface Term {

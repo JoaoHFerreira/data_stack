@@ -123,6 +123,12 @@ is `gold_commerce.daily_sales`. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 
+### Secret `minio-reader` (local only)
+
+Keys `accessKey`, `secretKey`, in namespace `lake`, from the `minio` chart. A MinIO user with the policy
+`read-only-<bucket>` ([files/read-only-policy.json](charts/minio/files/read-only-policy.json)) for tools that
+only read the lake, such as the data portal. Pipelines do not use it.
+
 ### Secret `lake-s3-credentials` (local only)
 
 Keys `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Created locally (MinIO keys) by
