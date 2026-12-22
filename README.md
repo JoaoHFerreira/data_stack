@@ -17,8 +17,6 @@ S3 + RDS + MSK) with the same pipelines:
   images as Kubernetes pods.
 - **Platform**: Helm charts (`k8s/`), Terraform for AWS and for the local kind cluster
   (`terraform/`), GitHub Actions CI/CD (`.github/`, `ci/`).
-- The original **Kaggle downloader** CLI (`main.py`, `src/`) is still here, and runs as an
-  Airflow pipeline too.
 
 New here? Read [docs/architecture.md](docs/architecture.md) first. Status and open points:
 [docs/CHECKLIST.md](docs/CHECKLIST.md). AI agents start at [AGENTS.md](AGENTS.md).
@@ -97,7 +95,7 @@ JDK for the Rust and Spark components; kind/helm/kubectl (pinned by `make -C k8s
 scripts/dev-services.sh setup     # once, on Ubuntu 24.04: install the databases (elsewhere: ci/scripts/test-services.sh up)
 scripts/dev-services.sh up        # PostgreSQL (logical WAL) :5432, MySQL (binlog, GTID) :3306, Docker
 make components                   # list the components (from ci/components.toml)
-make lint test-unit               # every component (keeps going, prints the failures); lint also runs lint-root (Kaggle CLI)
+make lint test-unit               # every component (keeps going, prints the failures)
 make test-unit COMPONENTS="airflow duckdb-bronze"   # some of them (names or folders)
 make test-integration COMPONENTS=cdc                # needs scripts/dev-services.sh
 make image IMAGE_TAG=dev          # build every image (docs/component-contract.md)
@@ -119,8 +117,6 @@ done
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce__lake_daily
 ```
 
-The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
-
 ## Example pipelines
 
 [airflow/dags/domains/commerce/](airflow/dags/domains/commerce/):
@@ -130,14 +126,12 @@ The Kaggle CLI on its own: `uv sync && cp .env.example .env && python main.py`.
 | `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine |
 | `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
 | `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum) |
-| `kaggle__dataset_ingestion` | the Kaggle downloader as a pod |
 
 ## Repository map
 
 ```
 .
-├── main.py, src/, tests/     Kaggle downloader CLI (Python 3.12, uv) + its tests;
-│                             tests/dag_factory/ = tests of the Airflow DAG factory
+├── tests/dag_factory/        tests of the Airflow DAG factory
 ├── oltp_simulator/           PostgreSQL + MySQL source simulator (schema, seed, workload)
 ├── processors/
 │   ├── BRONZE_JOB_SPEC.md    bronze job contract (all engines)

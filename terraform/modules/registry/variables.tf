@@ -29,7 +29,7 @@ variable "images" {
   type        = list(string)
   default = [
     "duckdb-bronze", "duckdb-silver", "spark-bronze", "spark-silver", "rust-bronze", "rust-silver",
-    "cdc-applier", "cdc-connect", "cdc-connect-strimzi", "oltp-simulator", "kaggle-processor",
+    "cdc-applier", "cdc-connect", "cdc-connect-strimzi", "oltp-simulator",
   ]
 
   validation {

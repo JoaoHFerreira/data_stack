@@ -162,7 +162,7 @@ module "k8s_secrets" {
   source = "../k8s_secrets"
   count  = var.enable_platform ? 1 : 0
 
-  # Generated secrets only (placeholders such as kaggle-credentials have no value yet).
+  # Generated secrets only (placeholders have no value yet).
   secret_arns            = { for k, v in module.secrets.secret_arns : k => v if contains(concat(module.secrets.db_secret_names, module.secrets.generated_secret_names), k) }
   rds_master_secret_arns = module.databases.master_secret_arns
   platform_db = contains(keys(local.db_instances), "platform") ? {
