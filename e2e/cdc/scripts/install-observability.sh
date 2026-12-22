@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Add the observability chart to a kind cluster that already runs CDC (install-cdc.sh), and wait until
 # the dashboards have data. Used by kind-cdc-e2e.sh and by the demo, and on its own for any other
-# cluster: it uses the current KUBECONFIG. Without Airflow the pipelines are not watched.
+# cluster: it uses the current KUBECONFIG. Without Airflow the pipelines are not watched
+# and their dashboard is not installed.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG_NAME=install-observability
@@ -18,7 +19,7 @@ dashboards() {
   curl -fsS --user "admin:$(secret observability grafana admin-password)" \
     "http://127.0.0.1:$GRAFANA_PORT/api/search?type=dash-db" | tr ',' '\n' | sed -n 's/.*"title":"\([^"]*\)".*/\1/p'
 }
-has_dashboards() { [[ "$(dashboards | sort | tr '\n' ' ')" == "CDC Pipelines " ]]; }
+has_dashboards() { [[ "$(dashboards | sort | tr '\n' ' ')" == "$1 " ]]; }
 
 log "switching on the metrics of Kafka Connect and the applier"
 helm upgrade kafka "$CHARTS/kafka" -n cdc --reuse-values --set connect.metrics.enabled=true --wait --timeout 10m >/dev/null
@@ -37,6 +38,10 @@ log "waiting for data"
 wait_until 300 "the metrics of the applier" has_data cdc_applier_messages_applied_total
 wait_until 300 "the metrics of the connectors" has_data debezium_connected
 wait_until 300 "the size of the replication slot" has_data postgres_replication_slot_retained_bytes
-if [[ "$pipelines" == true ]]; then wait_until 300 "the state of the pipelines" has_data airflow_dag_overdue_seconds; fi
-wait_until 60 "the two dashboards in Grafana" has_dashboards
+expected=CDC
+if [[ "$pipelines" == true ]]; then
+  wait_until 300 "the state of the pipelines" has_data airflow_dag_overdue_seconds
+  expected="CDC Pipelines"
+fi
+wait_until 60 "the dashboards in Grafana: $expected" has_dashboards "$expected"
 log "observability is installed"

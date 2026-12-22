@@ -205,9 +205,10 @@ source_databases() {
   title "The source: PostgreSQL (the shop)"
   commerce_sql source_commerce.sql
   title "The source: MySQL (the warehouses)"
+  # Over TCP, like the jobs and the probes: CI found no socket file in the pod.
   # shellcheck disable=SC2016 # the password is a variable of the container
   kubectl -n sources exec -i operations-mysql-0 -- \
-    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --default-character-set=utf8mb4 --table operations' <"$HERE/sql/source_operations.sql"
+    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -h 127.0.0.1 -uroot --default-character-set=utf8mb4 --table operations' <"$HERE/sql/source_operations.sql"
   look "two databases that know nothing of each other; they share the order number."
 }
 
