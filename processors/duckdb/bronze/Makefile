@@ -19,13 +19,14 @@ lint:
 test-unit:  ## no database, no S3, no Docker
 	$(UV) pytest $(PYTEST_ARGS) tests/unit
 
-test-integration:  ## Postgres/MySQL from TEST_PG_* / TEST_MYSQL_*; S3 from TEST_S3_ENDPOINT or a local moto
-	$(UV) pytest $(PYTEST_ARGS) tests/integration
+test-integration:  ## Postgres/MySQL from TEST_PG_* / TEST_MYSQL_*; S3 from TEST_S3_ENDPOINT or a local moto; Docker tests run if the image exists
+	BRONZE_IMAGE=$(IMAGE) $(UV) pytest $(PYTEST_ARGS) tests/integration
 
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE) .
 
-test-image: image-present smoke  ## check $(IMAGE) (build it first with `make image`); a missing image fails
+test-image: image-present smoke  ## run $(IMAGE) on the same services (build it first with `make image`); a missing image fails
+	REQUIRE_IMAGE=1 BRONZE_IMAGE=$(IMAGE) $(UV) pytest $(PYTEST_ARGS) -m docker tests/integration
 
 image-present:
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || { echo "image $(IMAGE) not found: run 'make image' first" >&2; exit 1; }
