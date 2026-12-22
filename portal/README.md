@@ -71,6 +71,17 @@ export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-
 make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 ```
 
+### Quality results
+
+With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
+and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
+files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
+hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
+
+Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
+`<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
+above and open a silver table: **Checks** has the result of each rule and the 14 days.
+
 ## The screens
 
 | Screen | What a person does there |

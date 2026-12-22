@@ -178,7 +178,7 @@ describe('with the real catalog', () => {
   });
 });
 
-describe('with the lake', () => {
+describe('with the lake and the quality results', () => {
   const answer = (body: unknown, ok = true) => {
     const fetched = vi.fn(async () => ({ ok, json: async () => body }));
     vi.stubGlobal('fetch', fetched);
@@ -192,15 +192,19 @@ describe('with the lake', () => {
   };
   const lake = (more: Partial<Table>): Catalog => ({
     ...CATALOG,
-    connected: ['files', 'lake'],
+    connected: ['files', 'lake', 'quality'],
     tables: CATALOG.tables.map((item) => (item.id === 'silver-shop-orders' ? { ...item, ...more } : item)),
   });
   const loaded: Partial<Table> = {
     age: 30,
     lake: { format: 'parquet', rows: 1200, bytes: 2048, written: '2026-01-01T00:00:00+00:00' },
+    checks: [{ text: 'order_id: never empty', failed: 2, aside: false }],
+    ranDays: [0, 3],
+    badDays: [0],
+    lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: 10, rejected: 2, stopped: true },
   };
 
-  it('shows rows, size, age and a few rows', async () => {
+  it('shows rows, size, age, the last run, and the days without a result', async () => {
     const fetched = answer(rows);
     await open('table-silver-shop-orders', lake(loaded));
     expect(fetched).toHaveBeenCalledWith('api/lake/rows/silver-shop-orders', expect.anything());
@@ -209,10 +213,16 @@ describe('with the lake', () => {
     expect(text()).toContain('30 hours ago');
     expect(text()).toContain('4711');
     expect(text()).toContain('1 column not shown');
+    expect(text()).toContain('2 rows broke this rule in the last run');
+    expect(text()).toContain('2 rows of 10 rows rejected');
+    expect(text()).toContain('A check stopped it');
+    expect(text()).toContain('12 days with no result');
+    expect(screen.getByTitle('1 day ago: no result').className).toBe('none');
+    expect(screen.getByTitle('3 days ago: all passed').className).toBe('');
   });
 
   it('calls a late table late, and says for which tables it cannot tell', async () => {
-    await open('home', lake(loaded));
+    await open('home', lake({ ...loaded, checks: [] }));
     expect(text()).toContain('Loaded 30 hours ago');
     expect(text()).not.toContain('Everything is up to date');
     expect(text()).toContain('cannot tell for 2 tables');
@@ -232,10 +242,19 @@ describe('with the lake', () => {
 
   it('says why there is nothing', async () => {
     answer({ error: 'The lake does not answer.' }, false);
-    await open('table-silver-shop-orders', lake({ unread: 'Nothing in the lake yet.' }));
+    await open('table-silver-shop-orders', lake({ unread: 'Nothing in the lake yet.', noResults: 'None.' }));
     expect(text()).toContain('LoadedNothing in the lake yet.');
     expect(text()).toContain('The lake does not answer.');
     expect(text()).not.toMatch(/Being built|Up to date|all passed/);
+  });
+
+  it('says that the results are away, and keeps the rest', async () => {
+    answer(rows);
+    const away = { ...lake(loaded), connected: ['files', 'lake'] as Catalog['connected'] };
+    await open('table-silver-shop-orders', { ...away, away: { quality: 'The lake does not answer.' } });
+    expect(text()).toContain('the results of these checks');
+    expect(text()).toContain('1,200 rows');
+    expect(screen.queryByTitle(/no result|all passed/)).toBeNull();
   });
 });
 

@@ -63,6 +63,9 @@ make -C portal format
 - Integration tests need Docker and `uv`: they run `processors/duckdb/silver` to write the files, and use the
   policy file of the minio chart.
 
+- `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
+  names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
+
 ## How to extend
 
 - **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).

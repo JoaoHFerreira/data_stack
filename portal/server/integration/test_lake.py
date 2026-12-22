@@ -208,7 +208,7 @@ def portal(lake, tmp_path_factory):
 
 def tables(portal) -> dict:
     content = portal.get("/api/catalog").json()
-    assert (content["connected"], content["away"]) == (["files", "lake"], {})
+    assert (content["connected"], content["away"]) == (["files", "lake", "quality"], {})
     return {table["id"]: table for table in content["tables"]}
 
 
@@ -287,7 +287,7 @@ def test_the_key_of_the_portal_cannot_write_or_read_rejected_rows(lake):
 def test_a_wrong_key_says_so_without_the_key(lake, tmp_path, key, reason):
     root = repository(tmp_path)
     content = add_connections({"tables": []}, connections(settings(lake, key), root))
-    assert reason in content["away"]["lake"]
+    assert reason in content["away"]["lake"] and reason in content["away"]["quality"]
     assert key[1] not in json.dumps(content) and lake not in json.dumps(content)
 
 
@@ -296,7 +296,7 @@ def test_a_lake_that_is_away(tmp_path):
     found = connections(settings("127.0.0.1:1"), root)
     content = add_connections({"tables": []}, found)
     assert content["connected"] == ["files"]
-    assert content["away"] == {"lake": "The lake does not answer."}
+    assert content["away"] == {"lake": "The lake does not answer.", "quality": "The lake does not answer."}
     with pytest.raises(AwayError):
         found[0].read([])
     client = TestClient(create_app(root, root / "page", ["localhost"], found), base_url="http://localhost")

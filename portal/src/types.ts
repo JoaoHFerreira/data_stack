@@ -33,6 +33,8 @@ export interface Check {
   failed?: number;
   /** What happens to a row that breaks it. */
   action?: string;
+  /** False: rows that broke it in the last run were not taken out. */
+  aside?: boolean;
 }
 
 export type Rule =
@@ -107,6 +109,12 @@ export interface Table {
   unread?: string;
   /** It follows a database, and is only written when that changes: an old load is not a late one. */
   changesOnly?: boolean;
+  // From the quality results (connections/quality.py).
+  /** How many days ago there was a result, for the last 14 days. */
+  ranDays?: number[];
+  lastRun?: { at: string; rowsIn: number | null; rejected: number | null; stopped: boolean };
+  /** Why this table has no results of checks. */
+  noResults?: string;
 }
 
 export interface Term {
