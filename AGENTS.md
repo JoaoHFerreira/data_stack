@@ -82,10 +82,10 @@ Known limits of this kind of machine, and what to do:
 
 | Limit | What to do |
 |-------|-----------|
-| kind does not start (`kubeadm wait-control-plane` times out) | render and lint locally; `k8s`, `e2e` and `terraform` integration tests run in the pull request's CI |
+| kind does not start (`kubeadm wait-control-plane` times out) | render and lint locally; `k8s`, `e2e`, `e2e-cdc` and `terraform` integration tests run in the pull request's CI |
 | HTTPS goes through a TLS-inspecting proxy | image builds: `DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<CA file>"`; Spark images also take `BUILD_CA=<CA file>`, the simulator's secret is `extra_ca` |
 | registry.terraform.io is blocked | `terraform/scripts/mirror-providers.sh <dir>`, then `export TF_CLI_CONFIG_FILE=<dir>/terraformrc` |
-| quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` image cannot be built; CI builds it |
+| quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` and `cdc-connect-strimzi` images cannot be built; CI builds them |
 | Docker Hub and Maven Central answer 429 | wait, or reuse what is there; never remove a checksum to get past it |
 | Two starts of the services at once broke Docker's socket before | the script takes a lock now; still, let one agent manage the services |
 | Little disk (the Spark images are 2.6 GB each) | `docker builder prune -f`; keep virtual environments and Cargo targets outside the repository |

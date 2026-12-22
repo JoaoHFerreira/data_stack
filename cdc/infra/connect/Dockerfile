@@ -15,6 +15,8 @@
 
 ARG KAFKA_VERSION=4.4.0
 ARG DEBEZIUM_VERSION=3.8.0.Final
+# Keep the Strimzi version equal to the operator's (k8s/charts/kafka/Chart.yaml).
+ARG STRIMZI_KAFKA_IMAGE=quay.io/strimzi/kafka:1.4.0-kafka-${KAFKA_VERSION}
 
 # Not `ADD --checksum`: ADD cannot retry, and Maven Central rate-limits CI (see the script).
 # Optional secret `ca`: CA certificate of a TLS-inspecting proxy.
@@ -36,6 +38,19 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
       fetch-plugin "${MAVEN_REPO}/${file}" "${plugin##* }" "/tmp/plugins/${archive}" \
         "${MAVEN_MIRROR:+${MAVEN_MIRROR}/${file}}" || exit 1; \
     done
+
+# `make image-strimzi` (--target strimzi): the same plugins for the Strimzi operator, which
+# starts Connect with scripts that only its own Kafka image has. Built only when asked for.
+FROM plugins AS unpacked
+RUN mkdir /tmp/unpacked \
+ && for archive in /tmp/plugins/*.tar.gz; do tar -xzf "$archive" -C /tmp/unpacked || exit 1; done
+
+FROM ${STRIMZI_KAFKA_IMAGE} AS strimzi
+ARG DEBEZIUM_VERSION
+COPY --from=unpacked --chown=0:0 /tmp/unpacked/ /opt/kafka/plugins/
+LABEL org.opencontainers.image.title="cdc-connect-strimzi" \
+      org.opencontainers.image.description="Strimzi Kafka image with the Debezium ${DEBEZIUM_VERSION} PostgreSQL and MySQL connectors" \
+      io.debezium.version="${DEBEZIUM_VERSION}"
 
 FROM apache/kafka:${KAFKA_VERSION}
 ARG KAFKA_VERSION

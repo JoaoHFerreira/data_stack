@@ -285,6 +285,6 @@ the job's `target.s3` omits them.
 5. RDS parameter groups: Postgres `rds.logical_replication=1`; MySQL `binlog_format=ROW`,
    `binlog_row_image=FULL`, `gtid-mode=ON`, `enforce_gtid_consistency=ON`, binlog retention
    ≥ 24 h (`mysql.rds_set_configuration`).
-6. kind: one control-plane + one worker node is enough; local registry optional
-   (`kind-registry:5000`, needed only for Strimzi `KafkaConnect` builds); see
+6. kind: one control-plane + one worker node is enough; our images are loaded with
+   `kind load`, no registry is needed; see
    `k8s/README.md` (Quickstart on kind).

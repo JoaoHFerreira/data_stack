@@ -41,7 +41,9 @@ kafka:
 connect:
   enabled: true
   replicas: 2
-  # Strimzi needs its own Kafka image as base: build the plugin layer (Maven Central) ...
+  # Strimzi needs its own Kafka image as base: build the plugin layer (Maven Central) in the
+  # cluster. Strimzi builds with Buildah: a plain http registry needs additionalPushOptions
+  # [--tls-verify=false], and any other builder's options make the operator refuse the resource ...
   build:
     enabled: true
     output: {type: docker, image: "cdc-connect-strimzi:dev", pushSecret: "", additionalBuildOptions: [], additionalPushOptions: []}
@@ -49,7 +51,7 @@ connect:
     plugins:
       postgres: {sha512sum: ""}  # optional pin (sha512 of the -plugin.tar.gz on Maven Central)
       mysql: {sha512sum: ""}
-  # ... or use a prebuilt Strimzi-based image (build.enabled=false)
+  # ... or use a prebuilt Strimzi-based image (build.enabled=false): make -C cdc image-strimzi
   image: ""
   resources:
     requests: {cpu: 500m, memory: 1Gi}
