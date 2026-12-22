@@ -25,9 +25,15 @@ make -C k8s lint
   resources set; use the `ds.*` helpers of `../common`.
 - A new values switch needs a unit test for both branches, local and aws.
 - The Metabase version is pinned in three places that change together: `image.tag` in `values.yaml`,
-  `appVersion` in `Chart.yaml` and the image of `metabase/docker-compose.yml`. Dependabot proposes each
-  one separately; merge them as one change.
+  `appVersion` in `Chart.yaml` and the image of `metabase/docker-compose.yml`. The tag is a fixed open
+  source release (`v0.` and three or four numbers); `.x` tags and `latest` move with every patch.
+  `ci/tests/test_metabase_version.py` checks both. Dependabot proposes the chart and the Compose file
+  separately and never changes `appVersion`: finish its change in one pull request.
+- Before merging a new version, start it on an application database of the old one, and measure its
+  memory: CI does not start Metabase. Keep the upgrade steps of [README.md](README.md#upgrade) true.
 
 ## Gotchas
 
-Metabase needs a writable root filesystem (plugins, H2 temp); everything else is restricted. Data sources: `db-*` ConfigMaps and `*-bronze-reader` Secrets exist in `bi`.
+Metabase needs a writable root filesystem (plugins, H2 temp); everything else is restricted. It uses far
+more memory than its Java heap (`javaOpts`): with a memory limit close to the heap it is OOM-killed while
+starting. Raise the limit together with the heap. Data sources: `db-*` ConfigMaps and `*-bronze-reader` Secrets exist in `bi`.

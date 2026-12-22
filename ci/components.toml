@@ -292,4 +292,7 @@ paths = [
   "k8s/charts/*/templates/**",
   "terraform/modules/platform/main.tf",
   "terraform/modules/registry/variables.tf",
+  # tests/test_metabase_version.py: Compose and the chart run the same Metabase.
+  "metabase/**",
+  "k8s/charts/metabase/**",
 ]

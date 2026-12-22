@@ -58,6 +58,8 @@ updates:
     groups:
       base-images: {patterns: ["*"]}
 
+  # Metabase is pinned in metabase/docker-compose.yml and in k8s/charts/metabase (helm entry below).
+  # Dependabot changes one at a time: ci/tests/test_metabase_version.py fails until both match.
   - package-ecosystem: docker-compose
     directories: ["/ci/services", "/airflow", "/cdc/infra", "/oltp_simulator/**", "/metabase"]
     schedule: {interval: weekly, day: monday}
