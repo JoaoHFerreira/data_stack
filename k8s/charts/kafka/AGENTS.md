@@ -13,6 +13,7 @@ CDC transport (RUNTIME_CONTRACT.md section 6): Strimzi operator 1.4.0 (subchart 
 - `templates/connectors.yaml` — KafkaConnector per `connectors.items`
 - `templates/topics.yaml` — extra KafkaTopics
 - `templates/kafka-config.yaml` — `kafka-config` in cdc and data-pipelines
+- `files/connect-metrics.yml` — rules of the JMX exporter (`connect.metrics.enabled`); names used by `../observability`
 - `files/connectors/` — copy of cdc/connectors/{templates,instances} (make sync-connectors)
 - `templates/NOTES.txt` — post-install summary
 - `tests/*_test.yaml` — helm-unittest suites
@@ -30,6 +31,7 @@ make -C k8s lint
 - Every pod: non-root, RuntimeDefault seccomp, no privilege escalation, capabilities dropped,
   resources set; use the `ds.*` helpers of `../common`.
 - A new values switch needs a unit test for both branches, local and aws.
+- A connector that is added or removed changes `cdc.connectors` in `../observability/values.yaml` too.
 
 ## Gotchas
 

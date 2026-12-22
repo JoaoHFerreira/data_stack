@@ -11,6 +11,7 @@ namespaces:
     sources: {role: sources, enabled: true}
     lake: {role: lake, enabled: true}
     bi: {role: bi, enabled: true}
+    observability: {role: observability, enabled: true}
   podSecurity: {enforce: baseline, warn: restricted, audit: restricted}
 
 # service account name -> {namespace, roleArn (IRSA, from Terraform), annotations, automount}
@@ -55,4 +56,4 @@ limitRange:
 networkPolicies:
   enabled: true
   # default-deny ingress + allow traffic inside the namespace; charts add cross-namespace rules
-  defaultDenyIngress: [data-pipelines, cdc, sources, lake, bi]
+  defaultDenyIngress: [data-pipelines, cdc, sources, lake, bi, observability]

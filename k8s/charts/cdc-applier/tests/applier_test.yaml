@@ -39,3 +39,19 @@ tests:
     documentSelector: {path: metadata.name, value: cdc-applier-operations-mysql}
     asserts:
       - equal: {path: 'spec.template.spec.containers[0].image', value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-applier:0.1.0}
+  - it: no port and no metrics by default
+    documentSelector: {path: metadata.name, value: cdc-applier-sales-commerce}
+    asserts:
+      - notExists: {path: 'spec.template.spec.containers[0].ports'}
+      - notContains: {path: 'spec.template.spec.containers[0].env', any: true, content: {name: CDC_APPLIER_METRICS_PORT}}
+  - it: metrics port on the continuous deployments
+    set: {metrics.enabled: true}
+    documentSelector: {path: metadata.name, value: cdc-applier-sales-commerce}
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].ports', value: [{name: metrics, containerPort: 9108}]}
+      - contains: {path: 'spec.template.spec.containers[0].env', content: {name: CDC_APPLIER_METRICS_PORT, value: "9108"}}
+  - it: the nightly maintenance job serves no metrics
+    set: {metrics.enabled: true}
+    documentSelector: {path: metadata.name, value: cdc-applier-sales-commerce-maintenance}
+    asserts:
+      - notExists: {path: 'spec.jobTemplate.spec.template.spec.containers[0].ports'}

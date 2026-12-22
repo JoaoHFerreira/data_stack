@@ -31,6 +31,11 @@ spec:
     {{ $key }}: {{ $v }}
     {{- end }}
     {{- end }}
+  {{- if $c.metrics.enabled }}
+  metricsConfig:
+    type: jmxPrometheusExporter
+    valueFrom: {configMapKeyRef: {name: cdc-connect-metrics, key: connect-metrics.yml}}
+  {{- end }}
   resources: {{- toYaml $c.resources | nindent 4 }}
   jvmOptions: {{- toYaml $c.jvmOptions | nindent 4 }}
   {{- if $c.build.enabled }}
@@ -70,4 +75,15 @@ spec:
         - name: {{ $name }}
           valueFrom: {secretKeyRef: {name: {{ $ref.secret }}, key: {{ $ref.key }}}}
         {{- end }}
+{{- if $c.metrics.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cdc-connect-metrics
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "connect") | nindent 4 }}
+data:
+  connect-metrics.yml: |
+    {{- .Files.Get "files/connect-metrics.yml" | nindent 4 }}
+{{- end }}
 {{- end }}

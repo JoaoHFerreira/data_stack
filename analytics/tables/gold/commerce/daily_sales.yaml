@@ -1,0 +1,41 @@
+# Table gold_commerce.daily_sales, files in gold/commerce/daily_sales. Format: analytics/README.md.
+description: Orders, refunds and money of each UTC day. Never add up two currencies.
+owner: data-team
+keys: [day, currency, channel, country]
+columns:
+  - name: day
+    type: date
+    description: UTC day the order was placed or the refund was paid out
+  - name: currency
+    type: varchar
+    description: Currency of every amount in the row
+  - name: channel
+    type: varchar
+    description: Where the order was placed
+  - name: country
+    type: varchar
+    description: Country the order ships to
+  - name: orders
+    type: bigint
+    description: Orders placed on that day that are a sale
+  - name: cancelled_orders
+    type: bigint
+    description: Orders placed on that day and cancelled; they are in no other column
+  - name: gross_amount
+    type: decimal(18,2)
+    description: Full price of the items plus shipping and tax
+  - name: discount_amount
+    type: decimal(18,2)
+    description: Discounts on the items plus the coupon on the order
+  - name: refund_amount
+    type: decimal(18,2)
+    description: Refunds paid out on that day, whenever their order was placed
+  - name: net_amount
+    type: decimal(18,2)
+    description: Gross minus discount minus refunds; negative on a day with more refunds than sales
+  - name: average_order_value
+    type: decimal(18,2)
+    description: Gross minus discount, per order; empty on a day without orders
+  - name: _gold_processed_at
+    type: timestamp
+    description: Start of the run that wrote the table (UTC)

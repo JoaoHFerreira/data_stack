@@ -16,6 +16,7 @@ that every link in this index and in the others works.
 | What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
+| Which gold tables exist, and what is in each column? | [analytics/README.md](../analytics/README.md) |
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (a proposal) |
@@ -25,6 +26,7 @@ that every link in this index and in the others works.
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
+| How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 
 ## Work on a component
 
@@ -63,6 +65,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
+| Table definitions | How is a gold table described, and what checks the description? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
 
@@ -93,6 +96,7 @@ change that touches every implementation in the same pull request.
 | `kafka` | [README](../k8s/charts/kafka/README.md): Strimzi, Kafka, Connect and the connectors | [AGENTS](../k8s/charts/kafka/AGENTS.md) |
 | `cdc-applier` | [README](../k8s/charts/cdc-applier/README.md): applier deployments and cron jobs | [AGENTS](../k8s/charts/cdc-applier/AGENTS.md) |
 | `airflow` | [README](../k8s/charts/airflow/README.md): Airflow and its runtime glue | [AGENTS](../k8s/charts/airflow/AGENTS.md) |
+| `observability` | [README](../k8s/charts/observability/README.md): metrics, alerts and dashboards; [RUNBOOK](../k8s/charts/observability/RUNBOOK.md): what to do when an alert fires | [AGENTS](../k8s/charts/observability/AGENTS.md) |
 | `metabase` | [README](../k8s/charts/metabase/README.md): the BI tool and its database | [AGENTS](../k8s/charts/metabase/AGENTS.md) |
 | `processor-job` | [README](../k8s/charts/processor-job/README.md): run one processor image as a Job | [AGENTS](../k8s/charts/processor-job/AGENTS.md) |
 

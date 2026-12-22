@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the pinned tools of k8s/ into a local bin dir (default k8s/.bin, gitignored):
-# helm, the helm-unittest plugin, kubeconform, kind and kubectl. Idempotent: a tool whose
+# helm, the helm-unittest plugin, kubeconform, promtool, kind and kubectl. Idempotent: a tool whose
 # pinned version is already installed is skipped. Every download is checked against the
 # checksum the project publishes.
 #
@@ -10,7 +10,7 @@
 #
 # Sources (all official): helm from get.helm.sh, or, where that host is not reachable,
 # built from the official module with `go install` (verified by sum.golang.org);
-# helm-unittest, kubeconform and kind from GitHub releases; kubectl from dl.k8s.io.
+# helm-unittest, kubeconform, promtool and kind from GitHub releases; kubectl from dl.k8s.io.
 set -euo pipefail
 
 HELM_VERSION="${HELM_VERSION:-v3.22.2}"
@@ -18,6 +18,8 @@ HELM_UNITTEST_VERSION="${HELM_UNITTEST_VERSION:-1.1.0}"
 HELM_UNITTEST_SHA256="${HELM_UNITTEST_SHA256:-3a8adc16a6d56cb2176b3668b4c4a3ec55130a8a8a52ae78804fd9b12ddf3418}"
 KUBECONFORM_VERSION="${KUBECONFORM_VERSION:-v0.7.0}"
 KUBECONFORM_SHA256="${KUBECONFORM_SHA256:-c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3}"
+PROMTOOL_VERSION="${PROMTOOL_VERSION:-3.17.0}"     # the Prometheus of charts/observability
+PROMTOOL_SHA256="${PROMTOOL_SHA256:-9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427}"
 KIND_VERSION="${KIND_VERSION:-v0.30.0}"
 KIND_SHA256="${KIND_SHA256:-517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889}"
 KUBECTL_VERSION="${KUBECTL_VERSION:-v1.34.1}"
@@ -101,6 +103,22 @@ install_kubeconform() {
   log "kubeconform $KUBECONFORM_VERSION"
 }
 
+install_promtool() {
+  if [[ -x "$BIN_DIR/promtool" ]] && "$BIN_DIR/promtool" --version 2>&1 | grep -q "version $PROMTOOL_VERSION "; then
+    log "promtool $PROMTOOL_VERSION already installed"; return
+  fi
+  local name="prometheus-$PROMTOOL_VERSION.$OS-$ARCH"
+  local base="https://github.com/prometheus/prometheus/releases/download/v$PROMTOOL_VERSION"
+  fetch "$base/$name.tar.gz" "$TMP/$name.tar.gz"
+  if [[ $PINNED == 1 ]]; then verify "$TMP/$name.tar.gz" "$PROMTOOL_SHA256"; else
+    fetch "$base/sha256sums.txt" "$TMP/prometheus.sha"
+    verify "$TMP/$name.tar.gz" "$(grep " $name.tar.gz\$" "$TMP/prometheus.sha" | awk '{print $1}')"
+  fi
+  tar -xzf "$TMP/$name.tar.gz" -C "$TMP" "$name/promtool"
+  install -m 0755 "$TMP/$name/promtool" "$BIN_DIR/promtool"
+  log "promtool $PROMTOOL_VERSION"
+}
+
 install_kind() {
   if [[ -x "$BIN_DIR/kind" ]] && "$BIN_DIR/kind" version 2>/dev/null | grep -q "kind $KIND_VERSION "; then
     log "kind $KIND_VERSION already installed"; return
@@ -128,15 +146,16 @@ install_kubectl() {
 }
 
 tools=("$@")
-[[ ${#tools[@]} -eq 0 ]] && tools=(helm helm-unittest kubeconform kind kubectl)
+[[ ${#tools[@]} -eq 0 ]] && tools=(helm helm-unittest kubeconform promtool kind kubectl)
 for tool in "${tools[@]}"; do
   case "$tool" in
     helm) install_helm ;;
     helm-unittest) install_helm_unittest ;;
     kubeconform) install_kubeconform ;;
+    promtool) install_promtool ;;
     kind) install_kind ;;
     kubectl) install_kubectl ;;
-    *) echo "unknown tool: $tool (helm helm-unittest kubeconform kind kubectl)" >&2; exit 2 ;;
+    *) echo "unknown tool: $tool (helm helm-unittest kubeconform promtool kind kubectl)" >&2; exit 2 ;;
   esac
 done
 log "tools in $BIN_DIR (plugins in $HELM_PLUGINS)"
