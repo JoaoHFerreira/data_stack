@@ -24,6 +24,7 @@ runs:
       uses: ./.github/actions/setup-rust
       with:
         working-directory: ${{ inputs.rust-workspace || inputs.path }}
+        cache-key: ${{ inputs.path }}
     - if: contains(fromJSON(inputs.toolchains), 'java')
       uses: ./.github/actions/setup-java-spark
       with:
@@ -39,10 +40,14 @@ runs:
         working-directory: ${{ inputs.path }}
     - if: contains(fromJSON(inputs.toolchains), 'docker')
       uses: ./.github/actions/setup-docker-build
-    # A runner guarantees about 14 GB free; a kind cluster with the Spark images needs more.
+    # GitHub guarantees about 14 GB free; a kind cluster with the Spark images needs more. Most runners have far
+    # more than that, and removing the SDKs takes longer than most test suites.
     - if: contains(fromJSON(inputs.toolchains), 'docker')
       name: Free disk space
       shell: bash
       run: |
+        free_gb="$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')"
+        echo "${free_gb} GB free"
+        if (( free_gb >= 50 )); then exit 0; fi
         sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
         df -h /
