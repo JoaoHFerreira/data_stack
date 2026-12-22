@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from portal_server.connections import Connection, lake, lineage, prometheus, quality, sources
+from portal_server.connections import Connection, lake, lineage, metabase, prometheus, quality, sources
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
 # The databases first: they know every column, and its place.
@@ -15,6 +15,7 @@ KNOWN: tuple[Connect, ...] = (
     lineage.connect,
     lake.connect,
     quality.connect,
+    metabase.connect,
 )
 
 

@@ -136,6 +136,14 @@ export interface Table {
   rowsUnknown?: string[];
   /** From Prometheus. Absent: it has no part in watching this table. */
   watch?: Watch;
+  /** The dashboards of analytics/dashboards that read this table, from the files. */
+  dashboards?: Dashboard[];
+}
+
+/** A dashboard that reads a table. `link`: its address in Metabase; null: Metabase has none in From Git; absent: not asked. */
+export interface Dashboard {
+  name: string;
+  link?: string | null;
 }
 
 export interface Watch {

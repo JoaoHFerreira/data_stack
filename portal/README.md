@@ -171,6 +171,32 @@ kubectl -n observability port-forward svc/observability-prometheus 9090 &
 PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
 ```
 
+### Metabase
+
+The page of a table lists the dashboards that read it, and each one opens in Metabase. The names come from the
+files of [analytics/dashboards](../analytics/dashboards/), so they show without Metabase. The link is found by the
+name of the dashboard in the collection *From Git*: its id differs from one Metabase to another, so nothing is
+written down. A dashboard that Metabase does not have there is shown without a link, and no link is ever made up.
+Home and Create do not show dashboards: there is no sample for them.
+
+| Setting | |
+|---|---|
+| `PORTAL_METABASE_URL` | address of Metabase that the server uses. Without it: not connected |
+| `PORTAL_METABASE_BROWSER_URL` | optional: address of Metabase for the person's browser. Default: the same as the one above |
+| `PORTAL_METABASE_API_KEY` | an API key of a group that may only view the collection *From Git* |
+
+Rights: the portal only sends `GET /api/search`. The key needs a group that can only view *From Git*. A new
+Metabase lets the group *All Users* change everything, and every user is in it, so first set *All Users* to
+*View* on *From Git*, then give the group *View* on it, and create the API key for that group. The integration test
+checks that such a key reads a dashboard and cannot rename one.
+
+On a laptop with the platform on kind and the Metabase chart installed:
+
+```bash
+kubectl -n bi port-forward svc/metabase 3000:80 &
+PORTAL_METABASE_URL=http://localhost:3000 PORTAL_METABASE_API_KEY=<the key> make -C portal serve
+```
+
 ## The screens
 
 | Screen | What a person does there |

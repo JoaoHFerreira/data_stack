@@ -17,7 +17,7 @@ portal/
 ├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog)
 ├── integration/                 # starts the server on this repository and opens every real table
 └── server/                      # Python: the page and GET /api/catalog
-    ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, words.py, app.py
+    ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
     │   └── connections/         # the tools of the platform, one module each; __init__.py has the rules
     └── integration/             # each connection against its real tool, in a container (start_tool)
 ```
@@ -88,6 +88,10 @@ make -C portal format
 
 ## Gotchas
 
+- Metabase (`connections/metabase.py`): which dashboards read a table comes from `analytics/dashboards` (`dashboards.py`),
+  so it shows without Metabase. Metabase is asked only `GET /api/search`, for the id of each name in the collection
+  *From Git*; a link is shown only while it answers, and `link: null` means "not in Metabase yet". Never a guessed id.
+  `integration/test_metabase.py` starts the image that analytics pins and checks a view-only key.
 - Prometheus (`connections/prometheus.py`): the alert names, metrics and labels are those of
   `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
   said with what is unknown next to it. An alert is put at a table only when its labels name it.

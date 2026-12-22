@@ -351,3 +351,45 @@ describe('with Prometheus', () => {
     expect(screen.getByRole('link', { name: 'Real sales' })).toBeTruthy();
   });
 });
+
+describe('with Metabase', () => {
+  const dashboards = [
+    { name: 'Sales and deliveries', link: 'http://localhost:3000/dashboard/7' },
+    { name: 'Returns', link: null },
+  ];
+  const withDashboards = (more: Partial<Catalog>): Catalog => ({
+    ...CATALOG,
+    ...more,
+    tables: CATALOG.tables.map((item) => (item.id === 'silver-shop-orders' ? { ...item, dashboards } : item)),
+  });
+
+  it('links each dashboard that reads the table, and says which is not in Metabase yet', async () => {
+    await open('table-silver-shop-orders', withDashboards({ connected: ['files', 'metabase'] }));
+    expect(text()).toContain('Dashboards that use it');
+    const link = screen.getByRole('link', { name: 'Open in Metabase' });
+    expect(link.getAttribute('href')).toBe('http://localhost:3000/dashboard/7');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(text()).toContain('Returns Not in Metabase yet');
+  });
+
+  it('names the dashboards without a link when Metabase is not connected', async () => {
+    await open('table-silver-shop-orders', withDashboards({ connected: ['files'] }));
+    expect(text()).toContain('Sales and deliveries');
+    expect(screen.queryByRole('link', { name: 'Open in Metabase' })).toBeNull();
+    expect(text()).toContain('Not connected yet: the links to these dashboards.');
+  });
+
+  it('says when Metabase is away, and shows no link', async () => {
+    await open(
+      'table-silver-shop-orders',
+      withDashboards({ connected: ['files'], away: { metabase: 'Metabase does not answer.' } }),
+    );
+    expect(text()).toContain('Cannot be read now. Metabase does not answer.');
+    expect(screen.queryByRole('link', { name: 'Open in Metabase' })).toBeNull();
+  });
+
+  it('shows nothing about dashboards for a table that has none', async () => {
+    await open('table-silver-live-orders', withDashboards({ connected: ['files', 'metabase'] }));
+    expect(text()).not.toContain('Dashboards that use it');
+  });
+});

@@ -3,6 +3,7 @@ import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from
 import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
+import { DashboardLinks } from '../ui/Dashboards';
 import { count, LAYERS, show, toCsv } from '../ui/format';
 import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
@@ -299,6 +300,8 @@ export function TablePage({ id }: { id: string }) {
           <small role="status">{message}</small>
         </section>
       )}
+
+      <DashboardLinks table={table} />
 
       <section>
         <h2>Columns</h2>

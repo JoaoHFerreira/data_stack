@@ -280,6 +280,7 @@ images = []
 # Its tests read these files: a change must not leave the portal without a table.
 paths = [
     "airflow/dags/domains/**",
+    "analytics/dashboards/**",
     "analytics/tables/**",
     "cdc/connectors/instances/**",
     "docs/business-rules.md",

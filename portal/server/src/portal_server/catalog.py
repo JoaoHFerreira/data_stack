@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from portal_server.dashboards import read_dashboards
 from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml
 from portal_server.words import ACTIONS, rule_text, schedule_text, title_of
 
@@ -42,6 +43,10 @@ def read_catalog(root: Path) -> Json:
             continue
         tables[job.target.id] = _table(job, definitions.pop(_path(job.target), None))
     problems += [f"{DEFINITIONS}/{path}.yaml: no pipeline writes this table" for path in definitions]
+    by_table, dashboard_problems = read_dashboards(root)
+    problems += dashboard_problems
+    for table in tables.values():
+        table["dashboards"] = by_table.get(table["id"], [])
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
         "terms": _terms(root),
