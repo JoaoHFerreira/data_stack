@@ -81,8 +81,8 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 - Images are always built, never reused because the tag exists: a `:dev` image from another day
   tests other code. Locally Docker's layer cache makes this cheap. In CI the build reads the cache
   that each component's `image` job writes (`scope=<component>`), and never writes it.
-- Disk is the tightest resource in CI. The `docker` toolchain removes preinstalled SDKs, and the
-  script deletes each image and the build cache after loading it, only on GitHub Actions.
+- Disk is the tightest resource in CI. The `docker` toolchain removes preinstalled SDKs when less
+  than 50 GB are free, and the script deletes each image and the build cache after loading it, only on GitHub Actions.
 - Trino and Metabase are installed after the run, so that they share neither memory nor disk with the pipeline: on GitHub Actions the
   processor images are removed from the node first. A test of its own would have to build those images and run the
   pipeline again, only to have gold files to read.

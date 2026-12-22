@@ -130,6 +130,8 @@ def _table(job: Job, definition: Json | None) -> Json:
         "madeBy": {"pipeline": job.pipeline, "engine": job.engine, "file": job.file},
         "described": definition is not None,
     }
+    if job.task:
+        table["madeBy"]["task"] = job.task
     if job.query:
         table["sql"] = job.query.strip()
     return table

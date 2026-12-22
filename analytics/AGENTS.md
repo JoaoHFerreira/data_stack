@@ -60,3 +60,5 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 - The dashboard becomes the home page at the first start only. Later it is the administrator's choice.
 - The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`. Trino is told to call
   itself there too: left alone it can pick the address of another container's network, and hangs when that one is removed.
+- `tests/integration/test_portal_user.py` is here because this folder starts Trino with the files of the chart: it proves the
+  rights and the limits of the user `portal`. The portal tests its own part in `portal/server/integration/test_trino.py`.
