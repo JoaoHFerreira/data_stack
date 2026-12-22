@@ -34,6 +34,7 @@ COMPONENT_KEYS = frozenset(
         "depends_on",
         "version_file",
         "java_version",
+        "rust_workspace",
         "integration_timeout_minutes",
         "enabled",
     }
@@ -93,6 +94,7 @@ class Component:
     depends_on: tuple[str, ...] = ()
     version_file: str | None = None
     java_version: str = "17"
+    rust_workspace: str | None = None
     integration_timeout_minutes: int = 30
     enabled: bool = True
     patterns: tuple[str, ...] = field(default=(), compare=False)
@@ -107,6 +109,7 @@ class Component:
             "services": list(self.services),
             "images": list(self.images),
             "java_version": self.java_version,
+            "rust_workspace": self.rust_workspace or self.path,
             "integration_timeout_minutes": self.integration_timeout_minutes,
         }
 
@@ -187,6 +190,7 @@ class _RegistryParser:
         depends_on = _str_list(raw.get("depends_on", []), f"{where}.depends_on")
         timeout = _integration_timeout(raw, where)
         java_version = _java_version(raw, where)
+        rust_workspace = _rust_workspace(raw, toolchains, where)
         enabled = _enabled(raw, where)
         version_file = _version_file(raw, where)
         patterns = (f"{path}/**", *self._default_paths, *extra)
@@ -202,6 +206,7 @@ class _RegistryParser:
             depends_on=depends_on,
             version_file=version_file,
             java_version=java_version,
+            rust_workspace=rust_workspace,
             integration_timeout_minutes=timeout,
             enabled=enabled,
             patterns=patterns,
@@ -274,6 +279,17 @@ def _java_version(raw: dict[str, Any], where: str) -> str:
     if not isinstance(java_version, str):
         raise RegistryError(f"{where}.java_version: a string such as '17'")
     return java_version
+
+
+def _rust_workspace(raw: dict[str, Any], toolchains: tuple[str, ...], where: str) -> str | None:
+    workspace = raw.get("rust_workspace")
+    if workspace is None:
+        return None
+    if not isinstance(workspace, str) or not workspace or workspace.startswith(("/", ".")):
+        raise RegistryError(f"{where}.rust_workspace: a relative folder without leading ./")
+    if "rust" not in toolchains:
+        raise RegistryError(f"{where}.rust_workspace: needs the rust toolchain")
+    return workspace
 
 
 def _enabled(raw: dict[str, Any], where: str) -> bool:

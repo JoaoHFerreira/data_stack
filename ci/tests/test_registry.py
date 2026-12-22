@@ -54,6 +54,8 @@ def base(**components):
         (base(a1={"path": "a", "images": ["Bad_Name!"]}), "invalid image"),
         (base(a1={"path": "a", "integration_timeout_minutes": 0}), "1..360"),
         (base(Bad={"path": "a"}), "invalid name"),
+        (base(a1={"path": "a", "rust_workspace": "b"}), "needs the rust toolchain"),
+        (base(a1={"path": "a", "toolchains": ["rust"], "rust_workspace": "../b"}), "relative"),
     ],
 )
 def test_invalid_registry(data, message):
@@ -65,6 +67,23 @@ def test_repository_registry_is_valid():
     registry = load()
     assert "ci" in registry.components
     assert registry.run_all
+
+
+def test_rust_workspace_reaches_the_matrix():
+    registry = parse(
+        base(
+            a1={"path": "a", "toolchains": ["rust"]},
+            b1={"path": "b", "toolchains": ["rust"], "rust_workspace": "a"},
+        )
+    )
+    assert [c.matrix_entry()["rust_workspace"] for c in registry.enabled()] == ["a", "a"]
+
+
+def test_rust_workspaces_have_a_lockfile():
+    """setup-rust caches nothing for a folder without Cargo.lock."""
+    for comp in load().enabled():
+        if comp.rust_workspace:
+            assert (ROOT / comp.rust_workspace / "Cargo.lock").is_file(), comp.name
 
 
 def test_registered_components_follow_the_contract():
