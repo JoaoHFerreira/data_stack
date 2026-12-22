@@ -1,6 +1,6 @@
 # Query engine on the lake, and Metabase on gold
 
-**Status: steps 1 and 2 of the [steps](#steps) are built, the rest is a proposal.** It covers open point O6 and
+**Status: steps 1 to 3 of the [steps](#steps) are built, which is all of the laptop's part; AWS is a proposal.** It covers open point O6 and
 [roadmap chapter 4](../ROADMAP.md#chapter-4-usable-data). The gold tables themselves are being built
 separately; this is about reading them.
 
@@ -172,7 +172,8 @@ One pull request each. Each is useful even if the next never comes.
 - [x] **2. Trino on kind** ([k8s/charts/trino](../../k8s/charts/trino/README.md)). A chart, off by default, and the register step. Trino is read-only: it could
   write to Delta, Athena cannot. *Useful alone:* SQL on the lake on a laptop. *CI:* chart tests, and `e2e`
   registers gold and compares a total from Trino with the source database.
-- [ ] **3. Metabase on gold, on kind.** A job adds the connection through Metabase's API. *Useful alone:* the first
+- [x] **3. Metabase on gold, on kind** ([analytics/dashboards](../../analytics/README.md#dashboards)). A job adds the connection and one
+  dashboard through Metabase's API. *Useful alone:* the first
   dashboard on the lake, also for the demo (O18). *CI:* `e2e` asks one question through that API and
   compares the answer.
 - [ ] **4. Athena in Terraform.** Glue databases, a workgroup with engine 3 and the 10 GB limit, a place

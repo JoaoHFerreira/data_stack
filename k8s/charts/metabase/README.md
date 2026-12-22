@@ -15,6 +15,32 @@ Values: [values.yaml](values.yaml) (documented defaults), [values-local.yaml](va
 [values.schema.json](values.schema.json) (unknown top-level keys are rejected).
 The values tables are in [k8s/README.md](../../README.md#values-reference).
 
+## Dashboards on gold
+
+Off by default. With the [trino chart](../trino/README.md) installed, switch it on:
+
+```bash
+helm install metabase k8s/charts/metabase -n bi -f k8s/charts/metabase/values-local.yaml --set gold.enabled=true
+kubectl -n bi port-forward svc/metabase 3000:80
+kubectl -n bi get secret metabase-admin -o jsonpath='{.data.password}' | base64 -d      # the user is admin@example.com
+```
+
+A Job then creates the administrator, connects Metabase to Trino and publishes the dashboards of
+[analytics/dashboards](../../../analytics/README.md#dashboards), after every install and upgrade. With Terraform it is on
+when `releases.trino` is.
+
+**The administrator.** Without this Job, the first person who opens Metabase creates the administrator. With it, Helm
+makes a random password at the first install and keeps it in the Secret `metabase-admin`, which also stays after `helm uninstall`,
+like the database. It is in no file. Metabase reads it only once: to change the password, change it in Metabase and then in
+the Secret. To bring your own, create a Secret with the keys `email` and `password` and set `gold.admin.existingSecret`.
+Do that too when Metabase already has an administrator.
+
+| You see | Do |
+|---|---|
+| the Job says `cannot log in` | the Secret does not have the administrator's password: see above |
+| the Job says that it could not connect to the database | Trino is not installed or not ready: `kubectl -n bi get pods` |
+| a card is under `failing`, or empty | [registration in Trino](../../../analytics/README.md#registration-in-trino) explains both |
+
 ## Upgrade
 
 A newer Metabase migrates its application database when it starts, and **the older version cannot
@@ -37,6 +63,7 @@ previous version of the chart. Do not rely on Metabase's `migrate down`
 ## Templates
 
 - `templates/metabase.yaml`: app DB (local), Service, Deployment, PDB, Ingress, NetworkPolicy
+- `templates/gold.yaml`: with `gold.enabled`, Secret `metabase-admin`, ConfigMap and Job `metabase-dashboards`
 
 ## Notes
 
@@ -45,6 +72,7 @@ Metabase needs a writable root filesystem (plugins, H2 temp); everything else is
 ## Tests
 
 ```bash
+make -C analytics test-integration   # Metabase in Docker: the connection, the dashboards and their numbers
 make -C k8s test-unit     # includes tests/*_test.yaml of this chart
 make -C k8s lint          # helm lint --strict + kubeconform for the three values files
 make -C k8s template CHART=metabase VALUES=local

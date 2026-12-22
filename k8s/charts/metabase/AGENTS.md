@@ -8,6 +8,8 @@ Metabase (BI) with its application DB: a local Postgres StatefulSet, or external
 - `values.yaml` / `values-local.yaml` / `values-aws.yaml` — defaults / kind / EKS
 - `values.schema.json` — generated from values.yaml (top level strict); regenerate when adding a top-level key
 - `templates/metabase.yaml` — app DB (local), Service, Deployment, PDB, Ingress, NetworkPolicy
+- `templates/gold.yaml` — with `gold.enabled`: the administrator's Secret, and the Job that connects Trino and publishes dashboards
+- `files/dashboards`, `files/publish_dashboards.py` — **links** to [analytics/](../../../analytics/AGENTS.md); edit there
 - `templates/NOTES.txt` — post-install summary
 - `tests/*_test.yaml` — helm-unittest suites
 
@@ -31,6 +33,9 @@ make -C k8s lint
   separately and never changes `appVersion`: finish its change in one pull request.
 - Before merging a new version, start it on an application database of the old one, and measure its
   memory: CI does not start Metabase. Keep the upgrade steps of [README.md](README.md#upgrade) true.
+- `gold.enabled` stays false by default and on AWS: it needs the trino chart.
+- The administrator's password is never in values. Helm makes it once and reads it back with `lookup`. `helm template`
+  cannot read the cluster, so it shows a new password every time: never apply its output on an existing install.
 
 ## Gotchas
 

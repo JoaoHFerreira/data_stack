@@ -1,0 +1,121 @@
+# The width of a dashboard is 24. `sql` may use only what Trino and Athena share, and gold tables.
+name: Sales and deliveries
+description: What was sold and how it was delivered, from the gold tables. The rules are in docs/business-rules.md.
+filter:
+  # Money of two currencies is never added up, so one is always chosen.
+  name: Currency
+  variable: currency
+  values: [BRL, USD]
+  default: BRL
+cards:
+  - name: Net sales
+    description: Sales minus discounts and refunds.
+    display: scalar
+    position: {row: 0, col: 0, width: 6, height: 3}
+    sql: |
+      SELECT sum(net_amount) AS net_sales
+      FROM gold_commerce.daily_sales
+      WHERE currency = {{currency}}
+    settings: &money
+      column_settings: {'["name","net_sales"]': {decimals: 0}}
+
+  - name: Orders
+    description: Orders that count as a sale, so not the cancelled or unpaid ones.
+    display: scalar
+    position: {row: 0, col: 6, width: 6, height: 3}
+    sql: |
+      SELECT sum(orders) AS orders
+      FROM gold_commerce.daily_sales
+      WHERE currency = {{currency}}
+
+  - name: Average order value
+    description: What a customer paid per order, before refunds.
+    display: scalar
+    position: {row: 0, col: 12, width: 6, height: 3}
+    sql: |
+      SELECT sum(gross_amount - discount_amount) / nullif(sum(orders), 0) AS average_order_value
+      FROM gold_commerce.daily_sales
+      WHERE currency = {{currency}}
+    settings:
+      column_settings: {'["name","average_order_value"]': {decimals: 0}}
+
+  - name: On time, all currencies
+    description: Share of the delivered shipments that arrived on or before the estimated day.
+    display: scalar
+    position: {row: 0, col: 18, width: 6, height: 3}
+    sql: |
+      SELECT CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0) AS on_time_share
+      FROM gold_commerce.delivery_performance
+    settings: &percent
+      column_settings: {'["name","on_time_share"]': {number_style: percent, decimals: 1}}
+
+  - name: Net sales per month
+    description: By the month of the order; a refund counts in the month it was paid out.
+    display: bar
+    position: {row: 3, col: 0, width: 14, height: 7}
+    sql: |
+      SELECT date_trunc('month', day) AS month, sum(net_amount) AS net_sales
+      FROM gold_commerce.daily_sales
+      WHERE currency = {{currency}}
+      GROUP BY 1
+      ORDER BY 1
+    settings:
+      <<: *money
+      graph.dimensions: [month]
+      graph.metrics: [net_sales]
+      graph.x_axis.labels_enabled: false
+      graph.y_axis.title_text: Net sales
+
+  - name: Net sales per channel
+    description: Where the order was placed.
+    display: row
+    position: {row: 3, col: 14, width: 10, height: 7}
+    sql: |
+      SELECT channel, sum(net_amount) AS net_sales
+      FROM gold_commerce.daily_sales
+      WHERE currency = {{currency}}
+      GROUP BY 1
+      ORDER BY 2 DESC
+    settings:
+      <<: *money
+      graph.dimensions: [channel]
+      graph.metrics: [net_sales]
+      graph.show_values: true
+      graph.x_axis.labels_enabled: false
+      graph.y_axis.labels_enabled: false
+
+  - name: Ten best-selling products
+    description: By the amount of their order lines after line discounts, before refunds.
+    display: row
+    position: {row: 10, col: 0, width: 14, height: 8}
+    sql: |
+      SELECT product_name, sum(item_net_amount) AS net_sales
+      FROM gold_commerce.product_sales
+      WHERE currency = {{currency}}
+      GROUP BY 1
+      ORDER BY 2 DESC
+      LIMIT 10
+    settings:
+      <<: *money
+      graph.dimensions: [product_name]
+      graph.metrics: [net_sales]
+      graph.show_values: true
+      graph.x_axis.labels_enabled: false
+      graph.y_axis.labels_enabled: false
+
+  - name: On time per carrier, all currencies
+    description: Share of the delivered shipments that arrived on or before the estimated day.
+    display: row
+    position: {row: 10, col: 14, width: 10, height: 8}
+    sql: |
+      SELECT carrier, CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0) AS on_time_share
+      FROM gold_commerce.delivery_performance
+      GROUP BY 1
+      ORDER BY 2 DESC
+    settings:
+      <<: *percent
+      graph.dimensions: [carrier]
+      graph.metrics: [on_time_share]
+      graph.show_values: true
+      graph.x_axis.labels_enabled: false
+      graph.y_axis.labels_enabled: false
