@@ -14,13 +14,15 @@ IDENTITY = {
 }
 
 
-def git(cwd, *args):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
-
-
 def clean_env():
     # A hook or CI job may export GIT_DIR or GIT_INDEX_FILE: the scratch repository must not see them.
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | IDENTITY
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=clean_env(), check=True, capture_output=True, text=True
+    ).stdout
 
 
 def test_save_from_linked_worktree_checkpoints_uncommitted_file(tmp_path):
