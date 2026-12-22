@@ -113,8 +113,8 @@ Otherwise it picks up the repo root config.
   ([oltp_simulator/README.md](../oltp_simulator/README.md#debezium--already-enabled)). The integration
   tests here use their own tables and publication, so they do not cover it.
 - `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
-  plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries until the pinned SHA-256
-  matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).
+  plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries, also from
+  Google's mirror, until the pinned SHA-256 matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).
 - Connect keeps offsets of deleted connectors. The e2e `register()` creates connectors
   `STOPPED`, deletes their offsets, then resumes. Do the same in any test that reuses a name.
 - Postgres `source.sequence[0]` is `null` after a connector restart, so it is not used for positions.
