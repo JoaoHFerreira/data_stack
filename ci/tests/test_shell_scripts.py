@@ -254,3 +254,28 @@ def test_terraform_env_plan_passes_image_tag(fake_bin, tmp_path):
     assert proc.returncode == 0, proc.stderr  # exit 2 (changes) is not a failure
     assert "-var image_tag=abc" in fake_bin.log.read_text()
     assert "Plan: 1 to add" in (tmp_path / "plan.txt").read_text()
+
+
+# ------------------------------------------------------------------- apply-rulesets.sh
+def test_apply_rulesets_dry_run_sends_no_write(fake_bin):
+    fake_bin("gh", 'case "$*" in *\\"main\\"*) echo 42 ;; esac')
+    proc = run("apply-rulesets.sh", "o/r", "--dry-run", env=fake_bin.env)
+    assert proc.returncode == 0, proc.stderr
+    assert "would update ruleset 42 'main'" in proc.stdout
+    assert "would create ruleset 'release-tags'" in proc.stdout
+    calls = fake_bin.log.read_text()
+    assert "--method" not in calls and "--input" not in calls
+
+
+def test_apply_rulesets_rejects_a_misspelled_dry_run(fake_bin):
+    fake_bin("gh")
+    proc = run("apply-rulesets.sh", "o/r", "--dryrun", env=fake_bin.env)
+    assert proc.returncode == 2 and "usage" in proc.stderr
+    assert not fake_bin.log.exists()
+
+
+def test_apply_rulesets_stops_when_rulesets_cannot_be_listed(fake_bin):
+    fake_bin("gh", "echo 'HTTP 401' >&2; exit 1")
+    proc = run("apply-rulesets.sh", "o/r", env=fake_bin.env)
+    assert proc.returncode != 0 and "HTTP 401" in proc.stderr
+    assert "--method" not in fake_bin.log.read_text()

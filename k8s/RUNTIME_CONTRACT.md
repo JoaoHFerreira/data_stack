@@ -30,7 +30,7 @@ into them). Terraform must install `pipeline-runtime` first.
 
 `baseline` is enforced (not `restricted`): the DAG factory now gives every
 `kubernetes_pod` task a restricted-compliant security context by default (opt-out
-`security_context: {}`), but pipelines that opt out (e.g. the root Kaggle image) still need
+`security_context: {}`), but pipelines that opt out (e.g. an image that runs as root) still need
 `baseline`; every pod of *our* charts is
 already `restricted`-compliant (see `k8s/README.md`, Security model).
 
@@ -54,7 +54,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`; `ListBucket` |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*` and `quarantine/*`; `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
@@ -97,7 +97,7 @@ loads them with `env_from` and the standard SDK variables just work.
 |-----|----------------------|-----|---------|
 | `DATA_STACK_ENV` | `local` | `dev` / `prod` | informative only (logs, metrics); never branch on it |
 | `LAKE_BUCKET` | `lake` | `<name_prefix>-lake-<hash>` (Terraform adds a short hash so the name is globally unique; read it from Terraform output `lake_bucket`) | the lake bucket |
-| `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files (e.g. Kaggle) |
+| `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |
@@ -173,7 +173,7 @@ installed with `credentials.create=false`.
 | Namespace / release | `airflow` / `airflow` |
 | `AIRFLOW_CONN_KUBERNETES_DEFAULT` | `{"conn_type": "kubernetes", "extra": {"in_cluster": true, "namespace": "data-pipelines"}}` |
 | `DAG_FACTORY_IMAGE_REGISTRY` | empty locally (images loaded with `kind load`), `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>` in AWS |
-| Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
+| Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
 

@@ -18,7 +18,6 @@ airflow/
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
-├── Dockerfile.processor           # Kaggle downloader image used by kaggle__dataset_ingestion
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
     ├── .airflowignore             # regexp: ^dag_factory, ^domains (never parsed as DAG files)
@@ -28,19 +27,16 @@ airflow/
     │   ├── operator_factory.py    # OperatorFactory registry + one builder per operator type
     │   └── builder.py             # build_dag(spec), build_all(dir, strict)
     └── domains/
-        ├── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
-        │   ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
-        │   ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines), --job-json
-        │   ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
-        │   └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
-        └── kaggle/
-            ├── _defaults.yaml     # domain defaults (start_date, tags, default_args)
-            └── dataset_ingestion.yaml  # DAG kaggle__dataset_ingestion
+        └── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
+            ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
+            ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines), --job-json
+            ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
+            └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
 ```
 
 Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Airflow,
 `test_builder.py` needs Airflow and skips otherwise, `test_example_pipelines.py` checks the
-commerce/kaggle YAMLs: job specs parse as JSON after rendering, runtime-contract names,
+commerce YAMLs: job specs parse as JSON after rendering, runtime-contract names,
 and that they build).
 
 ## Commands
@@ -78,7 +74,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 
 1. **One DAG file.** Never add another `.py` DAG under `dags/`. New pipelines are YAML in
    `dags/domains/<domain>/<pipeline>.yaml`. The dag_id is always `<domain>__<pipeline>`.
-2. **Airflow does not process data.** No pandas/spark/duckdb/kaggle in Airflow, no heavy
+2. **Airflow does not process data.** No pandas/spark/duckdb in Airflow, no heavy
    `bash` tasks, no `PythonOperator` doing work. Compute = an image run by `kubernetes_pod`
    or `docker`. Don't add processing libraries to `_PIP_ADDITIONAL_REQUIREMENTS`.
 3. **All operator logic in `operator_factory.py`.** `config.py` validates structure,
@@ -101,6 +97,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 
 ## How to
 
+- **Rejected rows** (`commerce__lake_daily`): no rule uses `drop`. A silver job that rejects
+  rows uses `quarantine`, with path `lake_quarantine_uri` + `/commerce/<table>` and mode
+  `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
+  `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
+  "Rejected rows".
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
@@ -130,7 +131,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 - `kubernetes_pod` tasks get `DEFAULT_POD_SECURITY_CONTEXT` (runAsNonRoot, seccomp
   RuntimeDefault) and `DEFAULT_CONTAINER_SECURITY_CONTEXT` (no privilege escalation, drop
   ALL) unless the task or the DAG's `default_args` sets `security_context` /
-  `container_security_context`; `{}` opts out (the Kaggle image runs as root).
+  `container_security_context`; `{}` opts out (for an image that must run as root).
 - `volumes:` accept `host_path`, `pvc` or `config_map` (read-only by default) — use a
   ConfigMap for job files, `--job-json` with `{{ var.value.lake_*_uri }}` when the job needs
   per-environment paths.

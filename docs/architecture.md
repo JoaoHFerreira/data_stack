@@ -36,7 +36,9 @@ tables that change all the time. Three decisions shape everything else:
    and writes Parquet to `s3://<lake>/bronze/commerce/orders`, adding `_ingested_at` and
    `_source`.
 3. Task `silver_orders` then runs `spark-silver`, which casts, cleans, deduplicates and checks
-   the rows and writes them to `s3://<lake>/silver/commerce/orders`.
+   the rows and writes them to `s3://<lake>/silver/commerce/orders`. Rows its rules reject go to
+   `s3://<lake>/quarantine/commerce/orders` instead
+   ([how to read them](../airflow/README.md#rejected-rows)).
 4. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
    2 (invalid job), which is how Airflow knows what happened.
 

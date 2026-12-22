@@ -1,5 +1,5 @@
 output "secret_arns" {
-  description = "Secrets Manager ARN per Kubernetes Secret name (db-commerce-debezium, airflow-webserver-secret, kaggle-credentials, ...)."
+  description = "Secrets Manager ARN per Kubernetes Secret name (db-commerce-debezium, airflow-webserver-secret, ...)."
   value       = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
 }
 

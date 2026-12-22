@@ -23,6 +23,9 @@ applies everywhere.
 5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
    question or proposing something: it may be asked, or decided, already.
 
+Claude Code users: `/gap-analysis` ([skill](.claude/skills/gap-analysis/SKILL.md)) finds and ranks
+what is missing, with a model tier for each gap, and can run gaps in parallel when the owner asks.
+
 ## Rules
 
 - **Component contract.** Every component folder has a `Makefile` with `lint`,
@@ -113,7 +116,6 @@ make lint test-unit                             # every component (KEEP_GOING=0 
 make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
 make -C <component> test-integration            # one component
 make check-docs                                 # links, commands and diagrams in the docs
-make root-test                                  # the root Kaggle CLI tests (tests/, dummy credentials)
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)
 ```
 

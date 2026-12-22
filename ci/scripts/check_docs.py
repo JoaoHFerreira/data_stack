@@ -5,7 +5,8 @@ Usage:
     check_docs.py [--root .]
 
 Checks: relative links and their #anchors, `make -C <folder> <target>` commands, a README.md
-and AGENTS.md for every registered component, both linked from the root README, and a few
+and AGENTS.md for every registered component and every folder of DOC_FOLDERS, both linked from the root
+README, and a few
 Mermaid mistakes that GitHub refuses to render. Prints one line per problem.
 
 Exit codes: 0 ok, 1 problems found.
@@ -32,6 +33,8 @@ MAKE = re.compile(r"make -C ([\w./-]+) ([a-z][\w-]*)")
 UNQUOTED_LABEL_WITH_PARENS = re.compile(r"\w\[(?![\"(\[/])[^\]\"]*\([^\]\"]*\]")
 LOST_PLACEHOLDER = re.compile(r"<(?!br\b|-)[a-z][\w-]*>")
 DOCS = ("README.md", "AGENTS.md")
+# Folders that are not components but need both pages too (checked when the folder exists).
+DOC_FOLDERS = ("metabase", "processors", "scripts", "terraform/envs", "tests")
 
 
 def slug(heading: str) -> str:
@@ -85,7 +88,7 @@ class DocsChecker:
             yield from self._links(name, text)
             yield from self._make_commands(name, text)
             yield from self._diagrams(name, text)
-        yield from self._components()
+        yield from self._folder_docs()
 
     def _links(self, name: str, text: str) -> Iterator[str]:
         for link in LINK.findall(FENCED.sub("", text)):
@@ -128,11 +131,13 @@ class DocsChecker:
                 if reason := mistake(line):
                     yield f"{name}: Mermaid {reason}: {line.strip()}"
 
-    def _components(self) -> Iterator[str]:
+    def _folder_docs(self) -> Iterator[str]:
         root_readme = self.texts.get("README.md", "")
-        for component in load(self.root / "ci" / "components.toml").components.values():
+        components = load(self.root / "ci" / "components.toml").components.values()
+        extra = [folder for folder in DOC_FOLDERS if folder in self.folders]
+        for folder in [component.path for component in components] + extra:
             for doc in DOCS:
-                path = f"{component.path}/{doc}"
+                path = f"{folder}/{doc}"
                 if path not in self.files:
                     yield f"{path}: missing"
                 elif path not in root_readme:

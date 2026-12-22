@@ -75,6 +75,16 @@ def test_cdc_statements() -> None:
     assert any(s.startswith("ALTER PUBLICATION dbz_commerce SET TABLE") for s in again)
 
 
+def test_cdc_publication_takes_the_debezium_tables_it_is_given() -> None:
+    cdc = PostgresCdc("dbz_commerce", "full", ())
+    for existing in (False, True):
+        with_them = pg.cdc_statements(cdc, existing, set(), pg.CDC_TABLES)
+        publication = next(s for s in with_them if "PUBLICATION" in s)
+        assert publication.endswith("sales.refunds, public.debezium_signal, public.debezium_heartbeat")
+        assert not any("debezium" in s for s in with_them if "PUBLICATION" not in s)
+        assert not any("debezium_signal" in s for s in pg.cdc_statements(cdc, existing, set()))
+
+
 def test_drop_scripts() -> None:
     assert "DROP PUBLICATION IF EXISTS dbz_commerce" in pg.drop_script("dbz_commerce")
     drops = my.drop_statements()

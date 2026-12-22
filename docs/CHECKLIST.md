@@ -17,10 +17,9 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started
 | O8 | Conformance suite runs no engine in CI: every case is skipped | build the engines in its CI job; fail when a requested engine is missing | ⬜ |
 | O9 | `main` is not protected | the owner: adapt `ci/rulesets/` to one maintainer, then apply it | ⬜ |
 | O10 | Committed local files: `airflow/.env`, `.coverage`, `.terraform/` | untrack them, and check it in CI | ⬜ |
-| O11 | Kaggle CLI: missing zip, unchecked names, competitions only | a fix and tests | ⬜ |
 | O12 | Dependabot misses `cdc/applier` and `metabase/`; stale Airflow 2.7.3 notes | configuration and docs | ⬜ |
 | O13 | Spark silver has no test that `jars.lock` matches pyspark's Hadoop | the test bronze has | ⬜ |
-| O14 | README.md and AGENTS.md for `terraform/envs/`, `processors/`, `src/`, `scripts/`, `metabase/` | writing them | ⬜ |
+| O14 | README.md and AGENTS.md for `terraform/envs/`, `processors/`, `tests/`, `scripts/`, `metabase/` | writing them | ⬜ |
 | O15 | No license | the owner's choice | ⬜ |
 | O16 | CDC in Kubernetes: the signal and heartbeat tables are not in the PostgreSQL publication, so a table cannot be reloaded | a change in the simulator's publication, and a test with its schema | ⬜ |
 | O17 | Data quality: rejected rows are dropped, results are not kept, CDC has no rules | `quarantine` in the pipelines and a results table first; the rest is roadmap chapter 2 | ⬜ |
@@ -48,6 +47,7 @@ Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 | 2026-12-21 | One pull request per open point, with What, Why and Reference docs, and the change recorded in AGENTS.md |
 | 2026-12-21 | Local and CI lake: Pigsty's community build of MinIO, because MinIO no longer publishes free images |
 | 2026-12-21 | Code style: object oriented, semantic names, comments only for decisions ([code-style.md](code-style.md)) |
+| 2026-12-22 | The Kaggle downloader is not part of the platform any more: CLI, pipeline and image removed (this closed O11) |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
@@ -64,7 +64,7 @@ services after a restart.
 
 | Component | Folder | Status | What it does | Limits |
 |---|---|---|---|---|
-| Airflow DAG factory | `airflow/` | ✅ | One DAG file builds every DAG from YAML; operator factory; pipelines for `commerce` and `kaggle`; Airflow 2.11.0 | — |
+| Airflow DAG factory | `airflow/` | ✅ | One DAG file builds every DAG from YAML; operator factory; pipelines for `commerce`; Airflow 2.11.0 | — |
 | OLTP simulator | `oltp_simulator/` | ✅ | PostgreSQL `commerce` and MySQL `operations`, 9 tables each; repeatable seed with pinned digests; 16 workload scenarios | writes to the two databases are not one transaction |
 | Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | Full bronze spec; the default for small and medium tables | image about 725 MB |
 | Bronze Spark | `processors/spark/bronze/` | ✅ | Full bronze spec; parallel JDBC reads for large tables | image about 2.6 GB; one extra copy per file on S3 |
@@ -77,7 +77,6 @@ services after a restart.
 | Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka or Airflow |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
-| Kaggle CLI | `main.py`, `src/`, `tests/` | ✅ | The original downloader, also run by Airflow | — |
 
 # Build history
 
