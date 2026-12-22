@@ -6,6 +6,8 @@ import io
 import json
 import urllib.error
 import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 import pytest
 
@@ -61,7 +63,7 @@ def repository(repository):
 
 
 def look(repository, monkeypatch, answers: Metabase, **settings) -> dict:
-    monkeypatch.setattr(metabase.urllib.request, "urlopen", answers)
+    monkeypatch.setattr(metabase, "_open", answers)
     base = {"PORTAL_METABASE_URL": INTERNAL, "PORTAL_METABASE_API_KEY": KEY}
     found = metabase.connect({**base, **settings}, repository)
     result = add_connections(read_catalog(repository), [found])
@@ -167,3 +169,29 @@ def test_a_failing_metabase_is_said_without_a_link_or_an_address(
 def test_a_table_without_dashboards_gets_no_link(repository, monkeypatch):
     result = look(repository, monkeypatch, Metabase([item(7)]))
     assert result["byId"]["silver-live-orders"]["dashboards"] == []
+
+
+def test_the_key_never_follows_a_redirect(repository):
+    keys: list[str | None] = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            keys.append(self.headers["x-api-key"])
+            self.send_response(302)
+            self.send_header("Location", "/somewhere-else")
+            self.end_headers()
+
+        def log_message(self, *_):
+            """Quiet."""
+
+    with HTTPServer(("127.0.0.1", 0), Redirect) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        settings = {
+            "PORTAL_METABASE_URL": f"http://127.0.0.1:{server.server_port}",
+            "PORTAL_METABASE_API_KEY": KEY,
+        }
+        connection = metabase.connect(settings, repository)
+        result = add_connections(read_catalog(repository), [connection])
+        server.shutdown()
+    assert keys == [KEY]
+    assert result["away"]["metabase"] == "Metabase answers with an error (302)."

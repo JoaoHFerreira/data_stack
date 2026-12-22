@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter
 
@@ -37,6 +38,16 @@ DEADLINE = 6.0
 """Seconds for all the names of one visit: less than the LIMIT of the connections."""
 _LARGEST = 2_000_000
 """Bytes of one answer. A search for one name gives a few items."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Another address must never get the key."""
+
+    def redirect_request(self, *_: Any, **__: Any) -> None:
+        return None
+
+
+_open = urllib.request.build_opener(_NoRedirect).open
 
 
 class Metabase:
@@ -80,7 +91,7 @@ class Metabase:
         address = f"{self.url}{path}?{urllib.parse.urlencode(parameters)}"
         request = urllib.request.Request(address, headers={"x-api-key": self.key})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310
+            with _open(request, timeout=timeout) as answer:
                 content = json.loads(answer.read(_LARGEST))
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
