@@ -5,6 +5,8 @@ description = "End-to-end test: a real pipeline from the databases to gold, star
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    # Same pin as the processors: prints the tables of the demo.
+    "duckdb==2.0.1",
     "psycopg[binary]>=3.2",
     # Same pin as the processors: reads the lake over S3.
     "pyarrow==26.0.1",

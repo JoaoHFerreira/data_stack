@@ -20,6 +20,10 @@ class Dataset:
     # and bronze is one snapshot, so deduplicating removes nothing.
     kept_in_silver: str = "TRUE"
 
+    @property
+    def rejects_rows(self) -> bool:
+        return self.kept_in_silver != "TRUE"
+
 
 DATASETS = (
     Dataset("products", "commerce", "sales.products", "product_id"),
@@ -67,16 +71,19 @@ DATASETS = (
 
 
 def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
-    """Why the stored quality results (`quality/silver`) are not those of one good DAG run, or None."""
+    """Why the stored quality results (`quality/silver`) are not those of good DAG runs, or None."""
     results = list(rows)
-    tables = {row["target"].rsplit("/", 1)[-1] for row in results}
-    if tables != {dataset.name for dataset in DATASETS}:
-        return f"results of {sorted(tables)}, expected one result per silver job"
     if {row["status"] for row in results} != {"ok"}:
-        return "a job is stored with another status than ok"
-    run_ids = {row["run_id"] for row in results}
-    # One DAG run, so one id, written by Airflow: a job without it stores a uuid of its own.
-    return None if len(run_ids) == 1 else f"expected the id of the DAG run, found {sorted(run_ids)}"
+        return "a job is stored with another status than ok, or there are no results"
+    tables_by_run: dict[str, set[str]] = {}
+    for row in results:
+        tables_by_run.setdefault(row["run_id"], set()).add(row["target"].rsplit("/", 1)[-1])
+    # Every job of a DAG run stores its id: a job without it stores a uuid of its own, which would
+    # look like a run with one table.
+    for run_id, tables in tables_by_run.items():
+        if tables != {dataset.name for dataset in DATASETS}:
+            return f"run {run_id} has results of {sorted(tables)}, expected one per silver job"
+    return None
 
 
 def key_differences(expected: Iterable[Hashable], actual: Iterable[Hashable]) -> str | None:

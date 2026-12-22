@@ -211,8 +211,8 @@ services = []
 images = []
 # `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
 depends_on = ["cdc", "k8s", "oltp-simulator"]
-# The functions it shares with `e2e`.
-paths = ["e2e/scripts/kind-lib.sh"]
+# The functions it shares with `e2e`, and the steps of the demo that need CDC.
+paths = ["e2e/scripts/*-lib.sh", "e2e/demo/**"]
 integration_timeout_minutes = 45
 
 [components.terraform]

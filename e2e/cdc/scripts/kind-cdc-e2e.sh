@@ -2,7 +2,8 @@
 # make test-integration: prove that CDC works in a cluster, with our charts and real tables.
 # On a new kind cluster it installs the seeded source databases and the lake, then Kafka,
 # Debezium and the applier (install-cdc.sh), changes rows in both databases, reloads a table,
-# and compares silver with the sources (src/cdc_e2e/scenario.py). On failure it prints the
+# and compares silver with the sources (src/cdc_e2e/scenario.py). Then it runs the two parts of the
+# demo that need CDC: a change to follow, and the observability chart. On failure it prints the
 # state of every link of the chain. KEEP_CLUSTER=1 keeps the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,4 +65,8 @@ restarts="$(kubectl -n cdc get pods -l app.kubernetes.io/name=cdc-applier \
   -o jsonpath='{range .items[*]}{.metadata.name}={.status.containerStatuses[0].restartCount} {end}')"
 log "applier restarts: $restarts"
 [[ ! "$restarts" =~ =[1-9] ]] || die "an applier restarted"
+
+# The two steps of the demo that need CDC, on the cluster of this test (docs/demo.md).
+DEMO_HOME="$WORKDIR" "$HERE/../demo/demo.sh" change-order || die "the change of the demo did not arrive"
+"$HERE/scripts/install-observability.sh" || die "observability does not work"
 log "CDC E2E OK"

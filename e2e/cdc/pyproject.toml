@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 cdc-e2e = "cdc_e2e.cli:run"
+cdc-follow = "cdc_e2e.follow:run"
 
 [dependency-groups]
 dev = ["pytest>=8.4", "ruff>=0.14", "mypy>=1.18", "shellcheck-py>=0.11", "types-pyyaml", "types-pymysql"]

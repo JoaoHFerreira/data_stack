@@ -1,4 +1,5 @@
-"""Compare the lake with the source tables: bronze and silver key by key, gold measure by measure.
+"""Compare the lake with the source tables: bronze, silver and quarantine key by key, gold measure
+by measure.
 
 It also checks the stored quality results of the silver jobs."""
 
@@ -75,19 +76,18 @@ class Lake:
         )
 
     def keys(self, layer: str, dataset: Dataset) -> list[Any]:
-        table = self._dataset(layer, dataset.name).to_table(columns=[dataset.key])
+        table = self.dataset(f"{layer}/commerce/{dataset.name}").to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
 
     def quality_results(self) -> list[dict[str, str]]:
-        path = f"{self._bucket}/quality/silver"
-        table = ds.dataset(path, filesystem=self._files, format="parquet")
-        return table.to_table(columns=["run_id", "target", "status"]).to_pylist()
+        return self.dataset("quality/silver").to_table(columns=["run_id", "target", "status"]).to_pylist()
 
     def gold(self, name: str) -> list[Row]:
-        return self._dataset("gold", name).to_table().to_pylist()
+        return self.dataset(f"gold/commerce/{name}").to_table().to_pylist()
 
-    def _dataset(self, layer: str, name: str) -> ds.Dataset:
-        return ds.dataset(f"{self._bucket}/{layer}/commerce/{name}", filesystem=self._files, format="parquet")
+    def dataset(self, path: str) -> ds.Dataset:
+        """The Parquet files below a path of the bucket; FileNotFoundError when there is no folder."""
+        return ds.dataset(f"{self._bucket}/{path}", filesystem=self._files, format="parquet")
 
 
 @dataclass(frozen=True)
@@ -103,6 +103,8 @@ def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
     for dataset in DATASETS:
         for layer, condition in (("bronze", "TRUE"), ("silver", dataset.kept_in_silver)):
             yield _compare_layer(source, lake, dataset, layer, condition)
+        if dataset.rejects_rows:
+            yield _compare_quarantine(source, lake, dataset)
 
 
 def _compare_layer(
@@ -115,6 +117,17 @@ def _compare_layer(
     return LayerResult(
         dataset.name, layer, len(found), key_differences(source.keys(dataset, condition), found)
     )
+
+
+def _compare_quarantine(source: KeySource, lake: KeyLake, dataset: Dataset) -> LayerResult:
+    """The rows that silver leaves out. No files means that the last run rejected nothing."""
+    try:
+        found = lake.keys("quarantine", dataset)
+    except FileNotFoundError:
+        found = []
+    rejected = source.keys(dataset, f"NOT ({dataset.kept_in_silver})")
+    problem = key_differences(rejected, found) if rejected or found else None
+    return LayerResult(dataset.name, "quarantine", len(found), problem)
 
 
 def _check_results(lake: Lake) -> LayerResult:
