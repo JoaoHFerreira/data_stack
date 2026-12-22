@@ -2,7 +2,7 @@
 
 Proves that a real pipeline works in a real cluster: Airflow starts `commerce__lake_daily`, its
 jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is compared with the
-source tables. The other suites test the parts; this one tests what is between them: image names,
+source tables, first in the files and then with SQL through Trino. The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
 ```mermaid
@@ -11,6 +11,7 @@ flowchart LR
   C --> U[unpause commerce__lake_daily]
   U --> W[wait for the run]
   W --> D[compare bronze, silver and gold<br/>with the source tables]
+  D --> T[install trino<br/>compare gold again, asked in SQL]
 ```
 
 ## Run it
@@ -56,6 +57,9 @@ see a row in the quarantine; [silver_conformance](../processors/silver_conforman
    [definition](../analytics/README.md).
 5. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
+6. **SQL on gold.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
+   able to read every column. Then every row that Trino returns, and the total per currency that it adds up, are compared
+   with the same calculation from the source rows.
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.

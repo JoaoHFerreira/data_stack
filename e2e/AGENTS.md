@@ -16,7 +16,8 @@ e2e/
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
 │   ├── columns.py                # the columns of the gold files against analytics/tables
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
-│   └── cli.py                    # pipeline-e2e images | check-lake
+│   ├── trino_check.py            # the gold tables again, read with SQL
+│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 └── tests/unit/                   # the comparison, and that it still matches the pipeline
 ```
@@ -64,6 +65,9 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   that each component's `image` job writes (`scope=<component>`), and never writes it.
 - Disk is the tightest resource in CI. The `docker` toolchain removes preinstalled SDKs, and the
   script deletes each image and the build cache after loading it, only on GitHub Actions.
+- Trino is installed after the run, so that it shares neither memory nor disk with the pipeline: on GitHub Actions the
+  processor images are removed from the node first. A test of its own would have to build those images and run the
+  pipeline again, only to have gold files to read.
 - Two tasks at a time: the whole DAG asks for more CPU than a 4 CPU node has left.
 - The processor pods are deleted by Airflow when they finish; their logs are in the task pods, kept
   by `delete_worker_pods: "False"`.
