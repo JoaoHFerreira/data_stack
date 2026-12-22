@@ -196,8 +196,9 @@ time**, so the container never downloads code. Two sources:
 - `official`: `INSTALL` from extensions.duckdb.org or a mirror (`--repository`).
 
 Either way the signature is checked (`allow_unsigned_extensions = false`), and
-autoinstall and autoload stay off. The DuckDB version is pinned exactly in
-`pyproject.toml`; bump it together with the three `duckdb-extension-*` pins.
+autoinstall and autoload stay off. An extension works only with the DuckDB version it was built for, so
+`pyproject.toml` pins one exact version, on `duckdb-extension-httpfs`, and `uv.lock` holds DuckDB and the other
+two at the same one.
 
 ## Airflow
 
