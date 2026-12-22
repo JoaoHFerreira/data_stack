@@ -97,7 +97,8 @@ moto (`TEST_S3_ENDPOINT`, keys `test`/`test`). They are started by a script rath
 `services:` because GitHub service containers cannot pass server arguments; the script
 verifies `wal_level`, GTID and binlog settings before tests run.
 
-Specials: the Airflow component's `test-unit` covers Python 3.12 and its
+Specials: `silver-conformance / test-integration` builds the three silver engines and compares them;
+a missing engine fails it. The Airflow component's `test-unit` covers Python 3.12 and its
 `test-integration` runs `airflow dags list-import-errors` inside `apache/airflow:2.11.0`;
 `airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
 official constraints. `k8s / test-integration` is the kind smoke test

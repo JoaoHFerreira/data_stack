@@ -26,6 +26,8 @@
 #   depends_on   components whose changes also affect this one (transitive)
 #   version_file file (relative to path) whose version must match a release tag
 #   java_version JDK for the java toolchain (default 17)
+#   rust_workspace  Cargo workspace that test-integration builds, when it is not `path`: its
+#                toolchain is installed and its build cached
 #   integration_timeout_minutes  job timeout of test-integration (default 30)
 #   enabled      false: never scheduled (default true)
 
@@ -123,6 +125,8 @@ services = ["s3"]
 images = []
 paths = ["processors/SILVER_JOB_SPEC.md"]
 depends_on = ["spark-silver", "duckdb-silver", "rust-silver"]
+# `make test-integration` builds the three engines in CI.
+rust_workspace = "processors/rust/silver"
 integration_timeout_minutes = 60
 
 # ---------------------------------------------------------------------------------------
