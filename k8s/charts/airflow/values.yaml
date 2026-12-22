@@ -34,7 +34,13 @@ localDags:
   enabled: false
   hostPath: /data-stack/airflow/dags
   size: 1Gi
-
+# The user with which the data portal reads DAGs, their runs and tasks, and nothing else. It opens the API to
+# passwords, for EVERY user of Airflow: README.md, "The user of the data portal", before you switch it on.
+portalReader:
+  enabled: false
+  username: portal
+  password: ""                         # empty: Secret airflow-portal-reader (key: password) exists already
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 768Mi}}
 
 airflow:
   airflowVersion: "2.11.0"

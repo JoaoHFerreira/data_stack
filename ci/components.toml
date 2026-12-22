@@ -176,8 +176,8 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
-# The charts `trino` and `metabase` hold links to these files.
-paths = ["analytics/tables/**", "analytics/dashboards/**", "analytics/jobs/**"]
+# The charts `trino`, `metabase` and `airflow` hold links to these files.
+paths = ["analytics/tables/**", "analytics/dashboards/**", "analytics/jobs/**", "airflow/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
@@ -288,10 +288,24 @@ images = []
 # Its tests read these files: a change must not leave the portal without a table.
 paths = [
     "airflow/dags/domains/**",
+    "analytics/dashboards/**",
+    # The user with which it reads Airflow: the integration test runs this file.
+    "airflow/jobs/**",
     "analytics/tables/**",
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
     "k8s/charts/cdc-applier/values.yaml",
+    # The integration test asks Trino, with the files of the chart, for gold tables that the processor wrote.
+    "analytics/jobs/register_tables.py",
+    "k8s/charts/trino/files/etc/**",
+    "k8s/charts/trino/values.yaml",
+    "processors/duckdb/gold/src/**",
+    "processors/duckdb/gold/tests/commerce.py",
+    # The user that sees only the names of the tables, tested against the real schema.
+    "oltp_simulator/docker/**",
+    "oltp_simulator/src/oltp_simulator/schema/**",
+    "k8s/charts/minio/files/**",
+    "processors/duckdb/silver/**",
     # The server uses the lineage tool as a library (server/pyproject.toml).
     "lineage/pyproject.toml",
     "lineage/src/**",

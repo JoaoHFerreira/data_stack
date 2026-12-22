@@ -40,12 +40,17 @@ Trino keeps its list in the lake, below `_catalog/`, so it survives a restart. L
 
 | User name | May |
 |---|---|
-| anybody | read |
 | `catalog-register` (the Job) | create and drop tables; not write rows |
+| `portal` (the [data portal](../../../portal/README.md#trino)) | read the tables of gold. No other layer or catalog, and not what other people ask. At most 3 queries at the same time (10 wait), 30 seconds and 100 MB each, and it cannot raise these limits |
+| anybody else | read, without a limit |
 
 **There is no login.** Trino believes the user name it is given, so this stops mistakes, not people. What protects it is
 that only pods of the namespace `bi` can reach it. The pod has the keys of the whole local lake, because MinIO has only
 one pair.
+
+The rights are in `files/etc/access-control.json`, the limits in `resource-groups.json` (how many at the same time) and
+`session-property-config.json` (time and bytes). Trino looks at the bytes about once a second, so a query that ends
+sooner can read a little more.
 
 ## Templates
 

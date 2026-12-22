@@ -25,6 +25,10 @@ data:
   {{- else }}
   AIRFLOW__LOGGING__REMOTE_LOGGING: "False"
   {{- end }}
+  {{- if .Values.portalReader.enabled }}
+  # The session stays last: its answer has no "WWW-Authenticate", so the web pages never open a password window.
+  AIRFLOW__API__AUTH_BACKENDS: airflow.providers.fab.auth_manager.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+  {{- end }}
   {{- range $k, $v := $r.extraEnv }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}

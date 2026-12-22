@@ -66,3 +66,51 @@ tests:
     asserts:
       - matchRegex: {path: 'data["pod_template_file.yaml"]', pattern: "airflow-runtime-env"}
       - matchRegex: {path: 'data["pod_template_file.yaml"]', pattern: "serviceAccountName: \"?airflow-worker"}
+  - it: by default the API takes no password
+    template: templates/runtime-env.yaml
+    documentIndex: 0
+    asserts:
+      - notExists: {path: data.AIRFLOW__API__AUTH_BACKENDS}
+  - it: in aws the API takes no password
+    template: templates/runtime-env.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - notExists: {path: data.AIRFLOW__API__AUTH_BACKENDS}
+  - it: by default nobody makes the user of the portal
+    template: templates/portal-reader.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: in aws nobody makes the user of the portal
+    template: templates/portal-reader.yaml
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: with the user of the portal the API takes passwords, and the session of the web pages stays last
+    template: templates/runtime-env.yaml
+    values: [../values-local.yaml]
+    documentIndex: 0
+    asserts:
+      - equal: {path: data.AIRFLOW__API__AUTH_BACKENDS, value: "airflow.providers.fab.auth_manager.api.auth.backend.basic_auth,airflow.api.auth.backend.session"}
+  - it: a job makes the user again after each install and upgrade, with the password of the Secret
+    template: templates/portal-reader.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - hasDocuments: {count: 3}
+      - {equal: {path: stringData, value: {username: portal, password: portal-dev-only}}, documentSelector: {path: kind, value: Secret}}
+      - {matchRegex: {path: 'data["portal_reader.py"]', pattern: 'READS = \("DAGs", "DAG Runs", "Task Instances"\)'}, documentSelector: {path: kind, value: ConfigMap}}
+      - {equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}, documentSelector: {path: kind, value: Job}}
+      - {equal: {path: 'spec.template.spec.containers[0].image', value: "apache/airflow:2.11.0"}, documentSelector: {path: kind, value: Job}}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: PORTAL_READER_PASSWORD, valueFrom: {secretKeyRef: {name: airflow-portal-reader, key: password}}}
+        documentSelector: {path: kind, value: Job}
+      - {notMatchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "portal-dev-only"}, documentSelector: {path: kind, value: Job}}
+      - {equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}, documentSelector: {path: kind, value: Job}}
+      - {exists: {path: 'spec.template.spec.containers[0].resources.limits.memory'}, documentSelector: {path: kind, value: Job}}
+  - it: without a password the Secret is somebody else's
+    template: templates/portal-reader.yaml
+    set: {portalReader.enabled: true}
+    asserts:
+      - hasDocuments: {count: 2}
+      - {isKind: {of: ConfigMap}, documentIndex: 0}
+      - {isKind: {of: Job}, documentIndex: 1}

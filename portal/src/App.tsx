@@ -11,6 +11,7 @@ import { Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
 import { forgetEverything, SampleWorld, usePortal, useRoute, useSample } from './state';
 import type { Role } from './types';
+import { CombineNotice } from './ui/CombineNotice';
 
 /** Longest name first: `create-gold-silver-orders` is the gold page, started with a table. */
 const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
@@ -39,7 +40,7 @@ const MENU = [
 
 export function App() {
   const route = useRoute();
-  const { role, setRole, catalog, tables } = usePortal();
+  const { role, setRole, catalog, tables, has, away } = usePortal();
   const { requests, tables: sampleTables, apis: sampleApis } = useSample();
   const main = useRef<HTMLElement>(null);
   const [name, page] = PAGES.find(([start]) => route === start || route.startsWith(`${start}-`)) ?? [
@@ -51,7 +52,9 @@ export function App() {
   // A page of the sample links to tables of the sample, and they open as such.
   const isSampleItem =
     !tables.has(rest) && (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
-  const sample = catalog !== null && (SAMPLE_PAGES.includes(name) || isSampleItem);
+  // Bringing data in is partly real with the source databases, and says itself which part.
+  const partlyReal = name === 'create-pipeline' && (has('sources') || away('sources') !== undefined);
+  const sample = catalog !== null && ((SAMPLE_PAGES.includes(name) && !partlyReal) || isSampleItem);
   const waiting = requests.filter((request) => request.stage !== 'Ready').length;
   useEffect(() => {
     scrollTo(0, 0);
@@ -90,7 +93,8 @@ export function App() {
           <>
             <p className="sample" role="note">
               <strong>Sample.</strong> This page is not connected yet. The data is invented, and nobody
-              receives what you send. <a href="#data">Go to the real tables</a>
+              receives what you send. <a href="#data">Go to the real tables</a>.
+              {name === 'create-gold' && <CombineNotice />}
             </p>
             <SampleWorld>{page(rest)}</SampleWorld>
           </>

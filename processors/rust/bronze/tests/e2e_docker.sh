@@ -60,7 +60,7 @@ set +e; run x '{"version":1,"source":{}}' >/dev/null 2>&1; code=$?; set -e
 [ "$code" -eq 2 ] || { echo "expected exit 2, got $code"; exit 1; }
 
 "$VENV/bin/python" -I - "$OUT" "$TEST_S3_ENDPOINT" "$BUCKET" "$DB" <<'PY'
-import json, sys, boto3, io
+import json, sys, boto3
 import pyarrow.dataset as ds, pyarrow.parquet as pq, pyarrow as pa
 out, endpoint, bucket, db = sys.argv[1:]
 pg = json.load(open(f"{out}/pg.json")); my = json.load(open(f"{out}/my.json"))
@@ -71,7 +71,10 @@ assert t.schema.field("created_at").type == pa.timestamp("us", tz="UTC"), t.sche
 s3 = boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1")
 keys = [o["Key"] for o in s3.list_objects_v2(Bucket=bucket, Prefix=f"e2e/{db}/customers/")["Contents"]]
 assert len(keys) == 1 and keys[0].endswith(my["files"][0]), keys
-c = pq.read_table(io.BytesIO(s3.get_object(Bucket=bucket, Key=keys[0])["Body"].read()))
+# From a file, not from io.BytesIO: a thread of pyarrow may let go of the Python object after Python has ended,
+# and then the process aborts ("terminate called without an active exception") or never ends.
+s3.download_file(bucket, keys[0], f"{out}/customers.parquet")
+c = pq.read_table(f"{out}/customers.parquet")
 assert c.schema.field("vip").type == pa.bool_() and c.schema.field("balance").type == pa.decimal128(14, 2), c.schema
 print("e2e OK:", pg["rows"], "rows in", len(pg["files"]), "files (postgres, local);", my["rows"], "rows on S3 (mysql)")
 PY

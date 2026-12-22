@@ -119,9 +119,16 @@ Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<lay
 records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. The prefix `_catalog`
 holds Trino's list of tables (local only): Trino writes it, nothing else reads it, and it is made again from Git.
 **A table name in SQL** is `<layer>_<domain>.<table>` for the folder `<layer>/<domain>/<table>`: `gold/commerce/daily_sales`
-is `gold_commerce.daily_sales`. A layer may live in
+is `gold_commerce.daily_sales`. **User names in Trino** (local only, no password): `catalog-register` changes the list of
+tables, `portal` reads gold with limits, any other name reads. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
+
+### Secret `minio-reader` (local only)
+
+Keys `accessKey`, `secretKey`, in namespace `lake`, from the `minio` chart. A MinIO user with the policy
+`read-only-<bucket>` ([files/read-only-policy.json](charts/minio/files/read-only-policy.json)) for tools that
+only read the lake, such as the data portal. Pipelines do not use it.
 
 ### Secret `lake-s3-credentials` (local only)
 
@@ -157,10 +164,12 @@ the `oltp-simulator` StatefulSets; in AWS the `oltp-simulator` chart renders the
 | `db-commerce-oltp`, `db-operations-oltp` | `oltp` | `sources` | owner of the schemas (simulator) |
 | `db-commerce-bronze-reader`, `db-operations-bronze-reader` | `bronze_reader` | `data-pipelines`, `bi`, `sources` | `SELECT` on the source schemas |
 | `db-commerce-debezium`, `db-operations-debezium` | `debezium` | `cdc`, `sources` | Postgres: `REPLICATION` (RDS: `rds_replication`) + `SELECT`; MySQL: `SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT, LOCK TABLES` |
+| `db-commerce-catalog-reader`, `db-operations-catalog-reader` | `catalog_reader` | `sources` | names and types of tables and columns, no row: Postgres `CONNECT`, MySQL `REFERENCES`. For the data portal, which does not run in the cluster yet. Optional: without the Secret the user is not created |
 | `db-commerce-admin`, `db-operations-admin` | `postgres` / `root` (RDS master) | `sources` | used only by the `oltp-db-bootstrap-*` Jobs that create the users above (the `sources` copies of the other Secrets give them the passwords) |
 
 Locally the `oltp-simulator` chart creates all of them (development passwords); in AWS
-Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager), and the chart is
+Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager) except
+`db-*-catalog-reader`, and the chart is
 installed with `credentials.create=false`.
 
 ## 6. Kafka and CDC
@@ -186,6 +195,7 @@ installed with `credentials.create=false`.
 | ConfigMap `column-check` (namespace `data-pipelines`, by `pipeline-runtime`) | `check_columns.py` and `tables.json`, made from [analytics/](../analytics/README.md#columns-that-nobody-described): a pipeline mounts it and runs the script in the image `duckdb-silver` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
+| User of the data portal | Secret `airflow-portal-reader` (`username`, `password`): it reads DAGs, runs and tasks over `/api/v1` with a password, and nothing else. Only with `portalReader.enabled` (local); then the API takes the password of every Airflow user ([why](charts/airflow/README.md#the-user-of-the-data-portal)) |
 
 ## 8. Images
 
@@ -237,6 +247,7 @@ latter.
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
+| `airflow-portal-reader` Secret and user (optional) | `airflow` chart | off; by hand when somebody switches it on |
 | Secret with the Alertmanager receiver (optional) | by hand | by hand |
 
 ## 11. Example pipeline task

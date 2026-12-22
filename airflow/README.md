@@ -72,6 +72,7 @@ airflow/
 │           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
 │           ├── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
 │           └── gold/<table>.sql # optional: the query of each gold table
+├── jobs/portal_reader.py       # the user with which the data portal reads runs (k8s/charts/airflow)
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
 └── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run

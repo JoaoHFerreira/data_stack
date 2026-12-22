@@ -3,7 +3,10 @@ import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from
 import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
-import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
+import { AskTable } from '../ui/AskTable';
+import { DashboardLinks } from '../ui/Dashboards';
+import { count, LAYERS, show, toCsv } from '../ui/format';
+import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
 import { ComesFrom, RowDeciders } from '../ui/Origin';
 import {
@@ -17,7 +20,10 @@ import {
   SelectField,
   TextField,
 } from '../ui/parts';
+import { CheckDays, checkText } from '../ui/Quality';
+import { AwayDatabases, SourceColumnsNote } from '../ui/Sources';
 import { TableAlerts } from './Monitoring';
+import { LastRun } from './Runs';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -138,6 +144,7 @@ export function TablePage({ id }: { id: string }) {
         <Empty>
           This table does not exist. <a href="#data">See all data</a>
         </Empty>
+        {id.startsWith('source-') && <AwayDatabases />}
       </div>
     );
   }
@@ -154,7 +161,9 @@ export function TablePage({ id }: { id: string }) {
     ? users.find((user) => 'layer' in user && user.layer === 'silver')
     : tables.get(`silver-${table.name.replaceAll('_', '-')}`);
   const traced = !catalog || has('lineage');
-  const onlySeen = table.columns.length > 0 && table.columns.every((column) => column.seenByLineage);
+  // A column with a type of its own was read from the tool that has the table.
+  const onlySeen =
+    table.columns.length > 0 && table.columns.every((column) => column.seenByLineage && !column.stored);
   const firstNumber = table.recipe && table.columns[table.recipe.groups.length];
   const name = sqlName(table);
   return (
@@ -221,13 +230,7 @@ export function TablePage({ id }: { id: string }) {
             <div>
               <dt>Loaded</dt>
               <dd>
-                {has('lake')
-                  ? table.age === null
-                    ? 'Not yet'
-                    : ageText(table.age)
-                  : away('lake')
-                    ? 'Cannot be read now'
-                    : 'Not connected yet'}
+                {has('lake') ? loadedText(table) : away('lake') ? 'Cannot be read now' : 'Not connected yet'}
               </dd>
             </div>
             <div>
@@ -244,6 +247,7 @@ export function TablePage({ id }: { id: string }) {
             <dd>{table.system}</dd>
           </div>
         )}
+        <LakeFacts table={table} />
         <div>
           <dt>Used by</dt>
           <dd>
@@ -261,11 +265,13 @@ export function TablePage({ id }: { id: string }) {
           the rows, how fresh they are, and what the checks found. Everything else on this page is real.
         </NoTool>
       )}
+      <LastRun table={table} />
       {table.described === false && table.layer !== 'bronze' && (
         <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
       )}
 
-      {usable && has('lake') && (
+      {usable && catalog && has('lake') && <LakeRows key={table.id} table={table} />}
+      {usable && !catalog && (
         <section>
           <h2>{table.layer === 'gold' ? 'The numbers' : 'A look inside'}</h2>
           {firstNumber && (
@@ -298,10 +304,17 @@ export function TablePage({ id }: { id: string }) {
         </section>
       )}
 
+      {catalog && table.layer === 'gold' && <AskTable key={id} table={table} />}
+
+      <DashboardLinks table={table} />
+
       <section>
         <h2>Columns</h2>
-        {table.columns.length === 0 && <p>The list of columns is not connected yet.</p>}
-        {onlySeen && !has('lake') && (
+        {table.layer === 'source' && <SourceColumnsNote table={table} />}
+        {table.layer !== 'source' && table.columns.length === 0 && (
+          <p>The list of columns is not connected yet.</p>
+        )}
+        {onlySeen && (table.layer === 'source' || !has('lake')) && (
           <p className="notice">Only the columns that other tables use are listed. There may be more.</p>
         )}
         <table className="stack" hidden={table.columns.length === 0}>
@@ -321,8 +334,12 @@ export function TablePage({ id }: { id: string }) {
                   {column.personal && (
                     <span className="lock">{column.masked ? 'Personal, masked' : 'Personal'}</span>
                   )}
+                  {column.soundsPersonal && !column.personal && <span className="lock">Sounds personal</span>}
                 </td>
-                <td data-l="What it means">{column.meaning || '–'}</td>
+                <td data-l="What it means">
+                  {column.meaning || '–'}
+                  {column.missing && <small> Not in the files of the lake.</small>}
+                </td>
                 {traced && (
                   <td data-l="Comes from">
                     {catalog ? (
@@ -341,7 +358,7 @@ export function TablePage({ id }: { id: string }) {
         {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
-      {table.checks.length > 0 && (
+      {(table.checks.length > 0 || table.noResults) && (
         <section>
           <h2>Checks</h2>
           <ul className="checks">
@@ -351,30 +368,13 @@ export function TablePage({ id }: { id: string }) {
                 className={check.failed ? 'bad' : check.failed === undefined ? 'unknown' : ''}
               >
                 {check.text}
-                <small>
-                  {check.failed === undefined && check.action}
-                  {check.failed === 0 && 'All rows pass'}
-                  {!!check.failed && `${count(check.failed, 'row')} set aside in the last run`}
-                </small>
+                <small>{checkText(check)}</small>
               </li>
             ))}
           </ul>
-          {usable && has('quality') && (
-            <p className="days">
-              <span>Last 14 days</span>
-              {Array.from({ length: 14 }, (_, index) => 13 - index).map((day) => {
-                const bad = table.badDays?.includes(day);
-                const when = day === 0 ? 'Today' : `${count(day, 'day')} ago`;
-                return (
-                  <i
-                    key={day}
-                    className={bad ? 'bad' : ''}
-                    title={`${when}: ${bad ? 'a check failed' : 'all passed'}`}
-                  />
-                );
-              })}
-              <small>{count(table.badDays?.length ?? 0, 'day')} with a failed check</small>
-            </p>
+          {usable && has('quality') && <CheckDays table={table} />}
+          {usable && catalog && !has('quality') && (
+            <NoTool part="quality">the results of these checks.</NoTool>
           )}
         </section>
       )}
@@ -383,16 +383,16 @@ export function TablePage({ id }: { id: string }) {
         <details open={role !== 'business'} key={role}>
           <summary>
             {table.sql && 'The SQL that makes it'}
-            {!table.sql && !has('trino') && 'How it is made'}
+            {!table.sql && catalog && 'How it is made'}
             {!table.sql &&
-              has('trino') &&
+              !catalog &&
               (role === 'scientist' ? 'Read it in Python or SQL' : 'Read it with SQL')}
           </summary>
-          {(table.sql || has('trino')) && <Code>{sqlFor(table, tables)}</Code>}
-          {role === 'scientist' && !table.sql && has('trino') && (
+          {(table.sql || !catalog) && <Code>{sqlFor(table, tables)}</Code>}
+          {role === 'scientist' && !table.sql && !catalog && (
             <Code>{`import pandas as pd\n\n# lake: your connection to the query engine\n${table.name} = pd.read_sql("SELECT * FROM ${name}", lake)`}</Code>
           )}
-          {!table.sql && has('trino') && (
+          {!table.sql && !catalog && (
             <p className="quiet">
               This works once the query engine of the platform is connected ({LAYERS[table.layer].meaning}).
             </p>

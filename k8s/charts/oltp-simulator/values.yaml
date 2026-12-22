@@ -13,7 +13,7 @@ configMapNamespaces: [data-pipelines, cdc, sources, bi]
 credentials:
   create: true              # false in AWS: Terraform creates the db-* Secrets
   # development passwords (local only)
-  passwords: {admin: admin-dev-only, oltp: oltp-dev-only, bronze_reader: bronze-dev-only, debezium: debezium-dev-only}
+  passwords: {admin: admin-dev-only, oltp: oltp-dev-only, bronze_reader: bronze-dev-only, debezium: debezium-dev-only, catalog_reader: catalog-dev-only}
 
 postgres:
   enabled: true             # false: external (RDS) -> ExternalName Service
@@ -46,7 +46,7 @@ mysql:
     limits: {cpu: "1", memory: 1Gi}
 
 bootstrap:
-  enabled: true             # Jobs (hooks) creating users oltp, bronze_reader, debezium + CDC tables
+  enabled: true             # Jobs (hooks) creating users oltp, bronze_reader, debezium, catalog_reader + CDC tables
   resources:
     requests: {cpu: 10m, memory: 64Mi}
     limits: {cpu: 200m, memory: 256Mi}
