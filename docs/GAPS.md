@@ -5,13 +5,27 @@ proposed fix. It explains; it does not track. Status lives in
 [CHECKLIST.md](CHECKLIST.md#open-points) (the `O` numbers below) and in
 [ROADMAP.md](ROADMAP.md). A fix removes its section here, in the same pull request.
 
+## Is it there already?
+
+| Question | Answer | What is missing |
+|---|---|---|
+| Is CDC connected to our PostgreSQL and MySQL? | **Configured, not proven.** The Helm charts connect Debezium to both simulator databases, eight tables in total, and the applier writes them to silver. CI tests the whole path for both engines, but on small tables of its own, never on the simulator and never in a cluster. | O16; the CDC cluster test of roadmap chapter 1 |
+| Is data quality handled? | **In batch silver, yes.** Six kinds of rules, four actions, limits and a quarantine, on all three engines; each silver job of `commerce__lake_daily` uses rules. | O17 |
+| Do we have observability? | **Hardly.** Logs and health checks exist; metrics, dashboards and alerts do not. | [Observability](#observability-in-detail) |
+| Does each folder have an AGENTS.md? | **Every component, chart and Terraform module does.** Twelve other folders have none and are covered only by the root file. | O14 |
+| Is there one place to find everything? | **For people, yes:** the [README](../README.md#documentation) leads to every guide in at most two clicks. For agents, partly. | O19 |
+| Are there diagrams? | **Yes:** the platform, Airflow, CDC, Kubernetes, AWS and local infrastructure, CI/CD, the source tables and each processor. | nothing important |
+| Is there a demo of everything together? | **No.** | O18 |
+
 ## Start here
 
 1. **O8**: the check that the three silver engines agree runs no engine in CI.
 2. **O9**: nothing stops a merge into `main` when CI is red.
 3. **O10**: local files, one of them a `.env`, are committed.
 
-These three are small. O8 and O9 come first because the other fixes rely on CI to prove them.
+4. **O16**: in Kubernetes, reloading a PostgreSQL table through CDC does nothing.
+
+These four are small. O8 and O9 come first because the other fixes rely on CI to prove them.
 
 ## Fix now
 
@@ -88,6 +102,7 @@ checks the components. These folders have neither:
 | `terraform/envs/` | four environments; the place where a wrong command costs most |
 | `processors/` | holds both job specs and six processors, with no entry page or shared rules |
 | `src/` and `tests/` | the Kaggle CLI has no page of its own, and `tests/dag_factory/` belongs to Airflow |
+| `docs/` | no page says which document answers which question (O19) |
 | `scripts/` | two scripts that every session uses |
 | `metabase/` | when to use the compose file and when the chart |
 
@@ -98,6 +113,67 @@ inside a component need none.
 
 The repository is public without a `LICENSE` file, so by default nobody else has permission to
 reuse the code. The owner chooses one, or decides to keep it that way.
+
+### O16: CDC cannot reload a PostgreSQL table in Kubernetes
+
+To reload one table, the [runbook](../cdc/docs/runbook.md) inserts a row into
+`public.debezium_signal`. Debezium only sees that row if the table is in the PostgreSQL
+publication. In Kubernetes it is not:
+
+- The Kafka chart uses the simulator's publication, `dbz_commerce`, and may not change it
+  (`publication.autocreate.mode: disabled`).
+- The simulator puts only its nine business tables in it.
+
+Tried on PostgreSQL with the simulator's own schema: the row does not appear in the replication
+stream, and it does once the table is added. `public.debezium_heartbeat` is missing for the same
+reason; it is meant to stop the database log from growing while the captured tables are quiet.
+The setup in `cdc/connectors/sql/postgres_setup.sql` includes both tables, so only Kubernetes is
+affected. Normal changes still flow, and MySQL has no publications.
+
+**Fix:** let the simulator add both tables when they exist. Its `apply` step resets the table
+list on every run, so adding them by hand does not last. Test it with the simulator's schema.
+
+### O17: data quality stops at batch silver
+
+- **CDC has no rules.** Its silver tables take whatever the source holds.
+- **Bronze is not compared with the source** after a load. PR #26 does it in a test only.
+- **Rejected rows are lost.** `commerce__lake_daily` uses `drop` for `orders` and
+  `shipment_events`. The quarantine is built, but no pipeline uses it.
+- **Results are not kept.** Each job prints what every rule found, but only to its log. A `warn`
+  is seen by nobody, and there is no history to show that a table is getting worse.
+
+**Fix, in this order:** use `quarantine` instead of `drop`; store each job's result line in a
+table; then alerts, checks for CDC tables, and a comparison with the source after each load. The
+last three belong to roadmap chapter 2.
+
+### O18: no demo of the whole platform
+
+The pieces exist: a simulator that produces orders, eight charts, a DAG that uses all three
+engines, and [one order followed on paper](architecture.md#follow-one-order). What is missing:
+
+- **One command.** The [quickstart](../k8s/README.md#quickstart-on-kind) is a list of manual
+  steps, and Kafka also needs a local image registry set up by hand. Terraform's local
+  environment leaves Kafka, the applier, Airflow and Metabase off by default.
+- **Something to look at.** Metabase starts empty: no connection and no dashboard.
+- **A script to follow:** change an order, see it arrive through CDC in about a second, run the
+  nightly DAG, see a bad row rejected, open the dashboard.
+
+PR #26 automates the batch half on kind and is the natural base.
+
+**Fix:** `make demo` and `make demo-down`, with a page that says what to look at. Decide first
+how much memory it may use: the full set may not fit on a normal laptop, so a batch-only version
+is useful too. The lake cannot appear in Metabase before there is a query engine (O6).
+
+### O19: no index for agents
+
+An agent starts at [AGENTS.md](../AGENTS.md), which sends it to the README's table. That table
+does not list the AGENTS.md files of the charts, the Terraform modules or the parts of `cdc/`;
+no document links to those.
+
+**Fix:** a `docs/README.md` that says, in one line each, which document answers which question,
+for people and agents, and links from each component's AGENTS.md to those below it. An
+`llms.txt` at the root can point to it, for tools that look for that name. `make check-docs`
+could then report any document that nothing links to.
 
 ## Open pull requests
 
@@ -116,10 +192,24 @@ These are roadmap topics. Each is discussed with the owner before work starts.
 | Chapter | Missing today |
 |---|---|
 | [1: prove it runs](ROADMAP.md#chapter-1-prove-it-runs) | CDC in a cluster test; an AWS deployment (O1); a restore that was tried (RDS backups are configured, never restored) |
-| [2: know when it breaks](ROADMAP.md#chapter-2-know-when-it-breaks) | alerts: no pipeline has a failure callback and Airflow's metrics are off; CDC monitoring is described in [cdc/README.md](../cdc/README.md#monitoring), not installed; incremental loads: every job of `commerce__lake_daily` rewrites its whole table |
+| [2: know when it breaks](ROADMAP.md#chapter-2-know-when-it-breaks) | metrics, dashboards and alerts, see [below](#observability-in-detail); incremental loads: every job of `commerce__lake_daily` rewrites its whole table |
 | [3: one place for tables](ROADMAP.md#chapter-3-one-place-for-tables) | catalog, contracts and lineage; silver is Parquet from batch and Delta from CDC |
 | [4: usable data](ROADMAP.md#chapter-4-usable-data) | gold and a query engine (O6), so Metabase reads the source databases |
 | [5](ROADMAP.md#chapter-5-controlled-access) and [6](ROADMAP.md#chapter-6-agents) | everything; they need chapters 2 to 4 |
+
+### Observability in detail
+
+| | Exists | Missing |
+|---|---|---|
+| Pipelines | run history in Airflow; one JSON result line per job; on AWS, Airflow logs kept in S3 | alerts on failure or delay (no failure callback); metrics (`statsd` is off); freshness of tables |
+| CDC | `cdcctl check`; delay in the applier's log; a table of [what to watch and when to worry](../cdc/README.md#monitoring) | anything that watches it: every check is run by hand |
+| Kubernetes | health checks on most services, but not on the `cdc-applier` | metrics, dashboards, and logs of the services after a pod is gone |
+| AWS | in Terraform: logs of the EKS control plane, network and databases; detailed RDS metrics | alarms: none is defined |
+| Data | quality results in each job's log (O17) | history and trends |
+
+**Proposal:** Prometheus, Grafana and Alertmanager on both kind and AWS, starting with four
+alerts: a pipeline failed, a pipeline is late, CDC is behind, and the PostgreSQL replication slot
+is growing. The last one can fill the source database's disk.
 
 ## Proposals to discuss
 
@@ -188,3 +278,4 @@ substitute, because Athena is built on it. Test that before deciding.
 3. Lineage: now, or after the first AWS deployment? The recommendation is after, together with
    the catalog.
 4. Will dashboards serve a small team or many users? It decides between Athena and ClickHouse.
+5. Demo (O18): on a laptop, and with how much memory, or in the cloud?

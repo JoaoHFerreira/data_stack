@@ -103,6 +103,9 @@ Otherwise it picks up the repo root config.
 
 ## Gotchas
 
+- **Signals do not work for PostgreSQL in Kubernetes yet** (O16 in [docs/GAPS.md](../docs/GAPS.md)):
+  the simulator's publication `dbz_commerce` lacks `public.debezium_signal` and
+  `public.debezium_heartbeat`. The integration tests use their own tables and do not show it.
 - `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries until the pinned SHA-256
   matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).

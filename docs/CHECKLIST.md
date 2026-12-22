@@ -22,8 +22,12 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started
 | O13 | Spark silver has no test that `jars.lock` matches pyspark's Hadoop | the test bronze has | ⬜ |
 | O14 | README.md and AGENTS.md for `terraform/envs/`, `processors/`, `src/`, `scripts/`, `metabase/` | writing them | ⬜ |
 | O15 | No license | the owner's choice | ⬜ |
+| O16 | CDC in Kubernetes: the signal and heartbeat tables are not in the PostgreSQL publication, so a table cannot be reloaded | a change in the simulator's publication, and a test with its schema | ⬜ |
+| O17 | Data quality: rejected rows are dropped, results are not kept, CDC has no rules | `quarantine` in the pipelines and a results table first; the rest is roadmap chapter 2 | ⬜ |
+| O18 | No demo of the whole platform | the owner: where it runs; then one command, a dashboard and a script | ⬜ |
+| O19 | No index for agents | `docs/README.md`, and links to the nested AGENTS.md files | ⬜ |
 
-Evidence and proposed fixes for O8 to O15: [GAPS.md](GAPS.md).
+Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 
 ## Waiting for the owner
 
@@ -31,7 +35,7 @@ Evidence and proposed fixes for O8 to O15: [GAPS.md](GAPS.md).
 |---|---|
 | Is there an AWS account for the dev environment? | needed for O1 and for the rest of roadmap chapter 1 |
 | Order of the roadmap chapters, and who uses the platform first | [ROADMAP.md](ROADMAP.md#to-decide) |
-| License, number of maintainers, when to start lineage, Athena or ClickHouse | [GAPS.md](GAPS.md#questions-for-the-owner) |
+| License, number of maintainers, when to start lineage, Athena or ClickHouse, where the demo runs | [GAPS.md](GAPS.md#questions-for-the-owner) |
 | Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
 | Close PR #4 (Spark 4.3)? | yes: it needs Hadoop 3.5 jars, fails the compatibility test, and its Netty 4.2.13 still has CVE-2026-75595 |
 | Run the end-to-end test on every affected pull request (PR #26), or only on `main` and at night? | every affected pull request: slower, but it finds problems before the merge |
@@ -69,7 +73,7 @@ services after a restart.
 | Silver Spark | `processors/spark/silver/` | ✅ | Same results as DuckDB; for data that must spill to disk | image about 2.6 GB; one extra copy per file on S3 |
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
 | Silver conformance | `processors/silver_conformance/` | 🟡 | Runs the same jobs on the three engines against golden files; no known differences | CI skips every engine (O8), so only manual runs prove it; local disk only, no S3 case |
-| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table |
+| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); never run against the simulator's schema (O16); JSON only; one applier per table |
 | Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka or Airflow |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
