@@ -38,6 +38,20 @@ password. What the page cannot know yet, it says: rows, freshness and the result
 connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
+### Lineage
+
+One table says per column where it comes from and how it was changed, and which columns only decide which rows
+are there. Lineage follows one column back to the company system. The answers are those of
+[stack-lineage](../lineage/README.md), which the server uses as a library. It reads the pipeline files only, so
+it is always on: no settings, no rights, no lake.
+
+The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
+the page says "We cannot tell, because ..." with the reason. Gold and live (CDC) tables are not followed yet,
+and the page never says that nothing uses a column when such a table may. Run records and the files of the
+lake would answer more: the portal does not read them yet.
+
+To try it: `make -C portal serve`, open Lineage, choose the clean table Orders and the column Grand total.
+
 ## The screens
 
 | Screen | What a person does there |

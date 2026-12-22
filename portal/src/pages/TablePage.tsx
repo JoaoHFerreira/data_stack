@@ -5,6 +5,7 @@ import { usePortal } from '../state';
 import type { Table } from '../types';
 import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
 import { NoTool } from '../ui/NoTool';
+import { ComesFrom, RowDeciders } from '../ui/Origin';
 import {
   Bars,
   Code,
@@ -113,7 +114,9 @@ function Explain({ table, index, tables }: { table: Table; index: number; tables
 function sqlFor(table: Table, tables: Tables): string {
   if (table.sql) return table.sql;
   if (table.recipe) return toSql(table.recipe, tables);
-  const names = table.columns.map((column) => column.name).join(', ') || '*';
+  // A list that only lineage knows may be short: better all columns than some.
+  const partial = table.columns.some((column) => column.seenByLineage);
+  const names = (!partial && table.columns.map((column) => column.name).join(', ')) || '*';
   return `SELECT ${names}\nFROM ${sqlName(table)}\nLIMIT 100`;
 }
 
@@ -149,7 +152,8 @@ export function TablePage({ id }: { id: string }) {
   const next = catalog
     ? users.find((user) => 'layer' in user && user.layer === 'silver')
     : tables.get(`silver-${table.name.replaceAll('_', '-')}`);
-  const traced = table.columns.some((column) => column.from.length > 0) || !catalog;
+  const traced = !catalog || has('lineage');
+  const onlySeen = table.columns.length > 0 && table.columns.every((column) => column.seenByLineage);
   const firstNumber = table.recipe && table.columns[table.recipe.groups.length];
   const name = sqlName(table);
   return (
@@ -295,6 +299,9 @@ export function TablePage({ id }: { id: string }) {
       <section>
         <h2>Columns</h2>
         {table.columns.length === 0 && <p>The list of columns is not connected yet.</p>}
+        {onlySeen && !has('lake') && (
+          <p className="notice">Only the columns that other tables use are listed. There may be more.</p>
+        )}
         <table className="stack" hidden={table.columns.length === 0}>
           <thead>
             <tr>
@@ -316,17 +323,20 @@ export function TablePage({ id }: { id: string }) {
                 <td data-l="What it means">{column.meaning || '–'}</td>
                 {traced && (
                   <td data-l="Comes from">
-                    {column.from.length === 0
-                      ? table.system
-                      : [...new Set(column.from.map((ref) => tables.get(splitRef(ref)[0])?.title))].join(
-                          ', ',
-                        )}
+                    {catalog ? (
+                      <ComesFrom table={table} column={column} tables={tables} />
+                    ) : column.from.length === 0 ? (
+                      table.system
+                    ) : (
+                      [...new Set(column.from.map((ref) => tables.get(splitRef(ref)[0])?.title))].join(', ')
+                    )}
                   </td>
                 )}
               </tr>
             ))}
           </tbody>
         </table>
+        {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
       {table.checks.length > 0 && (
