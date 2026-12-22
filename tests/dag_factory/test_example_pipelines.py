@@ -31,12 +31,13 @@ SILVER_KEYS = {
     "target",
     "engine_options",
 }
+RUN_ID = "scheduled__2026-12-19T02:17:00+00:00"
 JINJA = re.compile(r"\{\{\s*var\.value\.get\('(\w+)',\s*'([^']*)'\)\s*\}\}")
 
 
 def render(text):
     """Stand-in for Airflow's rendering: every Variable falls back to its default."""
-    rendered = JINJA.sub(lambda m: m.group(2), text)
+    rendered = JINJA.sub(lambda m: m.group(2), text).replace("{{ run_id }}", RUN_ID)
     assert "{{" not in rendered, f"unexpected template: {rendered}"
     return rendered
 
@@ -121,6 +122,18 @@ def test_lake_daily_quarantines_rejected_rows():
         }, task_id
 
 
+def test_lake_daily_keeps_the_quality_results():
+    jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+
+    silver = {task_id: job for task_id, job in jobs.items() if task_id.startswith("silver_")}
+    assert len(silver) == 4
+    for task_id, job in silver.items():
+        # One directory for every table (one dataset to query) and the DAG run's id, which a
+        # retried task has in common with its first attempt.
+        expected = {"path": "s3://lake/quality/silver", "run_id": RUN_ID}
+        assert job["quality"].get("results") == expected, task_id
+
+
 def test_cdc_pipelines_mount_the_chart_job_files_and_start_paused():
     for name, flag in (("cdc_apply", "--once"), ("cdc_maintenance", "--maintenance")):
         spec = load_pipeline(COMMERCE / f"{name}.yaml")
@@ -199,16 +212,17 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
     class Var:
         @staticmethod
         def get(name, default=None):
-            layers = ("bronze", "silver", "quarantine")
+            layers = ("bronze", "silver", "quarantine", "quality")
             return {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}.get(name, default)
 
     env = jinja2.Environment(undefined=jinja2.StrictUndefined)
     for task in dag.tasks:
         if task.task_type != "KubernetesPodOperator":
             continue
-        image = env.from_string(task.image).render(var={"value": Var})
+        context = {"var": {"value": Var}, "run_id": RUN_ID}
+        image = env.from_string(task.image).render(context)
         assert image.endswith(":dev")
-        job = json.loads(env.from_string(task.arguments[1]).render(var={"value": Var}))
+        job = json.loads(env.from_string(task.arguments[1]).render(context))
         assert "s3://my-lake/" in json.dumps(job)
         assert "s3://lake/" not in json.dumps(job), "every lake path comes from a Variable"
 

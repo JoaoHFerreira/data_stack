@@ -24,8 +24,8 @@ run "naming_tags_and_uris" {
   }
 
   assert {
-    condition     = toset(output.prefixes) == toset(["raw", "bronze", "silver", "gold", "quarantine", "_cdc", "airflow-logs"])
-    error_message = "contract prefixes (raw, bronze, silver, gold, _cdc) plus quarantine and airflow-logs expected"
+    condition     = toset(output.prefixes) == toset(["raw", "bronze", "silver", "gold", "quarantine", "quality", "_cdc", "airflow-logs"])
+    error_message = "contract prefixes (raw, bronze, silver, gold, _cdc) plus quarantine, quality and airflow-logs expected"
   }
 
   assert {
@@ -137,6 +137,12 @@ run "lifecycle_rules_per_prefix" {
     condition = anytrue([for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
     one(r.filter).prefix == "quarantine/" && try(one(r.expiration).days, 0) == 30])
     error_message = "quarantine/ must expire after 30 days"
+  }
+
+  assert {
+    condition = alltrue([for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
+    !anytrue([for f in r.filter : startswith(coalesce(f.prefix, "/"), "quality/")])])
+    error_message = "quality/ must have no lifecycle rule: it is the history of the quality rules"
   }
 
   assert {

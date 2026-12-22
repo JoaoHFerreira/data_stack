@@ -56,7 +56,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*` and `quarantine/*`; `ListBucket` |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
@@ -104,6 +104,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
+| `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/`: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)); never expires |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | `us-east-1` | the region | |
 | `AWS_ENDPOINT_URL_S3` | `http://minio.lake.svc.cluster.local:9000` | *key absent* | S3 endpoint (SDKs honour it) |
@@ -175,7 +176,7 @@ installed with `credentials.create=false`.
 | Namespace / release | `airflow` / `airflow` |
 | `AIRFLOW_CONN_KUBERNETES_DEFAULT` | `{"conn_type": "kubernetes", "extra": {"in_cluster": true, "namespace": "data-pipelines"}}` |
 | `DAG_FACTORY_IMAGE_REGISTRY` | empty locally (images loaded with `kind load`), `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>` in AWS |
-| Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
+| Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri`, `lake_quality_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
 

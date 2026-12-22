@@ -12,8 +12,8 @@ e2e/
 ├── scripts/kind-lib.sh           # shared with cdc/: cluster, image loading, source databases, port-forwards
 ├── src/pipeline_e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
-│   ├── datasets.py               # the tables, their keys, and the rows silver keeps
-│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer
+│   ├── datasets.py               # the tables, their keys, the rows silver keeps, the expected quality results
+│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
 │   └── cli.py                    # pipeline-e2e images | check-lake
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 └── tests/unit/                   # the comparison, and that it still matches the pipeline

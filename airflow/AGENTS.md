@@ -105,6 +105,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
   `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
   "Rejected rows".
+- **Quality results** (`commerce__lake_daily`): every silver job has
+  `quality.results: {path: lake_quality_uri + "/silver", run_id: "{{ run_id }}"}`; the same test
+  file checks it, so a new silver task needs it too. All jobs share the directory (the file name
+  holds a hash of target and run id). `run_id` is what makes a retry replace its result: without
+  it, each attempt counts as a run. How to query them: README.md, "Quality results".
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at

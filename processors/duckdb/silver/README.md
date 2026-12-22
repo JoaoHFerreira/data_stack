@@ -233,6 +233,9 @@ Actions: `fail` (stop, write nothing), `quarantine` (write the row with
 a row wins. `max_rejected_rows` / `max_rejected_ratio` (of `rows_in`) fail the job when
 exceeded. Every rule except `not_null` passes on NULL.
 
+`quality.results` keeps what every rule found in every run, also of a job that its gate stopped:
+one small Parquet file per run ([Stored results](../../SILVER_JOB_SPEC.md#stored-results)).
+
 ## Write modes and the cost of merge
 
 | mode | effect |
@@ -354,7 +357,7 @@ A quality gate failure exits 1, so the task fails and retries follow the DAG's
 | Env (optional) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (MinIO / CI only), `AWS_REGION` / `AWS_DEFAULT_REGION`, `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` (injected by IRSA), `AWS_EC2_METADATA_DISABLED=true` off-cloud to skip the metadata lookup |
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | optional: an `emptyDir` for `temp_directory` (large dedups/merges); a ConfigMap for job files |
-| Filesystem | writes only to target, quarantine, and `temp_directory` |
+| Filesystem | writes only to target, quarantine, results, and `temp_directory` |
 | S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing (`threads` = CPU limit, `memory_limit` ≈ 75% of the memory limit):
@@ -375,6 +378,7 @@ S3 permissions (IAM policy of the pod's role):
 | bronze `<bucket>/<bronze prefix>/*` | `s3:GetObject` | read bronze (read-only) |
 | silver `<bucket>/<silver prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:AbortMultipartUpload`, `s3:DeleteObject` | write new files; read existing rows (merge); delete replaced files (overwrite/merge) |
 | quarantine `<bucket>/<quarantine prefix>/*` | `s3:PutObject`, `s3:AbortMultipartUpload` (+ `s3:DeleteObject`, `s3:GetObject` with `mode: overwrite`) | write rejected rows |
+| results `<bucket>/<results prefix>/*` | `s3:PutObject` | one file per run; without the permission the job fails |
 
 Kubernetes: give the pod a service account annotated for IRSA
 (`eks.amazonaws.com/role-arn`); no static keys. Use `activeDeadlineSeconds` /

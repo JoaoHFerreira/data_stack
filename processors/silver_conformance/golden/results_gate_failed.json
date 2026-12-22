@@ -1,0 +1,212 @@
+{
+ "description": "quality.results: a job that fails its gate keeps its result; no run_id",
+ "case": "results_gate_failed",
+ "runs": [
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 8,
+    "quality": [
+     {
+      "rule": "cast_failed:t_ts",
+      "action": "null",
+      "violations": 6
+     },
+     {
+      "rule": "not_null:f",
+      "action": "warn",
+      "violations": 1
+     },
+     {
+      "rule": "unique:b",
+      "action": "fail",
+      "violations": 7
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  },
+  {
+   "exit_code": 1,
+   "result": {
+    "status": "failed",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 8,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 3,
+    "rows_quarantined": 0,
+    "rows_out": 5,
+    "quality": [
+     {
+      "rule": "range:i",
+      "action": "drop",
+      "violations": 3
+     }
+    ],
+    "error_prefix": "quality gate failed"
+   }
+  }
+ ],
+ "silver": null,
+ "quarantine": null,
+ "results": {
+  "schema": [
+   [
+    "run_id",
+    "string",
+    true
+   ],
+   [
+    "started_at",
+    "timestamp[us, tz=UTC]",
+    true
+   ],
+   [
+    "engine",
+    "string",
+    true
+   ],
+   [
+    "target",
+    "string",
+    true
+   ],
+   [
+    "status",
+    "string",
+    true
+   ],
+   [
+    "error",
+    "string",
+    true
+   ],
+   [
+    "rule",
+    "string",
+    true
+   ],
+   [
+    "action",
+    "string",
+    true
+   ],
+   [
+    "violations",
+    "int64",
+    true
+   ],
+   [
+    "rows_in",
+    "int64",
+    true
+   ],
+   [
+    "rows_filtered",
+    "int64",
+    true
+   ],
+   [
+    "rows_deduplicated",
+    "int64",
+    true
+   ],
+   [
+    "rows_rejected",
+    "int64",
+    true
+   ],
+   [
+    "rows_quarantined",
+    "int64",
+    true
+   ],
+   [
+    "rows_out",
+    "int64",
+    true
+   ]
+  ],
+  "partition_by": [],
+  "rows": [
+   {
+    "run_id": "@uuid",
+    "started_at": "p1",
+    "engine": "@engine",
+    "target": "@silver",
+    "status": "failed",
+    "error": "quality gate failed",
+    "rule": "range:i",
+    "action": "drop",
+    "violations": "3",
+    "rows_in": "8",
+    "rows_filtered": "0",
+    "rows_deduplicated": "0",
+    "rows_rejected": "3",
+    "rows_quarantined": "0",
+    "rows_out": "5"
+   },
+   {
+    "run_id": "@uuid",
+    "started_at": "p0",
+    "engine": "@engine",
+    "target": "@silver",
+    "status": "failed",
+    "error": "quality gate failed",
+    "rule": "unique:b",
+    "action": "fail",
+    "violations": "7",
+    "rows_in": "8",
+    "rows_filtered": "0",
+    "rows_deduplicated": "0",
+    "rows_rejected": "0",
+    "rows_quarantined": "0",
+    "rows_out": "8"
+   },
+   {
+    "run_id": "@uuid",
+    "started_at": "p0",
+    "engine": "@engine",
+    "target": "@silver",
+    "status": "failed",
+    "error": "quality gate failed",
+    "rule": "cast_failed:t_ts",
+    "action": "null",
+    "violations": "6",
+    "rows_in": "8",
+    "rows_filtered": "0",
+    "rows_deduplicated": "0",
+    "rows_rejected": "0",
+    "rows_quarantined": "0",
+    "rows_out": "8"
+   },
+   {
+    "run_id": "@uuid",
+    "started_at": "p0",
+    "engine": "@engine",
+    "target": "@silver",
+    "status": "failed",
+    "error": "quality gate failed",
+    "rule": "not_null:f",
+    "action": "warn",
+    "violations": "1",
+    "rows_in": "8",
+    "rows_filtered": "0",
+    "rows_deduplicated": "0",
+    "rows_rejected": "0",
+    "rows_quarantined": "0",
+    "rows_out": "8"
+   }
+  ]
+ }
+}

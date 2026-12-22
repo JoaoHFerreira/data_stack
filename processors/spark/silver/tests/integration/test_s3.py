@@ -67,7 +67,11 @@ def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
         "source": {"path": f"s3://{name}/bronze/orders", "s3": s3},
         "transform": {"snake_case": True, "cast": {"order_id": "bigint", "amount": "decimal(10,2)"}},
         "deduplicate": {"keys": ["order_id"]},
-        "quality": {"on_cast_error": "quarantine", "quarantine": {"path": f"s3://{name}/quarantine/orders"}},
+        "quality": {
+            "on_cast_error": "quarantine",
+            "quarantine": {"path": f"s3://{name}/quarantine/orders"},
+            "results": {"path": f"s3://{name}/quality/silver", "run_id": "day-1"},
+        },
         "target": {"path": f"s3://{name}/silver/orders", "mode": "merge", "s3": s3},
     }
     code, result, stderr = run_cli(job, aws_env)
@@ -93,6 +97,10 @@ def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
     quarantine = read_s3(client, name, "quarantine/orders/")
     assert len(quarantine) == 1
     assert quarantine[0][1].column("_rejection_reason").to_pylist() == ["cast_failed:order_id"]
+    results = read_s3(client, name, "quality/silver/")
+    assert len(results) == 1, "the same run_id: the second run replaces the result of the first"
+    kept = [(r["rule"], r["violations"], r["rows_in"]) for r in results[0][1].to_pylist()]
+    assert kept == [("cast_failed:order_id", 0, 2), ("cast_failed:amount", 0, 2)]
 
 
 def test_s3_partitioned_overwrite(bucket, s3_endpoint, aws_env):

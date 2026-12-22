@@ -482,3 +482,81 @@ def test_unsigned_columns_keep_their_type(lake):
     assert table.column("u64").to_pylist() == [0, 2**64 - 1, None]
     file_types = pq.read_schema(next(dst.rglob("*.parquet")))
     assert file_types.field("u16").type == pa.uint16()
+
+
+def results_job(lake, results, **quality):
+    src, dst, quarantine = lake
+    rules = [
+        {"type": "not_null", "columns": ["id"], "action": "quarantine"},
+        {"type": "regex", "column": "code", "pattern": "^[A-Z]+$", "action": "warn"},
+    ]
+    block = {"rules": rules, "quarantine": {"path": str(quarantine)}, "results": results, **quality}
+    return job(src, dst, quality=block)
+
+
+@pytest.fixture
+def results_lake(lake):
+    """4 rows: one NULL id (quarantined), two codes outside `[A-Z]+` (warn)."""
+    bronze(lake[0], {"id": [1, 2, None, 4], "code": ["A", "b", "C", "d"]})
+    return lake, lake[1].parent / "results"
+
+
+def test_results_keep_a_row_per_rule_and_a_retry_replaces_them(results_lake):
+    lake, where = results_lake
+    dst = lake[1]
+    code, result = run(results_job(lake, {"path": str(where), "run_id": "day-1"}))
+    assert code == 0, result
+    started_at = read(dst).column("_silver_processed_at")[0].as_py()
+    common = {"run_id": "day-1", "started_at": started_at, "engine": "spark", "target": str(dst)}
+    common |= {"status": "ok", "error": None, "rows_in": 4, "rows_filtered": 0, "rows_deduplicated": 0}
+    common |= {"rows_rejected": 1, "rows_quarantined": 1, "rows_out": 3}
+    assert rows(where, ["rule"]) == [
+        {**common, "rule": "not_null:id", "action": "quarantine", "violations": 1},
+        {**common, "rule": "regex:code", "action": "warn", "violations": 2},
+    ]
+    digest = hashlib.sha256(f"{dst}\x1fday-1".encode()).hexdigest()
+    assert [f.name for f in where.glob("*.parquet")] == [f"result-{digest[:32]}.parquet"]
+
+    # the first attempt of day-2 fails its gate, the retry passes: one result for the run
+    day_2 = {"path": str(where), "run_id": "day-2"}
+    code, result = run(results_job(lake, day_2, max_rejected_rows=0))
+    assert (code, result["status"]) == (1, "failed")
+    failed = [r for r in rows(where) if r["run_id"] == "day-2"]
+    assert [(r["status"], r["error"]) for r in failed] == [("failed", result["error"])] * 2
+    assert run(results_job(lake, day_2))[0] == 0
+    stored = rows(where)
+    assert len(stored) == 4 and {r["status"] for r in stored} == {"ok"}
+
+
+def test_results_without_run_id_or_without_rules(results_lake):
+    lake, where = results_lake
+    for _ in range(2):  # every process is its own run
+        assert run(results_job(lake, {"path": str(where)}))[0] == 0
+    assert len(list(where.glob("*.parquet"))) == 2
+    # an error (not a gate) and a job that checks nothing store nothing
+    unknown = [{"type": "not_null", "columns": ["nope"]}]
+    code, result = run(results_job(lake, {"path": str(where)}, rules=unknown))
+    assert (code, result["status"]) == (1, "error")
+    assert run(job(lake[0], lake[1], quality={"results": {"path": str(where)}}))[0] == 0
+    assert len(list(where.glob("*.parquet"))) == 2
+
+
+def test_results_that_cannot_be_stored(results_lake):
+    lake, where = results_lake
+    _, dst, quarantine = lake
+    assert run(results_job(lake, None))[0] == 0
+    before = sorted([*dst.rglob("*.parquet"), *quarantine.rglob("*.parquet")])
+
+    # the results directory is a file: the job fails and leaves the lake as it was
+    where.write_text("in the way")
+    code, result = run(results_job(lake, {"path": str(where)}))
+    assert (code, result["status"]) == (1, "error"), result
+    assert "result-" in result["error"]
+    assert sorted([*dst.rglob("*.parquet"), *quarantine.rglob("*.parquet")]) == before
+
+    # a failed gate stays a failed gate, and says that its result is lost
+    code, result = run(results_job(lake, {"path": str(where)}, max_rejected_rows=0))
+    assert (code, result["status"]) == (1, "failed")
+    assert result["error"].startswith("quality gate failed: 1 rejected row(s)")
+    assert "its result could not be stored" in result["error"]
+    assert len(result["quality"]) == 2

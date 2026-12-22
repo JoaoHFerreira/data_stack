@@ -132,14 +132,25 @@ class Storage:
         )
         return dataset, full_schema, partition_keys
 
-    def open_writer(self, relative: str, schema: pa.Schema, compression: str) -> pq.ParquetWriter:
+    def write_bytes(self, relative: str, data: bytes) -> None:
+        """Write one small file, over a previous one of the same name."""
+        try:
+            with self._open_sink(relative) as sink:
+                sink.write(data)
+        except (OSError, pa.ArrowException) as exc:
+            raise JobRuntimeError(f"cannot write {self.full(relative)}: {exc}") from exc
+
+    def _open_sink(self, relative: str) -> pa.NativeFile:
         path = self.full(relative)
         try:
             if not self.location.is_s3():
                 os.makedirs(posixpath.dirname(path), exist_ok=True)
-            sink = self.fs.open_output_stream(path)
+            return self.fs.open_output_stream(path)
         except (OSError, pa.ArrowException) as exc:
             raise JobRuntimeError(f"cannot write {path}: {exc}") from exc
+
+    def open_writer(self, relative: str, schema: pa.Schema, compression: str) -> pq.ParquetWriter:
+        sink = self._open_sink(relative)
         return pq.ParquetWriter(sink, schema, compression=None if compression == "none" else compression)
 
     def delete(self, relatives: Iterable[str]) -> int:

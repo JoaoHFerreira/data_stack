@@ -196,6 +196,16 @@ class Storage:
                 f"cannot copy {relative} to {self.location.uri}: {_java_error(exc)}"
             ) from exc
 
+    def write_bytes(self, relative: str, data: bytes) -> None:
+        """Write one small file, over a previous one of the same name."""
+        path = self._path(self.full(relative))
+        try:
+            stream = self._fs.create(path, True)
+            stream.write(bytearray(data))
+            stream.close()  # not after a failed write: on S3, closing publishes the object
+        except Exception as exc:
+            raise JobRuntimeError(f"cannot write {path.toString()}: {_java_error(exc)}") from exc
+
     def delete_tree(self, relative: str) -> None:
         try:
             self._fs.delete(self._path(self.full(relative)), True)

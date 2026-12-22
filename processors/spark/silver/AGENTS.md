@@ -33,6 +33,7 @@ processors/spark/silver/
 │   ├── silver_types.py        # COPY (engine-neutral): types, regex grammars, literal conversion
 │   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
+│   ├── results.py             # COPY (engine-neutral): the file quality.results keeps of a run
 │   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen: cast/canonical template tables, DateTimeParseSql, SubnormalText) + portable_sql() bridge
 │   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf (S3ABucketSettings)
 │   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete, copy to/from local; pure data_files()
@@ -43,7 +44,7 @@ processors/spark/silver/
 └── tests/
     ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
     ├── unit/                  # no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2, jars.lock vs pyspark's Hadoop
-    └── integration/           # 75 (+2 docker) tests, need a JVM
+    └── integration/           # 78 (+2 docker) tests, need a JVM
         ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
         ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)
         ├── test_pipeline.py   # every step/mode (port of duckdb unit/test_pipeline, same expectations) + Spark-only cases
@@ -52,7 +53,7 @@ processors/spark/silver/
         └── test_docker.py     # image end-to-end on local disk and on S3 (marker docker; make test-image)
 ```
 
-The four COPY modules (plus `errors.py`) must stay byte-identical to
+The five COPY modules (plus `errors.py`) must stay byte-identical to
 `processors/duckdb/silver/src/silver_duckdb/` apart from the package name; change them in
 both engines together (`diff <(sed s/silver_duckdb/silver_spark/ ../../duckdb/silver/src/silver_duckdb/plan.py) src/silver_spark/plan.py`).
 
@@ -94,9 +95,10 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
    generated literals through `sqlgen.lit()` (doubles backslashes and quotes).
 6. Output columns are wrapped in `CASE WHEN <severity> < 0 THEN NULL ELSE ... END` so that
    every Parquet field is nullable; keep that when adding audit columns.
-7. Write order: staging prefix → rename to final names → (target and quarantine both
-   done) → delete replaced files → delete staging. On failure delete the run's new files.
-   Append never deletes.
+7. Write order: staging prefix → rename to final names → (target, quarantine and
+   stored results done) → delete replaced files → delete staging. On failure delete the run's
+   new files. Append never deletes. A gate failure still stores its results; status `error`
+   stores none. The results path is one of `session.locations`: S3A needs its bucket's settings.
 8. No downloads at run time: jars are baked into the image and verified by sha256.
 9. Unit tests never start a JVM or touch a network service.
 10. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). `tests/unit/test_s3_env.py` covers the precedence.
