@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
 
 
@@ -64,6 +64,19 @@ DATASETS = (
         kept_in_silver="shipment_id IS NOT NULL AND warehouse_id IS NOT NULL AND carrier IS NOT NULL",
     ),
 )
+
+
+def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
+    """Why the stored quality results (`quality/silver`) are not those of one good DAG run, or None."""
+    results = list(rows)
+    tables = {row["target"].rsplit("/", 1)[-1] for row in results}
+    if tables != {dataset.name for dataset in DATASETS}:
+        return f"results of {sorted(tables)}, expected one result per silver job"
+    if {row["status"] for row in results} != {"ok"}:
+        return "a job is stored with another status than ok"
+    run_ids = {row["run_id"] for row in results}
+    # One DAG run, so one id, written by Airflow: a job without it stores a uuid of its own.
+    return None if len(run_ids) == 1 else f"expected the id of the DAG run, found {sorted(run_ids)}"
 
 
 def key_differences(expected: Iterable[Hashable], actual: Iterable[Hashable]) -> str | None:

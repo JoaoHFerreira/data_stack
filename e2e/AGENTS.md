@@ -11,9 +11,9 @@ e2e/
 ├── scripts/kind-e2e.sh           # cluster, images, charts, DAG run, diagnostics
 ├── src/pipeline_e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
-│   ├── datasets.py               # the tables, their keys, and the rows silver keeps
+│   ├── datasets.py               # the tables, their keys, the rows silver keeps, the expected quality results
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
-│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer
+│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
 │   └── cli.py                    # pipeline-e2e images | check-lake
 └── tests/unit/                   # the comparison, and that it still matches the pipeline
 ```

@@ -17,7 +17,7 @@ GOLDEN_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__fil
 DATASETS = ("silver", "quarantine")
 
 
-PLACEHOLDERS = {"@B": "bronze", "@S": "silver", "@Q": "quarantine"}
+PLACEHOLDERS = {"@B": "bronze", "@S": "silver", "@Q": "quarantine", "@R": "results"}
 
 
 def substitute(obj: Any, paths: dict[str, str]) -> Any:
@@ -40,12 +40,14 @@ def run_case(case: Case, engine: Engine, workdir: str | None = None) -> dict[str
     """Run every job of the case on one engine, on a fresh lake, and return the normalised document."""
     base = tempfile.mkdtemp(prefix=f"conf-{case.name}-{engine.name}-", dir=workdir)
     base = os.path.realpath(base)
-    paths = {k: os.path.join(base, k) for k in ("bronze", "silver", "quarantine")}
+    paths = {k: os.path.join(base, k) for k in PLACEHOLDERS.values()}
     try:
         runs = [_run_job(case, engine, index, base, paths) for index in range(len(case.jobs))]
         doc: dict[str, Any] = {"case": case.name, "runs": runs}
         for name in DATASETS:
             doc[name] = canon.read_dataset(paths[name])
+        if case.keeps_results:
+            doc["results"] = canon.read_results("results", engine.name, paths)
         return doc
     finally:
         shutil.rmtree(base, ignore_errors=True)

@@ -32,6 +32,7 @@ processors/duckdb/silver/
 │   ├── sqlgen.py              # DuckDB SQL per step: clean, cast templates, DateTimeParseSql, canonical text, rules
 │   ├── pipeline.py            # Pipeline: StageQuery -> eval -> dedup -> unique -> gates -> write/merge
 │   ├── storage.py             # pyarrow.fs: list (skip _/.), union schema, dataset, writers, delete
+│   ├── results.py             # ENGINE-NEUTRAL: the file quality.results keeps of a run (name, schema, rows)
 │   └── writer.py              # DatasetWriter + FileOptions: file naming, partition dirs, commit (safe overwrite)
 └── tests/
     ├── helpers.py             # bronze() writer, run() in-process CLI, read()/rows()
@@ -46,8 +47,8 @@ processors/duckdb/silver/
         └── test_docker.py     # image end-to-end (skipped unless SILVER_IMAGE exists)
 ```
 
-`spec.py`, `silver_types.py`, `naming.py` and `plan.py` are written to be engine-neutral:
-the Spark silver engine (Python) will copy them unchanged (they are not shared as a
+`spec.py`, `silver_types.py`, `naming.py`, `plan.py` and `results.py` are written to be engine-neutral:
+the Spark silver engine (Python) copies them unchanged (they are not shared as a
 package so each image builds from its own folder). Keep them free of DuckDB imports.
 
 ## Commands
@@ -80,8 +81,9 @@ own `test` keys, so run them as is (or `env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_A
    through the regex grammar of `silver_types.py` first; never rely on DuckDB's cast
    leniency. A cast failure is never dropped silently (filters cannot remove it).
 4. `rows_in = rows_filtered + rows_deduplicated + rows_rejected + rows_out`, always.
-5. Nothing is written when the job fails; overwrite deletes old files only after all new
-   files (target and quarantine) are written; append never deletes.
+5. No data is written when the job fails; overwrite deletes old files only after all new
+   files (target, quarantine and stored results) are written; append never deletes.
+   A gate failure still stores its results; status `error` stores none.
 6. No downloads at run time: no DuckDB extension is used; all I/O is pyarrow.
 7. Hidden working columns start with `__s_`; bronze columns with that prefix are refused.
 8. Unit tests never touch a network service. Anything that does goes in `tests/integration`.

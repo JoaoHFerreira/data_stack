@@ -34,6 +34,11 @@
 # each run reads the whole bronze snapshot again, so append would repeat the same rows.
 # How to read them: airflow/README.md, "Rejected rows".
 #
+# What every rule found is kept too, also when it only warns or stops the job: each silver job
+# adds a file per DAG run to s3://<lake>/quality/silver (Airflow Variable lake_quality_uri).
+# run_id makes a retried task replace its own file. How to query it: airflow/README.md,
+# "Quality results".
+#
 # The jobs have no s3 block: every engine takes the endpoint and region from lake-config
 # (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
 description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver, then gold
@@ -151,7 +156,9 @@ tasks:
          "quality": {"rules": [
              {"type": "not_null", "columns": ["product_id", "sku"], "action": "fail"},
              {"type": "unique", "columns": ["product_id"], "action": "fail"},
-             {"type": "regex", "column": "sku", "pattern": "^[A-Z]{3}-[0-9]{6}$", "action": "warn"}]},
+             {"type": "regex", "column": "sku", "pattern": "^[A-Z]{3}-[0-9]{6}$", "action": "warn"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "audit": {"record_hash": true},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/products",
                     "mode": "overwrite"}}
@@ -173,7 +180,9 @@ tasks:
                        "cast": {"warehouse_id": "bigint", "is_active": "boolean", "opened_on": "date"}},
          "quality": {"rules": [
              {"type": "not_null", "columns": ["warehouse_id", "warehouse_code"], "action": "fail"},
-             {"type": "unique", "columns": ["warehouse_code"], "action": "fail"}]},
+             {"type": "unique", "columns": ["warehouse_code"], "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/warehouses",
                     "mode": "overwrite"}}
 
@@ -203,7 +212,9 @@ tasks:
              {"type": "range", "column": "grand_total", "min": 0, "action": "quarantine"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/orders",
-                            "mode": "overwrite"}},
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "audit": {"record_hash": true},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders",
                     "mode": "overwrite", "compression": "zstd"},
@@ -232,7 +243,9 @@ tasks:
              {"type": "not_null", "columns": ["event_id", "shipment_id", "event_time"], "action": "quarantine"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/shipment_events",
-                            "mode": "overwrite"}},
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipment_events",
                     "mode": "overwrite", "compression": "zstd"}}
 
@@ -339,7 +352,9 @@ tasks:
                        "cast": {"category_id": "int", "parent_category_id": "int"}},
          "quality": {"rules": [
              {"type": "not_null", "columns": ["category_id", "name"], "action": "fail"},
-             {"type": "unique", "columns": ["category_id"], "action": "fail"}]},
+             {"type": "unique", "columns": ["category_id"], "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/categories",
                     "mode": "overwrite"}}
 
@@ -368,7 +383,9 @@ tasks:
              {"type": "unique", "columns": ["order_item_id"], "action": "fail"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/order_items",
-                            "mode": "overwrite"}},
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items",
                     "mode": "overwrite", "compression": "zstd"}}
 
@@ -396,7 +413,9 @@ tasks:
              {"type": "unique", "columns": ["refund_id"], "action": "fail"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/refunds",
-                            "mode": "overwrite"}},
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/refunds",
                     "mode": "overwrite"}}
 
@@ -425,7 +444,9 @@ tasks:
              {"type": "unique", "columns": ["shipment_id"], "action": "fail"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/shipments",
-                            "mode": "overwrite"}},
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments",
                     "mode": "overwrite", "compression": "zstd"}}
 

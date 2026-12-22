@@ -52,6 +52,8 @@ see a row in the quarantine; [silver_conformance](../processors/silver_conforman
    [docs/business-rules.md](../docs/business-rules.md) and shares nothing with the SQL of the
    pipeline, so that a mistake in the SQL cannot confirm itself. A missing or unexpected row and a
    difference of one cent both fail.
+4. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+   id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.

@@ -10,6 +10,7 @@ pub mod naming;
 pub mod pipeline;
 pub mod plan;
 pub mod reader;
+pub mod results;
 pub mod sql;
 pub mod storage;
 pub mod types;

@@ -1,4 +1,6 @@
-"""Compare the lake with the source tables: bronze and silver key by key, gold measure by measure."""
+"""Compare the lake with the source tables: bronze and silver key by key, gold measure by measure.
+
+It also checks the stored quality results of the silver jobs."""
 
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ import pyarrow.dataset as ds
 import pymysql
 from pyarrow.fs import S3FileSystem
 
-from pipeline_e2e.datasets import DATASETS, Dataset, key_differences
+from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, results_problem
 from pipeline_e2e.gold_check import Row, compare_gold
 
 
@@ -76,6 +78,11 @@ class Lake:
         table = self._dataset(layer, dataset.name).to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
 
+    def quality_results(self) -> list[dict[str, str]]:
+        path = f"{self._bucket}/quality/silver"
+        table = ds.dataset(path, filesystem=self._files, format="parquet")
+        return table.to_table(columns=["run_id", "target", "status"]).to_pylist()
+
     def gold(self, name: str) -> list[Row]:
         return self._dataset("gold", name).to_table().to_pylist()
 
@@ -110,12 +117,21 @@ def _compare_layer(
     )
 
 
+def _check_results(lake: Lake) -> LayerResult:
+    try:
+        rows = lake.quality_results()
+    except FileNotFoundError as error:
+        return LayerResult("silver", "quality", 0, f"no quality results in the lake: {error}")
+    return LayerResult("silver", "quality", len(rows), results_problem(rows))
+
+
 def check_lake() -> bool:
-    """Print one line per dataset and layer; True when all of them agree with the source."""
+    """Print one line per dataset and layer; True when all of them are right."""
     source, lake = SourceDatabases(os.environ), Lake(os.environ)
     results = [
         *compare_layers(source, lake),
         *(LayerResult(name, "gold", rows, problem) for name, rows, problem in compare_gold(source, lake)),
+        _check_results(lake),
     ]
     for result in results:
         print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.rows} rows'}")

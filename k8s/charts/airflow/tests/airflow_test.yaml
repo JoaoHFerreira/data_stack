@@ -8,6 +8,7 @@ tests:
       - equal: {path: metadata.name, value: airflow-runtime-env}
       - equal: {path: data.AIRFLOW_CONN_KUBERNETES_DEFAULT, value: '{"conn_type":"kubernetes","extra":{"in_cluster":true,"namespace":"data-pipelines"}}'}
       - equal: {path: data.AIRFLOW_VAR_LAKE_BRONZE_URI, value: "s3://lake/bronze"}
+      - equal: {path: data.AIRFLOW_VAR_LAKE_QUALITY_URI, value: "s3://lake/quality"}
       - equal: {path: data.AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER, value: "s3://lake/airflow-logs"}
   - it: aws registry and IRSA logs connection (no keys)
     template: templates/runtime-env.yaml
