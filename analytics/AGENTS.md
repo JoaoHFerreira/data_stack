@@ -5,11 +5,10 @@ For AI coding agents. Human docs: [README.md](README.md).
 ## Commands
 
 ```bash
+make -C analytics lint test-unit            # the job without Trino
+make -C analytics test-integration          # the job against Trino in Docker, with k8s/charts/trino/files/etc
 make -C processors/duckdb/gold test-unit    # the definitions against what the gold jobs write
-make -C e2e test-unit                       # the comparison that the end-to-end test does in the lake
 ```
-
-This folder is not a component: it has no Makefile, only definitions.
 
 ## Invariants
 
@@ -20,7 +19,23 @@ This folder is not a component: it has no Makefile, only definitions.
 4. `columns` is a list in block style, one key per line. In `{name: a, description: b, c}` YAML cuts the
    description at the comma without an error.
 
+5. `jobs/` uses the standard library only: the chart runs these files from a ConfigMap in a plain Python image. The
+   charts hold links to them, never copies (`tests/unit/test_chart_files.py`).
+6. The registration only creates and drops tables, which are metadata. It never writes or deletes a file of the lake.
+7. It makes Trino equal to Git, also by dropping. Do not add a table by hand: the next deployment removes it.
+
 ## How to
 
 - **Add or change a gold table**: with the query, in the same pull request; the steps are in
   [the gold processor's AGENTS.md](../processors/duckdb/gold/AGENTS.md#how-to). The test says which column differs.
+- **Support a new column type**: add it to `TYPE` in `jobs/register_tables.py`, and check how `SHOW CREATE TABLE` prints it.
+
+## Decisions and gotchas
+
+- The job compares the statement it would send with the answer of `SHOW CREATE TABLE`. If a new Trino version prints
+  something differently, every table is "replaced" at each run: harmless, and the integration test fails.
+- A table is replaced, not altered. `ALTER TABLE` cannot change a type or the order of columns, and with metadata only
+  there is nothing to lose. A query that starts in between fails.
+- The definitions are checked against the files by reading every column, not by comparing types: what matters is
+  whether Trino can read them.
+- The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`.

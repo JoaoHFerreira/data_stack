@@ -24,6 +24,7 @@ updates:
       - "/processors/spark/silver"
       - "/processors/silver_conformance"
       - "/cdc"
+      - "/analytics"
       - "/e2e"
       - "/e2e/cdc"
     schedule: {interval: weekly, day: monday}

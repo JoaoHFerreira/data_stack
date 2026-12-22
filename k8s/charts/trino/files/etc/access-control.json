@@ -1,0 +1,13 @@
+{
+  "catalogs": [
+    {"user": "catalog-register", "catalog": "lake", "allow": "all"},
+    {"catalog": "lake|system", "allow": "read-only"}
+  ],
+  "schemas": [
+    {"user": "catalog-register", "catalog": "lake", "owner": true}
+  ],
+  "tables": [
+    {"user": "catalog-register", "catalog": "lake", "privileges": ["SELECT", "OWNERSHIP"]},
+    {"privileges": ["SELECT"]}
+  ]
+}

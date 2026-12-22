@@ -175,9 +175,20 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
+# The chart `trino` holds links to these files.
+paths = ["analytics/tables/**", "analytics/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
+
+[components.analytics]
+path = "analytics"
+description = "Table definitions of gold, and the job that registers them in Trino"
+toolchains = ["python", "docker"]
+services = ["s3"]
+images = []
+# The integration tests run Trino with the files of the chart.
+paths = ["k8s/charts/trino/**"]
 
 [components.e2e]
 path = "e2e"
@@ -188,6 +199,7 @@ images = []
 # Everything the pipeline goes through; `k8s` stands for the charts.
 depends_on = [
   "airflow",
+  "analytics",
   "k8s",
   "oltp-simulator",
   "duckdb-bronze",
@@ -199,7 +211,7 @@ depends_on = [
   "rust-silver",
 ]
 # e2e/cdc is a component of its own, below.
-paths = ["!e2e/cdc/**", "analytics/tables/**"]
+paths = ["!e2e/cdc/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 
