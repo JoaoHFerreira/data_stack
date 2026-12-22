@@ -114,5 +114,6 @@ make -C k8s lint          # helm lint --strict + kubeconform for the three value
 make -C k8s template CHART=observability VALUES=local
 ```
 
-[tests/alerts.promtool.yaml](tests/alerts.promtool.yaml) plays a bad and a good case for every alert. Whether the
-whole stack works in a cluster is not tested yet.
+[tests/alerts.promtool.yaml](tests/alerts.promtool.yaml) plays a bad and a good case for every alert. The
+[CDC test](../../../e2e/cdc/README.md#what-it-checks) installs this chart on kind and waits for the metrics of CDC
+and for both dashboards. That an alert fires in a cluster is not tested yet.

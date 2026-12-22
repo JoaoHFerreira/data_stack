@@ -27,8 +27,8 @@ GOLD_QUERIES = {
         GROUP BY day, currency ORDER BY day DESC, currency""",
     "The last 3 days with a refund (daily_sales)": """
         SELECT day, currency, sum(orders)::int AS orders, sum(gross_amount)::decimal(18, 2) AS gross,
-               sum(discount_amount)::decimal(18, 2) AS discount, sum(refund_amount)::decimal(18, 2) AS refunds,
-               sum(net_amount)::decimal(18, 2) AS net
+               sum(discount_amount)::decimal(18, 2) AS discount,
+               sum(refund_amount)::decimal(18, 2) AS refunds, sum(net_amount)::decimal(18, 2) AS net
         FROM daily_sales GROUP BY day, currency HAVING refunds > 0 ORDER BY day DESC, currency LIMIT 3""",
     "The products that sold best in the last 30 days (product_sales)": """
         SELECT currency, sku, category, sum(units)::int AS units, sum(item_net_amount)::decimal(18, 2) AS net

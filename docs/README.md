@@ -13,6 +13,7 @@ that every link in this index and in the others works.
 |----------|----------|
 | What is this platform and how do its parts fit together? | [architecture.md](architecture.md), then the [root README](../README.md#architecture) |
 | What does the repository contain and how do I run it? | [README.md](../README.md) (map, engine guide, quickstart) |
+| How do I show the whole platform to people, on my computer? | [demo.md](demo.md) (one command, and a script to present it) |
 | What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
@@ -63,6 +64,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
+| End-to-end test | What proves that the batch pipeline works in a cluster? | [README](../e2e/README.md), [AGENTS](../e2e/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
 
 ## Contracts and names

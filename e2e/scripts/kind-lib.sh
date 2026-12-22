@@ -109,13 +109,13 @@ install_sources() {
     --set workload.enabled=false --set-string seed.env.OLTP_SEED_SCALE=0.1 --timeout 10m
 }
 
-# wait_until SECONDS DESCRIPTION COMMAND...: until COMMAND succeeds
+# wait_until SECONDS DESCRIPTION COMMAND...: until COMMAND succeeds, tried every $TRY_EVERY seconds
 wait_until() {
   local deadline=$((SECONDS + $1)) description="$2"
   shift 2
   until "$@" >/dev/null 2>&1; do
     ((SECONDS < deadline)) || die "timed out waiting for $description"
-    sleep 3
+    sleep "${TRY_EVERY:-3}"
   done
 }
 port_is_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1"); }
@@ -124,13 +124,13 @@ forward() {
   # Otherwise the caller would talk to whatever program has the port, such as another database.
   if port_is_open "$3" 2>/dev/null; then die "port $3 is in use by another program"; fi
   kubectl -n "$1" port-forward "service/$2" "$3:$4" >/dev/null &
-  wait_until 30 "port-forward to $2" port_is_open "$3"
+  TRY_EVERY=0.2 wait_until 30 "port-forward to $2" port_is_open "$3"
 }
 # forward_to_free_port NAMESPACE SERVICE PORT: kubectl picks a free local port, put in $LOCAL_PORT
 forward_to_free_port() {
   local output="$WORKDIR/forward-$2"
   kubectl -n "$1" port-forward "service/$2" ":$3" >"$output" 2>&1 &
-  wait_until 30 "port-forward to $2" grep -q 'Forwarding from 127' "$output"
+  TRY_EVERY=0.2 wait_until 30 "port-forward to $2" grep -q 'Forwarding from 127' "$output"
   # shellcheck disable=SC2034 # read by the caller
   LOCAL_PORT="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$output")"
 }

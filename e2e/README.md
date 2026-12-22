@@ -5,12 +5,14 @@ jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is
 source tables. The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
+The test uses the commands of the [demo](../docs/demo.md), in [demo/](demo/demo.sh), so the demo is tested too.
+
 ```mermaid
 flowchart LR
-  B[build and load images] --> C[install charts<br/>runtime, minio, oltp-simulator, airflow]
-  C --> U[unpause commerce__lake_daily]
-  U --> W[wait for the run]
-  W --> D[compare bronze, silver and gold<br/>with the source tables]
+  B["demo start<br/>cluster, images, charts, first run"] --> C[compare bronze, silver and gold<br/>with the source tables]
+  C --> U["demo break-row, demo run<br/>a rule must reject an order"]
+  U --> W[compare again]
+  W --> D["demo start again changes nothing<br/>demo down removes the cluster"]
 ```
 
 ## Run it
@@ -25,7 +27,7 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 |---|---|---|
 | `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
 | `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
-| `DAG_TIMEOUT` | `1200` | seconds the DAG run may take |
+| `DAG_TIMEOUT` | `1200` | seconds one DAG run may take |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## What it checks
@@ -44,8 +46,9 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 
 Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An
-empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
-see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
+empty source table is a failure. The seed breaks none of the rules that reject rows. `demo break-row` makes the
+total of one order negative, so the second run must leave it out of silver and put it in the quarantine. The
+other rules are covered by [silver_conformance](../processors/silver_conformance/README.md).
 
 3. **The numbers.** Every measure of every gold table is compared with a value calculated from the source
    rows. The calculation is written in Python from
@@ -54,6 +57,10 @@ see a row in the quarantine; [silver_conformance](../processors/silver_conforman
    difference of one cent both fail.
 4. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
+5. **The demo.** Every step for the batch pipeline runs. A second `demo start` starts no other DAG run, and
+   `demo down` leaves no cluster. The unit tests run the same scripts with stand-ins for Docker, kind, Helm
+   and kubectl, for what a cluster test cannot show: a missing tool, a failure in the middle, a cluster
+   with the same name that belongs to somebody else.
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.

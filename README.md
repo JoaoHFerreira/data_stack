@@ -92,6 +92,17 @@ Rule of thumb: start with DuckDB; move a table to Spark when it no longer fits a
 needs parallel reads; use Rust when start-up time or memory per job matters most. For
 tables with frequent updates and deletes use CDC instead of batch merges.
 
+## Demo
+
+The whole platform on your computer, on a small kind cluster of its own, with a script to present it:
+**[docs/demo.md](docs/demo.md)**.
+
+```bash
+make demo          # databases, lake, Airflow, and one run of the pipeline up to gold
+make demo-full     # the same, with CDC, Prometheus and Grafana
+make demo-down     # remove it
+```
+
 ## Quickstart
 
 Prerequisites: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12, `make`; Rust and a
@@ -151,7 +162,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
-├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, and CDC in e2e/cdc
+├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, and CDC in e2e/cdc; the demo in e2e/demo
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh

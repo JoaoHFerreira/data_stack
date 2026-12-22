@@ -13,7 +13,7 @@ lint:
 	$(UV) ruff format --check src tests
 	$(FLAKE8) src tests
 	$(UV) mypy src
-	$(UV) shellcheck --external-sources --source-path=.. scripts/*.sh demo/*.sh
+	$(UV) shellcheck --external-sources --source-path=.. scripts/*.sh demo/*.sh tests/unit/stubs/*
 
 test-unit:  ## no cluster, no Docker, no network
 	$(UV) pytest -q -p no:cacheprovider tests/unit

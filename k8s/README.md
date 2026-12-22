@@ -113,6 +113,9 @@ first (or `dependency_update = true` where the Helm repositories are reachable).
 
 ## Quickstart on kind
 
+To see the platform work, use `make demo` ([docs/demo.md](../docs/demo.md)). The steps below are for working on
+the charts, on a cluster that you control.
+
 ```bash
 make -C k8s tools deps                       # pinned tools into k8s/.bin, chart dependencies
 export PATH=$PWD/k8s/.bin:$PATH

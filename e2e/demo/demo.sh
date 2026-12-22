@@ -263,10 +263,11 @@ change_order() {
   look "the seconds. Nobody started a job: Debezium read the change in the log of the database."
 }
 
-# keep_forwarding NAMESPACE SERVICE LOCAL_PORT PORT: start again when the pod restarts
+# keep_forwarding NAMESPACE SERVICE LOCAL_PORT PORT: start again when the pod restarts.
+# INT too: Ctrl-C reaches this subshell before the script can stop it.
 keep_forwarding() {
   local child=""
-  trap 'kill "$child" 2>/dev/null; exit' TERM
+  trap 'kill "$child" 2>/dev/null; exit' TERM INT
   while true; do
     kubectl -n "$1" port-forward "service/$2" "$3:$4" >/dev/null 2>&1 &
     child=$!
@@ -278,7 +279,7 @@ keep_forwarding() {
 open_page() {
   if port_is_open "$5" 2>/dev/null; then die "port $5 is in use by another program: choose one with $2"; fi
   keep_forwarding "$3" "$4" "$5" "$6" &
-  wait_until 60 "$1" port_is_open "$5"
+  TRY_EVERY=0.2 wait_until 60 "$1" port_is_open "$5"
 }
 ui() {
   local airflow_port="${DEMO_AIRFLOW_PORT:-8080}" grafana_port="${DEMO_GRAFANA_PORT:-3001}"
