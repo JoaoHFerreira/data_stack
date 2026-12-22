@@ -5,8 +5,8 @@ For AI coding agents. Human docs: [README.md](README.md).
 ## Commands
 
 ```bash
-make -C analytics lint test-unit            # the job without Trino
-make -C analytics test-integration          # the job against Trino in Docker, with k8s/charts/trino/files/etc; the column check
+make -C analytics lint test-unit            # the jobs without Trino and Metabase
+make -C analytics test-integration          # the jobs against both in Docker, with the image and settings of their charts
 cd analytics && uv run pytest tests/integration/test_check_columns.py   # only the column check: no Docker, seconds
 make -C processors/duckdb/gold test-unit    # the definitions against what the gold jobs write
 make -C portal test-unit                    # the definitions against the pipelines: tables, keys, personal columns
@@ -23,26 +23,32 @@ make -C e2e test-unit                       # the comparison that the end-to-end
    description at the comma without an error.
 5. A column about a person has `personal: true`. If in doubt, mark it: the owner of the data removes a mark.
    Gold tables have no such column.
-6. `jobs/` runs from ConfigMaps. `register_tables.py` uses the standard library only: its image is a plain Python.
+6. `jobs/` runs from ConfigMaps. `register_tables.py` and `publish_dashboards.py` use the standard library only: their image is a plain Python.
    `check_columns.py` may use what `duckdb-silver` has (pyarrow, yaml), because it runs in that image. The
    charts hold links to them, never copies (`tests/unit/test_chart_files.py`).
 7. The registration only creates and drops tables, which are metadata. It never writes or deletes a file of the lake.
 8. It makes Trino equal to Git, also by dropping. Do not add a table by hand: the next deployment removes it.
-
-9. The column check reports and does not decide. A finding keeps exit code 0; only `--stop` changes that, and it is off
+9. The [portal](../portal/README.md) and other programs find the dashboards of a table by the names after `FROM` and `JOIN`
+   ([how](README.md#which-dashboards-use-a-table)): no `WITH` in a card, and tables always as `<layer>_<domain>.<table>`.
+10. The publishing works in one collection of Metabase, *From Git*, and never touches another. It finds things by name, so
+   a name is used once, and renaming a card makes a new one and removes the old one.
+11. A card on money has `WHERE currency = {{currency}}`, and reads only gold (`tests/unit/test_publish_dashboards.py`).
+12. The column check reports and does not decide. A finding keeps exit code 0; only `--stop` changes that, and it is off
    until the owner decides. Without a record of a good run the answer is `unknown`, never "no new columns".
-10. The report's format is a contract with its readers ([README.md](README.md#the-report)): add keys, do not change them.
+13. The report's format is a contract with its readers ([README.md](README.md#the-report)): add keys, do not change them.
 
 ## How to
 
 - **Act on a new column**: describe it, or leave it out of the job; the table in
   [README.md](README.md#columns-that-nobody-described) says which. If you mark a column `personal` whose name has no
   word of `PERSONAL_WORDS`, a unit test asks you to add the word.
-
 - **Add or change a silver table**: with the job, in the same pull request. `make -C portal test-unit` says which
   table has no definition; the end-to-end test in CI compares the columns with the real files.
 - **Add or change a gold table**: with the query, in the same pull request; the steps are in
   [the gold processor's AGENTS.md](../processors/duckdb/gold/AGENTS.md#how-to). The test says which column differs.
+- **Change a dashboard**: edit the YAML. For the look, change the card in a local Metabase, read its
+  `visualization_settings` through `GET /api/card/<id>`, and copy them. A dashboard is 24 wide. Then look at it in a browser:
+  the tests check numbers, not the look.
 - **Support a new column type**: add it to `TYPE` in `jobs/register_tables.py`, and check how `SHOW CREATE TABLE` prints it.
 
 ## Decisions and gotchas
@@ -61,4 +67,12 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 - It reads the Delta log itself (the last `metaData` entry), because `duckdb-silver` has no Delta library. The
   integration test lets the sink of `cdc-applier` write the table, with and without a checkpoint. CI does not start it for
   a change in `cdc/`, because that would start the cluster test too: run it after an update of `deltalake`.
-- The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`.
+- Averages and percentiles of gold rows are not averaged again on a dashboard. A share is calculated from its two sums.
+- A query that fails gives HTTP 202 in Metabase 0.56 and 400 in 0.66, so the job reads both.
+- Product names are not unique, and empty when the product is not in silver yet: a card on products groups by the code
+  or the id too, and shows it in the label.
+- A wrong file is refused before anything is sent: `check_dashboards` makes the same bodies as the publishing, so a
+  new key of the format is checked by itself.
+- The dashboard becomes the home page at the first start only. Later it is the administrator's choice.
+- The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`. Trino is told to call
+  itself there too: left alone it can pick the address of another container's network, and hangs when that one is removed.

@@ -99,7 +99,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 ## What does not exist yet
 
 - **No query engine on AWS.** On a laptop an optional [Trino pod](../k8s/charts/trino/README.md) answers SQL on the gold
-  tables. No dashboard reads them yet: Metabase reads the source databases.
+  tables, and Metabase shows a [dashboard](../analytics/README.md#dashboards) on them. On AWS Metabase reads only the
+  source databases.
 - **Nobody is notified yet.** The optional [observability chart](../k8s/charts/observability/README.md) has alerts
   and dashboards, tested on kind in CI ([e2e/observability](../e2e/observability/README.md)), but no address to
   send them to.

@@ -4,3 +4,8 @@ Ingress: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
 {{- end }}
 App DB: {{ if .Values.appDb.local.enabled }}local Postgres (metabase-appdb){{ else }}external, Secret {{ .Values.appDb.external.existingSecret }}{{ end }}
 Sources: use the db-commerce / db-operations ConfigMaps and the *-bronze-reader Secrets of this namespace.
+{{- if .Values.gold.enabled }}
+Dashboards: made from analytics/dashboards; kubectl -n {{ .Release.Namespace }} logs job/metabase-dashboards
+Login: the email and password in Secret {{ .Values.gold.admin.existingSecret | default "metabase-admin" }}:
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.gold.admin.existingSecret | default "metabase-admin" }} -o jsonpath='{.data.password}' | base64 -d
+{{- end }}

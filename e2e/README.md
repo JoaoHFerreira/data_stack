@@ -2,7 +2,7 @@
 
 Proves that a real pipeline works in a real cluster: Airflow starts `commerce__lake_daily`, its
 jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is compared with the
-source tables, first in the files and then with SQL through Trino. The other suites test the parts; this one tests what is between them: image names,
+source tables, first in the files, then with SQL through Trino, then on the dashboard in Metabase. The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
 The test uses the commands of the [demo](../docs/demo.md), in [demo/](demo/demo.sh), so the demo is tested too.
@@ -14,6 +14,7 @@ flowchart LR
   U --> W[compare again]
   W --> S["demo start again changes nothing"]
   S --> T[install trino<br/>compare gold again, asked in SQL]
+  T --> M[install metabase<br/>compare what the dashboard shows]
   T --> D["demo down removes the cluster"]
 ```
 
@@ -74,6 +75,9 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
 8. **SQL on gold.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
    able to read every column. Then every row that Trino returns, and the total per currency that it adds up, are compared
    with the same calculation from the source rows.
+9. **The dashboard.** The `metabase` chart is installed with the dashboards on gold, and upgraded: the second publishing must
+   find the same administrator, connection and cards, and no card may give an error. Then the test logs in, chooses each
+   currency, and compares the orders and net sales that the dashboard shows with the source rows.
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.
@@ -81,7 +85,7 @@ the logs of the task pods, which include the logs of the processor pods.
 ## Limits
 
 One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md), and so have the
-alerts, [observability/](observability/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
+alerts, [observability/](observability/README.md). The look of the dashboard and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).
 

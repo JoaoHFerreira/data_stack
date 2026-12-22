@@ -334,7 +334,8 @@ def test_the_batch_test_checks_the_lake_before_and_after_the_broken_row(machine)
     machine.run("e2e/scripts/kind-e2e.sh")
     checks = [call.split()[-1] for call in machine.calls("uv") if "images" not in call]
     assert checks.count("check-lake") == 2
-    assert checks[-1] == "check-trino"  # the numbers after the broken row, asked in SQL
+    # The numbers after the broken row, asked in SQL and through the dashboard.
+    assert checks[-2:] == ["check-trino", "check-metabase"]
     assert [line.split("__")[0] for line in machine.lines("runs")] == ["scheduled", "by_hand"]
 
 
@@ -353,6 +354,24 @@ def test_the_batch_test_fails_when_the_tables_are_not_right_in_trino(machine, re
     result = machine.run("e2e/scripts/kind-e2e.sh")
     assert result.returncode != 0 and problem in result.stderr
     assert "----- log of trino" in result.stderr
+    assert machine.lines("clusters") == []
+
+
+@pytest.mark.parametrize(
+    ("published", "problem"),
+    [
+        (
+            '{"actions": {"Orders": "updated"}, "failing": {"Orders": "x"}}',
+            "a card of the dashboard gives an error",
+        ),
+        ('{"actions": {"Orders": "created"}, "failing": {}}', "publishing twice made or removed something"),
+    ],
+)
+def test_the_batch_test_fails_when_the_dashboard_is_not_right(machine, published, problem):
+    machine.put("published", published)
+    result = machine.run("e2e/scripts/kind-e2e.sh")
+    assert result.returncode != 0 and problem in result.stderr
+    assert "----- log of metabase" in result.stderr
     assert machine.lines("clusters") == []
 
 

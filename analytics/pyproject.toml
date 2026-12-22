@@ -1,7 +1,7 @@
 [project]
 name = "analytics"
 version = "1.0.0"
-description = "What people read from gold: table definitions, and the job that registers them in Trino."
+description = "What people read from gold: table definitions and dashboards, and the jobs that bring them to Trino and Metabase."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 # The jobs run from a ConfigMap: in a plain Python image (standard library only), or in the image of

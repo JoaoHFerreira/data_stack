@@ -63,7 +63,9 @@ continuously; Airflow can run it with `--once` instead.
 
 SQL on the gold tables works on a laptop, with an optional [Trino pod](k8s/charts/trino/README.md).
 
-**Not built yet:** SQL on the lake on AWS. Metabase connects to the source databases, not to the gold tables.
+With it, Metabase gets a [dashboard on gold](analytics/README.md#dashboards) from a file in Git.
+
+**Not built yet:** SQL on the lake, and dashboards on gold, on AWS. There Metabase connects to the source databases.
 
 The full walk-through, with one order followed from the database to gold, and the
 glossary: **[docs/architecture.md](docs/architecture.md)**.
@@ -160,7 +162,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
 ├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
-├── analytics/                table definitions, their registration in Trino, and the check for columns that nobody described
+├── analytics/                table definitions, dashboards, the jobs for Trino and Metabase, and the check for new columns
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
@@ -185,7 +187,7 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Propo
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
-| Gold table definitions | [analytics/README.md](analytics/README.md): the columns, their types and their meaning, and how Trino gets them | [AGENTS.md](analytics/AGENTS.md) |
+| Gold tables and dashboards | [analytics/README.md](analytics/README.md): the columns, their types and their meaning, the dashboards, and how Trino and Metabase get them | [AGENTS.md](analytics/AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |

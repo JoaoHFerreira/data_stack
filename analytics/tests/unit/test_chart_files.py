@@ -12,6 +12,8 @@ from lake import ANALYTICS, CHARTS
         ("trino/files/register_tables.py", "jobs/register_tables.py"),
         ("pipeline-runtime/files/tables", "tables"),
         ("pipeline-runtime/files/check_columns.py", "jobs/check_columns.py"),
+        ("metabase/files/dashboards", "dashboards"),
+        ("metabase/files/publish_dashboards.py", "jobs/publish_dashboards.py"),
     ],
 )
 def test_the_chart_links_to_the_file(in_the_chart, in_git):
