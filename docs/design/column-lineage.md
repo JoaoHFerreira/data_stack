@@ -1,7 +1,212 @@
 # Lineage design: columns and rows
 
-**Status: a proposal, nothing here is built.** The contract and the event format below are what an
-implementation follows. The choice of the tool that shows lineage is the owner's.
+**Status: a proposal, nothing here is built.** It answers two questions:
+
+- **Column:** where does this dashboard column come from, back to the source database?
+- **Row:** which source row and which run made this silver row, and if a source row is missing from
+  silver, why?
+
+**In short.** A job knows which run it is and which column it made from which, and today that is
+lost. So each job prints it, and keeps that line in the lake. A small
+command-line tool answers the questions from those records, with no server. A catalog such as
+DataHub can be fed later from the same records. No edge is stored per row: the rows already carry
+enough.
+
+## What the owner decides
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Is the [contract change](#the-contract-change) accepted? Three facts on each job's result line, and an optional place to keep it | yes: it only adds, and history that was not recorded cannot be recreated |
+| 2 | A tool to show lineage: none yet, DataHub, or OpenMetadata? | none yet; try DataHub when Metabase reads the lake ([why](#the-tool-that-shows-it)) |
+| 3 | Keep older copies of the tables, to trace last week's rows? | not now: on AWS old files stay 30 days; decide it with incremental loads (roadmap chapter 2) |
+| 4 | How long are run records kept? | no expiry for now: they are small, hold no rows, and a merged table can hold rows of a very old run |
+| 5 | Keep the raw change log for every CDC table? | only where history is needed: it also keeps personal data that the source has deleted |
+
+## The design
+
+```mermaid
+flowchart LR
+  SRC[(source tables)] --> B[bronze job] --> BR[(bronze)] --> S[silver job] --> SI[(silver)]
+  SRC --> CDC[cdc-applier] --> SD[(silver Delta<br/>+ change log)]
+  B -. "result + job" .-> R[(run records<br/>_runs/)]
+  S -. "result + job" .-> R
+  R --> L[lineage tool]
+  BR -. "rows of one key" .-> L
+  SD -. "schema, change log" .-> L
+  L --> A[answer in the terminal]
+  L -. "later: OpenLineage events" .-> D[catalog, e.g. DataHub]
+  SI -. "missing today: query engine" .-> M[Metabase]
+  M -. later .-> D
+```
+
+- **Processors** state facts: the run, and the bronze name of each output column.
+- **The lineage tool**, a new Python component, reads the job in the record and says *how* each
+  column was made. One tool serves all three engines, because the job means the same on each.
+- **Airflow** needs no change except the path in the YAML.
+
+### Columns: what a prototype showed
+
+A throwaway generator was run on the jobs of `commerce__lake_daily` and of the conformance suite.
+
+| Case | From the job alone | With the bronze columns |
+|---|---|---|
+| the four silver jobs of `lake_daily` | 23 of 61 business columns: none of them has a `select` | all 61 |
+| the conformance cases that write silver | 2 of 22 are complete | all 22 give the same output columns, in the same order, as the golden files |
+| `empty_to_null: true` | unknown: it changes only string columns | known from the types |
+| `snake_case: true` | the bronze name cannot be guessed back | known |
+| `filters`, `where`, `expression` rules | found with the parser sqlglot | the same |
+| bronze `query` with `SELECT *`, or a join with unprefixed columns | unknown | known with the **source** schema |
+
+For example, in the `orders` job:
+
+```text
+grand_total  <- grand_total   cast decimal(12,2)
+currency     <- currency      empty_to_null, uppercase
+_record_hash <- 26 columns    sha256
+rows decided by: grand_total (range rule), order_id and updated_at (deduplicate)
+```
+
+So [GAPS.md](../GAPS.md#column-level-lineage) is right that the job is not enough, but not that
+output columns solve it: with `snake_case`, the bronze name must be there too. Hence `source`.
+
+The same can be done with no contract change, by reading the schemas of the bronze files. That is
+the fallback for tables written before the change. It is not the main way because it sees only the
+latest run, and it gives the lineage tool access to the data itself.
+
+A bronze `query` stays partly unknown: the tool parses it, and prints "unknown" where it would have
+to guess. Bronze `table` jobs keep every name, so their mapping is exact.
+
+### Rows: what they already carry
+
+| Question about a silver row | Answer from |
+|---|---|
+| which silver run | `_silver_processed_at` = `processed_at` of one record. The file name works too, except after `merge`, which rewrites old rows into new files |
+| which bronze run | `_source` and `_ingested_at` = `ingested_at` of one record |
+| which bronze row | the bronze rows with the same key and `_ingested_at` |
+| which source row | the table in `_source` and the key. The source may have changed since |
+
+**Why is a source row not in silver?** The tool takes the bronze rows with that key and runs the
+**same job on the same engine** on them, into a temporary folder, with `drop` changed to
+`quarantine` and the limits removed. The engine then gives the reason itself; no rule is written a second time.
+This was tried with DuckDB on seven keys:
+
+| What happened to the row | What the second run shows |
+|---|---|
+| in silver | one row, with the same `_record_hash` as the real one: proof that the replay is faithful |
+| lost to a newer version | `rows_deduplicated: 1`, and the winner |
+| `drop` rule | `not_null:customer_id`, although the real run wrote the reason nowhere |
+| `quarantine` rule | `range:grand_total`, as in the quarantine |
+| `filters` | `rows_filtered: 1`; to name the filter, run with one at a time |
+| not in bronze | not loaded: created or deleted around the run, or left out by the bronze `query` |
+
+Limits: a `unique` rule also needs the rows that share the value; a key that is changed by a
+cast must be searched by its bronze value; without `audit.keep_lineage` there is no bronze run; and
+two identical rows cannot be told apart. In a `merge` table, each row's `_silver_processed_at` leads
+to its own record, and so to the job as it was then.
+
+**What history is lost.** Bronze, silver and quarantine are replaced by each nightly run, so rows
+can be traced for the **latest** run only. Run records say that last week's run rejected five
+rows, not which five. If silver fails after bronze succeeded, silver still names the previous
+bronze run, whose rows are gone; the tool must say so. Changes between two runs, and rows deleted
+in the source, leave no trace in batch. On AWS the bucket keeps replaced files for 30 days
+(quarantine: 7), and `files` in the run record names them, so they can be restored by hand. On kind they are
+gone. To keep history on purpose, put the date in the bronze and silver paths; that needs no contract
+change, but the storage grows by a full copy per day.
+
+### CDC tables
+
+There is no silver job, so the mapping is simple: every source column keeps its name, and `_cdc_op`,
+`_cdc_position` and `_cdc_source_ts` come from the change event.
+
+- **Columns** come from the schema of the Delta table and the topic in the applier's job. A
+  result line cannot be used: a continuous applier prints one only when it stops.
+- **Rows** carry `_cdc_position`, the exact place in the source's log. With `changelog` on, the key
+  and the position find the original event, and every earlier version. In the
+  chart's jobs only `orders` has it.
+- **Hard deletes** remove the row; only the change log still knows it.
+- **Names must match.** `_source` holds the topic prefix for CDC and the host for batch. The tool
+  needs a short map from prefix to host, or `sales.orders` appears as two sources.
+
+## The tool that shows it
+
+Checked on the released packages and the projects' own repositories; none was run.
+
+| | DataHub | OpenMetadata | Marquez |
+|---|---|---|---|
+| Takes events over HTTP | yes | yes, since documented for 2.1 (GAPS.md says only Kafka or Kinesis) | yes |
+| Columns of files in S3 | yes | the connector's code: **tables only, not files** | yes |
+| Reads `dataset` (which rows stay) | no, only `fields` | no, only `fields` | no, only `fields` |
+| Metabase | tables. Columns are documented only for questions saved as models; the code also tries normal questions | tables to charts and dashboards, no columns | nothing |
+| Memory | 8 GB tested by the project | at least 6 GB | light, but the last release is from October 2024 |
+
+**No tool yet, because the last hop is missing.** Metabase reads the source databases today, so
+the path from a dashboard never passes through silver. It will once there is a
+[query engine](../GAPS.md#query-engine-athena-or-clickhouse). Until then a server would show four
+batch tables and eight CDC tables, which the command line does as well.
+
+**DataHub is the first to try**, because our lake is files and it has the best Metabase reader.
+Two things to know: lineage is added and never removed unless
+`DATAHUB_OPENLINEAGE_USE_PATCH=false`, and the Metabase and lake names of one table must be
+made equal (it has a setting that maps Athena to Glue). `fields`-only readers lose the
+filters; the command line still shows them.
+
+**Airflow's OpenLineage provider stays off.** It is in the image and was tried with Airflow 2.11.0:
+for a `KubernetesPodOperator` it sends the task's name and state, and **no datasets at all**. With
+`inlets` and `outlets` it sends tables. The code of the newest releases has nothing for this operator either (read, not run).
+
+## Rejected alternatives
+
+| Alternative | Why not |
+|---|---|
+| one stored edge per row | as many edges as rows, every night, to say what the key already says |
+| a `_run_id` column | [merged tables would break, and the rows already name their run](#why-no-run-column-on-the-rows) |
+| each engine sends OpenLineage events | three clients in three languages, and network access and a token in every pod |
+| Spark's own OpenLineage listener | covers one engine of three, and describes the engine's internal steps |
+| an Airflow plugin that reads the pod's log | lineage would depend on the orchestrator, and miss jobs run without it |
+| writing lineage by hand in the YAML | nobody keeps it true |
+
+## Steps
+
+One pull request each; each is useful even if the next never comes.
+
+| # | Step | Useful for | Still wrong or missing after it |
+|---|---|---|---|
+| 1 | silver spec: `run_id`, `processed_at`, `columns`; three engines and the suite | the log names the run and the columns | lost with the log |
+| 2 | bronze spec: `run_id`, `ingested_at`, `columns`; three engines | the same for bronze | the same |
+| 3 | `run_log` (or O17's mechanism) in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; check first that no engine's error text quotes a row's value |
+| 4 | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
+| 5 | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
+| 6 | CDC in the tool | all of silver | nothing after silver |
+| 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
+| 8 | after gold and a query engine: SQL lineage for gold, and Metabase | the whole path, dashboard to source | rows cannot be followed through aggregates |
+
+## Cost
+
+| | Laptop | AWS |
+|---|---|---|
+| Steps 1 to 6 | nothing that keeps running; a few KB per run | the same, plus cents for S3 |
+| Step 7 | about 8 GB of memory next to kind: too much for many laptops, so off by default | about one more `t3.large` node (8 GB) in `aws-dev`, roughly 60 USD a month, plus disks. This is an estimate, not a checked price |
+
+## Hard to reverse
+
+- **Dataset names.** A catalog stores descriptions and owners under them. The records do not hold
+  them, so events can be made again with other names, but what people wrote in the catalog is lost.
+- **The keys of the result line**, once other tools read them. Hence few keys.
+- **What was not recorded.** Runs before step 3 have no lineage, ever.
+
+Easy to reverse: the catalog, the tool, and the place of the records.
+
+## What was not verified
+
+- `openlineage.io`, `docs.datahub.com`, `docs.open-metadata.org` and `airflow.apache.org` are refused
+  from the machine where this was written. The same documents were read in the projects' GitHub
+  repositories, which can be ahead of a release.
+- No catalog was started, so how it draws these events, and its Metabase reader against our
+  Metabase version, are untested. OpenMetadata names only much older Metabase versions as tested.
+- The row replay was run on DuckDB only. The prototype checked column names against the golden
+  files, not the `source` of each.
+
+The rest of this document is the reference for whoever builds it.
 
 ## The contract change
 
@@ -29,8 +234,7 @@ the unsigned `utinyint`, `usmallint`, `uint`, `ubigint`, and `other`.
              {"name": "_silver_processed_at", "type": "timestamp", "source": null}]}
 ```
 
-`run_id` is on every silver line except `invalid`; `ingested_at`, `processed_at` and `columns`
-are on `ok` lines.
+All keys are on `ok` lines; silver puts `run_id` on `failed` and `error` lines too.
 
 ### Job file: where to keep the result
 
@@ -42,10 +246,12 @@ run_log:
 ```
 
 When it is set, the job writes `<path>/<run_id>.json` with `{"job": <the job>, "result": <the
-result line>}` after the target is written, and also when the run fails. If only this write fails, the job
-warns on stderr and still succeeds, because the data is already in place. The job holds no
-passwords, by the rules of both specs. The pipeline puts Airflow's `{{ ts_nodash }}` in the path,
-which ties the record to the DAG run without a new key.
+result line>}` after the target is written. Silver also writes it for a `failed` or `error` run;
+bronze only for a good one, because its spec defines no result line for a failure. If only this write
+fails, the job warns on stderr and still succeeds, because the data is already in place. The job
+holds no passwords, by the rules of both specs. The pipeline puts Airflow's `{{ ts_nodash }}` in the path,
+which ties the record to the DAG run without a new key. Older images refuse a job with an unknown
+key (exit 2), so the new images must be deployed before a pipeline uses `run_log`.
 
 **If the task that stores silver quality results (O17) settles on another block name or place,
 lineage uses that one**, and bronze gets the same block. Two mechanisms for one result line would
@@ -79,7 +285,7 @@ OpenMetadata and Marquez all take.
 | Field | Value |
 |---|---|
 | `run.runId` | `run_id` |
-| `job.namespace`, `job.name` | `data-stack`, `<dag_id>.<task_id>` (the same form as Airflow's provider) |
+| `job.namespace`, `job.name` | `data-stack`, `silver.commerce.orders`: layer and folders of the target, so it does not depend on the orchestrator |
 | PostgreSQL dataset | namespace `postgres://<host>:<port>`, name `<database>.<schema>.<table>` |
 | MySQL dataset | namespace `mysql://<host>:<port>`, name `<database>.<table>` |
 | lake dataset | namespace `s3://<bucket>`, name `silver/commerce/orders` (the folder, no slash at the end, no file) |
@@ -98,3 +304,12 @@ How a job becomes column lineage:
 
 `dataset` holds what decides which rows stay, once for the table. The older form repeats it on
 every column, and the OpenLineage documentation advises against it.
+
+Sources:
+[facet schema](https://github.com/OpenLineage/OpenLineage/blob/main/spec/facets/ColumnLineageDatasetFacet.json),
+[facet guide](https://github.com/OpenLineage/OpenLineage/blob/main/website/docs/spec/facets/dataset-facets/column_lineage_facet.md),
+[dataset names](https://github.com/OpenLineage/OpenLineage/blob/main/website/docs/spec/naming.md),
+[DataHub and OpenLineage](https://github.com/datahub-project/datahub/blob/master/docs/lineage/openlineage.md),
+[DataHub and Metabase](https://github.com/datahub-project/datahub/blob/master/metadata-ingestion/docs/sources/metabase/metabase_post.md),
+[OpenMetadata and OpenLineage](https://github.com/open-metadata/docs-om/blob/main/v2.1.x/how-to-guides/data-lineage/openlineage.mdx),
+[Marquez changelog](https://github.com/MarquezProject/marquez/blob/main/CHANGELOG.md).
