@@ -42,7 +42,7 @@ processors/spark/silver/
 │   └── log4j2.properties      # JVM logs: warn+ on stderr
 └── tests/
     ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
-    ├── unit/                  # no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2
+    ├── unit/                  # no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2, jars.lock vs pyspark's Hadoop
     └── integration/           # 75 (+2 docker) tests, need a JVM
         ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
         ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)
@@ -100,6 +100,7 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
 8. No downloads at run time: jars are baked into the image and verified by sha256.
 9. Unit tests never start a JVM or touch a network service.
 10. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). `tests/unit/test_s3_env.py` covers the precedence.
+11. `hadoop-aws` in `jars.lock` equals the Hadoop bundled with the installed pyspark (the `hadoop-client-api-*` jar in `pyspark/jars`). `tests/unit/test_jars_lock.py` checks it in `make test-unit` and fails with the fix in its message. Same rule as `processors/spark/bronze`; the two components do not import each other.
 
 ## How to
 
@@ -110,6 +111,7 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
   `tests/unit/test_session.py`) or the writer, README table.
 - **Bump Spark/Hadoop**: requirements pins, `jars.lock` (hadoop-aws must match PySpark's
   Hadoop version; recompute sha256), `make lint test-unit test-integration image test-image`.
+  `tests/unit/test_jars_lock.py` in `test-unit` catches a hadoop-aws that does not match.
 
 ## Gotchas
 

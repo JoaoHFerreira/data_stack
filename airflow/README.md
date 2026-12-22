@@ -32,6 +32,7 @@ flowchart LR
 - [Quick start](#quick-start)
 - [Layout](#layout)
 - [Writing a pipeline](#writing-a-pipeline)
+- [Rejected rows](#rejected-rows)
 - [Pipeline reference](#pipeline-reference)
 - [Operator types](#operator-types)
 - [Validation and errors](#validation-and-errors)
@@ -118,6 +119,41 @@ default_args:
   retries: 2
   retry_delay: 5m
 ```
+
+## Rejected rows
+
+In `commerce__lake_daily`, a row that a quality rule rejects is left out of the silver table and
+written to the quarantine with the reason:
+
+| | |
+|---|---|
+| Silver table | `s3://<lake>/silver/commerce/<table>` |
+| Rejected rows | `s3://<lake>/quarantine/commerce/<table>`, only `orders` and `shipment_events` have such rules |
+| Columns | those of the silver table, plus `_rejection_reason` (e.g. `range:grand_total`) |
+| What is kept | the rows rejected by the last successful run: each run replaces them, like the table |
+
+No files there means that the last successful run rejected nothing. A job that fails (a `fail`
+rule, or more than `max_rejected_ratio` of the rows rejected) writes nothing, so silver and
+quarantine stay as the previous run left them; the counts per rule are in the result line, the
+last line of the task log. On AWS, objects under `quarantine/` also expire after 30 days.
+
+To look at them on kind, forward MinIO and take the keys from the cluster:
+
+```bash
+kubectl -n lake port-forward svc/minio 9000:9000 &
+kubectl -n data-pipelines get secret lake-s3-credentials -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d
+kubectl -n data-pipelines get secret lake-s3-credentials -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d
+```
+
+Then in any DuckDB shell:
+
+```sql
+CREATE SECRET lake (TYPE s3, KEY_ID '<access key>', SECRET '<secret key>',
+                    ENDPOINT '127.0.0.1:9000', URL_STYLE 'path', USE_SSL false);
+SELECT _rejection_reason, * FROM read_parquet('s3://lake/quarantine/commerce/orders/*.parquet');
+```
+
+On AWS, use your own credentials and the bucket of the Terraform output `lake_bucket`.
 
 ## Pipeline reference
 

@@ -10,6 +10,8 @@ moves ``updated_at`` to ``statement_timestamp()`` when a row really changes
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from oltp_simulator.config import PostgresCdc
 from oltp_simulator.schema.tables import PG_TABLES
 
@@ -263,9 +265,22 @@ def apply_script() -> str:
     return "\n".join([schemas, enum_ddl(), TRIGGER_FUNCTION, TABLES_DDL, trigger_ddl()])
 
 
-def cdc_statements(cdc: PostgresCdc, existing_publication: bool, existing_roles: set[str]) -> list[str]:
-    """Replica identity, publication and read grants for Debezium / bronze readers."""
-    tables = ", ".join(t.name for t in PG_TABLES)
+#: Debezium's signal and heartbeat tables. The simulator does not create them (the database
+#: setup does), but Debezium reads them through the publication, which only ``apply`` sets.
+CDC_TABLES = ("public.debezium_signal", "public.debezium_heartbeat")
+
+
+def cdc_statements(
+    cdc: PostgresCdc,
+    existing_publication: bool,
+    existing_roles: set[str],
+    cdc_tables: Sequence[str] = (),
+) -> list[str]:
+    """Replica identity, publication and read grants for Debezium / bronze readers.
+
+    ``cdc_tables``: those of :data:`CDC_TABLES` to publish along with the business tables.
+    """
+    tables = ", ".join([*(t.name for t in PG_TABLES), *cdc_tables])
     out: list[str] = []
     if cdc.replica_identity == "full":
         out += [f"ALTER TABLE {t.name} REPLICA IDENTITY FULL" for t in PG_TABLES]

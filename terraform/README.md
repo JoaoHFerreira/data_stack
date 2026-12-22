@@ -120,6 +120,8 @@ flowchart LR
   PROMO --> PROD[apply aws-prod<br/>Environment aws-prod: required reviewers]
 ```
 
+What each directory is for and what to check before an apply: [envs/README.md](envs/README.md).
+
 Prod differs from dev only by `terraform.tfvars` and `backend.hcl` (`make validate` fails if
 the code of the two directories diverges).
 

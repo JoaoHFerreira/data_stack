@@ -19,11 +19,11 @@ ci/
 ├── yamllint.yaml              # yamllint config for .github/ and ci/
 ├── (../.pre-commit-config.yaml) optional hooks at the repository root (pre-commit install)
 ├── trivyignore                # Trivy exceptions, each with exp: date and reason
-├── rulesets/main.json         # branch ruleset: PR, 1 approval, required check ci-success
-├── rulesets/release-tags.json # tags */v* immutable
+├── rulesets/main.json         # branch ruleset: PR, no approval, required check ci-success
+├── rulesets/release-tags.json # tags */v* immutable (admins can bypass)
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
-│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component, Mermaid pitfalls
+│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, Mermaid pitfalls
 │   ├── check_ignored.py       # no tracked file is ignored by .gitignore (git ls-files -ci); the ci.yml `hygiene` job
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
@@ -39,13 +39,14 @@ ci/
 │   ├── plan-comment.js        # upsert the terraform plan PR comment (github-script)
 │   ├── smoke-test.sh          # post-deploy: rollouts + optional DAG run
 │   ├── install-tools.sh       # pinned, checksummed actionlint / shellcheck / act -> ci/.bin
-│   └── apply-rulesets.sh      # gh api: create/update rulesets (admins only; never in CI)
+│   └── apply-rulesets.sh      # gh api: create/update rulesets, --dry-run (admins only; never in CI)
 └── tests/                     # pytest (+ plan-comment.test.js for node --test)
     ├── test_registry.py       # globbing, validation, every Makefile registered + contract targets
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
+    ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
     └── test_test_services_docker.py  # real Docker (make test-integration only)
 ```
@@ -77,6 +78,10 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
    ruff config in `ci/pyproject.toml` (plus `RUF`, `PTH`), flake8 in `ci/.flake8`.
    `changed_components.py` selects through `ChangeDetector(registry, root).detect(...)`;
    an unknown base commit raises `DiffUnavailableError`.
+9. **`main` can be merged by one maintainer**: no required approval, last-push approval or
+   bypass ([README.md](README.md#protecting-main), tested). Renaming the `ci-success` job, or
+   path-filtering ci.yml's `pull_request` trigger, leaves the required check pending for good.
+   Editing `rulesets/` changes nothing on GitHub until an admin applies them.
 
 ## How to
 
