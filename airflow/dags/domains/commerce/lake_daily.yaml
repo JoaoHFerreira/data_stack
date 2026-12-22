@@ -29,6 +29,11 @@
 # each run reads the whole bronze snapshot again, so append would repeat the same rows.
 # How to read them: airflow/README.md, "Rejected rows".
 #
+# Each bronze run keeps its job and its result line, which names the run and its columns, in
+# s3://<lake>/_runs/bronze/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
+# stack-lineage reads them, and follows a column or a row back to its source: airflow/README.md,
+# "Where a column or a row comes from".
+#
 # The jobs have no s3 block: every engine takes the endpoint and region from lake-config
 # (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
 description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver
@@ -61,7 +66,8 @@ tasks:
                     "port": 5432, "database": "commerce", "user": "bronze_reader",
                     "password_env": "SOURCE_DB_PASSWORD", "table": "sales.products"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/products",
-                    "mode": "overwrite"}}
+                    "mode": "overwrite"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/products/{{ ts_nodash }}"}}
 
   - task_id: bronze_warehouses
     operator: kubernetes_pod
@@ -80,7 +86,8 @@ tasks:
                     "port": 3306, "database": "operations", "user": "bronze_reader",
                     "password_env": "SOURCE_DB_PASSWORD", "table": "warehouses"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/warehouses",
-                    "mode": "overwrite"}}
+                    "mode": "overwrite"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/warehouses/{{ ts_nodash }}"}}
 
   - task_id: bronze_orders
     operator: kubernetes_pod
@@ -101,6 +108,7 @@ tasks:
                     "password_env": "SOURCE_DB_PASSWORD", "table": "sales.orders"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/orders",
                     "mode": "overwrite", "compression": "zstd"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/orders/{{ ts_nodash }}"},
          "engine_options": {"spark": {"partition_column": "order_id", "num_partitions": 4}}}
 
   - task_id: bronze_shipment_events
@@ -121,7 +129,8 @@ tasks:
                     "port": 3306, "database": "operations", "user": "bronze_reader",
                     "password_env": "SOURCE_DB_PASSWORD", "table": "shipment_events"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipment_events",
-                    "mode": "overwrite", "compression": "zstd"}}
+                    "mode": "overwrite", "compression": "zstd"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/shipment_events/{{ ts_nodash }}"}}
 
   # ------------------------------------------------------------------ silver
   - task_id: silver_products

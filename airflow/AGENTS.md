@@ -105,6 +105,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
   `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
   "Rejected rows".
+- **Run records** (`commerce__lake_daily`): each bronze job has a `run_log` path
+  `_runs/bronze/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
+  `overwrite` deletes what is in it (`test_example_pipelines.py`). An image from before `run_log`
+  refuses the job (exit 2): deploy images first. What reads them: [lineage/](../lineage/README.md).
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at

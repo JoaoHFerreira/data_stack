@@ -20,7 +20,7 @@ PROCESSOR_IMAGES = {
     "duckdb-silver", "spark-silver", "rust-silver", "cdc-applier",
 }  # fmt: skip
 # Top-level keys of processors/BRONZE_JOB_SPEC.md / SILVER_JOB_SPEC.md (strict on both sides).
-BRONZE_KEYS = {"version", "source", "target", "engine_options"}
+BRONZE_KEYS = {"version", "source", "target", "run_log", "engine_options"}
 SILVER_KEYS = {
     "version",
     "source",
@@ -31,12 +31,13 @@ SILVER_KEYS = {
     "target",
     "engine_options",
 }
+TS_NODASH = "20261221T021700"
 JINJA = re.compile(r"\{\{\s*var\.value\.get\('(\w+)',\s*'([^']*)'\)\s*\}\}")
 
 
 def render(text):
-    """Stand-in for Airflow's rendering: every Variable falls back to its default."""
-    rendered = JINJA.sub(lambda m: m.group(2), text)
+    """Stand-in for Airflow's rendering: every Variable falls back to its default, on one fixed run."""
+    rendered = JINJA.sub(lambda m: m.group(2), text).replace("{{ ts_nodash }}", TS_NODASH)
     assert "{{" not in rendered, f"unexpected template: {rendered}"
     return rendered
 
@@ -101,6 +102,17 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
             _, bronze_job = jobs[task.upstream[0]]
             assert job["source"]["path"] == bronze_job["target"]["path"]
             assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
+
+
+def test_lake_daily_keeps_a_record_of_every_bronze_run():
+    """Per table and DAG run, outside the table: overwrite must not delete it."""
+    jobs = [job for _, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))]
+    bronze = [job for job in jobs if "table" in job["source"]]
+
+    assert len(bronze) == 4
+    for job in bronze:
+        table = job["target"]["path"].removeprefix("s3://lake/bronze/")
+        assert job["run_log"] == {"path": f"s3://lake/_runs/bronze/{table}/{TS_NODASH}"}
 
 
 def test_lake_daily_quarantines_rejected_rows():
@@ -200,7 +212,8 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
         @staticmethod
         def get(name, default=None):
             layers = ("bronze", "silver", "quarantine")
-            return {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}.get(name, default)
+            variables = {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}
+            return {"lake_bucket": "my-lake", **variables}.get(name, default)
 
     env = jinja2.Environment(undefined=jinja2.StrictUndefined)
     for task in dag.tasks:
@@ -208,7 +221,7 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
             continue
         image = env.from_string(task.image).render(var={"value": Var})
         assert image.endswith(":dev")
-        job = json.loads(env.from_string(task.arguments[1]).render(var={"value": Var}))
+        job = json.loads(env.from_string(task.arguments[1]).render(var={"value": Var}, ts_nodash=TS_NODASH))
         assert "s3://my-lake/" in json.dumps(job)
         assert "s3://lake/" not in json.dumps(job), "every lake path comes from a Variable"
 
