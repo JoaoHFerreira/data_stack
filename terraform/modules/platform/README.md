@@ -1,10 +1,10 @@
 # Module `platform`
 
-helm_release of the k8s/ charts from their local paths in the contract install order (runtime → minio (local) → oltp (no wait) → kafka → cdc-applier → airflow → metabase), with `values-<target>.yaml` plus Terraform-computed values: IRSA role ARNs, lake bucket/region/endpoint, ECR registry, image tag, RDS hosts, MSK brokers; rewrites the cdc-applier job specs to the environment's bucket and brokers.
+helm_release of the k8s/ charts from their local paths in the contract install order (runtime → minio (local) → oltp (no wait) → kafka → cdc-applier → airflow → metabase → observability), with `values-<target>.yaml` plus Terraform-computed values: IRSA role ARNs, lake bucket/region/endpoint, ECR registry, image tag, RDS hosts, MSK brokers; rewrites the cdc-applier job specs to the environment's bucket and brokers.
 
 ## Notes
 
-- Run `make -C k8s deps` first (airflow, kafka and the library chart dependency).
+- Run `make -C k8s deps` first (airflow, kafka, observability and the library chart dependency).
 - Uses only the helm provider; the AWS-only Secrets are in k8s_secrets.
 
 ## Usage
@@ -18,7 +18,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 |------|-------------|------|---------|
 | `environment` | Environment name (local, dev, prod, ...). | `string` | `required` |
 | `target` | local (kind + MinIO) or aws (EKS + S3): selects values-<target>.yaml of each chart. | `string` | `required` |
-| `charts_dir` | Directory of the k8s/ charts. Run `make -C k8s deps` first (airflow and kafka have upstream dependencies). | `string` | `null` |
+| `charts_dir` | Directory of the k8s/ charts. Run `make -C k8s deps` first (airflow, kafka and observability have upstream dependencies). | `string` | `null` |
 | `releases` | Which releases to install (install order of k8s/README.md is enforced with depends_on). minio is forced off on aws. | `object(...)` | `{}` |
 | `image_registry` | global.imageRegistry / DAG_FACTORY_IMAGE_REGISTRY: "" locally (kind load), the ECR prefix in AWS. | `string` | `see variables.tf` |
 | `image_tag` | Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the chart's appVersion. | `string` | `null` |
@@ -26,7 +26,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `role_arns` | IRSA role ARN per service account key (iam_workloads output role_arns; empty locally). | `map(string)` | `{}` |
 | `databases` | External database hosts (aws: RDS endpoints) for the oltp-simulator chart; null locally (StatefulSets). | `object(...)` | `null` |
 | `kafka` | External Kafka (MSK): bootstrap servers and protocol; null = Strimzi in the cluster. | `object(...)` | `null` |
-| `release_overrides` | Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase), merged last. | `any` | `{}` |
+| `release_overrides` | Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase, observability), merged last. | `any` | `{}` |
 | `wait` | Wait for releases to become ready (oltp-simulator never waits: its hook Jobs are the gate). | `bool` | `true` |
 | `timeout_seconds` | Helm timeout per release. | `number` | `900` |
 | `secrets_ready` | k8s_secrets output ready (aws): releases that read db-*/airflow/metabase Secrets wait for it. "none" locally (charts create their own). | `string` | `none` |

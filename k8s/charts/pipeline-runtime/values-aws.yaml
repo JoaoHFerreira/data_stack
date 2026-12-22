@@ -15,4 +15,4 @@ serviceAccounts:
   oltp-simulator: {namespace: sources, roleArn: "", automount: false}
   metabase: {namespace: bi, roleArn: "", automount: false}
 networkPolicies:
-  defaultDenyIngress: [data-pipelines, cdc, sources, bi]
+  defaultDenyIngress: [data-pipelines, cdc, sources, bi, observability]

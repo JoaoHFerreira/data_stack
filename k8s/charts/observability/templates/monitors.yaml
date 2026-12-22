@@ -1,0 +1,68 @@
+{{- define "observability.sqlMonitor" -}}
+{{- $ := .ctx -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .component }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "monitor") | nindent 4 }}
+spec:
+  namespaceSelector: {matchNames: [{{ .namespace }}]}
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" $ "name" "sql-exporter" "component" .component) | nindent 6 }}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: {{ $.Values.sqlExporter.scrapeInterval }}
+      scrapeTimeout: 15s
+      relabelings:
+        # one constant name per source, so a restarted pod continues the same series
+        - {targetLabel: job, replacement: {{ .component }}}
+        - {action: labeldrop, regex: "pod|container|endpoint"}
+        - {targetLabel: instance, replacement: {{ .component }}}
+{{- end }}
+
+{{- if .Values.pipelines.enabled }}
+---
+{{ include "observability.sqlMonitor" (dict "ctx" . "component" "airflow-exporter" "namespace" .Values.pipelines.namespace) }}
+{{- end }}
+{{- with .Values.cdc }}
+{{- if .enabled }}
+---
+{{ include "observability.sqlMonitor" (dict "ctx" $ "component" "replication-slot-exporter" "namespace" .namespace) }}
+---
+# Port "metrics" of the cdc-applier Deployments (chart cdc-applier, metrics.enabled).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cdc-applier
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "monitor") | nindent 4 }}
+spec:
+  namespaceSelector: {matchNames: [{{ .namespace }}]}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cdc-applier}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: {{ .scrapeInterval }}
+      relabelings:
+        - {targetLabel: job, replacement: cdc-applier}
+        # Deployment cdc-applier-<job> has the component label applier-<job>
+        - {sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_component], regex: "applier-(.+)", targetLabel: applier}
+        - {action: labeldrop, regex: "pod|container|endpoint"}
+        - {sourceLabels: [applier], targetLabel: instance}
+---
+# Port 9404 of the Connect pods: Strimzi adds it when connect.metrics.enabled is set in the kafka chart.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka-connect
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "monitor") | nindent 4 }}
+spec:
+  namespaceSelector: {matchNames: [{{ .namespace }}]}
+  selector:
+    matchLabels: {strimzi.io/cluster: cdc, strimzi.io/kind: KafkaConnect}
+  podMetricsEndpoints:
+    - port: tcp-prometheus
+      interval: {{ .scrapeInterval }}
+      relabelings:
+        - {targetLabel: job, replacement: kafka-connect}
+{{- end }}
+{{- end }}

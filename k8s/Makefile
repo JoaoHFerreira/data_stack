@@ -1,15 +1,15 @@
 # k8s/: Helm charts of the data stack. Targets per docs/component-contract.md.
-#   make tools            pinned helm, helm-unittest, kubeconform, kind, kubectl -> .bin/
-#   make deps             chart dependencies (library chart, Airflow 1.22.0, Strimzi 1.4.0)
+#   make tools            pinned helm, helm-unittest, kubeconform, promtool, kind, kubectl -> .bin/
+#   make deps             chart dependencies (library chart, Airflow, Strimzi, Prometheus; scripts/deps.lock)
 #   make lint             helm lint --strict + kubeconform -strict, every chart x values file
-#   make test-unit        helm-unittest suites (no cluster)
+#   make test-unit        helm-unittest suites and the alert rules with promtool (no cluster)
 #   make test-integration kind smoke test (Docker, ~3 GB RAM)
 #   make template CHART=kafka VALUES=local   render one chart
 SHELL := /bin/bash
 BIN := $(CURDIR)/.bin
 export PATH := $(BIN):$(PATH)
 export HELM_PLUGINS := $(BIN)/helm-plugins
-CHARTS := pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job
+CHARTS := pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job observability
 CHART ?= pipeline-runtime
 VALUES ?= local
 
@@ -20,8 +20,8 @@ all: lint test-unit
 tools:
 	@scripts/install-tools.sh
 
-$(BIN)/helm $(BIN)/kubeconform:
-	@scripts/install-tools.sh helm helm-unittest kubeconform
+$(BIN)/helm $(BIN)/kubeconform $(BIN)/promtool:
+	@scripts/install-tools.sh helm helm-unittest kubeconform promtool
 
 deps: $(BIN)/helm
 	@scripts/deps.sh
@@ -29,9 +29,10 @@ deps: $(BIN)/helm
 lint: $(BIN)/helm $(BIN)/kubeconform deps
 	@scripts/lint.sh
 
-test-unit: $(BIN)/helm deps
+test-unit: $(BIN)/helm $(BIN)/promtool deps
 	@test -d $(HELM_PLUGINS)/helm-unittest || scripts/install-tools.sh helm-unittest
 	@set -e; for c in $(CHARTS); do helm unittest --strict charts/$$c; done
+	@scripts/test-alerts.sh
 
 test-integration:
 	@scripts/install-tools.sh
