@@ -3,14 +3,22 @@
 # NOT run by CI: an admin runs it once (and after editing a ruleset):
 #   ci/scripts/apply-rulesets.sh OWNER/REPO [--dry-run]
 set -euo pipefail
-repo="${1:?usage: $0 OWNER/REPO [--dry-run]}"
+usage="usage: $0 OWNER/REPO [--dry-run]"
+repo="${1:?${usage}}"
 dry="${2:-}"
+# Anything else would be taken as "apply for real".
+if [[ $# -gt 2 || (-n "${dry}" && "${dry}" != "--dry-run") ]]; then
+  echo "${usage}" >&2
+  exit 2
+fi
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../rulesets" && pwd)"
 for file in "${dir}"/*.json; do
   name="$(jq -r .name "${file}")"
-  id="$(gh api "repos/${repo}/rulesets" --jq ".[] | select(.name == \"${name}\") | .id" 2>/dev/null || true)"
+  id="$(gh api "repos/${repo}/rulesets" --jq ".[] | select(.name == \"${name}\") | .id")"
   if [[ "${dry}" == "--dry-run" ]]; then
-    echo "would ${id:+update ruleset ${id}}${id:-create ruleset} '${name}' from ${file}"
+    action="create ruleset"
+    [[ -z "${id}" ]] || action="update ruleset ${id}"
+    echo "would ${action} '${name}' from ${file}"
   elif [[ -n "${id}" ]]; then
     gh api --method PUT "repos/${repo}/rulesets/${id}" --input "${file}" >/dev/null && echo "updated ${name}"
   else
