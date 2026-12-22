@@ -8,12 +8,14 @@ For AI coding agents. Human docs, with what is checked and why: [README.md](READ
 e2e/
 ├── Makefile                      # contract targets; test-integration = tools and deps of k8s/, then the script
 ├── values-airflow.yaml           # on top of k8s/charts/airflow/values-local.yaml
-├── scripts/kind-e2e.sh           # cluster, images, charts, DAG run, diagnostics
+├── scripts/kind-e2e.sh           # images, charts, DAG run, diagnostics
+├── scripts/kind-lib.sh           # shared with cdc/: cluster, image loading, source databases, port-forwards
 ├── src/pipeline_e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
 │   ├── datasets.py               # the tables, their keys, and the rows silver keeps
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer
 │   └── cli.py                    # pipeline-e2e images | check-lake
+├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 └── tests/unit/                   # the comparison, and that it still matches the pipeline
 ```
 
@@ -43,6 +45,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 
 ## Decisions and gotchas
 
+- A change to `scripts/kind-lib.sh` runs both end-to-end tests; what only one of them needs stays in its script.
 - Separate from `k8s/scripts/kind-smoke.sh`: the smoke test needs one image and a few minutes, and
   runs for every chart change. This one builds the processor images and runs a DAG.
 - The DAG is unpaused, not triggered. Unpausing starts the latest daily run at once; `dags trigger`

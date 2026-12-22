@@ -57,7 +57,8 @@ Every key, with defaults: [../CDC_SPEC.md](../CDC_SPEC.md#2-job-file). Examples:
 
 - **S3**: the AWS default chain. Use `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for
   MinIO or local runs, and IRSA / web identity / instance profile in the cloud. The job
-  carries only the endpoint, region and `allow_http`.
+  carries only the endpoint, region and `allow_http`. What it leaves out comes from `AWS_ENDPOINT_URL_S3`,
+  `AWS_REGION` and `AWS_ALLOW_HTTP` ([CDC_SPEC.md](../CDC_SPEC.md), section 7), so the charts' job files name none.
 - **Kafka SASL**: `kafka.sasl_username_env` / `sasl_password_env` name the env vars.
 
 ## Image

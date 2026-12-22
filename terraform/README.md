@@ -165,10 +165,12 @@ the VPC, or set `endpoint_public_access_cidrs` to the runners' egress CIDRs.
 
 ```bash
 make -C k8s deps                                   # once
+make -C cdc image-strimzi image-applier            # only for the releases kafka and cdc_applier
 cd terraform/envs/local && terraform init
 terraform apply -target=module.cluster             # the cluster first: the seed Job needs our image in it
 make -C ../../../oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
 terraform apply                                    # runtime + MinIO + OLTP sources
+kind load docker-image cdc-connect-strimzi:dev cdc-applier:dev --name data-stack
 terraform apply -var 'releases={kafka=true,cdc_applier=true,airflow=true,metabase=true,observability=true}'
 terraform destroy
 ```

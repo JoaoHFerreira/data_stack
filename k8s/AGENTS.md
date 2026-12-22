@@ -110,7 +110,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
 - `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the
   pipe early and fails with exit 141 (SIGPIPE).
 - `kind-smoke.sh` stays fast and does not install Airflow. The airflow chart and a whole pipeline run in
-  [e2e/](../e2e/AGENTS.md), which uses these charts and `kind/cluster.yaml`.
+  [e2e/](../e2e/AGENTS.md), the kafka and cdc-applier charts in [e2e/cdc/](../e2e/cdc/AGENTS.md).
+  Both use these charts and `kind/cluster.yaml`.
 - `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
 - helm-unittest paths with `["..."]` must be quoted in flow mappings.
 - `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
@@ -119,5 +120,7 @@ helm unittest --strict k8s/charts/kafka      # one chart
 - oltp-simulator must be installed without `--wait` (post-install hooks gate readiness).
 - Strimzi 1.x serves only `kafka.strimzi.io/v1`; `spec.build.output` takes
   `additionalBuildOptions`/`additionalPushOptions` (not `additionalKanikoOptions`).
+  It builds with Buildah and refuses the whole `KafkaConnect` when an option is not one of Buildah's
+  (`--insecure` of Kaniko is `--tls-verify=false` here). kubeconform does not see this, only the operator does.
 - Sandbox network: get.helm.sh, strimzi.io, airflow.apache.org, quay.io are blocked; tools
   and charts come from GitHub releases / archive.apache.org / the Go proxy.

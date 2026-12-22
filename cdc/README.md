@@ -110,10 +110,11 @@ Per [docs/component-contract.md](../docs/component-contract.md); CI calls `make 
 | Target | Does | Needs |
 |--------|------|-------|
 | `make lint` | ruff check + format check, flake8 complexity plugins ([code style](../docs/code-style.md)), mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
-| `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (80 tests, ~2 s) |
+| `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (seconds) |
 | `make test-integration` | builds both images, then the end-to-end suite (~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
 | `make image` | `cdc-connect` and `cdc-applier`, context `cdc/` | Docker; `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |
 | `make clean` | removes the venv, caches and `__pycache__` | |
+| `make image-strimzi` | `cdc-connect-strimzi`: the same plugins on Strimzi's Kafka image, for the `kafka` chart | Docker, quay.io |
 | `make infra-up` / `infra-down` | local Kafka + Connect | Docker |
 | `make plugin-checksums` | SHA-256 of the Debezium archives, for a version bump | network |
 
@@ -127,7 +128,8 @@ drops all of them at the end. It covers, for both engines: snapshot + streaming 
 and soft mode, a crash between the table commit and the Kafka commit, a replay from
 earliest, a new column, TOAST (Postgres), incremental snapshots, S3 + change log, the
 Docker image, maintenance and the continuous-mode latency (`CDC_IT_RESULTS=<file>` writes
-the samples).
+the samples). Its tables are its own. [e2e/cdc](../e2e/cdc/README.md) tests the simulator's tables, the
+connectors as the Helm charts deploy them, and all of it in a cluster.
 
 ## Runbook
 
@@ -302,14 +304,14 @@ retries the conflicting commit.
 | Image | Base | Contents | Runs as |
 |-------|------|----------|---------|
 | `cdc-connect` | `apache/kafka:4.4.0` (Docker Hub, Java 25) | Debezium 3.8.0.Final Postgres + MySQL plugins (sha256-pinned), env-driven entrypoint | uid 1000 (`appuser`) |
+| `cdc-connect-strimzi` (`make image-strimzi`) | `quay.io/strimzi/kafka` | the same plugins, for the Strimzi operator of the `kafka` chart; no entrypoint of ours | uid 1001 |
 | `cdc-applier` | `python:3.12-slim` | `cdc-applier` CLI (deltalake 1.x, confluent-kafka 2.x, pyarrow), locked with uv | uid 10001 |
 
 `quay.io` (the usual Debezium image registry) is unreachable from this build
 environment, so Connect is built from the Apache Kafka image plus the Maven Central
 plugin archives. The result is equivalent and needs only Docker Hub and Maven Central.
-With Strimzi, use the same plugins in `KafkaConnect.spec.build` or as the
-`spec.image` (this image does not use Strimzi's entrypoint; for Strimzi, build only
-the plugin layer).
+The Strimzi operator needs its own Kafka image as base: give it `cdc-connect-strimzi` as
+`KafkaConnect.spec.image`, or the same plugins in `spec.build`.
 
 **Kafka Connect (`cdc-connect`)** (long-running; a Deployment/StatefulSet or Strimzi `KafkaConnect`):
 
@@ -369,7 +371,7 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
 |-|-|
 | Modes | **long-running** Deployment (`--job /jobs/x.yaml`, `replicas: 1`, `strategy: Recreate`, SIGTERM → finishes the batch, `terminationGracePeriodSeconds: 60`), or **`--once`** pod from Airflow (`max_active_runs: 1`). `--maintenance` as a nightly pod |
 | Args | `--job <file>` (ConfigMap mount) or `--job-json '<json>'` |
-| Env | `CDC_APPLIER_LOG_LEVEL`; `CDC_APPLIER_METRICS_PORT` (Prometheus metrics, off by default); S3: `AWS_REGION`, plus `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` for MinIO, or nothing extra with IRSA (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` are injected); Kafka SASL: the env vars named in `kafka.sasl_*_env` |
+| Env | `CDC_APPLIER_LOG_LEVEL`; `CDC_APPLIER_METRICS_PORT` (Prometheus metrics, off by default); S3: `AWS_REGION`, plus `AWS_ENDPOINT_URL_S3`, `AWS_ALLOW_HTTP` and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` for MinIO, or nothing extra with IRSA (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` are injected); Kafka SASL: the env vars named in `kafka.sasl_*_env` |
 | Secrets | S3 keys (MinIO only), Kafka SASL user/password; none in the image or the job |
 | Ports | none, or the metrics port when it is set (9108 in the chart) |
 | CPU / memory | request 250m / 512 MiB, limit 1 GiB with the default `max_batch_messages: 10000`; MERGE of large tables and `--maintenance` with z-order: 2 GiB |
@@ -381,6 +383,8 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
 
 - Kafka auth: PLAINTEXT, SSL, SASL PLAIN/SCRAM. AWS MSK IAM auth is not supported (use SCRAM on MSK).
 - One applier per job; parallelism is by splitting the tables over jobs.
+- MySQL does not write the rows that `ON DELETE CASCADE` removes to its binlog, so CDC never sees those deletes.
+  Delete the child rows with a statement of their own, first. PostgreSQL does send them.
 - Positions are not comparable across a source failover, PITR or binlog reset (see the failure table).
 - The change log is at-least-once; silver is exactly-once.
 - Debezium JSON with schemas is verbose. Avro or Protobuf with a schema registry would be

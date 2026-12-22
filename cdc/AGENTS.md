@@ -47,6 +47,7 @@ export UV_CACHE_DIR=/tmp/<scratch>/uvcache        # optional
 make lint               # ruff check/format (config: applier/pyproject.toml), flake8 (.flake8), mypy, bash -n, JSON syntax
 make test-unit          # ~2 s, nothing external
 make image              # cdc-connect:<tag> + cdc-applier:<tag>; IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
+make image-strimzi      # cdc-connect-strimzi:<tag> for the kafka chart; needs quay.io
 make test-integration   # builds images first, ~2 min; one test is skipped on MySQL (TOAST)
 make clean
 ```
@@ -103,7 +104,8 @@ Otherwise it picks up the repo root config.
   string), a template, a setup SQL file and an e2e `Source` subclass in `tests/integration/test_e2e.py`.
 - **Debezium/Kafka version bump**: change the ARGs in `infra/connect/Dockerfile`, run
   `make plugin-checksums`, update the two `*_SHA256` ARGs, then `make image test-integration`.
-  Debezium 3.8 is built against Kafka 4.4; keep them in step.
+  Debezium 3.8 is built against Kafka 4.4; keep them in step,
+  and with the kafka chart (`make -C e2e/cdc test-unit` compares the versions).
 
 ## Gotchas
 
@@ -111,7 +113,8 @@ Otherwise it picks up the repo root config.
   the simulator's `dbz_commerce`: `oltp-sim schema apply` adds `public.debezium_signal` and
   `public.debezium_heartbeat` when they exist and its role owns them
   ([oltp_simulator/README.md](../oltp_simulator/README.md#debezium--already-enabled)). The integration
-  tests here use their own tables and publication, so they do not cover it.
+  tests here use their own tables and publication, so they do not cover it;
+  [e2e/cdc](../e2e/cdc/AGENTS.md) does.
 - `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries, also from
   Google's mirror, until the pinned SHA-256 matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).

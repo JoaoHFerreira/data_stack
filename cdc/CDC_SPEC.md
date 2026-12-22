@@ -100,7 +100,8 @@ maintenance:
   target_file_size_mb: 128
   strategy: compact              # compact | zorder (z-order by primary_key)
 s3:
-  endpoint_url: http://minio:9000   # optional (MinIO); unset = AWS
+  # Each key is optional and defaults to the environment (section 7).
+  endpoint_url: http://minio:9000   # MinIO; unset = AWS
   region: us-east-1
   allow_http: false
 engine_options:
@@ -180,6 +181,8 @@ Kafka message, tombstones included: `_topic`, `_partition`, `_offset`, `_kafka_t
 - S3 credentials come from the AWS default chain of the process: `AWS_ACCESS_KEY_ID` /
   `AWS_SECRET_ACCESS_KEY` (MinIO, local), or web identity / IRSA / instance profile
   (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`) in the cloud. The job only holds
-  `s3.endpoint_url`, `region`, `allow_http`.
+  `s3.endpoint_url`, `region`, `allow_http`. A key that the job leaves out comes from `AWS_ENDPOINT_URL_S3` or
+  `AWS_ENDPOINT_URL`, from `AWS_REGION` or `AWS_DEFAULT_REGION` (then `us-east-1`), and from `AWS_ALLOW_HTTP`.
+  In Kubernetes these are in `lake-config`. They apply to the Delta tables and to the change log.
 - Delta on S3 uses conditional puts (no DynamoDB lock); MinIO ≥ 2024 and AWS S3 support it.
 - Kafka SASL credentials come from the env vars named in `kafka.sasl_*_env`.

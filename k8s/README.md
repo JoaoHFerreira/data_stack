@@ -123,9 +123,7 @@ helm install runtime $C/pipeline-runtime -f $C/pipeline-runtime/values-local.yam
 helm install minio $C/minio -n lake -f $C/minio/values-local.yaml --wait
 make -C oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
 helm install oltp $C/oltp-simulator -n sources -f $C/oltp-simulator/values-local.yaml
-helm install kafka $C/kafka -n cdc -f $C/kafka/values-local.yaml --wait --timeout 15m   # needs quay.io + a local registry (below)
-make -C cdc image && kind load docker-image cdc-applier:dev --name data-stack
-helm install cdc-applier $C/cdc-applier -n cdc -f $C/cdc-applier/values-local.yaml
+e2e/cdc/scripts/install-cdc.sh             # kafka + cdc-applier with their images, waits until the connectors run (needs quay.io)
 helm install airflow $C/airflow -n airflow -f $C/airflow/values-local.yaml --wait --timeout 15m
 helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml
 
@@ -134,12 +132,9 @@ kubectl -n bi port-forward svc/metabase 3000:80                     # Metabase
 kind delete cluster --name data-stack                               # when done
 ```
 
-Kafka Connect build on kind: Strimzi pushes the image it builds to
-`kind-registry:5000` (values-local). Run a registry container named `kind-registry` on the
-`kind` Docker network and add `/etc/containerd/certs.d/kind-registry:5000/hosts.toml`
-(`server = "http://kind-registry:5000"`) on the node, as in the
-[kind local registry guide](https://kind.sigs.k8s.io/docs/user/local-registry/). Strimzi
-images come from quay.io.
+Kafka Connect on kind runs the image `cdc-connect-strimzi:dev` (`make -C cdc image-strimzi`,
+[cdc/infra/README.md](../cdc/infra/README.md#the-cdc-connect-image)), loaded like the other images. Its base
+and the operator come from quay.io. Strimzi's own build in the cluster (`connect.build`) would need a registry.
 
 The smoke test (`make test-integration`) does the first three releases automatically and
 checks them (see [Testing](#testing)).
@@ -188,8 +183,8 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `kafka.nodePools` | `split` (local `dual`) | `controller` + `broker` pools or one dual-role pool |
 | `kafka.replicas`, `kafka.storage`, `kafka.config` | 3, 20Gi, RF 3 / min ISR 2 | |
 | `external.enabled` / `bootstrapServers` | false | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
-| `connect.build.enabled` / `output.image` | true | Strimzi build of the Debezium plugins from Maven Central |
-| `connect.image` | `""` | prebuilt Strimzi-based image (aws) |
+| `connect.build.enabled` / `output.image` | true (local, aws: false) | Strimzi build of the Debezium plugins from Maven Central |
+| `connect.image` | `""` | prebuilt Strimzi-based image (local, aws): `make -C cdc image-strimzi` |
 | `connect.secretEnv` | `CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` | Secret refs exposed as env (`${env:...}`) |
 | `connectors.items[]` | the two cdc instances | `instance` (file under `cdc/connectors/instances`), `vars`, `config` overrides |
 | `topics[]` | `[]` | extra KafkaTopics |
@@ -319,7 +314,8 @@ kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.
 | `values don't meet the specifications of the schema` | typo in a top-level key: see values.yaml |
 | `helm install oltp` times out | it was run with `--wait`; run without (hooks gate readiness) |
 | seed Job `ErrImageNeverPull` | `kind load docker-image oltp-simulator:dev` |
-| KafkaConnect build fails to push | local registry missing (Quickstart) or `pushSecret` in AWS |
+| KafkaConnect build fails to push | `connect.build.output.pushSecret` missing or without push rights |
+| Connect pod `ImagePullBackOff` on kind | `make -C cdc image-strimzi && kind load docker-image cdc-connect-strimzi:dev` |
 | `CreateContainerConfigError` in a processor pod | a `db-*` / `lake-*` object is missing in `data-pipelines`; check the install order |
 | Airflow tasks `Forbidden` creating pods | task SA not in `rbac.airflowServiceAccounts`, or Airflow release not named `airflow` |
 | an alert says something is missing or down, but it runs | its metrics are not switched on, or the NetworkPolicy blocks Prometheus: [RUNBOOK](charts/observability/RUNBOOK.md) |

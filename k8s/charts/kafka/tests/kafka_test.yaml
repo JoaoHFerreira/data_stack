@@ -49,6 +49,12 @@ tests:
     asserts:
       - notExists: {path: spec.build}
       - equal: {path: spec.image, value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:0.1.0}
+  - it: local uses the image loaded into kind and no build
+    template: templates/connect.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - notExists: {path: spec.build}
+      - equal: {path: spec.image, value: "cdc-connect-strimzi:dev"}
   - it: renders the postgres connector from the cdc template and instance
     template: templates/connectors.yaml
     documentIndex: 0
