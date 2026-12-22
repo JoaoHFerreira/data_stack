@@ -350,7 +350,7 @@ export function TablePage({ id }: { id: string }) {
         {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
-      {table.checks.length > 0 && (
+      {(table.checks.length > 0 || table.noResults) && (
         <section>
           <h2>Checks</h2>
           <ul className="checks">

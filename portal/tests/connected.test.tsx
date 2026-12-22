@@ -248,6 +248,13 @@ describe('with the lake and the quality results', () => {
     expect(text()).not.toMatch(/Being built|Up to date|all passed/);
   });
 
+  it('says why a table without rules has no results', async () => {
+    answer(rows);
+    const why = 'Gold tables have no stored results of checks.';
+    await open('table-silver-shop-orders', lake({ checks: [], noResults: why }));
+    expect(text()).toContain(`Checks${why}`);
+  });
+
   it('says that the results are away, and keeps the rest', async () => {
     answer(rows);
     const away = { ...lake(loaded), connected: ['files', 'lake'] as Catalog['connected'] };
