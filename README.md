@@ -109,7 +109,7 @@ Terraform: [terraform/envs/local](terraform/README.md#local-environment)):
 make -C k8s tools deps && export PATH=$PWD/k8s/.bin:$PATH
 sed "s#REPO_ROOT#$PWD#" k8s/kind/cluster.yaml > /tmp/kind.yaml
 kind create cluster --config /tmp/kind.yaml                  # cluster "data-stack"
-for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver cdc-applier oltp-simulator; do
+for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver duckdb-gold cdc-applier oltp-simulator; do
   kind load docker-image "$c:dev" --name data-stack          # after make image
 done
 # then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
@@ -136,7 +136,8 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── processors/
 │   ├── BRONZE_JOB_SPEC.md    bronze job contract (all engines)
 │   ├── SILVER_JOB_SPEC.md    silver job contract (all engines)
-│   ├── duckdb/{bronze,silver}/
+│   ├── GOLD_JOB_SPEC.md      gold job contract (DuckDB only)
+│   ├── duckdb/{bronze,silver,gold}/
 │   ├── spark/{bronze,silver}/
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
@@ -164,9 +165,11 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |
 | Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
 | Silver spec | [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md) | |
+| Gold spec | [processors/GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md) | |
 | DuckDB bronze / silver | [bronze](processors/duckdb/bronze/README.md) · [silver](processors/duckdb/silver/README.md) | [bronze](processors/duckdb/bronze/AGENTS.md) · [silver](processors/duckdb/silver/AGENTS.md) |
 | Spark bronze / silver | [bronze](processors/spark/bronze/README.md) · [silver](processors/spark/silver/README.md) | [bronze](processors/spark/bronze/AGENTS.md) · [silver](processors/spark/silver/AGENTS.md) |
 | Rust bronze / silver | [bronze](processors/rust/bronze/README.md) · [silver](processors/rust/silver/README.md) | [bronze](processors/rust/bronze/AGENTS.md) · [silver](processors/rust/silver/AGENTS.md) |
+| DuckDB gold | [gold](processors/duckdb/gold/README.md) | [gold](processors/duckdb/gold/AGENTS.md) |
 | Silver conformance | [processors/silver_conformance/README.md](processors/silver_conformance/README.md) | [AGENTS.md](processors/silver_conformance/AGENTS.md) |
 | CDC | [cdc/README.md](cdc/README.md), [CDC_SPEC.md](cdc/CDC_SPEC.md), [design](cdc/docs/design.md), [runbook](cdc/docs/runbook.md) | [AGENTS.md](cdc/AGENTS.md) |
 | Airflow | [airflow/README.md](airflow/README.md), [DAG_DEVELOPMENT_GUIDE.md](airflow/DAG_DEVELOPMENT_GUIDE.md) | [AGENTS.md](airflow/AGENTS.md) |

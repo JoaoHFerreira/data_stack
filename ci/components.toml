@@ -115,6 +115,15 @@ paths = ["processors/SILVER_JOB_SPEC.md"]
 version_file = "Cargo.toml"
 integration_timeout_minutes = 40
 
+[components.duckdb-gold]
+path = "processors/duckdb/gold"
+description = "Gold tables (silver Parquet -> one small aggregate) on DuckDB"
+toolchains = ["python"]
+services = ["s3"]
+images = ["duckdb-gold"]
+paths = ["processors/GOLD_JOB_SPEC.md"]
+version_file = "pyproject.toml"
+
 [components.silver-conformance]
 path = "processors/silver_conformance"
 description = "Runs the same silver jobs on the three engines and compares the results"

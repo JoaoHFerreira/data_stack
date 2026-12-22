@@ -25,6 +25,7 @@ asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions"
 | `oltp_simulator/` | PostgreSQL `commerce` + MySQL `operations` schema, seed and workload |
 | `processors/{duckdb,spark,rust}/bronze/` | bronze: DB table/query → Parquet ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md)) |
 | `processors/{duckdb,spark,rust}/silver/` | silver: bronze → curated Parquet ([SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)) |
+| `processors/duckdb/gold/` | gold: several silver tables + one SQL query → one small Parquet table ([GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md)) |
 | `processors/silver_conformance/` | runs the same silver jobs on the three engines against golden files |
 | `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |

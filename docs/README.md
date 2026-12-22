@@ -35,8 +35,10 @@ invariants and gotchas. The rules every component follows are in
 | Processors | Which engine and which layer is in which folder? | [README](../processors/README.md), [AGENTS](../processors/AGENTS.md) |
 | Bronze processors | What must every bronze engine do, identically? | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) |
 | Silver processors | What must every silver engine do, identically? | [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md) |
+| Gold processor | What is a gold job, and how does it replace its table? | [GOLD_JOB_SPEC.md](../processors/GOLD_JOB_SPEC.md) |
 | DuckDB bronze | How do I run and change the DuckDB bronze job? | [README](../processors/duckdb/bronze/README.md), [AGENTS](../processors/duckdb/bronze/AGENTS.md) |
 | DuckDB silver | How do I run and change the DuckDB silver job? | [README](../processors/duckdb/silver/README.md), [AGENTS](../processors/duckdb/silver/AGENTS.md) |
+| DuckDB gold | How do I run and change the gold job? | [README](../processors/duckdb/gold/README.md), [AGENTS](../processors/duckdb/gold/AGENTS.md) |
 | Spark bronze | How do I run and change the Spark bronze job? | [README](../processors/spark/bronze/README.md), [AGENTS](../processors/spark/bronze/AGENTS.md) |
 | Spark silver | How do I run and change the Spark silver job? | [README](../processors/spark/silver/README.md), [AGENTS](../processors/spark/silver/AGENTS.md) |
 | Rust bronze | How do I run and change the Rust bronze job? | [README](../processors/rust/bronze/README.md), [AGENTS](../processors/rust/bronze/AGENTS.md) |

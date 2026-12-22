@@ -16,6 +16,7 @@
 
 - [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md): bronze job contract, all engines
 - [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md): silver job contract, all engines
+- [processors/GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md): gold job contract
 - [cdc/CDC_SPEC.md](cdc/CDC_SPEC.md): cdc-applier job contract
 - [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md): names shared by pipelines, charts and Terraform
 - [docs/component-contract.md](docs/component-contract.md): the make targets every component has

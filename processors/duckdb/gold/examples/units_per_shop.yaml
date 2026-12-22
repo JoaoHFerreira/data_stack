@@ -1,0 +1,14 @@
+# The smallest useful job. Reference: processors/GOLD_JOB_SPEC.md; real jobs with several inputs:
+# airflow/dags/domains/commerce/lake_daily.yaml.
+version: 1
+inputs:
+  sales: {path: /lake/silver/shop/sales}
+query: |
+  SELECT shop, CAST(sum(units) AS BIGINT) AS units
+  FROM sales
+  GROUP BY shop
+keys: [shop]
+quality:
+  rules:
+    - {type: range, column: units, min: 0, action: fail}
+target: {path: /lake/gold/shop/units_per_shop}

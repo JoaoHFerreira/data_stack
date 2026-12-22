@@ -1,12 +1,13 @@
-# processors/: batch bronze and silver jobs
+# processors/: batch bronze, silver and gold jobs
 
-Containers that move data through the lake, started by Airflow with one job file. Two layers,
-each implemented by three engines that accept the same job:
+Containers that move data through the lake, started by Airflow with one job file. Bronze and
+silver have three engines that accept the same job; gold has one:
 
 | Layer | What it does | Contract | DuckDB | Spark | Rust |
 |---|---|---|---|---|---|
 | bronze | database table or query to Parquet | [BRONZE_JOB_SPEC.md](BRONZE_JOB_SPEC.md) | [bronze](duckdb/bronze/README.md) | [bronze](spark/bronze/README.md) | [bronze](rust/bronze/README.md) |
 | silver | bronze Parquet to curated Parquet | [SILVER_JOB_SPEC.md](SILVER_JOB_SPEC.md) | [silver](duckdb/silver/README.md) | [silver](spark/silver/README.md) | [silver](rust/silver/README.md) |
+| gold | several silver tables to one small aggregate | [GOLD_JOB_SPEC.md](GOLD_JOB_SPEC.md) | [gold](duckdb/gold/README.md) | | |
 
 [silver_conformance](silver_conformance/README.md) runs the same silver jobs on the three
 engines and compares the results. There is no such suite for bronze.

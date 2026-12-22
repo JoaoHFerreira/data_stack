@@ -55,7 +55,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
 | `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*` and `quarantine/*`; `ListBucket` |
-| `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
+| `data-pipelines` | `gold-runner` | rt | gold batch containers | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
@@ -100,7 +100,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
-| `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |
+| `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer (Parquet, one file per table) |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | `us-east-1` | the region | |
@@ -182,7 +182,7 @@ installed with `credentials.create=false`.
 Reference: `<registry>/<image>:<tag>`, or `<image>:<tag>` when the registry is empty
 (kind + `kind load docker-image`). Image names are fixed per component
 (`docs/component-contract.md`): `duckdb-bronze`, `duckdb-silver`, `spark-bronze`,
-`spark-silver`, `rust-bronze`, `rust-silver`, `cdc-applier`, `cdc-connect`,
+`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`,
 `oltp-simulator`. In AWS the registry is the ECR prefix
 `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>`, one ECR repository per image name.
 Every chart takes `global.imageRegistry` (same value as `DAG_FACTORY_IMAGE_REGISTRY`) and

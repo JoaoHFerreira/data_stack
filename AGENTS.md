@@ -17,7 +17,7 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
-   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
+   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `processors/GOLD_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
 4. Check `git status` and the open pull requests: another agent may be working in a folder at
    the same time. Do not touch folders that belong to another task in progress.
 5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
