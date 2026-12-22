@@ -75,7 +75,8 @@ locals {
       airflow = local.airflow_sa
     }
     trino    = { global = { environment = var.environment } }
-    metabase = { global = { environment = var.environment } }
+    # The dashboards read gold through Trino.
+    metabase = { global = { environment = var.environment }, gold = { enabled = local.on.trino } }
     # Alerts only for what is installed: an alert on an absent component would fire for ever.
     observability = {
       global    = { environment = var.environment }
@@ -205,7 +206,7 @@ resource "helm_release" "metabase" {
   wait        = var.wait
   timeout     = var.timeout_seconds
 
-  depends_on = [helm_release.airflow, helm_release.runtime]
+  depends_on = [helm_release.airflow, helm_release.trino, helm_release.runtime]
 }
 
 # Last: its exporters read Secrets of the airflow and cdc namespaces.

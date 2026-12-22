@@ -198,12 +198,17 @@ run "trino_is_local_and_only_when_asked_for" {
     image_registry = ""
     image_tag      = null
     databases      = null
-    releases       = { kafka = false, cdc_applier = false, airflow = false, metabase = false, observability = false, trino = true }
+    releases       = { kafka = false, cdc_applier = false, airflow = false, metabase = true, observability = false, trino = true }
   }
 
   assert {
-    condition     = output.releases == { runtime = "default", minio = "lake", oltp = "sources", trino = "bi" }
+    condition     = output.releases == { runtime = "default", minio = "lake", oltp = "sources", trino = "bi", metabase = "bi" }
     error_message = "local: trino in the namespace bi when it is switched on"
+  }
+
+  assert {
+    condition     = output.computed_values.metabase.gold.enabled
+    error_message = "Metabase gets the dashboards on gold when Trino is there to answer them"
   }
 }
 
@@ -214,7 +219,7 @@ run "trino_never_on_aws" {
   }
 
   assert {
-    condition     = !contains(keys(output.releases), "trino")
-    error_message = "aws: Trino is for a laptop"
+    condition     = !contains(keys(output.releases), "trino") && !output.computed_values.metabase.gold.enabled
+    error_message = "aws: Trino, and the dashboards that need it, are for a laptop"
   }
 }
