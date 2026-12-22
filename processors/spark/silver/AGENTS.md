@@ -8,7 +8,7 @@ behaviour this one must match: [processors/duckdb/silver](../../duckdb/silver/AG
 ## Purpose
 
 A CLI image that curates one bronze Parquet dataset into silver following the shared
-silver job spec, with PySpark 4.1.4 in local mode (one JVM per pod). Spark reads and
+silver job spec, with PySpark 4.3.0 in local mode (one JVM per pod). Spark reads and
 writes the Parquet data; Hadoop's FileSystem API (py4j) lists, renames and deletes files
 on local disk and S3 (S3A). Airflow starts it as a pod; it never runs inside Airflow.
 
@@ -21,9 +21,9 @@ processors/spark/silver/
 ├── .flake8                    # flake8 only for CCR001 (cognitive <= 12) and ECE001 (expression <= 7)
 ├── Makefile                   # venv, jars, lint (ruff, mypy, flake8 with pinned plugins), test-unit, test-integration, image, test-image, smoke, clean
 ├── pyproject.toml             # setuptools; ruff/mypy rules identical to duckdb/silver (docs/code-style.md); pytest markers
-├── requirements.txt           # runtime pins for the image: pyspark 4.1.4, py4j, PyYAML, pyarrow (unsigned rewrite)
+├── requirements.txt           # runtime pins for the image: pyspark 4.3.0, py4j, PyYAML, pyarrow (unsigned rewrite)
 ├── requirements-dev.txt       # + pytest, ruff, mypy, boto3, moto[server]
-├── jars.lock                  # hadoop-aws 3.4.2, AWS SDK bundle 2.61.4, analyticsaccelerator-s3 1.2.1 + sha256
+├── jars.lock                  # hadoop-aws 3.5.0, AWS SDK bundle 2.61.4, analyticsaccelerator-s3 1.3.1 + sha256
 ├── scripts/fetch_jars.py      # stdlib downloader/verifier (identical copy of spark/bronze's, where it is tested)
 ├── examples/orders.yaml       # full job, used by tests/integration/test_cli.py
 ├── src/silver_spark/
@@ -111,8 +111,8 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
   wiring in `pipeline.py`, and port the new DuckDB tests to `tests/integration`.
 - **Add an engine option**: `pipeline.OPTIONS`, use it in `session.spark_conf` (test in
   `tests/unit/test_session.py`) or the writer, README table.
-- **Bump Spark/Hadoop**: requirements pins, `jars.lock` (hadoop-aws must match PySpark's
-  Hadoop version; recompute sha256), `make lint test-unit test-integration image test-image`.
+- **Bump Spark/Hadoop**: together with `../bronze`, steps in its [AGENTS.md](../bronze/AGENTS.md)
+  ("Upgrade Spark"), then `make lint test-unit test-integration image test-image`.
   `tests/unit/test_jars_lock.py` in `test-unit` catches a hadoop-aws that does not match.
 
 ## Gotchas
