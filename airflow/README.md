@@ -33,6 +33,7 @@ flowchart LR
 - [Layout](#layout)
 - [Writing a pipeline](#writing-a-pipeline)
 - [Rejected rows](#rejected-rows)
+- [Quality results](#quality-results)
 - [Where a column or a row comes from](#where-a-column-or-a-row-comes-from)
 - [Pipeline reference](#pipeline-reference)
 - [Operator types](#operator-types)
@@ -135,8 +136,8 @@ written to the quarantine with the reason:
 
 No files there means that the last successful run rejected nothing. A job that fails (a `fail`
 rule, or more than `max_rejected_ratio` of the rows rejected) writes nothing, so silver and
-quarantine stay as the previous run left them; the counts per rule are in the result line, the
-last line of the task log. On AWS, objects under `quarantine/` also expire after 30 days.
+quarantine stay as the previous run left them; what each rule found is in the
+[quality results](#quality-results). On AWS, objects under `quarantine/` also expire after 30 days.
 
 To look at them on kind, forward MinIO and take the keys from the cluster:
 
@@ -155,6 +156,47 @@ SELECT _rejection_reason, * FROM read_parquet('s3://lake/quarantine/commerce/ord
 ```
 
 On AWS, use your own credentials and the bucket of the Terraform output `lake_bucket`.
+
+## Quality results
+
+Every silver job of `commerce__lake_daily` keeps what its rules found, also when a rule only warns
+and when the job fails its gate. The files in `s3://<lake>/quality/silver` are one table: a row
+for each rule (and each cast-checked column) of each run, with the number of violations and the
+row counts of the run. Columns: [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results).
+
+They are never replaced by a later run and do not expire. A retried or cleared task replaces only
+its own result, because `run_id` is the id of the DAG run. A job that stops for another reason than its rules (no
+database, no memory) has no result: look at the task in Airflow.
+
+With the DuckDB secret of [Rejected rows](#rejected-rows):
+
+```sql
+CREATE VIEW quality AS
+SELECT *, split_part(target, '/', -1) AS table_name
+FROM read_parquet('s3://lake/quality/silver/*.parquet');
+
+-- What did the rules find in the last 7 days? Add AND action = 'warn' for the warnings alone.
+SELECT started_at, table_name, rule, action, violations, rows_in, status
+FROM quality
+WHERE violations > 0 AND started_at > now() - INTERVAL 7 DAY
+ORDER BY started_at DESC, table_name;
+
+-- Which runs did a rule or a limit stop, and why?
+SELECT DISTINCT started_at, table_name, run_id, error
+FROM quality WHERE status = 'failed' ORDER BY started_at DESC;
+
+-- Is a table getting worse? Share of the rows that violate each rule: last 7 days against the 30 before.
+SELECT table_name, rule, action,
+       avg(violations / rows_in) FILTER (started_at > now() - INTERVAL 7 DAY) AS last_7_days,
+       avg(violations / rows_in) FILTER (started_at <= now() - INTERVAL 7 DAY) AS before
+FROM quality
+WHERE rows_in > 0 AND started_at > now() - INTERVAL 37 DAY
+GROUP BY ALL
+HAVING last_7_days > coalesce(before, 0)
+ORDER BY last_7_days - coalesce(before, 0) DESC;
+```
+
+The row counts belong to the run and repeat on each of its rows: do not add them up over rules.
 
 ## Where a column or a row comes from
 

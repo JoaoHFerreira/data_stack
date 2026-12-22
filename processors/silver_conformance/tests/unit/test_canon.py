@@ -155,3 +155,28 @@ def test_normalise_result() -> None:
         "quarantine": {"path": "@Q", "has_files": False},
     }
     assert "error" not in canon.normalise_result({"status": "error", "error": "boom"}, {})
+
+
+def _stored(directory, run_id: str, engine: str, target: str, name: str | None = None) -> None:
+    row = {"run_id": run_id, "started_at": dt.datetime(2026, 12, 19, tzinfo=dt.UTC), "engine": engine}
+    row |= {"target": target, "error": "quality gate failed: unique:b", "rule": "unique:b"}
+    name = name or canon.result_file_name(target, run_id)
+    pq.write_table(pa.Table.from_pylist([row]), directory / name)
+
+
+def test_read_results_normalises_what_differs_between_engines(tmp_path) -> None:
+    paths = {"silver": str(tmp_path / "silver"), "results": str(tmp_path)}
+    assert canon.read_results("results", "rust", {"results": str(tmp_path / "nothing")}) is None
+    _stored(tmp_path, "0b3a5b0e-1111-4222-8333-444455556666", "rust", paths["silver"])
+    doc = canon.read_results("results", "rust", paths)
+    assert doc is not None and "wrong_file_names" not in doc
+    expected = {"run_id": "@uuid", "started_at": "p0", "engine": "@engine", "target": "@silver"}
+    assert doc["rows"] == [{**expected, "error": "quality gate failed", "rule": "unique:b"}]
+
+
+def test_read_results_keeps_a_wrong_engine_run_id_or_file_name(tmp_path) -> None:
+    _stored(tmp_path, "day-1", "spark", "/elsewhere", name="part-00000-x.parquet")
+    doc = canon.read_results("results", "rust", {"results": str(tmp_path)})
+    assert doc is not None and doc["wrong_file_names"] == ["part-00000-x.parquet"]
+    row = doc["rows"][0]
+    assert (row["run_id"], row["engine"], row["target"]) == ("day-1", "spark", "/elsewhere")

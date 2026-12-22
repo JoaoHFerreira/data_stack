@@ -17,8 +17,8 @@ Contents: [CLI](#cli) · [Job file](#job-file) · [Pipeline](#pipeline) ·
 [Source](#source) · [Transform](#transform) · [Types and casts](#types-and-casts) ·
 [Filters and the portable SQL subset](#filters-and-the-portable-sql-subset) ·
 [Deduplicate](#deduplicate) · [Quality](#quality) · [Audit](#audit) ·
-[Target](#target) · [Result](#result) · [Engine differences](#engine-differences) ·
-[Examples](#examples)
+[Target](#target) · [Result](#result) · [Stored results](#stored-results) ·
+[Engine differences](#engine-differences) · [Examples](#examples)
 
 ## CLI
 
@@ -82,6 +82,9 @@ quality:                            # optional
   quarantine:                       # required when any action is quarantine
     path: s3://lake/quarantine/sales/orders
     mode: append                    # append (default) | overwrite
+  results:                          # optional: keep what every rule found, see "Stored results"
+    path: s3://lake/quality/silver
+    run_id: scheduled__2026-12-19   # optional: the caller's name for this run
 
 audit:                              # optional
   processed_at: true                # add _silver_processed_at
@@ -95,7 +98,7 @@ target:
   merge_keys: null                  # merge only; default deduplicate.keys
   partition_by: []                  # hive-style col=value directories
   compression: snappy               # snappy (default) | zstd | gzip | none
-  s3: {}                            # as source.s3; also used for the quarantine path
+  s3: {}                            # as source.s3; also used for the quarantine and results paths
 
 engine_options:                     # optional: tuning that only one engine understands
   duckdb: {}                        # each engine validates its own entry strictly
@@ -116,8 +119,8 @@ Rules that apply everywhere:
   Everything else (`rename` values and every later step) uses **silver** names, i.e. the
   names after renaming.
 - Paths: a local path, a `file://` URI or `s3://bucket/prefix`. A trailing `/` is ignored.
-  `source.path`, `target.path` and `quality.quarantine.path` must be three different
-  locations, none inside another (exit 2).
+  `source.path`, `target.path`, `quality.quarantine.path` and `quality.results.path` must be
+  different locations, none inside another (exit 2).
 
 ### Credentials
 
@@ -159,6 +162,8 @@ flowchart LR
   Q2 --> G[thresholds]
   G --> A[audit columns]
   A --> W[write target<br/>+ quarantine]
+  W --> K[store results]
+  G -. failed .-> K
 ```
 
 1. **read** the bronze dataset; apply `source.where`.
@@ -178,8 +183,11 @@ flowchart LR
 9. **unique rules** on the deduplicated rows.
 10. **thresholds** (`max_rejected_rows`, `max_rejected_ratio`).
 11. **audit** columns, then **write** the target and the quarantine.
+12. **results** (`quality.results`): stored after the new files are written and before the
+    old ones are deleted.
 
-Nothing is written when the job fails at any step (exit 1).
+Nothing is written when the job fails at any step (exit 1), with one exception: a job that a
+gate stopped (step 10, a `fail` rule included) still stores its results.
 
 ## Source
 
@@ -440,6 +448,7 @@ quality:
     - {type: expression, name: shipped_after_order, expression: "shipped_at >= ordered_at", action: warn}
   max_rejected_ratio: 0.05
   quarantine: {path: s3://lake/quarantine/sales/orders, mode: append}
+  results: {path: s3://lake/quality/silver, run_id: scheduled__2026-12-19}
 ```
 
 ### Rules
@@ -471,7 +480,7 @@ and Rust `regex` (DataFusion): literals, `.`, classes `[...]`, `[^...]`, `|`, gr
 
 | action | effect on a violating row | counted in |
 |--------|---------------------------|------------|
-| `fail` | the row stays in the flow (like `warn`) so that every rule, `unique` included, is evaluated and reported; then the job stops with exit 1 and nothing is written | the result's `quality` |
+| `fail` | the row stays in the flow (like `warn`) so that every rule, `unique` included, is evaluated and reported; then the job stops with exit 1 and no data is written | the result's `quality` |
 | `quarantine` | removed from the output, written to `quality.quarantine.path` | `rows_rejected`, `rows_quarantined` |
 | `drop` | removed from the output, written nowhere | `rows_rejected` |
 | `warn` | kept | the result's `quality` |
@@ -506,6 +515,17 @@ then the row rules in declaration order, then the `unique` rules in declaration 
 `cast_failed:amount; not_null:customer_id`. The quarantine is never partitioned, uses
 `target.compression` and `target.s3`, and follows the file naming below. Files are only
 written when there is at least one quarantined row.
+
+### Keeping the results
+
+`quality.results` keeps what every rule found in every run, so that a `warn` is more than a
+line in a log and a table can be compared with its past. The file is described in
+[Stored results](#stored-results).
+
+| key | type | default | meaning |
+|-----|------|---------|---------|
+| `path` | string | required in the block | directory that keeps the results; every job can use the same one |
+| `run_id` | string | a new id in each process | the caller's name for the run, the same for each attempt: a retry replaces the result of the attempt before it. In Airflow: `"{{ run_id }}"` |
 
 ## Audit
 
@@ -628,6 +648,38 @@ failures, `invalid` for exit 2), `engine`, `layer`, `error` (message), and, for
  "error": "quality gate failed: not_null:order_id (action fail): 2 violations",
  "rows_in": 1000, "quality": [{"rule": "not_null:order_id", "action": "fail", "violations": 2}]}
 ```
+
+## Stored results
+
+With `quality.results`, a run writes one small Parquet file to `quality.results.path`, with one
+row for each entry of the result line's `quality`: every cast-checked column and every rule,
+also those without violations. The directory is one table, and one query reads it:
+`SELECT * FROM read_parquet('<path>/*.parquet')`.
+
+| column | type | value |
+|--------|------|-------|
+| `run_id` | string | `quality.results.run_id`, else the run's own uuid |
+| `started_at` | timestamp | start of the run, the value of `_silver_processed_at` |
+| `engine` | string | `duckdb`, `spark` or `rust` |
+| `target` | string | `target.path`, as in the result line: which table this is about |
+| `status` | string | `ok`, or `failed` when a gate stopped the job |
+| `error` | string | the gate's message when `failed`, else NULL |
+| `rule`, `action`, `violations` | string, string, bigint | the entry of `quality` |
+| `rows_in`, `rows_filtered`, `rows_deduplicated`, `rows_rejected`, `rows_quarantined`, `rows_out` | bigint | the row counts of the result line. They belong to the run and repeat on each of its rows: do not sum them over rules |
+
+- **File name**: `result-<hash>.parquet`, where the hash is the first 32 hex digits of the SHA-256
+  of `target` + U+001F + `run_id`. So runs never overwrite each other, jobs that share the
+  directory and the `run_id` (the tasks of one DAG run) do not collide, and a retry, which has
+  the same `run_id`, replaces its file instead of counting twice.
+- **What is kept is what the rules decided.** A run that stops with status `error` or `invalid` has no
+  verdict and stores nothing, so it does not replace the result of an earlier attempt either.
+  A job without casts and rules has no entry in `quality` and stores nothing.
+- **When the result cannot be stored**, a job that passed its gates fails like on any other write
+  error: status `error`, exit 1, its new files deleted, the old ones untouched, so it can be
+  retried in every mode. A result that is lost quietly would be the problem this block solves.
+  A job that a gate stopped keeps status `failed` and its message, which then ends with
+  `; its result could not be stored: <reason>`.
+- The file uses `target.s3` and `target.compression`. The result line does not change.
 
 ## Engine differences
 

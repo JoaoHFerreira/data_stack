@@ -55,6 +55,7 @@ SILVER_KEYS = _keys(
     quality=_keys(
         *("on_cast_error", "rules", "max_rejected_rows", "max_rejected_ratio"),
         quarantine=_keys("path", "mode"),
+        results=_keys("path", "run_id"),
     ),
     audit=_keys("processed_at", "keep_lineage", "record_hash", "record_hash_columns"),
     target=_keys("path", "mode", "merge_keys", "partition_by", "compression", s3=_S3),

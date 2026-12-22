@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -140,8 +141,13 @@ class PipelineReader:
 
 
 def _refuse_templates(raw: Any) -> None:
-    """``run_log`` says where to keep the record of a run: it changes neither values nor rows."""
-    used = {name: block for name, block in raw.items() if name != "run_log"} if isinstance(raw, dict) else raw
+    """Allowed only where a run reports about itself: that changes neither values nor rows."""
+    used = copy.deepcopy(raw)
+    if isinstance(used, dict):
+        used.pop("run_log", None)
+        quality = used.get("quality")
+        if isinstance(quality, dict):
+            quality.pop("results", None)
     left = re.search(r"\{\{.*?\}\}", json.dumps(used))
     if left:
         raise LineageError(f"the job has a template that only Airflow can fill: {left.group()}")

@@ -39,7 +39,7 @@ connectors' `topic.creation.*` and from Connect itself), RF 1, 7-day retention,
 
 `connect/Dockerfile`: `apache/kafka:4.4.0` (Java 25) + the Debezium 3.8.0.Final Postgres
 and MySQL plugin archives from Maven Central, verified by SHA-256 at build time
-(`connect/fetch-plugin.sh`, with retries).
+(`connect/fetch-plugin.sh`, with retries and a mirror).
 Debezium's own images live on quay.io, which some networks block;
 this image depends only on Docker Hub and Maven Central.
 

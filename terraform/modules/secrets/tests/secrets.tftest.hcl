@@ -5,8 +5,8 @@ mock_provider "aws" {
 mock_provider "random" {}
 
 variables {
-  project     = "data-stack"
-  environment = "dev"
+  project      = "data-stack"
+  environment  = "dev"
   placeholders = ["example-credentials"]
 }
 

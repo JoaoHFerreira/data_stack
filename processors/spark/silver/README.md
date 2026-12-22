@@ -182,8 +182,8 @@ Known Spark-specific behaviour (all inside the spec's documented engine differen
   extra columns alphabetically, then partition columns); partition values as strings.
 - **Writing**: Spark writes into a hidden staging prefix `<target>/_silver_tmp_<run id>/`;
   the files are then renamed (Hadoop FileSystem API) to their final names in the same
-  partition directories, and only after the target **and** the quarantine are complete are
-  the replaced files deleted. A failure deletes the run's new files and the staging prefix.
+  partition directories, and only after the target, the quarantine and the
+  [Stored results](../../SILVER_JOB_SPEC.md#stored-results) are complete are the replaced files deleted. A failure deletes the run's new files and the staging prefix.
   Readers ignore `_`-prefixed paths, so a process killed mid-run leaves at most an ignored
   `_silver_tmp_*` folder (each run has its own id; delete such folders when no job runs).
 - **Local disk**: Hadoop's `RawLocalFileSystem` (no `.crc` side files). With S3 the
@@ -253,7 +253,7 @@ tasks whose failures are data problems.
 | Env (optional) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (MinIO / CI only), `AWS_REGION` / `AWS_DEFAULT_REGION`, `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` (injected by IRSA), `AWS_EC2_METADATA_DISABLED=true` off-cloud |
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | `/tmp` writable (an `emptyDir`; Spark spill, shuffle files, S3A upload buffers; size ≥ 2× the curated data for large jobs); optional ConfigMap for job files |
-| Filesystem | writes only to target, quarantine (incl. their `_silver_tmp_<run id>/` staging prefix) and `/tmp` |
+| Filesystem | writes only to results, target, quarantine (incl. their `_silver_tmp_<run id>/` staging prefix) and `/tmp` |
 | S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing: `cores` = CPU limit, `driver_memory` ≈ 60-70% of the memory limit (the rest is
@@ -276,6 +276,7 @@ S3 permissions (IAM policy of the pod's role):
 | bronze `<bucket>/<bronze prefix>/*` | `s3:GetObject` | read bronze (read-only) |
 | silver `<bucket>/<silver prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts` | stage, rename (copy + delete), read existing rows (merge), delete replaced files |
 | quarantine `<bucket>/<quarantine prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | same staging/rename pattern for rejected rows |
+| results `<bucket>/<results prefix>/*` | `s3:GetObject`, `s3:PutObject` | one file per run, written in place; without the permission the job fails |
 
 `s3:ListBucketMultipartUploads` on the silver/quarantine buckets lets S3A clean up
 interrupted uploads; it is optional.

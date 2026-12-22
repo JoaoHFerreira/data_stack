@@ -27,7 +27,7 @@ variable "tags" {
 variable "prefixes" {
   description = <<-EOT
     Top-level prefixes of the lake bucket (k8s/RUNTIME_CONTRACT.md §4: raw, bronze, silver,
-    gold, _cdc, _runs; plus quarantine and airflow-logs) with their lifecycle. null disables a rule:
+    gold, _cdc, _runs; plus quarantine, quality and airflow-logs) with their lifecycle. null disables a rule:
       transition_to_ia_days         current objects → STANDARD_IA (>= 30)
       transition_to_glacier_ir_days current objects → GLACIER_IR (> transition_to_ia_days)
       expiration_days               delete current objects (quarantine, logs)
@@ -50,6 +50,8 @@ variable "prefixes" {
     gold   = {}
     # Rejected rows: kept long enough to investigate and replay.
     quarantine = { expiration_days = 30, noncurrent_expiration_days = 7 }
+    # What the quality rules of each run found: a few KB per run, kept to compare over time.
+    quality = {}
     # CDC applier checkpoints and change-log archive: must never expire.
     _cdc = {}
     # One small record per run of a job (run_log in the job specs): history, never row values.

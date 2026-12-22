@@ -36,6 +36,7 @@ from .plan import (
     Plan,
     build_plan,
 )
+from .results import Run, result_file
 from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job, options_validator
 from .storage import DataFile, Storage, is_hidden
 from .writer import (
@@ -275,7 +276,11 @@ class Pipeline:
         self._evaluate(plan)
         self._deduplicate(plan)
         self._unique(plan)
-        self._gates()
+        try:
+            self._gates()
+        except QualityGateError as gate:
+            self._store_failed_result(gate)
+            raise
         return self._write(plan)
 
     def _unsigned_output_columns(self, plan: Plan) -> dict[str, str]:
@@ -448,6 +453,26 @@ class Pipeline:
         out["quality"] = list(self.quality)
         return out
 
+    def _store_result(self, error: str | None = None) -> None:
+        """Keep what every rule found (``quality.results``); ``error`` is the gate's message."""
+        results = self.job.quality.results
+        if results is None or not self.quality:
+            return
+        target = self.job.target
+        run = Run(results.run_id or self.run_id, self.started_at, ENGINE, target.location.uri)
+        name, data = result_file(run, self.report(), error, target.compression)
+        Storage(self.spark, results.location).write_bytes(name, data)
+        log.info("stored the result of %d rule(s) in %s/%s", len(self.quality), results.location.uri, name)
+
+    def _store_failed_result(self, gate: QualityGateError) -> None:
+        """The job has failed already: a result that cannot be stored only adds to its message."""
+        try:
+            self._store_result(str(gate))
+        except Exception as exc:
+            log.debug("storing the result failed", exc_info=True)
+            message = f"{gate}; its result could not be stored: {exc}"
+            raise QualityGateError(message, gate.report) from exc
+
     def _output_columns(self, plan: Plan, severity: str) -> list[str]:
         """The output columns. Every expression is wrapped in a CASE on the row's severity
         (never negative) so that Spark cannot prove it non-null: silver columns are always
@@ -489,7 +514,7 @@ class Pipeline:
     def _write_new_files(
         self, plan: Plan, storage: Storage, output_sql: str, quarantine_sql: str
     ) -> tuple[WriteResult, int | None, tuple[Storage, WriteResult] | None]:
-        """Writes target then quarantine; on any failure deletes what this run wrote."""
+        """Writes target, quarantine, then the result; on any failure deletes the data it wrote."""
         written: list[tuple[Storage, WriteResult]] = []
         try:
             result, rows_total = self._write_target(plan, storage, output_sql)
@@ -497,6 +522,7 @@ class Pipeline:
             quarantine_result = self._write_quarantine(quarantine_sql)
             if quarantine_result is not None:
                 written.append(quarantine_result)
+            self._store_result()
         except Exception:
             for store, partial in written:
                 store.delete(partial.files)

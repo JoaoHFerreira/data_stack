@@ -11,7 +11,7 @@ variables {
   oidc_issuer       = "oidc.eks.us-east-1.amazonaws.com/id/ABC123"
   lake_bucket_arn   = "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d"
   lake_kms_key_arn  = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"
-  lake_prefixes     = ["raw", "bronze", "silver", "gold", "quarantine", "_cdc", "_runs", "airflow-logs"]
+  lake_prefixes     = ["raw", "bronze", "silver", "gold", "quarantine", "quality", "_cdc", "_runs", "airflow-logs"]
 }
 
 run "roles_follow_the_runtime_contract" {
@@ -61,19 +61,20 @@ run "bronze_runner_writes_only_raw_and_bronze" {
   }
 
   assert {
-    condition     = length(regexall("silver|gold|_cdc|quarantine", output.policies["bronze-runner"])) == 0 && jsondecode(output.policies["oltp-simulator"]).Statement == []
-    error_message = "bronze-runner must not reach silver, gold, quarantine or _cdc; oltp-simulator gets nothing"
+    condition     = length(regexall("silver|gold|_cdc|quarantine|quality", output.policies["bronze-runner"])) == 0 && jsondecode(output.policies["oltp-simulator"]).Statement == []
+    error_message = "bronze-runner must not reach silver, gold, quarantine, quality or _cdc; oltp-simulator gets nothing"
   }
 }
 
-run "silver_runner_reads_bronze_writes_silver_and_quarantine" {
+run "silver_runner_reads_bronze_writes_silver_quarantine_and_quality" {
   command = apply
 
   assert {
     condition = toset(one([for s in jsondecode(output.policies["silver-runner"]).Statement : s.Resource if s.Sid == "WriteObjects"])) == toset([
       "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/silver/*", "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/quarantine/*",
+      "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/quality/*",
     ])
-    error_message = "silver-runner may write silver/ and quarantine/ only"
+    error_message = "silver-runner may write silver/, quarantine/ and quality/ only"
   }
 
   assert {

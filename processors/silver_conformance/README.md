@@ -11,6 +11,8 @@ engines — [`duckdb/silver`](../duckdb/silver), [`spark/silver`](../spark/silve
 - every silver and quarantine row (canonical text of each value, `_rejection_reason` and
   `_record_hash` included; rows compared as a multiset, since row order and file split are
   not part of the contract),
+- the stored results (`quality.results`) of the cases that keep them: every column and row,
+  and the file name, which the suite computes itself,
 - `_record_hash` against the spec directly: the suite recomputes the SHA-256 of each row's
   canonical values, independently of any engine.
 
@@ -53,7 +55,7 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
 
 ## Cases
 
-`make report` / `silver-conformance list` prints them. 30 cases, 38 job runs per engine:
+`make report` / `silver-conformance list` prints them. 34 cases, 47 job runs per engine:
 
 | area | cases |
 |------|-------|
@@ -63,6 +65,7 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
 | dedup | `dedup_latest` (NULL ordering, full ties), `dedup_latest_default_order`, earliest above |
 | modes | `mode_overwrite`, `mode_overwrite_partitions`, `mode_append`, `mode_error_if_exists`, `mode_merge`, `mode_merge_partitioned`, `orders_merge` (the spec's full example), each run twice on the same lake; `empty_input`, `empty_input_partitioned` |
 | naming / cleaning | `snake_case_cleaning` (snake_case + rename, every trim character, `null_values`, `empty_to_null` list, lower/upper) |
+| stored results | `results_warn_and_rejected` (three jobs, one directory: a new run adds a result, a retry replaces its own), `results_gate_failed` (kept although no data is written), `results_nothing_to_keep` (no rules; status `error`), `results_not_writable` (the job fails and the lake stays as it was) |
 | failures | `gate_rule_fail`, `gate_cast_fail`, `gate_max_rejected_rows`, `gate_max_rejected_ratio` (exit 1, `failed`, nothing written), `error_invalid_job` (exit 2), `error_sql`, `error_missing_column` |
 
 ## What is normalised (not compared)
@@ -73,7 +76,9 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
   (`quality gate failed`).
 - `_silver_processed_at` values: replaced by `p0`, `p1`, ... (distinct run stamps in time
   order), so "existing rows keep their `_silver_processed_at`" in merge is still checked.
-- File names and how rows are split into files; Parquet physical encodings.
+- In stored results: `started_at` (`p0`, `p1`, ...), `engine` (only checked to be the engine that ran),
+  the lake's folder in `target`, a `run_id` the engine made up, and `error` as above.
+- File names (except of stored results) and how rows are split into files; Parquet physical encodings.
 
 ## Known differences: allowances and expected failures
 

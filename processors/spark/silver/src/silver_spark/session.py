@@ -41,6 +41,8 @@ def locations(job: Job) -> list[tuple[str, Location, S3Options]]:
     out = [("source", job.source.location, job.source.s3), ("target", job.target.location, job.target.s3)]
     if job.quality.quarantine is not None:
         out.append(("quality.quarantine", job.quality.quarantine.location, job.target.s3))
+    if job.quality.results is not None:
+        out.append(("quality.results", job.quality.results.location, job.target.s3))
     return out
 
 
