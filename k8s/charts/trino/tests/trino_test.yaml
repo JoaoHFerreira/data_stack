@@ -51,3 +51,9 @@ tests:
       - {matchRegex: {path: 'data["tables.json"]', pattern: '"gold/commerce/daily_sales":\{.*"gold/commerce/delivery_performance":\{.*"gold/commerce/product_sales":\{'}, documentSelector: {path: kind, value: ConfigMap}}
       - {matchRegex: {path: 'data["tables.json"]', pattern: '"name":"net_amount","type":"decimal\(18,2\)"'}, documentSelector: {path: kind, value: ConfigMap}}
       - {matchRegex: {path: 'data["register_tables.py"]', pattern: 'def register'}, documentSelector: {path: kind, value: ConfigMap}}
+  - it: only gold is registered, whatever other layers analytics/tables describes
+    template: templates/register.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"gold/'}
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"(raw|bronze|silver|quarantine|quality)/'}

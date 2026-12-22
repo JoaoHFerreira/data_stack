@@ -25,7 +25,7 @@ keys are rejected).
 ## Which tables
 
 `gold/commerce/daily_sales` in the lake is `lake.gold_commerce.daily_sales` in SQL. The list comes from
-[analytics/tables](../../../analytics/README.md). The Job `catalog-register` makes Trino's list equal to it after
+[analytics/tables/gold](../../../analytics/README.md); definitions of other layers are not registered. The Job `catalog-register` makes Trino's list equal to it after
 every install and upgrade; how it treats a new column, a changed type or a removed table is
 [explained there](../../../analytics/README.md#registration-in-trino). So after a definition changes:
 

@@ -1,6 +1,7 @@
 {{- if .Values.enabled }}
+{{- /* Gold only: the definitions of other layers describe personal data, which SQL users must not reach. */}}
 {{- $tables := dict }}
-{{- range $path, $_ := .Files.Glob "files/tables/**.yaml" }}
+{{- range $path, $_ := .Files.Glob "files/tables/gold/**.yaml" }}
 {{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
 {{- end }}
 apiVersion: v1

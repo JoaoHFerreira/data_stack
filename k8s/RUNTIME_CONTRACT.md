@@ -229,7 +229,7 @@ latter.
 | `db-*` ConfigMaps + Services | `oltp-simulator` chart | `oltp-simulator` chart (`external` hosts from Terraform) |
 | `db-*` Secrets | `oltp-simulator` chart | Terraform |
 | Databases | `oltp-simulator` StatefulSets | Terraform (RDS) |
-| Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables` | — |
+| Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables/gold` | — |
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |

@@ -38,7 +38,8 @@ to it.
 
 ## Registration in Trino
 
-[jobs/register_tables.py](jobs/register_tables.py) makes the tables of Trino equal to the definitions. The
+[jobs/register_tables.py](jobs/register_tables.py) makes the tables of Trino equal to the
+definitions of the gold layer; those of other layers are not registered. The
 [trino chart](../k8s/charts/trino/README.md) runs it after every install and upgrade. In Trino a table is only a list of
 columns and a folder, so the job never touches a file of the lake, and running it again is safe:
 

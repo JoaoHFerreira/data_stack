@@ -22,7 +22,8 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 1. People only read. Only `catalog-register` may create and drop tables, and it may not write rows:
    `files/etc/access-control.json`, tested in `analytics/tests/integration`.
 2. No password or key in `files/etc`: the S3 keys come from the environment (`lake-s3-credentials`).
-3. Tables come from `analytics/tables` only. The Job drops a table that is not defined there, also one made by hand.
+3. Tables come from `analytics/tables/gold` only. Definitions of other layers are left out: they can describe personal
+   data, and everybody who reaches Trino reads all its tables. The Job drops a table that is not defined there, also one made by hand.
 4. Nothing is installed on AWS, and Terraform installs it only when `releases.trino` is true.
 
 ## Gotchas
