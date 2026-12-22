@@ -9,7 +9,7 @@ description = "Silver processor: curate a bronze Parquet dataset into silver wit
 readme = "README.md"
 requires-python = ">=3.12"
 # Pinned versions live in requirements.txt (image) and requirements-dev.txt (tests).
-dependencies = ["pyspark>=4.1,<4.2", "PyYAML>=6.0"]
+dependencies = ["pyspark>=4.1,<4.4", "PyYAML>=6.0"]
 
 [project.scripts]
 spark-silver = "silver_spark.cli:main"

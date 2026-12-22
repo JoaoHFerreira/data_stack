@@ -9,7 +9,7 @@ description = "Bronze processor: extract PostgreSQL/MySQL tables or queries to P
 readme = "README.md"
 requires-python = ">=3.12"
 # Pinned versions live in requirements.txt (image) and requirements-dev.txt (tests).
-dependencies = ["pyspark>=4.1,<4.2", "PyYAML>=6.0"]
+dependencies = ["pyspark>=4.1,<4.4", "PyYAML>=6.0"]
 
 [project.scripts]
 spark-bronze = "spark_bronze.cli:entrypoint"
