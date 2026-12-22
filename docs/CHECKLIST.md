@@ -30,7 +30,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O31 | The tests of the processor images are skipped in CI | run them in the `image` job; a missing image fails | ⬜ |
 | O32 | Dependabot runs fail for the Helm charts and for DuckDB in bronze | a group for DuckDB; a configuration that skips our own chart library | ⬜ |
 | O33 | `scripts/checkpoint.sh` fails in a linked worktree, and CI does not check `scripts/` | a fix, and the folder in the `ci` component | ⬜ |
-| O34 | Three documents contradict the code; one image has a moving tag | corrections | ⬜ |
+| O34 | Four documents contradict the code; one image has a moving tag | corrections | ⬜ |
 | O35 | Terraform ignores a misspelled key of `stack` | a check that refuses unknown keys | ⬜ |
 | O36 | Several pull requests at once make each other wait in CI | fewer jobs, and images built once | ⬜ |
 | O37 | A new source column enters the lake unnoticed | the table definitions and the run records on `main` | ⬜ |
@@ -92,12 +92,12 @@ services after a restart.
 | DuckDB gold | `processors/duckdb/gold/` | ✅ | Builds the gold tables of `commerce` from silver | DuckDB only; the result must fit in memory; reads Parquet, not Delta |
 | Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | CI builds the three engines and fails when one is missing or differs; local disk only, no S3 case |
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table; MySQL cascaded deletes are not captured (O24) |
-| Kubernetes charts | `k8s/` | ✅ | Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/`, Kafka and the applier by `e2e/cdc/`, observability by `e2e/observability/` |
-| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze, silver and gold are compared with the sources | bronze and silver by primary key, gold by value; one batch pipeline, no AWS |
-| End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |
-| Alerts test | `e2e/observability/` | ✅ | Breaks a pipeline, an applier and a connector on kind, and waits until their alerts arrive and end | the other alerts are only tested without a cluster; no receiver (O20); no AWS |
+| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
+| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
+| End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |
+| Alerts test | `e2e/observability/` | ✅ | Breaks a pipeline, an applier and a connector on kind, and waits until their alerts arrive and end | the other alerts are only tested without a cluster; no receiver (O20); no AWS |
 
 # Build history
 

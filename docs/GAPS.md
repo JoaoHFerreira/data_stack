@@ -40,7 +40,7 @@ These wait for no answer from the owner, unless the column says so. Easiest firs
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
 | [O33](#o33-the-scripts-folder-is-not-checked) | `scripts/`: snapshots fail in a linked worktree, and CI does not check the folder | Low | `haiku` | nothing | one line and one check |
-| [O34](#o34-documents-that-contradict-the-code) | Three documents contradict the code, and one image has a moving tag | Low | `haiku` | nothing | text; easy to see when wrong |
+| [O34](#o34-documents-that-contradict-the-code) | Four documents contradict the code, and one image has a moving tag | Low | `haiku` | nothing | text; easy to see when wrong |
 | [O31](#o31-image-tests-never-run-in-ci) | The tests of the processor images never run in CI | Medium | `sonnet` | nothing | CI for all the processors |
 | [O32](#o32-dependabot-runs-that-fail) | Dependabot runs fail for the Helm charts and for DuckDB | Medium | `sonnet` | nothing | the cause is in a tool we do not control |
 | [O35](#o35-terraform-ignores-a-misspelled-setting) | Terraform ignores a misspelled setting | Medium | `sonnet` | nothing | one variable that dev and prod share |
@@ -260,6 +260,7 @@ and a test that saves from a linked worktree.
 | `terraform/README.md`, first diagram | a pull request plans dev and prod | `.github/workflows/ci.yml` plans dev only |
 | `ci/README.md`, environment `aws-prod` | prevent self-review | with one maintainer nobody could approve a deployment |
 | `k8s/RUNTIME_CONTRACT.md`, `cdc-applier` | it writes `silver/*` and `_cdc/*` | the chart also writes a change log to `bronze/cdc`, and Terraform allows it |
+| `docs/CHECKLIST.md`, rows Kubernetes charts and End-to-end test | 8 charts; only keys are compared | there are more charts, and gold is compared by value. Correct them after #50, which edits the next row |
 | `airflow/docker-compose.yml` | – | `alpine:latest` is a moving tag; every other image has a version |
 
 ### O35: Terraform ignores a misspelled setting
