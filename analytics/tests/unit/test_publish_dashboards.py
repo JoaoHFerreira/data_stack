@@ -31,6 +31,13 @@ def changed(**card):
     return {"shop/sales": dashboard}
 
 
+def without(part, key):
+    dashboard = copy.deepcopy(DASHBOARD)
+    place = {"dashboard": dashboard, "filter": dashboard["filter"], "card": dashboard["cards"][0]}[part]
+    del place[key]
+    return {"shop/sales": dashboard}
+
+
 def test_the_dashboards_in_git_are_accepted():
     check_dashboards(git_dashboards())
 
@@ -38,8 +45,10 @@ def test_the_dashboards_in_git_are_accepted():
 def test_the_cards_in_git_read_only_defined_tables():
     defined = {re.sub(r"(\w+)/(\w+)/(\w+)", r"\1_\2.\3", path) for path in git_definitions()}
     cards = [card for dashboard in git_dashboards().values() for card in dashboard["cards"]]
-    read = {name for card in cards for name in re.findall(r"\b(?:FROM|JOIN)\s+(\S+)", card["sql"])}
-    assert read == defined, "every gold table is shown, and nothing else is read"
+    # Programs find the dashboards of a table in the same way (README.md).
+    read = [set(re.findall(r"(?i)\b(?:FROM|JOIN)\s+(\S+)", card["sql"])) for card in cards]
+    assert all(read), "a card without a table"
+    assert set().union(*read) == defined, "every gold table is shown, and nothing else is read"
 
 
 def test_money_is_always_of_one_currency():
@@ -54,9 +63,19 @@ def test_money_is_always_of_one_currency():
     [
         ({}, "there are no dashboards"),
         (changed(position={"row": 0, "col": 20, "width": 6, "height": 3}), "does not fit"),
+        (changed(position={"row": 0, "col": -1, "width": 6, "height": 3}), "does not fit"),
+        (changed(position={"row": 0, "col": 0, "width": 6, "height": 0}), "does not fit"),
+        (
+            {"shop/sales": DASHBOARD | {"filter": {**DASHBOARD["filter"], "default": "USD"}}},
+            "Currency: the default is not one of the values",
+        ),
+        (without("dashboard", "description"), "shop/sales: KeyError 'description'"),
+        (without("filter", "default"), "shop/sales: KeyError 'default'"),
+        (without("card", "display"), "shop/sales: KeyError 'display'"),
+        (without("card", "description"), "shop/sales: KeyError 'description'"),
         (changed(sql="SELECT {{country}}"), r"no filter sets \['country'\]"),
         (changed(name="Sales"), r"names used twice: \['Sales'\]"),
-        ({"shop/sales": {"name": "Sales"}}, "shop/sales: KeyError 'cards'"),
+        (without("dashboard", "cards"), "shop/sales: KeyError 'cards'"),
         ({"shop/sales": None}, "shop/sales: TypeError"),
     ],
 )

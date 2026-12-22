@@ -26,9 +26,11 @@ make -C e2e test-unit                       # the comparison that the end-to-end
    charts hold links to them, never copies (`tests/unit/test_chart_files.py`).
 7. The registration only creates and drops tables, which are metadata. It never writes or deletes a file of the lake.
 8. It makes Trino equal to Git, also by dropping. Do not add a table by hand: the next deployment removes it.
-9. The publishing works in one collection of Metabase, *From Git*, and never touches another. It finds things by name, so
+9. The [portal](../portal/README.md) and other programs find the dashboards of a table by the names after `FROM` and `JOIN`
+   ([how](README.md#which-dashboards-use-a-table)): no `WITH` in a card, and tables always as `<layer>_<domain>.<table>`.
+10. The publishing works in one collection of Metabase, *From Git*, and never touches another. It finds things by name, so
    a name is used once, and renaming a card makes a new one and removes the old one.
-10. A card on money has `WHERE currency = {{currency}}`, and reads only gold (`tests/unit/test_publish_dashboards.py`).
+11. A card on money has `WHERE currency = {{currency}}`, and reads only gold (`tests/unit/test_publish_dashboards.py`).
 
 ## How to
 
@@ -51,5 +53,9 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   whether Trino can read them.
 - Averages and percentiles of gold rows are not averaged again on a dashboard. A share is calculated from its two sums.
 - A query that fails gives HTTP 202 in Metabase 0.56 and 400 in 0.66, so the job reads both.
+- Product names are not unique, and empty when the product is not in silver yet: a card on products groups by the code
+  or the id too, and shows it in the label.
+- A wrong file is refused before anything is sent: `check_dashboards` makes the same bodies as the publishing, so a
+  new key of the format is checked by itself.
 - The dashboard becomes the home page at the first start only. Later it is the administrator's choice.
 - The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`.

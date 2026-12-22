@@ -43,6 +43,12 @@ def sales(day, currency, channel, orders, **amounts):
     return {"day": day, "currency": currency, "channel": channel, "country": "BR", "orders": orders, **money}
 
 
+def product(number, amount):
+    """Every product has the same name here: the simulator also makes a few like that."""
+    row = {"day": date(2026, 5, 10), "currency": "BRL", "product_id": number, "product_name": "Puzzle"}
+    return {**row, "sku": f"TOY-{number}", "units": 3, "item_net_amount": Decimal(amount)}
+
+
 def deliveries(carrier, on_time, late):
     return {
         "month": date(2026, 5, 1),
@@ -60,10 +66,7 @@ GOLD = {
         sales(date(2026, 6, 3), "BRL", "store", 1, gross_amount=60),
         sales(date(2026, 6, 3), "USD", "web", 1, gross_amount=7),
     ],
-    "product_sales": [
-        {"day": date(2026, 5, 10), "currency": "BRL", "product_id": 1, "product_name": "Puzzle"}
-        | {"units": 3, "item_net_amount": Decimal(100)}
-    ],
+    "product_sales": [product(1, 100), product(2, 40), {**product(3, 5), "product_name": None, "sku": None}],
     "delivery_performance": [deliveries("ups", 3, 1), deliveries("loggi", 1, 3)],
 }
 
@@ -161,7 +164,11 @@ def test_the_dashboard_shows_the_numbers_of_the_chosen_currency(publish, metabas
         ("2026-06", 10),
     ]
     assert brl["Net sales per channel"] == [["store", 60], ["web", 50]]
-    assert brl["Ten best-selling products"] == [["Puzzle", 100]]
+    assert brl["Ten best-selling products"] == [
+        ["Puzzle (TOY-1)", 100],
+        ["Puzzle (TOY-2)", 40],
+        ["Product 3", 5],
+    ]
     assert brl["On time per carrier, all currencies"] == [["ups", 0.75], ["loggi", 0.25]]
     usd = shown(metabase, result["dashboards"][DASHBOARD], "USD")
     assert (usd["Net sales"], usd["Orders"], usd[ON_TIME]) == ([[7]], [[1]], [[0.5]])

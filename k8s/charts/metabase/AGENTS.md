@@ -32,7 +32,7 @@ make -C k8s lint
   `ci/tests/test_metabase_version.py` checks both. Dependabot proposes the chart and the Compose file
   separately and never changes `appVersion`: finish its change in one pull request.
 - Before merging a new version, start it on an application database of the old one, and measure its
-  memory: CI does not start Metabase. Keep the upgrade steps of [README.md](README.md#upgrade) true.
+  memory: CI starts Metabase only on an empty database (`analytics` and `e2e`). Keep the upgrade steps of [README.md](README.md#upgrade) true.
 - `gold.enabled` stays false by default and on AWS: it needs the trino chart.
 - The administrator's password is never in values. Helm makes it once and reads it back with `lookup`. `helm template`
   cannot read the cluster, so it shows a new password every time: never apply its output on an existing install.

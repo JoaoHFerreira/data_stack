@@ -119,7 +119,7 @@ dataset at scale 1, on a simulated S3 (moto).
 | Can Athena read our Delta tables? | their protocol is reader 1, writer 2, which is inside AWS's documented limits. Not run on AWS |
 | Read a Delta folder as if it were Parquet | **wrong, with no error**: 17,680 rows instead of 5,880, because old files stay in the folder |
 | Read gold while it is replaced | **wrong, with no error**: revenue doubled. Our processors write the new file, then delete the old one, and in between both count. This state was made by hand |
-| Metabase 0.56.10 (our version) connected to Trino through its API | it finds the gold table; a query-builder card and a SQL card give the right totals |
+| Metabase 0.56.10 (our version then) connected to Trino through its API | it finds the gold table; a query-builder card and a SQL card give the right totals |
 | A new column in the file, not in the definition | ignored |
 | A column whose type changed | the query fails with a clear message |
 | `sum()` of integers written by DuckDB | `COPY` stores it as `double`, Arrow as `decimal(38,0)`. Gold jobs should cast to `bigint` |

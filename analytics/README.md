@@ -92,6 +92,28 @@ it again is safe:
 filtered by one currency, because amounts of two currencies cannot be added up. `settings` are Metabase's own
 `visualization_settings`.
 
+### Which dashboards use a table
+
+A program answers this from the files, without Metabase. Metabase is only needed for the link.
+
+```yaml
+name: Sales and deliveries                  # the title; unique, also among the cards
+cards:
+  - name: Net sales
+    sql: |
+      SELECT sum(net_amount) AS net_sales
+      FROM gold_commerce.daily_sales
+```
+
+- **The tables of a card** are the names after `FROM` and `JOIN` in its `sql`, always as `<layer>_<domain>.<table>`. That is
+  the definition `tables/<layer>/<domain>/<table>.yaml`. A unit test checks that every name there has one.
+- **The link** is `<Metabase>/dashboard/<id>`, and `?currency=USD` also chooses the filter (`filter.variable`). Metabase gives
+  the `id` when it creates the dashboard. It stays the same at every publishing, but another Metabase, or one with an
+  empty application database, has another. So look it up by name, never write it down:
+  `GET /api/search?models=dashboard&q=<name>`, then the item of `data` with exactly this `name`, and `From Git` as `collection.name`.
+- **The rights.** An API key (header `x-api-key`) of a group that may only read the collection is enough. A new Metabase
+  lets the group *All Users* change everything: set its collections to *View* first, or a key in any group can write.
+
 ## Run it
 
 ```bash

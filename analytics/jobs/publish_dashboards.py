@@ -65,21 +65,30 @@ def check_dashboards(dashboards: Mapping[str, Any]) -> None:
     names: list[str] = []
     for path, dashboard in dashboards.items():
         try:
-            names.append(dashboard["name"])
+            names.append(_head(dashboard, 0)["name"])
+            choice = _check_filter(dashboard["filter"])
             for card in dashboard["cards"]:
                 names.append(card["name"])
-                _check_card(card, dashboard["filter"])
+                _check_card(card, choice)
         except (KeyError, TypeError) as error:
             raise DefinitionError(f"{path}: {type(error).__name__} {error}") from error
     if repeated := {name for name in names if names.count(name) > 1}:
         raise DefinitionError(f"names used twice: {sorted(repeated)}")
 
 
-def _check_card(card: Json, dashboard_filter: Json) -> None:
-    place = card["position"]
-    if place["col"] + place["width"] > DASHBOARD_WIDTH or min(place["row"], place["height"]) < 0:
+def _check_filter(dashboard_filter: Json) -> Json:
+    if dashboard_filter["default"] not in dashboard_filter["values"]:
+        raise DefinitionError(f"{dashboard_filter['name']}: the default is not one of the values")
+    return _parameter(dashboard_filter)
+
+
+def _check_card(card: Json, choice: Json) -> None:
+    # Made here only to find a missing key before anything is changed.
+    placed, _ = _placed(card, 0, choice, -1), _card(card, choice, 0, 0)
+    inside = placed["col"] >= 0 and placed["col"] + placed["size_x"] <= DASHBOARD_WIDTH
+    if not inside or placed["row"] < 0 or min(placed["size_x"], placed["size_y"]) < 1:
         raise DefinitionError(f"{card['name']}: does not fit in the dashboard")
-    if unknown := set(_variables(card)) - {dashboard_filter["variable"]}:
+    if unknown := set(_variables(card)) - {choice["slug"]}:
         raise DefinitionError(f"{card['name']}: no filter sets {sorted(unknown)}")
 
 
@@ -203,11 +212,7 @@ class Publisher:
             _placed(card, self.put("card", cards, _card(card, choice, database, collection)), choice, -index)
             for index, card in enumerate(definition["cards"], start=1)
         ]
-        head = {
-            "name": definition["name"],
-            "description": definition["description"],
-            "collection_id": collection,
-        }
+        head = _head(definition, collection)
         dashboard = self.put("dashboard", self.contents(collection, "dashboard"), head)
         # The list replaces the cards of the dashboard. Negative ids mean new ones.
         body = {**head, "parameters": [choice], "dashcards": placed}
@@ -241,6 +246,14 @@ class Publisher:
             if answer.get("status") != "completed":
                 failing[placed["card"]["name"]] = str(answer.get("error"))
         return failing
+
+
+def _head(dashboard: Json, collection: int) -> Json:
+    return {
+        "name": dashboard["name"],
+        "description": dashboard["description"],
+        "collection_id": collection,
+    }
 
 
 def _parameter(dashboard_filter: Json) -> Json:
@@ -312,11 +325,12 @@ def publish(dashboards: Mapping[str, Any], environment: Mapping[str, str]) -> Js
     check_dashboards(dashboards)
     if missing := [name for name in SETTINGS if not environment.get(name)]:
         raise DefinitionError(f"not set: {', '.join(missing)}")
+    trino_host, trino_port = environment["TRINO_HOST"], int(environment["TRINO_PORT"])
     metabase = Metabase(environment["METABASE_URL"])
     metabase.wait_until_ready()
     first_start = metabase.log_in(environment["METABASE_ADMIN_EMAIL"], environment["METABASE_ADMIN_PASSWORD"])
     publisher = Publisher(metabase)
-    database = publisher.connect(environment["TRINO_HOST"], int(environment["TRINO_PORT"]))
+    database = publisher.connect(trino_host, trino_port)
     collection = publisher.collection()
     published = {
         name["name"]: publisher.dashboard(name, database, collection)
