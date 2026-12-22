@@ -116,6 +116,7 @@ export function Data() {
               <LayerTag layer={table.layer} />
               {table.layer !== 'source' && has('lake') && <HealthMark table={table} />}
               {!canRead(table) && <span className="lock">Ask for access</span>}
+              {table.notBroughtIn && <span className="lock">Not brought in yet</span>}
             </div>
             <small>{table.owner}</small>
           </li>

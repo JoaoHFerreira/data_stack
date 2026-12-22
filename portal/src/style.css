@@ -708,6 +708,10 @@ tr.chosen {
   height: 12px;
   background: var(--bad);
 }
+.days i.none {
+  border: 1px dashed var(--soft);
+  background: none;
+}
 .days small {
   margin-left: 8px;
 }

@@ -16,6 +16,14 @@ data:
     SELECT format('CREATE ROLE %I LOGIN', '{{ $u }}') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ $u }}') \gexec
     SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', '{{ $u }}', :'{{ $u }}_pw') \gexec
     {{- end }}
+    -- catalog_reader (data portal): pg_catalog shows it the names of tables and columns, and it may read no row.
+    -- Only with a password: its Secret is optional.
+    SELECT :'catalog_reader_pw' <> '' AS has_catalog_reader \gset
+    \if :has_catalog_reader
+    SELECT 'CREATE ROLE catalog_reader LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'catalog_reader') \gexec
+    SELECT format('ALTER ROLE catalog_reader WITH LOGIN PASSWORD %L', :'catalog_reader_pw') \gexec
+    GRANT CONNECT ON DATABASE {{ .Values.postgres.database }} TO catalog_reader;
+    \endif
     {{- if $pgRds }}
     GRANT rds_replication TO debezium;
     {{- else }}
@@ -45,6 +53,13 @@ data:
     CREATE TABLE IF NOT EXISTS \`{{ .Values.mysql.database }}\`.debezium_signal (id VARCHAR(42) PRIMARY KEY, type VARCHAR(32) NOT NULL, data VARCHAR(2048) NULL);
     GRANT INSERT, UPDATE, DELETE ON \`{{ .Values.mysql.database }}\`.debezium_signal TO 'debezium'@'%';
     SQL
+    if [ -n "${CATALOG_READER_PW:-}" ]; then   # data portal: REFERENCES shows names of tables and columns, no row
+    cat >> /tmp/bootstrap.sql <<SQL
+    CREATE USER IF NOT EXISTS 'catalog_reader'@'%' IDENTIFIED BY '$(q "$CATALOG_READER_PW")';
+    ALTER USER 'catalog_reader'@'%' IDENTIFIED BY '$(q "$CATALOG_READER_PW")';
+    GRANT REFERENCES ON \`{{ .Values.mysql.database }}\`.* TO 'catalog_reader'@'%';
+    SQL
+    fi
     until mysqladmin ping -h "$DB_HOST" -u"$ADMIN_USER" -p"$ADMIN_PW" --silent; do echo waiting for mysql; sleep 3; done
     mysql -h "$DB_HOST" -u"$ADMIN_USER" -p"$ADMIN_PW" < /tmp/bootstrap.sql
     echo mysql bootstrap done
@@ -82,7 +97,7 @@ spec:
             - |
               until pg_isready -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE"; do sleep 3; done
               psql -v ON_ERROR_STOP=1 -v oltp_pw="$OLTP_PW" -v bronze_reader_pw="$BRONZE_READER_PW" \
-                -v debezium_pw="$DEBEZIUM_PW" -f /bootstrap/postgres.sql
+                -v debezium_pw="$DEBEZIUM_PW" -v catalog_reader_pw="${CATALOG_READER_PW:-}" -f /bootstrap/postgres.sql
               echo postgres bootstrap done
           {{- else }}
           command: [sh, /bootstrap/mysql.sh]
@@ -102,6 +117,7 @@ spec:
             - {name: OLTP_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-oltp, key: password}}}
             - {name: BRONZE_READER_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-bronze-reader, key: password}}}
             - {name: DEBEZIUM_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-debezium, key: password}}}
+            - {name: CATALOG_READER_PW, valueFrom: {secretKeyRef: {name: db-{{ $src }}-catalog-reader, key: password, optional: true}}}
           resources: {{- toYaml $.Values.bootstrap.resources | nindent 12 }}
           securityContext: {{- include "ds.containerSecurityContext" $.Values.securityContext | nindent 12 }}
           volumeMounts:

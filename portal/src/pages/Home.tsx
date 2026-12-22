@@ -26,10 +26,14 @@ const ORDER: Record<Role, Task[]> = {
 export function Home() {
   const { tables, apis, role, requests, has, catalog } = usePortal();
   const [text, setText] = useState('');
-  const all = [...tables.values()];
+  const all = [...tables.values()].filter((table) => !table.notBroughtIn);
   const trouble = all.filter(
     (table) => ['late', 'broken'].includes(health(table)) && table.layer !== 'bronze',
   );
+  // Only a catalog has them: a table that the lake says nothing about is not a table that is fine.
+  const unchecked = all.filter(
+    (table) => ['silver', 'gold'].includes(table.layer) && health(table) === 'unknown',
+  ).length;
   const open = requests.filter((request) => request.stage !== 'Ready');
   const search = (event: FormEvent) => {
     event.preventDefault();
@@ -132,14 +136,20 @@ export function Home() {
               use a number.
             </NoTool>
           )}
-          {has('lake') && trouble.length === 0 && <p>Everything is up to date.</p>}
+          {has('lake') && trouble.length === 0 && unchecked === 0 && <p>Everything is up to date.</p>}
+          {has('lake') && unchecked > 0 && (
+            <p>
+              {trouble.length === 0 && 'Nothing is known to be late or broken. '}
+              The portal cannot tell for {count(unchecked, 'table')}: ask the owner before you use a number.
+            </p>
+          )}
           <ul className="rows">
             {trouble.map((table) => (
               <li key={table.id}>
                 <a href={`#table-${table.id}`}>{table.title}</a>
                 <HealthMark table={table} />
                 <small>
-                  Loaded {ageText(table.age ?? 0)}.{' '}
+                  {table.age !== null && `Loaded ${ageText(table.age)}. `}
                   {effect(table).length > 0
                     ? `Can change ${effect(table)
                         .map(({ title }) => title)
