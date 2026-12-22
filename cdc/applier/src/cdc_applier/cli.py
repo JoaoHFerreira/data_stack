@@ -17,6 +17,7 @@ import orjson
 
 from cdc_applier import __version__
 from cdc_applier.config import ENGINE, InvalidJobError, Job, load_job
+from cdc_applier.metrics import serve
 from cdc_applier.runner import Applier, run_maintenance
 
 log = logging.getLogger("cdc_applier")
@@ -46,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["earliest"],
         help="start every partition at its earliest retained offset, ignoring table and group offsets "
         "(rebuild a table from the topic; the position guard keeps it idempotent)",
+    )
+    parser.add_argument(
+        "--metrics-port",
+        type=int,
+        default=os.environ.get("CDC_APPLIER_METRICS_PORT", "0"),
+        help="serve Prometheus metrics on this port in continuous mode (0: off)",
     )
     parser.add_argument("--log-level", default=os.environ.get("CDC_APPLIER_LOG_LEVEL", "INFO"))
     parser.add_argument("--version", action="version", version=f"cdc-applier {__version__}")
@@ -105,7 +112,11 @@ class ApplierCommand:
             return {"tables": [t.name for t in job.tables]}
         if self.args.maintenance:
             return run_maintenance(job)
-        return Applier(job, once=self.args.once, reset_offsets=self.args.reset_offsets).run()
+        applier = Applier(job, once=self.args.once, reset_offsets=self.args.reset_offsets)
+        if self.args.metrics_port and not self.args.once:
+            serve(applier.progress, self.args.metrics_port)
+            log.info("metrics on :%d/metrics", self.args.metrics_port)
+        return applier.run()
 
     def _fail(self, code: int, status: str, error: str, log_message: str | None = None) -> int:
         if log_message is not None:

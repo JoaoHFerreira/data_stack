@@ -32,6 +32,7 @@ flowchart LR
 - [Quick start](#quick-start)
 - [Layout](#layout)
 - [Writing a pipeline](#writing-a-pipeline)
+- [Gold tables](#gold-tables)
 - [Rejected rows](#rejected-rows)
 - [Quality results](#quality-results)
 - [Where a column or a row comes from](#where-a-column-or-a-row-comes-from)
@@ -69,7 +70,8 @@ airflow/
 │   └── domains/
 │       └── <domain>/           # one folder per domain
 │           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
-│           └── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
+│           ├── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
+│           └── gold/<table>.sql # optional: the query of each gold table
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
 └── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run
@@ -122,6 +124,29 @@ default_args:
   retry_delay: 5m
 ```
 
+## Gold tables
+
+A gold job ([GOLD_JOB_SPEC.md](../processors/GOLD_JOB_SPEC.md)) carries one SQL query. Keep the query
+in its own file, `domains/<domain>/gold/<table>.sql`, where it can be read, linted and tested as SQL,
+and let the template put it in the job. Paths in `include` start at `dags/`:
+
+```yaml
+  - task_id: gold_daily_sales
+    operator: kubernetes_pod
+    upstream: [silver_orders, silver_refunds]
+    image: duckdb-gold:latest
+    service_account_name: gold-runner
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/daily_sales.sql' %}{% endset %}
+        {"version": 1, "query": {{ query | tojson }}, "keys": ["day", "currency"], ...}
+```
+
+The upstream tasks are those that write its inputs, and a test checks it. What a measure means is in
+[docs/business-rules.md](../docs/business-rules.md), and changing that needs the owner. A real
+example with three tables is in [commerce/lake_daily.yaml](dags/domains/commerce/lake_daily.yaml).
+
 ## Rejected rows
 
 In `commerce__lake_daily`, a row that a quality rule rejects is left out of the silver table and
@@ -130,7 +155,7 @@ written to the quarantine with the reason:
 | | |
 |---|---|
 | Silver table | `s3://<lake>/silver/commerce/<table>` |
-| Rejected rows | `s3://<lake>/quarantine/commerce/<table>`, only `orders` and `shipment_events` have such rules |
+| Rejected rows | `s3://<lake>/quarantine/commerce/<table>`, only for the tables whose job has a `quarantine` rule or section |
 | Columns | those of the silver table, plus `_rejection_reason` (e.g. `range:grand_total`) |
 | What is kept | the rows rejected by the last successful run: each run replaces them, like the table |
 
@@ -273,7 +298,8 @@ are rejected.
 - **Dates** (`start_date`, `end_date`): `2025-01-01` or `2025-01-01T06:00:00`; UTC unless
   an offset is given.
 - **Templates**: Jinja works in any templated field, e.g. `"{{ params.dataset_name }}"`,
-  `"{{ ds }}"`. Values from the trigger's JSON override `params`.
+  `"{{ ds }}"`. Values from the trigger's JSON override `params`. `{% include 'domains/...' %}` reads a
+  file under `dags/` (the factory sets `template_searchpath`).
 
 ## Operator types
 

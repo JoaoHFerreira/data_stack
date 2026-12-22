@@ -42,6 +42,8 @@ boto3, moto[server]).
   fixtures in `tests/unit/conftest.py`. No Kafka, no network.
 - `cli.run()` must end with `os._exit(code)` after flushing stdout and stderr.
 - Validation (`config.py`) rejects unknown keys and happens before any I/O.
+- The metrics thread only reads `Progress`; the consume loop is the only writer. Lag is computed when it
+  is read, so it keeps growing while a MERGE hangs.
 - Storage options never contain credentials: `storage.delta_storage_options` only sets
   region, endpoint and allow_http, so the default chain (IRSA) works.
 
@@ -50,6 +52,9 @@ boto3, moto[server]).
 - New Connect logical type: `schema.py` (`_mapping` / `Column.build`) + a test in `test_schema.py`.
 - New job option: `CDC_SPEC.md` → `config.py` → `test_config.py` → the code using it.
 - New metric in the result line: `TableStats` in `runner.py` (it is serialized as is).
+- New Prometheus metric: `metrics.py` (`Progress` holds the numbers, `ProgressCollector` names them) +
+  `test_metrics.py` + the table in `CDC_SPEC.md`. The alerts and the dashboard of the observability
+  chart use these names: renaming one means changing `k8s/charts/observability` in the same change.
 
 ## Gotchas
 
@@ -57,6 +62,8 @@ boto3, moto[server]).
 - Postgres incremental snapshot events have no `lsn`. See `runner.PartitionPositions` and
   `test_incremental_snapshot.py`.
 - `pa.concat_tables(promote_options="permissive")` is needed when a batch spans schema versions.
+- pyarrow ignores `AWS_ENDPOINT_URL*`, delta-rs reads them: without `S3Config`'s defaults from the environment the
+  Delta tables go to MinIO and the change log to AWS.
 - Do not call `create_dir` on S3 (it creates marker objects): see `changelog.py`.
 - Run ruff from `cdc/` with `--config applier/pyproject.toml`. isort sections are pinned
   there (`known-first-party`, `known-local-folder`).

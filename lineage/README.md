@@ -49,7 +49,7 @@ Other reasons for `unknown`:
 - a job with a key this tool does not know, or a template that only Airflow can fill, such as `{{ ds }}`.
 
 `append` and `merge` tables also hold rows of earlier runs. The answer is about the job that is
-given; for older rows, use the record of their run. Tables written by CDC are not covered.
+given; for older rows, use the record of their run. Tables written by CDC, and gold tables, are not covered.
 
 ## Follow a row
 

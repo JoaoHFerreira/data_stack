@@ -23,6 +23,12 @@ def build(domains, tasks, extra=""):
     return build_dag(load_pipeline(path))
 
 
+def test_templates_can_include_files_of_the_dags_folder(domains):
+    dag = build(domains, "- {task_id: t, operator: empty}\n")
+    query = dag.get_template_env().get_template("domains/commerce/gold/daily_sales.sql").render()
+    assert query.strip() == (DOMAINS_DIR / "commerce/gold/daily_sales.sql").read_text().strip()
+
+
 def test_dependencies_are_wired(domains):
     dag = build(
         domains,

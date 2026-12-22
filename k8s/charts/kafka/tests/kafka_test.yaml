@@ -49,6 +49,12 @@ tests:
     asserts:
       - notExists: {path: spec.build}
       - equal: {path: spec.image, value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:0.1.0}
+  - it: local uses the image loaded into kind and no build
+    template: templates/connect.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - notExists: {path: spec.build}
+      - equal: {path: spec.image, value: "cdc-connect-strimzi:dev"}
   - it: renders the postgres connector from the cdc template and instance
     template: templates/connectors.yaml
     documentIndex: 0
@@ -101,3 +107,19 @@ tests:
       - equal: {path: metadata.name, value: cdc-sales-x}
       - equal: {path: spec.topicName, value: cdc.sales.x}
       - equal: {path: spec.replicas, value: 3}
+  - it: connect serves no metrics by default
+    template: templates/connect.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - notExists: {path: spec.metricsConfig}
+  - it: connect metrics through the JMX exporter of the Strimzi image
+    template: templates/connect.yaml
+    set: {connect.metrics.enabled: true}
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal:
+          path: spec.metricsConfig
+          value: {type: jmxPrometheusExporter, valueFrom: {configMapKeyRef: {name: cdc-connect-metrics, key: connect-metrics.yml}}}
+        documentIndex: 0
+      - matchRegex: {path: 'data["connect-metrics.yml"]', pattern: "MilliSecondsBehindSource"}
+        documentIndex: 1

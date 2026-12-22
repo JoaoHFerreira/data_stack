@@ -1,7 +1,7 @@
 # End-to-end pipeline test
 
 Proves that a real pipeline works in a real cluster: Airflow starts `commerce__lake_daily`, its
-jobs read PostgreSQL and MySQL, write bronze and then silver, and the result is compared with the
+jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is compared with the
 source tables. The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
@@ -10,7 +10,7 @@ flowchart LR
   B[build and load images] --> C[install charts<br/>runtime, minio, oltp-simulator, airflow]
   C --> U[unpause commerce__lake_daily]
   U --> W[wait for the run]
-  W --> D[compare bronze and silver<br/>with the source tables]
+  W --> D[compare bronze, silver and gold<br/>with the source tables]
 ```
 
 ## Run it
@@ -32,28 +32,37 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 
 1. **The run.** The first failed attempt of any task fails the test, even if a retry could still
    succeed: a retry would hide the failure.
-2. **The data.** For each of the four tables, the primary keys are compared one by one:
+2. **The data.** For each table of the pipeline, the primary keys are compared one by one:
 
 | Dataset | bronze must hold | silver must hold |
 |---|---|---|
-| `products`, `warehouses` | every source row | every source row: their rules fail or warn, never reject |
+| `products`, `warehouses`, `categories` | every source row | every source row: their rules fail or warn, never reject |
 | `orders` | every source row | the rows whose `grand_total` is not negative |
 | `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
+| `order_items`, `shipments` | every source row | the rows whose key and other required columns are filled |
+| `refunds` | every source row | the same, and a processed refund must have its date |
 
 Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An
 empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
 see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
 
-3. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+3. **The numbers.** Every measure of every gold table is compared with a value calculated from the source
+   rows. The calculation is written in Python from
+   [docs/business-rules.md](../docs/business-rules.md) and shares nothing with the SQL of the
+   pipeline, so that a mistake in the SQL cannot confirm itself. A missing or unexpected row and a
+   difference of one cent both fail.
+4. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
+5. **The run records.** Each bronze and silver job left a record of its run, which
+   [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.
 
 ## Limits
 
-One pipeline, on MinIO and kind. CDC, Kafka, Metabase and AWS (IRSA, RDS, S3) are not covered. The
+One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).
 

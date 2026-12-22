@@ -21,9 +21,15 @@ def run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, str, 
 def test_lake_daily_gives_an_event_per_job(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, err = run(capsys, "events", "--pipeline", str(PIPELINE))
     names = [json.loads(line)["job"]["name"] for line in out.splitlines()]
-    tables = ["products", "warehouses", "orders", "shipment_events"]
+    first = ["products", "warehouses", "orders", "shipment_events"]
+    for_gold = ["categories", "order_items", "refunds", "shipments"]
     assert (code, err) == (0, "")
-    assert names == [f"{layer}.commerce.{table}" for layer in ("bronze", "silver") for table in tables]
+    assert names == [
+        f"{layer}.commerce.{table}"
+        for tables in (first, for_gold)
+        for layer in ("bronze", "silver")
+        for table in tables
+    ]
 
 
 def test_a_column_the_job_names_is_followed_without_any_run(capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,0 +1,146 @@
+# observability: metrics, alerts and two dashboards. Everything a value here does not switch on
+# (logs, traces, node and Kubernetes metrics, long-term storage) is deliberately not installed:
+# docs/detailed-todo/observability.md.
+global: {environment: local, imageRegistry: ""}
+
+# Reads two databases with SQL and serves the result as metrics.
+sqlExporter:
+  image: {registry: docker.io, repository: burningalchemist/sql_exporter, tag: "0.25.0", pullPolicy: IfNotPresent}
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+  scrapeInterval: 60s
+
+# Alerts PipelineFailed and PipelineLate, and the "Pipelines" dashboard.
+pipelines:
+  enabled: true                            # false when Airflow is not installed
+  namespace: airflow                       # holds the Secret below; the exporter runs there
+  metadataSecret: {name: airflow-metadata, key: connection}    # RUNTIME_CONTRACT.md, section 7
+  lateAfterSeconds: 7200                   # a run that should have finished this long ago is late
+
+# Alerts on the applier, the connectors and the replication slot, and the "CDC" dashboard.
+cdc:
+  enabled: true                            # false when Kafka and the applier are not installed
+  namespace: cdc
+  scrapeInterval: 30s
+  # Jobs of the cdc-applier chart that run continuously, and connectors of the kafka chart. Each one
+  # gets an alert for "not running", which also fires when it does not exist at all.
+  applierJobs: [operations-mysql, sales-commerce]
+  connectors: [cdc-operations-operations-mysql, cdc-sales-commerce-pg]
+  behindAfterSeconds: 300                  # how old an unapplied change may be
+  commerceDatabase:
+    host: commerce-postgres.sources.svc.cluster.local
+    port: 5432
+    name: commerce
+    sslMode: prefer
+    secret: db-commerce-debezium           # keys username, password; must be safe inside a URL
+  slot:
+    maxRetainedBytes: 1073741824           # 1 GiB of WAL kept for the slot
+    maxGrowthBytesPerHour: 104857600       # 100 MiB more in an hour without going down once
+
+# The link every alert carries. The part after # is the alert name in lower case.
+runbookUrl: https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md
+
+networkPolicy: {enabled: true}             # lets Prometheus, and nobody else, reach the exporters
+
+# Values of the upstream chart. Only what the alerts and dashboards above need is on.
+kube-prometheus-stack:
+  fullnameOverride: observability
+  defaultRules: {create: false}            # alerts on Kubernetes metrics that are not collected here
+  kubeStateMetrics: {enabled: false}
+  nodeExporter: {enabled: false}           # needs hostNetwork and hostPID: refused by Pod Security baseline
+  kubernetesServiceMonitors: {enabled: false}
+  kubeApiServer: {enabled: false}
+  kubelet: {enabled: false}
+  kubeControllerManager: {enabled: false}
+  coreDns: {enabled: false}
+  kubeEtcd: {enabled: false}
+  kubeScheduler: {enabled: false}
+  kubeProxy: {enabled: false}
+
+  prometheusOperator:
+    # The webhook only checks rule syntax at install time; `make -C k8s test-unit` does that earlier.
+    admissionWebhooks: {enabled: false}
+    tls: {enabled: false}
+    kubeletService: {enabled: false}
+    kubeletEndpointsEnabled: false
+    serviceMonitor: {selfMonitor: false}
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 192Mi}
+    prometheusConfigReloader:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 64Mi}
+
+  prometheus:
+    serviceAccount: {createTokenSecret: false}
+    serviceMonitor: {selfMonitor: false}
+    prometheusSpec:
+      # Pick up every monitor and rule of the cluster, not only the ones with this release's label.
+      podMonitorSelectorNilUsesHelmValues: false
+      serviceMonitorSelectorNilUsesHelmValues: false
+      ruleSelectorNilUsesHelmValues: false
+      probeSelectorNilUsesHelmValues: false
+      scrapeConfigSelectorNilUsesHelmValues: false
+      scrapeInterval: 30s
+      evaluationInterval: 30s
+      retention: 15d
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {memory: 512Mi}
+
+  alertmanager:
+    serviceMonitor: {selfMonitor: false}
+    # No receiver: alerts are visible in the Alertmanager and Grafana pages only. To send them
+    # somewhere, put the whole configuration in a Secret (README.md, "Send the alerts somewhere").
+    config:
+      global: {resolve_timeout: 5m}
+      inhibit_rules: []
+      route:
+        receiver: ui-only
+        group_by: [alertname]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 12h
+        routes: []
+      receivers: [{name: ui-only}]
+      templates: []
+    alertmanagerSpec:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}
+
+  grafana:
+    fullnameOverride: grafana
+    defaultDashboardsEnabled: false
+    # The password of "admin" is generated at install time into Secret "grafana", or comes from
+    # admin.existingSecret. It is never a value of this chart.
+    rbac: {create: false}
+    serviceAccount: {create: true, autoMount: false, automountServiceAccountToken: false}
+    automountServiceAccountToken: false
+    testFramework: {enabled: false}
+    serviceMonitor: {enabled: false}
+    initChownData: {enabled: false}
+    sidecar:
+      dashboards: {enabled: false}
+      datasources: {enabled: false}
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - {name: Prometheus, uid: prometheus, type: prometheus, access: proxy, url: "http://observability-prometheus:9090", isDefault: true}
+          - {name: Alertmanager, uid: alertmanager, type: alertmanager, access: proxy, url: "http://observability-alertmanager:9093", jsonData: {implementation: prometheus}}
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - {name: data-stack, orgId: 1, folder: Data stack, type: file, disableDeletion: true, allowUiUpdates: false, options: {path: /var/lib/grafana/dashboards/data-stack}}
+    dashboardsConfigMaps: {data-stack: observability-dashboards}
+    grafana.ini:
+      analytics: {check_for_updates: false, reporting_enabled: false}
+      users: {default_theme: system}
+      plugins: {preinstall_disabled: true}  # otherwise it downloads plugins at every start
+    resources:
+      requests: {cpu: 50m, memory: 192Mi}
+      limits: {memory: 512Mi}

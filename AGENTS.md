@@ -17,7 +17,7 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
-   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
+   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `processors/GOLD_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
 4. Check `git status` and the open pull requests: another agent may be working in a folder at
    the same time. Do not touch folders that belong to another task in progress.
 5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
@@ -35,6 +35,8 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   [ci/components.toml](ci/components.toml) (`make -C ci test-unit` checks it).
 - **Specs are contracts.** A job spec change updates the spec and every engine that
   implements it in the same change; engines never add keys outside `engine_options`.
+- **Business rules are the owner's.** A gold table or a dashboard follows
+  [docs/business-rules.md](docs/business-rules.md); changing a rule there needs the owner.
 - **Runtime names are contracts.** Namespaces, service accounts, `lake-config`, `db-*`
   ConfigMaps/Secrets, image names: change them only together with the charts, Terraform
   and pipelines (see RUNTIME_CONTRACT.md).
@@ -80,10 +82,10 @@ Known limits of this kind of machine, and what to do:
 
 | Limit | What to do |
 |-------|-----------|
-| kind does not start (`kubeadm wait-control-plane` times out) | render and lint locally; `k8s`, `e2e` and `terraform` integration tests run in the pull request's CI |
+| kind does not start (`kubeadm wait-control-plane` times out) | render and lint locally; `k8s`, `e2e`, `e2e-cdc` and `terraform` integration tests run in the pull request's CI |
 | HTTPS goes through a TLS-inspecting proxy | image builds: `DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<CA file>"`; Spark images also take `BUILD_CA=<CA file>`, the simulator's secret is `extra_ca` |
 | registry.terraform.io is blocked | `terraform/scripts/mirror-providers.sh <dir>`, then `export TF_CLI_CONFIG_FILE=<dir>/terraformrc` |
-| quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` image cannot be built; CI builds it |
+| quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` and `cdc-connect-strimzi` images cannot be built; CI builds them |
 | Docker Hub and Maven Central answer 429 | wait, or reuse what is there; never remove a checksum to get past it |
 | Two starts of the services at once broke Docker's socket before | the script takes a lock now; still, let one agent manage the services |
 | Little disk (the Spark images are 2.6 GB each) | `docker builder prune -f`; keep virtual environments and Cargo targets outside the repository |

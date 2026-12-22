@@ -104,7 +104,8 @@ a missing engine fails it. The Airflow component's `test-unit` covers Python 3.1
 official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
 `e2e / test-integration` runs the DAG `commerce__lake_daily` on kind and checks its data
-([e2e/README.md](../e2e/README.md)). `terraform`, `k8s` and `e2e` install their own pinned tools (`make tools`).
+([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
+Delta silver ([e2e/cdc/README.md](../e2e/cdc/README.md)). `terraform`, `k8s`, `e2e` and `e2e-cdc` install their own pinned tools (`make tools`).
 
 ## Required checks
 

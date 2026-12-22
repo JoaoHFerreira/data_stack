@@ -13,6 +13,7 @@ Contents: [Namespaces](#1-namespaces) · [Service accounts and IRSA](#2-service-
 · [Databases](#5-source-databases) · [Kafka / CDC](#6-kafka-and-cdc) · [Airflow](#7-airflow)
 · [Images](#8-images) · [Labels](#9-labels-and-annotations) · [Who creates what](#10-who-creates-what)
 · [Example pipeline task](#11-example-pipeline-task) · [Terraform checklist](#12-terraform-checklist)
+· [Metrics](#13-metrics)
 
 ## 1. Namespaces
 
@@ -27,6 +28,7 @@ into them). Terraform must install `pipeline-runtime` first.
 | `sources` | OLTP databases (Postgres `commerce`, MySQL `operations`) and the simulator | yes (StatefulSets) | yes (ExternalName → RDS; simulator jobs only) | `baseline` / `restricted` |
 | `lake` | MinIO (the S3 lake) | yes | **no** (S3) | `baseline` / `restricted` |
 | `bi` | Metabase (+ its application DB locally) | yes | yes | `baseline` / `restricted` |
+| `observability` | Prometheus, Alertmanager, Grafana (chart `observability`); its two database exporters run in `airflow` and `cdc`, next to the Secrets they read | yes | yes | `baseline` / `restricted` |
 
 `baseline` is enforced (not `restricted`): the DAG factory now gives every
 `kubernetes_pod` task a restricted-compliant security context by default (opt-out
@@ -55,7 +57,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
 | `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
-| `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
+| `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
@@ -100,7 +102,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
-| `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |
+| `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer (Parquet, one file per table) |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
 | `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/`: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)); never expires |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
@@ -184,7 +186,7 @@ installed with `credentials.create=false`.
 Reference: `<registry>/<image>:<tag>`, or `<image>:<tag>` when the registry is empty
 (kind + `kind load docker-image`). Image names are fixed per component
 (`docs/component-contract.md`): `duckdb-bronze`, `duckdb-silver`, `spark-bronze`,
-`spark-silver`, `rust-bronze`, `rust-silver`, `cdc-applier`, `cdc-connect`,
+`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`,
 `oltp-simulator`. In AWS the registry is the ECR prefix
 `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>`, one ECR repository per image name.
 Every chart takes `global.imageRegistry` (same value as `DAG_FACTORY_IMAGE_REGISTRY`) and
@@ -209,7 +211,7 @@ On every object our charts create:
 Processor pods should carry `data-stack.io/layer`, `data-stack.io/domain` and
 `data-stack.io/pipeline` (task `labels:`); NetworkPolicies in `data-pipelines` select
 on `data-stack.io/layer`. Namespaces carry `data-stack.io/namespace-role`
-(`orchestration`, `compute`, `cdc`, `sources`, `lake`, `bi`) and
+(`orchestration`, `compute`, `cdc`, `sources`, `lake`, `bi`, `observability`) and
 `kubernetes.io/metadata.name` (set by Kubernetes); NetworkPolicies select namespaces by the
 latter.
 
@@ -225,6 +227,8 @@ latter.
 | Databases | `oltp-simulator` StatefulSets | Terraform (RDS) |
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
+| Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
+| Secret with the Alertmanager receiver (optional) | by hand | by hand |
 
 ## 11. Example pipeline task
 
@@ -276,8 +280,8 @@ the job's `target.s3` omits them.
 
 1. Install order (each a `helm_release` with `chart = "${path.module}/../../k8s/charts/<chart>"`):
    `pipeline-runtime` → `minio` (local) → `oltp-simulator` → `kafka` → `cdc-applier` →
-   `airflow` → `metabase`. Run `make -C k8s deps` (or `helm dependency build`) before
-   `airflow` and `kafka`, which have upstream dependencies.
+   `airflow` → `metabase` → `observability`. Run `make -C k8s deps` (or `helm dependency build`)
+   before `airflow`, `kafka` and `observability`, which have upstream dependencies.
 2. Values files: `values-local.yaml` (kind) or `values-aws.yaml`, plus Terraform-computed
    values (`yamlencode`): role ARNs, bucket, region, ECR registry, RDS hosts, MSK brokers.
 3. IAM roles named `<name_prefix>-<service account>` with the policies of section 2, trust on
@@ -286,6 +290,20 @@ the job's `target.s3` omits them.
 5. RDS parameter groups: Postgres `rds.logical_replication=1`; MySQL `binlog_format=ROW`,
    `binlog_row_image=FULL`, `gtid-mode=ON`, `enforce_gtid_consistency=ON`, binlog retention
    ≥ 24 h (`mysql.rds_set_configuration`).
-6. kind: one control-plane + one worker node is enough; local registry optional
-   (`kind-registry:5000`, needed only for Strimzi `KafkaConnect` builds); see
+6. kind: one control-plane + one worker node is enough; our images are loaded with
+   `kind load`, no registry is needed; see
    `k8s/README.md` (Quickstart on kind).
+
+## 13. Metrics
+
+Read by the Prometheus of the `observability` chart. Off by default in the charts that serve them.
+
+| Source | Namespace | Port (name) | Served when | Metrics |
+|--------|-----------|-------------|-------------|---------|
+| `cdc-applier` (continuous Deployments) | `cdc` | 9108 (`metrics`) | `metrics.enabled` in `cdc-applier` | `cdc_applier_lag_seconds`, `cdc_applier_lag_messages`, `cdc_applier_messages_applied_total` ([CDC_SPEC.md](../cdc/CDC_SPEC.md#1-invocation)) |
+| Kafka Connect | `cdc` | 9404 (`tcp-prometheus`, set by Strimzi) | `connect.metrics.enabled` in `kafka` | `kafka_connect_connector_task_running`, `debezium_connected`, `debezium_snapshot_running`, `debezium_seconds_behind_source`, `debezium_seconds_since_last_event`, `debezium_events_seen_total` |
+| `airflow-exporter` | `airflow` | 9399 (`metrics`) | `pipelines.enabled` in `observability` | `airflow_dag_last_run_failed`, `airflow_dag_overdue_seconds`, `airflow_dag_last_success_timestamp_seconds`, `airflow_dag_last_run_duration_seconds` |
+| `replication-slot-exporter` | `cdc` | 9399 (`metrics`) | `cdc.enabled` in `observability` | `postgres_replication_slot_retained_bytes`, `postgres_replication_slot_active` |
+
+Services in `observability`: `observability-prometheus:9090`, `observability-alertmanager:9093`,
+`grafana:80` (password of `admin` in Secret `grafana`, key `admin-password`).

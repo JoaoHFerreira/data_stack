@@ -17,6 +17,7 @@ connect:
   replicas: 1
   resources: {requests: {cpu: 200m, memory: 768Mi}, limits: {memory: 1Gi}}
   jvmOptions: {"-Xms": 256m, "-Xmx": 512m}
-  build:
-    # local registry of k8s/kind/cluster.yaml (plain http)
-    output: {type: docker, image: "kind-registry:5000/cdc-connect-strimzi:dev", pushSecret: "", additionalBuildOptions: [--insecure, --skip-tls-verify], additionalPushOptions: [--insecure]}
+  # Loaded with `kind load`, like our other images: make -C cdc image-strimzi. A build in the
+  # cluster would need a registry next to it.
+  build: {enabled: false}
+  image: cdc-connect-strimzi:dev

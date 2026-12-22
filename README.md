@@ -13,6 +13,8 @@ S3 + RDS + MSK) with the same pipelines:
 - **Silver**: curation (rename, clean, cast, filter, deduplicate, quality rules,
   quarantine, audit hash) with one job spec and the same three engines, checked against
   each other by a conformance suite.
+- **Gold**: small tables of totals, each built by one SQL query with DuckDB: sales per day, sales
+  per product, delivery times. What the numbers mean: [docs/business-rules.md](docs/business-rules.md).
 - **Orchestration**: Airflow, whose DAGs are generated from YAML and only start processor
   images as Kubernetes pods.
 - **Platform**: Helm charts (`k8s/`), Terraform for AWS and for the local kind cluster
@@ -33,6 +35,7 @@ flowchart LR
   subgraph batch["Batch: processors/"]
     BZ["bronze job<br/>DuckDB, Spark or Rust"]
     SL["silver job<br/>DuckDB, Spark or Rust"]
+    GL["gold job<br/>DuckDB"]
   end
 
   subgraph stream["CDC: cdc/"]
@@ -42,9 +45,11 @@ flowchart LR
   subgraph lake["Lake: S3 on AWS, MinIO locally"]
     BR[(bronze<br/>Parquet)]
     SV[(silver<br/>Parquet from jobs<br/>Delta from CDC)]
+    GD[(gold<br/>Parquet)]
   end
 
   sources -->|snapshot or query| BZ --> BR --> SL --> SV
+  SV -->|Parquet tables only| GL --> GD
   sources -->|WAL / binlog| DBZ
   AP --> SV
   AF{{"Airflow: airflow/<br/>DAGs from YAML"}} -.->|starts pods| batch
@@ -56,10 +61,10 @@ by the Helm charts in `k8s/`, which Terraform (`terraform/`) applies and GitHub 
 (`.github/`, `ci/`) tests, publishes and deploys. The `cdc-applier` normally runs
 continuously; Airflow can run it with `--once` instead.
 
-**Not built yet:** a gold layer (its prefix and service account are only reserved) and a
-query engine on the lake, so Metabase connects to the source databases, not to silver.
+**Not built yet:** a query engine on the lake, so Metabase connects to the source databases, not to
+the gold tables.
 
-The full walk-through, with one order followed from the database to silver, and the
+The full walk-through, with one order followed from the database to gold, and the
 glossary: **[docs/architecture.md](docs/architecture.md)**.
 
 Every processor and service runs as a container in Kubernetes. The names that pipelines
@@ -69,8 +74,9 @@ the values behind them differ.
 
 ## Choosing an engine
 
-All three engines of a layer accept the same job file and produce the same rows, column
-names and types ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md),
+This is about bronze and silver; gold runs on DuckDB only
+([GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md)). All three engines of a layer accept the same job
+file and produce the same rows, column names and types ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md),
 [SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)), so switching engine is changing the
 `image:` of a task.
 
@@ -109,11 +115,11 @@ Terraform: [terraform/envs/local](terraform/README.md#local-environment)):
 make -C k8s tools deps && export PATH=$PWD/k8s/.bin:$PATH
 sed "s#REPO_ROOT#$PWD#" k8s/kind/cluster.yaml > /tmp/kind.yaml
 kind create cluster --config /tmp/kind.yaml                  # cluster "data-stack"
-for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver cdc-applier oltp-simulator; do
+for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver duckdb-gold cdc-applier oltp-simulator; do
   kind load docker-image "$c:dev" --name data-stack          # after make image
 done
 # then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
-# kafka, cdc-applier, airflow, metabase
+# kafka, cdc-applier, airflow, metabase, observability (optional)
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce__lake_daily
 ```
 
@@ -123,7 +129,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 
 | DAG | What |
 |-----|------|
-| `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine |
+| `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine. The same for the other tables that gold reads (`categories`, `order_items`, `refunds`, `shipments`), and then the three gold tables ([what is in each layer](processors/README.md#what-is-in-each-layer)) |
 | `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
 | `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum) |
 
@@ -136,7 +142,8 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── processors/
 │   ├── BRONZE_JOB_SPEC.md    bronze job contract (all engines)
 │   ├── SILVER_JOB_SPEC.md    silver job contract (all engines)
-│   ├── duckdb/{bronze,silver}/
+│   ├── GOLD_JOB_SPEC.md      gold job contract (DuckDB only)
+│   ├── duckdb/{bronze,silver,gold}/
 │   ├── spark/{bronze,silver}/
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
@@ -144,12 +151,12 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
-├── e2e/                      end-to-end test: a real pipeline on kind, database to silver
+├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, and CDC in e2e/cdc
 ├── lineage/                  where a column or a row comes from (command line tool)
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
-├── docs/                     architecture.md, ROADMAP.md, CHECKLIST.md, GAPS.md, component-contract.md, code-style.md
+├── docs/                     architecture.md, business-rules.md, ROADMAP.md, CHECKLIST.md, GAPS.md, component-contract.md, code-style.md
 └── Makefile                  delegates lint/test-unit/test-integration/image/clean
 ```
 
@@ -160,20 +167,23 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Area | For people | For agents |
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
+| Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |
 | Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
 | Silver spec | [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md) | |
+| Gold spec | [processors/GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md) | |
 | DuckDB bronze / silver | [bronze](processors/duckdb/bronze/README.md) · [silver](processors/duckdb/silver/README.md) | [bronze](processors/duckdb/bronze/AGENTS.md) · [silver](processors/duckdb/silver/AGENTS.md) |
 | Spark bronze / silver | [bronze](processors/spark/bronze/README.md) · [silver](processors/spark/silver/README.md) | [bronze](processors/spark/bronze/AGENTS.md) · [silver](processors/spark/silver/AGENTS.md) |
 | Rust bronze / silver | [bronze](processors/rust/bronze/README.md) · [silver](processors/rust/silver/README.md) | [bronze](processors/rust/bronze/AGENTS.md) · [silver](processors/rust/silver/AGENTS.md) |
+| DuckDB gold | [gold](processors/duckdb/gold/README.md) | [gold](processors/duckdb/gold/AGENTS.md) |
 | Silver conformance | [processors/silver_conformance/README.md](processors/silver_conformance/README.md) | [AGENTS.md](processors/silver_conformance/AGENTS.md) |
 | CDC | [cdc/README.md](cdc/README.md), [CDC_SPEC.md](cdc/CDC_SPEC.md), [design](cdc/docs/design.md), [runbook](cdc/docs/runbook.md) | [AGENTS.md](cdc/AGENTS.md) |
 | Airflow | [airflow/README.md](airflow/README.md), [DAG_DEVELOPMENT_GUIDE.md](airflow/DAG_DEVELOPMENT_GUIDE.md) | [AGENTS.md](airflow/AGENTS.md) |
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
-| End-to-end test | [e2e/README.md](e2e/README.md) | [AGENTS.md](e2e/AGENTS.md) |
+| End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) |
 | Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |

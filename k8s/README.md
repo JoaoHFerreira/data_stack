@@ -2,7 +2,7 @@
 
 Infrastructure as code for everything that runs *in* the cluster: namespaces, identities,
 the lake configuration, Airflow, Kafka + Debezium, the CDC applier, the OLTP sources,
-MinIO and Metabase. Terraform (`terraform/`) installs these charts with `helm_release`
+MinIO, Metabase and, when switched on, the monitoring of all this. Terraform (`terraform/`) installs these charts with `helm_release`
 from their local paths; developers install them on kind with the same commands.
 
 The interface between pipelines, charts and Terraform is
@@ -26,6 +26,7 @@ flowchart LR
   subgraph dp["ns data-pipelines (pipeline-runtime)"]
     BR[bronze pods<br/>sa bronze-runner]
     SR[silver pods<br/>sa silver-runner]
+    GR[gold pods<br/>sa gold-runner]
   end
   subgraph cdc["ns cdc (charts kafka, cdc-applier)"]
     OP[Strimzi operator]
@@ -44,13 +45,18 @@ flowchart LR
   subgraph bi["ns bi (metabase)"]
     MB[Metabase]
   end
-  SCH --> WK -->|kubernetes_pod| BR & SR
+  subgraph obs["ns observability (observability, optional)"]
+    PR[Prometheus] --> AM[Alertmanager]
+    PR --> GF[Grafana]
+  end
+  SCH --> WK -->|kubernetes_pod| BR & SR & GR
   BR -->|SELECT| PG & MY
-  BR & SR -->|Parquet / Delta| S3
+  BR & SR & GR -->|Parquet| S3
   SIM --> PG & MY
   PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
   OP -.manages.-> K & KC
   MB --> PG & MY
+  PR -.metrics.-> SCH & KC & AP & PG
 ```
 
 | | local (kind) | AWS (EKS) |
@@ -74,6 +80,7 @@ flowchart LR
 | [`cdc-applier`](charts/cdc-applier) | `cdc` | Deployment per job (continuous), CronJobs `--once` / `--maintenance` | yes | yes |
 | [`airflow`](charts/airflow) | `airflow` | official apache-airflow chart 1.22.0 (Airflow 2.11.0, KubernetesExecutor) + contract glue | yes | yes |
 | [`metabase`](charts/metabase) | `bi` | Metabase + app DB (local) or external, Ingress, PDB | yes | yes |
+| [`observability`](charts/observability) | `observability` | Prometheus, Alertmanager and Grafana (kube-prometheus-stack, trimmed), SQL exporters, alerts, two dashboards | optional | yes |
 | [`processor-job`](charts/processor-job) | `data-pipelines` | one-off Job running any processor image (dev convenience) | yes | yes |
 
 Every chart has `values.yaml` (documented defaults), `values.schema.json` (unknown
@@ -83,7 +90,7 @@ top-level keys are rejected), `values-local.yaml`, `values-aws.yaml`, `NOTES.txt
 ## Install order
 
 ```
-pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier → airflow → metabase
+pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier → airflow → metabase → observability (optional)
 ```
 
 `pipeline-runtime` creates the namespaces (the other charts never do: no
@@ -98,6 +105,7 @@ pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier 
 | `cdc-applier` | cdc-applier | `cdc` | `--wait` |
 | `airflow` | airflow | `airflow` | `--wait --timeout 15m`; release name must be `airflow` (service names) |
 | `metabase` | metabase | `bi` | `--wait` |
+| `observability` | observability | `observability` | `--wait`; first switch on the metrics of `kafka` and `cdc-applier` ([how](charts/observability/README.md#install)) |
 
 Terraform: `helm_release` with `chart = "${path.module}/../../k8s/charts/<chart>"`,
 `values = [file(".../values-<env>.yaml"), yamlencode(<computed>)]`, run `make -C k8s deps`
@@ -116,9 +124,7 @@ helm install runtime $C/pipeline-runtime -f $C/pipeline-runtime/values-local.yam
 helm install minio $C/minio -n lake -f $C/minio/values-local.yaml --wait
 make -C oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
 helm install oltp $C/oltp-simulator -n sources -f $C/oltp-simulator/values-local.yaml
-helm install kafka $C/kafka -n cdc -f $C/kafka/values-local.yaml --wait --timeout 15m   # needs quay.io + a local registry (below)
-make -C cdc image && kind load docker-image cdc-applier:dev --name data-stack
-helm install cdc-applier $C/cdc-applier -n cdc -f $C/cdc-applier/values-local.yaml
+e2e/cdc/scripts/install-cdc.sh             # kafka + cdc-applier with their images, waits until the connectors run (needs quay.io)
 helm install airflow $C/airflow -n airflow -f $C/airflow/values-local.yaml --wait --timeout 15m
 helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml
 
@@ -127,12 +133,9 @@ kubectl -n bi port-forward svc/metabase 3000:80                     # Metabase
 kind delete cluster --name data-stack                               # when done
 ```
 
-Kafka Connect build on kind: Strimzi pushes the image it builds to
-`kind-registry:5000` (values-local). Run a registry container named `kind-registry` on the
-`kind` Docker network and add `/etc/containerd/certs.d/kind-registry:5000/hosts.toml`
-(`server = "http://kind-registry:5000"`) on the node, as in the
-[kind local registry guide](https://kind.sigs.k8s.io/docs/user/local-registry/). Strimzi
-images come from quay.io.
+Kafka Connect on kind runs the image `cdc-connect-strimzi:dev` (`make -C cdc image-strimzi`,
+[cdc/infra/README.md](../cdc/infra/README.md#the-cdc-connect-image)), loaded like the other images. Its base
+and the operator come from quay.io. Strimzi's own build in the cluster (`connect.build`) would need a registry.
 
 The smoke test (`make test-integration`) does the first three releases automatically and
 checks them (see [Testing](#testing)).
@@ -156,7 +159,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `lake.layers.<layer>.uri` | `s3://<bucket>/<layer>` | per-layer override |
 | `lake.credentials.create` | `false` (true locally) | `lake-s3-credentials` (MinIO keys) |
 | `quota.hard`, `limitRange.*` | 8 CPU / 16Gi requests | data-pipelines quota and defaults |
-| `networkPolicies.defaultDenyIngress` | data-pipelines, cdc, sources, lake, bi | default-deny + same-namespace allow |
+| `networkPolicies.defaultDenyIngress` | data-pipelines, cdc, sources, lake, bi, observability | default-deny + same-namespace allow |
 
 ### oltp-simulator
 
@@ -181,8 +184,8 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `kafka.nodePools` | `split` (local `dual`) | `controller` + `broker` pools or one dual-role pool |
 | `kafka.replicas`, `kafka.storage`, `kafka.config` | 3, 20Gi, RF 3 / min ISR 2 | |
 | `external.enabled` / `bootstrapServers` | false | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
-| `connect.build.enabled` / `output.image` | true | Strimzi build of the Debezium plugins from Maven Central |
-| `connect.image` | `""` | prebuilt Strimzi-based image (aws) |
+| `connect.build.enabled` / `output.image` | true (local, aws: false) | Strimzi build of the Debezium plugins from Maven Central |
+| `connect.image` | `""` | prebuilt Strimzi-based image (local, aws): `make -C cdc image-strimzi` |
 | `connect.secretEnv` | `CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` | Secret refs exposed as env (`${env:...}`) |
 | `connectors.items[]` | the two cdc instances | `instance` (file under `cdc/connectors/instances`), `vars`, `config` overrides |
 | `topics[]` | `[]` | extra KafkaTopics |
@@ -208,6 +211,20 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `metadataDb.enabled` | `true` (false in aws) | local Postgres → Secret `airflow-metadata` |
 | `localDags.enabled` | false (true local) | hostPath PV of the repo's `airflow/dags` |
 | `airflow.*` | see values.yaml | values of the official chart |
+
+### observability
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `pipelines.enabled`, `cdc.enabled` | `true` | exporters, alerts and dashboard of each part; false when it is not installed |
+| `pipelines.lateAfterSeconds` | 7200 | a run this late alerts |
+| `cdc.applierJobs`, `cdc.connectors` | what the other charts install | each one alerts when it does not run |
+| `cdc.behindAfterSeconds` | 300 | age of an unapplied change that alerts |
+| `cdc.slot.*` | 1 GiB, 100 MiB per hour | size and growth of the replication slot that alert |
+| `cdc.commerceDatabase.*` | contract names | the database that holds the slot |
+| `kube-prometheus-stack.*` | see values.yaml | values of the upstream chart |
+
+The metrics themselves: `connect.metrics.enabled` (kafka) and `metrics.enabled` (cdc-applier), both `false`.
 
 ### metabase / minio / processor-job
 
@@ -253,26 +270,26 @@ latency needs. No processing library is installed in Airflow.
   of our charts is restricted-compliant (non-root, `RuntimeDefault` seccomp, no privilege
   escalation, all capabilities dropped, read-only root filesystem with `emptyDir` for
   `/tmp` and sockets; Metabase needs a writable root).
-- **Network**: default-deny ingress in `data-pipelines`, `cdc`, `sources`, `lake`, `bi` plus
+- **Network**: default-deny ingress in `data-pipelines`, `cdc`, `sources`, `lake`, `bi`, `observability` plus
   same-namespace allow; charts open only what is needed (DBs from pipelines/cdc/bi, MinIO
-  from pipelines/cdc/airflow/bi, Kafka listeners from cdc/data-pipelines, Metabase 3000).
+  from pipelines/cdc/airflow/bi, Kafka listeners from cdc/data-pipelines, Metabase 3000, metrics from Prometheus).
 - **Secrets**: never in images or pipeline YAML; dev passwords only in `values-local.yaml`
   defaults. In AWS Terraform creates the Secrets (contract §10).
 
 ## Testing
 
 ```bash
-make -C k8s lint              # helm lint --strict + kubeconform -strict: 8 charts x 3 values files
-make -C k8s test-unit         # helm-unittest, no cluster
+make -C k8s lint              # helm lint --strict + kubeconform -strict, every chart x 3 values files
+make -C k8s test-unit         # helm-unittest, and promtool for the alert rules; no cluster
 make -C k8s test-integration  # kind: runtime + minio + oltp-simulator with seed and workload, contract checks
 ```
 
-kubeconform validates against Kubernetes 1.34.1 schemas and the Strimzi CRD schemas
-generated from the pinned operator chart (`scripts/crd-schemas.sh`), with
+kubeconform validates against Kubernetes 1.34.1 schemas and the CRD schemas of Strimzi and
+the Prometheus operator, generated from the pinned charts (`scripts/crd-schemas.sh`), with
 datreeio/CRDs-catalog as fallback.
 
 Tool versions (`scripts/install-tools.sh`): helm v3.22.2, helm-unittest 1.1.0,
-kubeconform v0.7.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
+kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
 
 ## Upgrades
 
@@ -282,6 +299,9 @@ kubeconform v0.7.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
   `crds/` with `kubectl apply --server-side` first.
 - **Airflow chart**: bump in `Chart.yaml` + `deps.lock` (the `.sha512` next to the tgz on
   archive.apache.org); the chart enforces a minimum Airflow version.
+- **Monitoring**: bump `kube-prometheus-stack` in `charts/observability/Chart.yaml` and `scripts/deps.lock`, and
+  promtool in `scripts/install-tools.sh` to the Prometheus it installs. Helm does not upgrade CRDs: apply the
+  `charts/crds/crds/` of the new chart with `kubectl apply --server-side` first.
 - **Connector templates**: edit in `cdc/connectors`, then `make -C k8s sync-connectors`
   (`make lint` fails while the copy is stale).
 - **Contract names**: see RUNTIME_CONTRACT.md: change file, charts, tests, Terraform and
@@ -295,7 +315,9 @@ kubeconform v0.7.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
 | `values don't meet the specifications of the schema` | typo in a top-level key: see values.yaml |
 | `helm install oltp` times out | it was run with `--wait`; run without (hooks gate readiness) |
 | seed Job `ErrImageNeverPull` | `kind load docker-image oltp-simulator:dev` |
-| KafkaConnect build fails to push | local registry missing (Quickstart) or `pushSecret` in AWS |
+| KafkaConnect build fails to push | `connect.build.output.pushSecret` missing or without push rights |
+| Connect pod `ImagePullBackOff` on kind | `make -C cdc image-strimzi && kind load docker-image cdc-connect-strimzi:dev` |
 | `CreateContainerConfigError` in a processor pod | a `db-*` / `lake-*` object is missing in `data-pipelines`; check the install order |
 | Airflow tasks `Forbidden` creating pods | task SA not in `rbac.airflowServiceAccounts`, or Airflow release not named `airflow` |
+| an alert says something is missing or down, but it runs | its metrics are not switched on, or the NetworkPolicy blocks Prometheus: [RUNBOOK](charts/observability/RUNBOOK.md) |
 | connector `FAILED` | `kubectl -n cdc get kafkaconnector -o yaml` (status), DB users from the bootstrap Jobs |

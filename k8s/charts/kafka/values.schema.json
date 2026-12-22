@@ -172,6 +172,14 @@
         },
         "secretEnv": {
           "type": "object"
+        },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },

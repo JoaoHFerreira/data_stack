@@ -1,4 +1,4 @@
-from pipeline_e2e.datasets import DATASETS, key_differences, results_problem
+from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
 
@@ -47,7 +47,8 @@ def test_every_missing_dataset_is_reported():
 
 def test_silver_is_compared_with_the_rows_its_rules_keep():
     found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
-    assert found == {("products", "silver"), ("warehouses", "silver")}
+    assert found == {(d.name, "silver") for d in DATASETS if d.kept_in_silver == "TRUE"}
+    assert ("products", "silver") in found and ("orders", "silver") not in found
 
 
 def stored_results(**changes):
@@ -68,3 +69,21 @@ def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_report
     assert "expected one result per silver job" in results_problem(stored_results()[1:])
     assert "status" in results_problem(stored_results(status="failed"))
     assert "scheduled__1" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))
+
+
+def run_records(**result):
+    return [
+        {
+            "job": {"target": {"path": f"s3://lake/silver/commerce/{d.name}"}},
+            "result": {"status": "ok", "columns": [{"name": d.key}], **result},
+        }
+        for d in DATASETS
+    ]
+
+
+def test_run_records_need_a_good_run_of_every_table():
+    failed_attempt = run_records(status="failed")[:1]
+    assert records_problem("silver", [*failed_attempt, *run_records()]) is None
+    assert DATASETS[0].name in records_problem("silver", [*failed_attempt, *run_records()[1:]])
+    assert "no record" in records_problem("silver", run_records(columns=[]))
+    assert "no record" in records_problem("silver", [])

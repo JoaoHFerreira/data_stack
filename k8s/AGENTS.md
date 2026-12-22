@@ -11,7 +11,7 @@ Terraform installs them from these paths; pipelines rely on the names they creat
 Each chart has its own `AGENTS.md`: [common](charts/common/AGENTS.md), [pipeline-runtime](charts/pipeline-runtime/AGENTS.md),
 [minio](charts/minio/AGENTS.md), [oltp-simulator](charts/oltp-simulator/AGENTS.md), [kafka](charts/kafka/AGENTS.md),
 [cdc-applier](charts/cdc-applier/AGENTS.md), [airflow](charts/airflow/AGENTS.md), [metabase](charts/metabase/AGENTS.md),
-[processor-job](charts/processor-job/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+[processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
 
 ## Layout
 
@@ -24,12 +24,13 @@ k8s/
 ├── .gitignore                # .bin/ .cache/ .out/ charts/*/charts/ *.tgz
 ├── kind/cluster.yaml         # kind cluster (node v1.34.0 pinned, repo mounted at /data-stack)
 ├── scripts/
-│   ├── install-tools.sh      # pinned helm, helm-unittest, kubeconform, kind, kubectl -> .bin/ (checksums)
+│   ├── install-tools.sh      # pinned helm, helm-unittest, kubeconform, promtool, kind, kubectl -> .bin/ (checksums)
 │   ├── deps.sh               # chart dependencies into charts/*/charts (library + deps.lock archives)
-│   ├── deps.lock             # Airflow chart 1.22.0, Strimzi 1.4.0: URL + sha512
-│   ├── crd-schemas.sh        # kubeconform schemas from the pinned Strimzi CRDs -> .cache/schemas
+│   ├── deps.lock             # Airflow, Strimzi, kube-prometheus-stack: version, URL + sha512
+│   ├── crd-schemas.sh        # kubeconform schemas from the pinned Strimzi and Prometheus CRDs -> .cache/schemas
 │   ├── lint.sh               # helm lint --strict + kubeconform -strict, every chart x values file
 │   ├── sync-connectors.sh    # cdc/connectors -> charts/kafka/files/connectors (--check in lint)
+│   ├── test-alerts.sh        # alert rules of charts/observability with promtool (part of test-unit)
 │   └── kind-smoke.sh         # make test-integration
 └── charts/
     ├── common/               # library chart data-stack-common: ds.* helpers
@@ -40,6 +41,7 @@ k8s/
     ├── cdc-applier/          # applier Deployments / CronJobs
     ├── airflow/              # official Airflow chart + contract glue
     ├── metabase/             # BI
+    ├── observability/        # Prometheus, Alertmanager, Grafana, exporters, alerts, dashboards (optional)
     └── processor-job/        # run a processor image once
 ```
 
@@ -52,8 +54,8 @@ Each chart: `Chart.yaml` (annotations `data-stack.io/namespace`, `data-stack.io/
 ```bash
 make -C k8s tools             # once: tools into k8s/.bin (helm built with Go if get.helm.sh is blocked)
 make -C k8s deps              # chart dependencies (network once; cached)
-make -C k8s lint              # 24 helm lint runs + kubeconform (368 resources)
-make -C k8s test-unit         # helm-unittest, no cluster
+make -C k8s lint              # helm lint + kubeconform, every chart x values file
+make -C k8s test-unit         # helm-unittest + promtool, no cluster
 make -C k8s test-integration  # kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
 make -C k8s template CHART=oltp-simulator VALUES=aws
 export PATH=$PWD/k8s/.bin:$PATH HELM_PLUGINS=$PWD/k8s/.bin/helm-plugins
@@ -108,7 +110,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
 - `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the
   pipe early and fails with exit 141 (SIGPIPE).
 - `kind-smoke.sh` stays fast and does not install Airflow. The airflow chart and a whole pipeline run in
-  [e2e/](../e2e/AGENTS.md), which uses these charts and `kind/cluster.yaml`.
+  [e2e/](../e2e/AGENTS.md), the kafka and cdc-applier charts in [e2e/cdc/](../e2e/cdc/AGENTS.md).
+  Both use these charts and `kind/cluster.yaml`.
 - `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
 - helm-unittest paths with `["..."]` must be quoted in flow mappings.
 - `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
@@ -117,5 +120,7 @@ helm unittest --strict k8s/charts/kafka      # one chart
 - oltp-simulator must be installed without `--wait` (post-install hooks gate readiness).
 - Strimzi 1.x serves only `kafka.strimzi.io/v1`; `spec.build.output` takes
   `additionalBuildOptions`/`additionalPushOptions` (not `additionalKanikoOptions`).
+  It builds with Buildah and refuses the whole `KafkaConnect` when an option is not one of Buildah's
+  (`--insecure` of Kaniko is `--tls-verify=false` here). kubeconform does not see this, only the operator does.
 - Sandbox network: get.helm.sh, strimzi.io, airflow.apache.org, quay.io are blocked; tools
   and charts come from GitHub releases / archive.apache.org / the Go proxy.

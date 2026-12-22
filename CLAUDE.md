@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A data platform that runs locally (kind + MinIO) and on AWS (EKS + S3 + RDS) with the same
 pipelines: simulated OLTP sources → bronze extraction (DuckDB / Spark / Rust) and CDC
 (Debezium + Delta applier) → S3 lake → silver curation (DuckDB / Spark / Rust) →
-orchestration by Airflow on Kubernetes, with Helm charts, Terraform and GitHub Actions.
+gold tables (DuckDB). Airflow on Kubernetes orchestrates it, with Helm charts, Terraform and GitHub
+Actions.
 
 Start with [docs/architecture.md](docs/architecture.md) (flow, decisions, glossary, what does
 not exist yet) and [README.md](README.md) (diagram, engine guide, quickstart, doc map),
@@ -25,6 +26,7 @@ asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions"
 | `oltp_simulator/` | PostgreSQL `commerce` + MySQL `operations` schema, seed and workload |
 | `processors/{duckdb,spark,rust}/bronze/` | bronze: DB table/query → Parquet ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md)) |
 | `processors/{duckdb,spark,rust}/silver/` | silver: bronze → curated Parquet ([SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)) |
+| `processors/duckdb/gold/` | gold: several silver tables + one SQL query → one small Parquet table ([GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md)) |
 | `processors/silver_conformance/` | runs the same silver jobs on the three engines against golden files |
 | `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
 | `lineage/` | command line tool: where a column or a row of the batch pipelines comes from |
@@ -32,6 +34,7 @@ asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions"
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |
 | `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
+| `e2e/cdc/` | end-to-end test of CDC on kind: changes both databases and compares silver with them |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `tests/dag_factory/` | tests of the Airflow DAG factory |
 
@@ -60,6 +63,7 @@ make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 
 - Airflow only orchestrates: new pipelines are YAML, compute runs in processor images.
 - Job specs and runtime names are contracts: change all implementations together.
+- A gold table or dashboard follows [docs/business-rules.md](docs/business-rules.md); changing a rule there needs the owner.
 - No secrets in code, images, job files or pipelines.
 - A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
 - One open point per PR; its description always has What, Why and Reference docs, and the
