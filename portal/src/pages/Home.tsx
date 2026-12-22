@@ -3,6 +3,7 @@ import { health, troubleBefore } from '../lib/lineage';
 import { go, usePortal } from '../state';
 import type { Role, Table } from '../types';
 import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
+import { NoTool } from '../ui/NoTool';
 import { HealthMark } from '../ui/parts';
 
 const TASKS = {
@@ -121,10 +122,10 @@ export function Home() {
         <section>
           <h2>Late or broken now</h2>
           {!has('lake') && (
-            <p>
-              Not connected yet: this page cannot see if a table is late or has bad rows. Ask the owner of the
-              table before you use a number.
-            </p>
+            <NoTool part="lake">
+              this page cannot see if a table is late or has bad rows. Ask the owner of the table before you
+              use a number.
+            </NoTool>
           )}
           {has('lake') && trouble.length === 0 && <p>Everything is up to date.</p>}
           <ul className="rows">

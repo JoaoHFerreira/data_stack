@@ -5,7 +5,8 @@
 #   make build      one file, dist/index.html: open it in a browser for the sample, no server needed
 #   make lint       page: biome (format and rules) + TypeScript; server: docs/code-style.md
 #   make test-unit  page: the logic, and a person who clicks through each flow; server: the catalog
-#   make test-integration  starts the server on this repository and opens every real table in the page
+#   make test-integration  starts the server on this repository and opens every real table in the page;
+#                   then reads each tool in a container (needs Docker)
 #   make format     repair what the formatters can repair
 
 UV     := uv run --quiet --directory server --all-groups
@@ -36,23 +37,24 @@ build: node_modules
 
 lint: node_modules
 	npm run lint
-	$(UV) ruff check src tests
-	$(UV) ruff format --check src tests
+	$(UV) ruff check src tests integration
+	$(UV) ruff format --check src tests integration
 	$(UV) mypy src
-	$(FLAKE8) src tests
+	$(FLAKE8) src tests integration
 
 format: node_modules
 	npm run format
-	$(UV) ruff check --fix src tests
-	$(UV) ruff format src tests
+	$(UV) ruff check --fix src tests integration
+	$(UV) ruff format src tests integration
 
 test-unit: node_modules
 	npm test
 	$(UV) pytest -q -p no:cacheprovider
 
-test-integration: build  ## no Docker and no network: the files of this repository are the real thing
+test-integration: build  ## the files of this repository, then each connection against its real tool (Docker)
 	uv sync --quiet --directory server
 	integration/run.sh
+	$(UV) pytest -q -p no:cacheprovider integration
 
 image:
 	@echo "nothing to do: the portal is not deployed yet"

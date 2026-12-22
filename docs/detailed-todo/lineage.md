@@ -70,7 +70,7 @@ _record_hash <- 26 columns    sha256
 rows decided by: grand_total (range rule), order_id and updated_at (deduplicate)
 ```
 
-So [GAPS.md](../GAPS.md#column-level-lineage) is right that the job is not enough, but not that
+So the review of the gaps was right that the job is not enough, but not that
 output columns solve it: with `snake_case`, the bronze name must be there too. Hence `source`.
 
 The same can be done with no contract change, by reading the schemas of the bronze files. That is
@@ -146,7 +146,7 @@ Checked on the released packages and the projects' own repositories; none was ru
 
 **No tool yet, because the last hop is missing.** Metabase reads the source databases today, so
 the path from a dashboard never passes through silver. It will once there is a
-[query engine](../GAPS.md#query-engine-athena-or-clickhouse). Until then a server would show four
+[query engine](query-engine.md). Until then a server would show four
 batch tables and eight CDC tables, which the command line does as well.
 
 **DataHub is the first to try**, because our lake is files and it has the best Metabase reader.

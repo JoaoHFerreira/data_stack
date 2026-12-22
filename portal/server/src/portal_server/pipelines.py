@@ -27,6 +27,14 @@ IMAGE = re.compile(r"(?:.*/)?(?P<engine>[a-z]+)-(?P<layer>bronze|silver|gold):.*
 DIALECTS = {"postgres": "postgres", "mysql": "mysql"}
 SYSTEMS = {"postgres": "PostgreSQL", "mysql": "MySQL"}
 TOPIC_PARTS = 5
+# What Airflow fills in for each run. Any value will do: none of them is part of the name of a table.
+RUN = {
+    "run_id": "run",
+    "ds": "2026-01-01",
+    "ds_nodash": "20260101",
+    "ts": "2026-01-01T00:00:00+00:00",
+    "ts_nodash": "20260101T000000",
+}
 
 
 class ReadError(Exception):
@@ -148,7 +156,7 @@ def _job_text(task: dict[str, Any]) -> str | None:
 
 
 def _render(templates: jinja2.Environment, text: str) -> str:
-    return templates.from_string(text).render(var={"value": _Variables()}, run_id="run", ds="2026-01-01")
+    return templates.from_string(text).render(var={"value": _Variables()}, **RUN)
 
 
 def _reads(layer: str, job: dict[str, Any]) -> dict[str, Any]:

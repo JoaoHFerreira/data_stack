@@ -27,6 +27,7 @@ const table = (id: string, layer: Table['layer'], more: Partial<Table>): Table =
 });
 const CATALOG: Catalog = {
   connected: ['files'],
+  away: {},
   version: 'abc1234',
   tables: [
     table('source-shop-orders', 'source', { owner: '', system: 'PostgreSQL, database shop' }),
@@ -114,6 +115,16 @@ describe('with the real catalog', () => {
     expect(text()).toContain('Used byReal sales');
     expect(text()).toContain('Not connected yet: the rows');
     expect(screen.queryByRole('link', { name: 'Combine into a new table' })).toBeNull();
+  });
+
+  it('says that a tool is away, and not that it was never connected', async () => {
+    const away = { ...CATALOG, away: { lake: 'The lake does not answer.' } };
+    for (const route of ['home', 'table-silver-shop-orders']) {
+      await open(route, away);
+      expect(text()).toContain('Cannot be read now. The lake does not answer. Missing here:');
+      expect(text()).not.toMatch(/Up to date|up to date|Not connected yet: (the rows|this page)/);
+      cleanup();
+    }
   });
 
   it('says when nobody has described a table', async () => {

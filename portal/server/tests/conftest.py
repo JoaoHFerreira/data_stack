@@ -22,6 +22,7 @@ PIPELINE = """
             {%- endset %}
             {"source": {"type": "postgres", "database": "shop",
                         "query": "{{ query }}"},
+             "run_log": {"path": "s3://lake/_runs/bronze/shop/orders/{{ ts_nodash }}"},
              "target": {"path": "{{ var.value.get('bronze', 's3://lake/bronze') }}/shop/orders"}}
       - task_id: silver_orders
         operator: kubernetes_pod

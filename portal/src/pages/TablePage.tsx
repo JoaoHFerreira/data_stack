@@ -4,6 +4,7 @@ import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
 import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
+import { NoTool } from '../ui/NoTool';
 import {
   Bars,
   Code,
@@ -123,7 +124,7 @@ function sqlName(table: Table): string {
 }
 
 export function TablePage({ id }: { id: string }) {
-  const { tables, apis, canRead, role, catalog, has } = usePortal();
+  const { tables, apis, canRead, role, catalog, has, away } = usePortal();
   const table = tables.get(id);
   const [explained, setExplained] = useState<number | null>(null);
   const [message, setMessage] = useState('');
@@ -214,7 +215,13 @@ export function TablePage({ id }: { id: string }) {
             <div>
               <dt>Loaded</dt>
               <dd>
-                {has('lake') ? (table.age === null ? 'Not yet' : ageText(table.age)) : 'Not connected yet'}
+                {has('lake')
+                  ? table.age === null
+                    ? 'Not yet'
+                    : ageText(table.age)
+                  : away('lake')
+                    ? 'Cannot be read now'
+                    : 'Not connected yet'}
               </dd>
             </div>
             <div>
@@ -244,10 +251,9 @@ export function TablePage({ id }: { id: string }) {
       </dl>
 
       {inPlatform && !has('lake') && (
-        <p className="notice">
-          Not connected yet: the rows, how fresh they are, and what the checks found. Everything else on this
-          page is real.
-        </p>
+        <NoTool part="lake">
+          the rows, how fresh they are, and what the checks found. Everything else on this page is real.
+        </NoTool>
       )}
       {table.described === false && table.layer !== 'bronze' && (
         <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
