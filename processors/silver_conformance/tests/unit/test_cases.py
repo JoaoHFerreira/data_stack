@@ -36,6 +36,7 @@ def test_golden_files_exist_and_are_normalised(case) -> None:
         assert g["case"] == case.name and len(g["runs"]) == len(case.jobs)
         assert not runner.check_hashes(case, g), "golden hashes must be the spec hashes"
         for r in g["runs"]:
+            assert "wrong_identity" not in r, "the result line contradicts the files it was made from"
             assert "stderr_tail" not in r and "started_at" not in r["result"] and "files" not in r["result"]
 
 

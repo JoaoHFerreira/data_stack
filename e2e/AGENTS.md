@@ -8,18 +8,23 @@ For AI coding agents. Human docs, with what is checked and why: [README.md](READ
 e2e/
 ├── Makefile                      # contract targets; test-integration = tools and deps of k8s/, then the script
 ├── values-airflow.yaml           # on top of k8s/charts/airflow/values-local.yaml
-├── scripts/kind-e2e.sh           # images, charts, DAG run, diagnostics
-├── scripts/kind-lib.sh           # shared with cdc/: cluster, image loading, source databases, port-forwards
+├── demo/demo.sh                  # the demo (docs/demo.md): `make demo*` in the root Makefile calls it
+├── demo/sql/                     # what its steps show and change in the source databases
+├── scripts/kind-e2e.sh           # the test: demo commands, the data check after each run, diagnostics
+├── scripts/kind-lib.sh           # shared with cdc/: cluster, images, releases, source databases, port-forwards
+├── scripts/pipeline-lib.sh       # install Airflow, start and follow a DAG run; for the demo and the test
 ├── src/pipeline_e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
 │   ├── datasets.py               # the tables, their keys, the rows silver keeps, the expected quality results
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
 │   ├── columns.py                # the columns of the gold files against analytics/tables
-│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
+│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/silver and _runs
 │   ├── trino_check.py            # the gold tables again, read with SQL
-│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino
+│   ├── show.py                   # gold, quality results and quarantine as tables in the terminal
+│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | show-gold | show-quality | show-quarantine
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
-└── tests/unit/                   # the comparison, and that it still matches the pipeline
+├── observability/                # a component of its own: the alerts test (observability/AGENTS.md)
+└── tests/unit/                   # the comparison; that it matches the pipeline; the scripts, with stand-ins (stubs/)
 ```
 
 ## Commands
@@ -35,12 +40,15 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 1. The DAG and the charts run as they are. Only sizes, the seed scale and the workload switch may
    differ, in the script or in `values-airflow.yaml`. A security default is never relaxed here.
 2. The data check compares keys with the source. Do not replace it with a row count or `> 0`.
-3. No retries: a task in `up_for_retry` fails the test.
+3. No retries: a task in `up_for_retry` fails the test. Only the demo allows them (`ALLOW_RETRIES=1`).
 4. Every component whose image or configuration the pipeline uses is in `depends_on` of `e2e` in
    `ci/components.toml` (a unit test checks it).
 5. Passwords are read from the cluster's Secrets, never written in the script.
 6. `gold_check.py` never runs or imports the SQL of a gold table: it is a second opinion, written from
    [docs/business-rules.md](../docs/business-rules.md).
+7. The demo installs nothing in its own way: it uses the functions and scripts of the tests, and the tests run
+   its steps. A new step of the demo goes into `kind-e2e.sh` or `../e2e/cdc/scripts/kind-cdc-e2e.sh` too.
+8. The demo uses only its own kubeconfig, and `down` deletes only what `start` noted in `DEMO_HOME`.
 
 ## How to
 
@@ -49,15 +57,24 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 
 - **The pipeline gets a table or changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
+- **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
+  The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 
 ## Decisions and gotchas
 
-- A change to `scripts/kind-lib.sh` runs both end-to-end tests; what only one of them needs stays in its script.
+- A change to `scripts/kind-lib.sh` runs all three end-to-end tests, and `values-airflow.yaml` also serves
+  `observability/`; what only one of them needs stays in its script.
 - Separate from `k8s/scripts/kind-smoke.sh`: the smoke test needs one image and a few minutes, and
   runs for every chart change. This one builds the processor images and runs a DAG.
-- The DAG is unpaused, not triggered. Unpausing starts the latest daily run at once; `dags trigger`
-  would add a second run, which rewrites the lake while it is being compared.
+- The first run is not triggered: the DAG is unpaused, which starts the latest daily run at once. `dags trigger`
+  would add a second run, which rewrites the lake while it is being compared. Later runs are triggered.
+- `break_row.sql` keeps the CHECK constraint of `sales.orders` true, so PostgreSQL accepts the row. It refuses to
+  break more than 1% of the orders: above `max_rejected_ratio` the silver job fails instead of using the quarantine.
+- A `helm install` that was killed leaves the release in `pending-install`, and Helm then refuses to touch it.
+  `release` in `kind-lib.sh` removes such a release first.
+- Ctrl-C reaches the subshells of `demo.sh ui` before the script can stop them, so they trap INT themselves.
+- With fewer than 6 CPUs, `start full` runs one task of the DAG at a time: next to Kafka a second pod may not get its CPU.
 - Task states come from the metadata database with SQL. The Airflow CLI would start a second
   interpreter inside the scheduler's memory limit at every poll.
 - Images are always built, never reused because the tag exists: a `:dev` image from another day

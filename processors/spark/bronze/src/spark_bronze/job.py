@@ -10,7 +10,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +90,8 @@ class Job:
     source: SourceSpec
     target: TargetSpec
     spark: SparkOptions
+    run_log: LakeLocation | None = None  # folder of the run records; uses target.s3
+    document: Mapping[str, Any] = field(default_factory=dict, repr=False)  # the job as it was given
 
     def password(self, environ: Mapping[str, str] | None = None) -> str | None:
         """The database password, read from the env var named by ``source.password_env``."""
@@ -131,7 +133,7 @@ def _as_document(document: Any) -> dict[str, Any]:
 
 def parse_job(document: Mapping[str, Any]) -> Job:
     """Validate a job document and return it typed. Raises :class:`JobValidationError`."""
-    top = Fields(document, "", ("version", "source", "target", "engine_options"))
+    top = Fields(document, "", ("version", "source", "target", "engine_options", "run_log"))
     version = top.raw("version")
     if version is None:
         raise JobValidationError("version: is required (must be 1)")
@@ -146,11 +148,13 @@ def parse_job(document: Mapping[str, Any]) -> Job:
     target = _parse_target(top.section("target", TARGET_KEYS))
     spark = _parse_engine_options(top.raw("engine_options"))
     _check_options_for_source(spark, source.dialect)
-    return Job(source=source, target=target, spark=spark)
+    run_log = _parse_run_log(top.section("run_log", RUN_LOG_KEYS), target) if top.has("run_log") else None
+    return Job(source=source, target=target, spark=spark, run_log=run_log, document=document)
 
 
 SOURCE_KEYS = ("type", "host", "port", "database", "user", "password_env", "table", "query", "fetch_size")
 TARGET_KEYS = ("path", "mode", "compression", "partition_by", "add_metadata_columns", "s3")
+RUN_LOG_KEYS = ("path",)
 S3_KEYS = ("endpoint_url", "region", "allow_http")
 
 
@@ -205,6 +209,18 @@ def _parse_target(fields: Fields) -> TargetSpec:
         add_metadata_columns=fields.boolean("add_metadata_columns", default=True),
         s3=s3,
     )
+
+
+def _parse_run_log(fields: Fields, target: TargetSpec) -> LakeLocation:
+    where = fields.where("path")
+    location = parse_location(_required(fields, "path"), where)
+    if location.scheme != target.location.scheme:
+        raise JobValidationError(
+            f"{where}: must be on the same storage as target.path (both s3:// or both local)"
+        )
+    if f"{location.uri}/".startswith(f"{target.location.uri}/"):
+        raise JobValidationError(f"{where}: must be outside target.path, where overwrite would delete it")
+    return location
 
 
 def _env(name: str) -> str | None:

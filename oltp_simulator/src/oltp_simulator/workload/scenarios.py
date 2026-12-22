@@ -207,13 +207,22 @@ def _event(ctx: Context, sid: int, event_type: str, place: EventPlace, carrier: 
         desc,
         json.dumps(payload) if payload else None,
     )
-    n = 2 if ctx.mess.hit(0.2) else 1  # carrier webhook retry: the same event twice
-    for _ in range(n):
+    event = ctx.my_exec(
+        "INSERT INTO shipment_events (shipment_id, event_type, event_time, location, description, "
+        "carrier_payload) "
+        f"VALUES (%s, %s, {NOW_MY}, %s, %s, %s)",
+        params,
+        "shipment_events",
+        "insert",
+    )
+    if ctx.mess.hit(0.2):
+        # Carrier webhook retry: the same event, so the same event_time; only event_id is new.
         ctx.my_exec(
             "INSERT INTO shipment_events (shipment_id, event_type, event_time, location, description, "
             "carrier_payload) "
-            f"VALUES (%s, %s, {NOW_MY}, %s, %s, %s)",
-            params,
+            "SELECT shipment_id, event_type, event_time, location, description, carrier_payload "
+            "FROM shipment_events WHERE event_id = %s",
+            (event.lastrowid,),
             "shipment_events",
             "insert",
         )

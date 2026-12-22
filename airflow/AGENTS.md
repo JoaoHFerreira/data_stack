@@ -105,6 +105,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
   `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
   "Rejected rows".
+- **Deduplication keys** (`commerce__lake_daily`): the key says when two rows are the same thing, which
+  is not always the primary key. `shipment_events` gets a new `event_id` for an event sent twice, so its
+  key is `shipment_id`, `event_type`, `event_time`; `order_by: [event_id]` with `keep: earliest` keeps the
+  first one received, on every run and engine. The key's columns are in the `not_null` rule.
 - **Gold tables**: the query is a file, `domains/<domain>/gold/<table>.sql`, included in the job
   (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
   are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and
@@ -114,6 +118,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   file checks it, so a new silver task needs it too. All jobs share the directory (the file name
   holds a hash of target and run id). `run_id` is what makes a retry replace its result: without
   it, each attempt counts as a run. How to query them: README.md, "Quality results".
+- **Run records** (`commerce__lake_daily`): every job has a `run_log` path
+  `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
+  `overwrite` deletes what is in it (`test_example_pipelines.py`). An image from before `run_log`
+  refuses the job (exit 2): deploy images first. What reads them: [lineage/](../lineage/README.md).
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at

@@ -22,7 +22,15 @@
      }
     ],
     "rows_total": 3,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: int, from id",
+     "code: string, from code",
+     "email: string, from email",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job"
+    ]
    }
   }
  ],

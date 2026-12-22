@@ -42,7 +42,15 @@
      }
     ],
     "rows_total": 8,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "f: bigint, from f",
+     "dec: string, from dec",
+     "i: boolean, from i",
+     "b: int, from b",
+     "txt: double, from txt",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

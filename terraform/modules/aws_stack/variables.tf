@@ -103,7 +103,7 @@ variable "kafka_mode" {
 }
 
 variable "image_tag" {
-  description = "Tag of our images deployed by the charts (null: chart appVersion)."
+  description = "Tag of our images deployed by the charts (null: the tag in each chart's values-aws.yaml)."
   type        = string
   default     = null
 }

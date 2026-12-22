@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -16,9 +17,26 @@ class Dataset:
     table: str
     key: str
     # Rows silver keeps, in SQL on the source: the complement of the pipeline's rules that reject
-    # rows (`action: drop` or `quarantine`). Its deduplication keys are the tables' primary keys
-    # and bronze is one snapshot, so deduplicating removes nothing.
+    # rows (`action: drop` or `quarantine`).
     kept_in_silver: str = "TRUE"
+    # The columns that are equal in two rows of one thing that arrived twice; silver keeps the row
+    # with the lowest key. Empty when the pipeline deduplicates by the primary key: bronze is one
+    # snapshot, so that removes nothing.
+    same_when_equal: tuple[str, ...] = ()
+
+    @property
+    def silver_condition(self) -> str:
+        """Which source rows silver must hold: no fewer and no more."""
+        if not self.same_when_equal:
+            return self.kept_in_silver
+        return (
+            f"{self.key} IN (SELECT MIN({self.key}) FROM {self.table} "
+            f"WHERE {self.kept_in_silver} GROUP BY {', '.join(self.same_when_equal)})"
+        )
+
+    @property
+    def rejects_rows(self) -> bool:
+        return self.kept_in_silver != "TRUE"
 
 
 DATASETS = (
@@ -37,7 +55,9 @@ DATASETS = (
         "operations",
         "shipment_events",
         "event_id",
-        kept_in_silver="event_id IS NOT NULL AND shipment_id IS NOT NULL AND event_time IS NOT NULL",
+        kept_in_silver="event_id IS NOT NULL AND shipment_id IS NOT NULL AND event_type IS NOT NULL "
+        "AND event_time IS NOT NULL",
+        same_when_equal=("shipment_id", "event_type", "event_time"),
     ),
     Dataset("categories", "commerce", "sales.categories", "category_id"),
     Dataset(
@@ -67,16 +87,33 @@ DATASETS = (
 
 
 def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
-    """Why the stored quality results (`quality/silver`) are not those of one good DAG run, or None."""
+    """Why the stored quality results (`quality/silver`) are not those of good DAG runs, or None."""
     results = list(rows)
-    tables = {row["target"].rsplit("/", 1)[-1] for row in results}
-    if tables != {dataset.name for dataset in DATASETS}:
-        return f"results of {sorted(tables)}, expected one result per silver job"
     if {row["status"] for row in results} != {"ok"}:
-        return "a job is stored with another status than ok"
-    run_ids = {row["run_id"] for row in results}
-    # One DAG run, so one id, written by Airflow: a job without it stores a uuid of its own.
-    return None if len(run_ids) == 1 else f"expected the id of the DAG run, found {sorted(run_ids)}"
+        return "a job is stored with another status than ok, or there are no results"
+    tables_by_run: dict[str, set[str]] = {}
+    for row in results:
+        tables_by_run.setdefault(row["run_id"], set()).add(row["target"].rsplit("/", 1)[-1])
+    # Every job of a DAG run stores its id: a job without it stores a uuid of its own, which would
+    # look like a run with one table.
+    for run_id, tables in tables_by_run.items():
+        if tables != {dataset.name for dataset in DATASETS}:
+            return f"run {run_id} has results of {sorted(tables)}, expected one per silver job"
+    return None
+
+
+def records_problem(layer: str, records: Iterable[Mapping[str, Any]]) -> str | None:
+    """Why the run records (`_runs/<layer>`) are not one good run per table, or None.
+
+    An engine that cannot write its record only warns, so the DAG run does not show it."""
+    good = [record["job"] for record in records if _is_complete(record["result"])]
+    recorded = {job["target"]["path"].rsplit("/", 1)[-1] for job in good}
+    missing = sorted({dataset.name for dataset in DATASETS} - recorded)
+    return f"no record of a good {layer} run of {missing}" if missing else None
+
+
+def _is_complete(result: Mapping[str, Any]) -> bool:
+    return result["status"] == "ok" and bool(result["columns"])
 
 
 def key_differences(expected: Iterable[Hashable], actual: Iterable[Hashable]) -> str | None:

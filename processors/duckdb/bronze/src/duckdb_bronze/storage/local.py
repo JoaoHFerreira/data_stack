@@ -43,6 +43,11 @@ class LocalStorage(Storage):
             destination.parent.mkdir(parents=True, exist_ok=True)
             (self.root / src).replace(destination)  # atomic rename on one filesystem
 
+    def write_text(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
     def delete(self, rels: Sequence[str]) -> None:
         for rel in rels:
             (self.root / rel).unlink(missing_ok=True)

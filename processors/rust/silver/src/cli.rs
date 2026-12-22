@@ -17,6 +17,7 @@ use tracing_subscriber::EnvFilter;
 use crate::error::{Error, Result};
 use crate::job::{self, Job};
 use crate::pipeline::{ENGINE, Pipeline};
+use crate::run_log;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -83,44 +84,59 @@ pub fn run(cli: &Cli) -> (u8, Map<String, Value>) {
         Ok(job) => job,
         Err(err) => return failure(err, base),
     };
-    base.insert("mode".into(), json!(job.target.mode.as_str()));
     let run_id = uuid::Uuid::new_v4().to_string();
+    base.insert("mode".into(), json!(job.target.mode.as_str()));
+    base.insert("run_id".into(), json!(run_id));
     info!(
         "run {run_id}: {} -> {} ({})",
         job.source.location.uri(),
         job.target.location.uri(),
         job.target.mode.as_str()
     );
-    let threads = job.options.target_partitions;
-    let mut builder = tokio::runtime::Builder::new_multi_thread();
-    builder.enable_all();
-    if let Some(n) = threads {
-        builder.worker_threads(n);
-    }
-    let runtime = match builder.build() {
-        Ok(r) => r,
-        Err(e) => {
-            return failure(
-                Error::runtime(format!("cannot start the runtime: {e}")),
-                base,
-            );
+    let runtime = match runtime(&job) {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            let (code, line) = failure(err, base);
+            return (code, with_times(line, started));
         }
     };
-    let mut pipeline = Pipeline::new(job, run_id, started);
-    let outcome = runtime.block_on(pipeline.run());
+    let outcome = runtime.block_on(async {
+        let outcome = Pipeline::new(job.clone(), run_id, started).run().await;
+        let (code, line) = match outcome {
+            Ok(report) => (0, success(base, report)),
+            Err(err) => failure(err, base),
+        };
+        let line = with_times(line, started);
+        run_log::write(&job, &line).await;
+        (code, line)
+    });
     runtime.shutdown_background();
-    match outcome {
-        Ok(report) => {
-            let mut out = Map::new();
-            out.insert("status".into(), json!("ok"));
-            out.extend(base);
-            out.extend(report);
-            out.insert("started_at".into(), json!(iso(started)));
-            out.insert("finished_at".into(), json!(iso(Utc::now())));
-            (0, out)
-        }
-        Err(err) => failure(err, base),
+    outcome
+}
+
+fn runtime(job: &Job) -> Result<tokio::runtime::Runtime> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all();
+    if let Some(n) = job.options.target_partitions {
+        builder.worker_threads(n);
     }
+    builder
+        .build()
+        .map_err(|e| Error::runtime(format!("cannot start the runtime: {e}")))
+}
+
+fn success(base: Map<String, Value>, report: Map<String, Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert("status".into(), json!("ok"));
+    out.extend(base);
+    out.extend(report);
+    out
+}
+
+fn with_times(mut line: Map<String, Value>, started: DateTime<Utc>) -> Map<String, Value> {
+    line.insert("started_at".into(), json!(iso(started)));
+    line.insert("finished_at".into(), json!(iso(Utc::now())));
+    line
 }
 
 fn failure(err: Error, base: Map<String, Value>) -> (u8, Map<String, Value>) {

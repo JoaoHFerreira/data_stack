@@ -93,7 +93,8 @@ The last stdout line is the result (logs are on stderr):
 {"status": "ok", "engine": "spark", "layer": "silver", "mode": "overwrite", "rows_in": 7,
  "rows_filtered": 0, "rows_deduplicated": 1, "rows_rejected": 4, "rows_quarantined": 4, "rows_out": 2,
  "quality": [{"rule": "cast_failed:order_id", "action": "quarantine", "violations": 1}, ...],
- "rows_total": 2, "files": ["is_paid=true/part-00000-<run uuid>.parquet"], ...}
+ "rows_total": 2, "files": ["is_paid=true/part-00000-<run uuid>.parquet"],
+ "run_id": "<run uuid>", "columns": [{"name": "order_id", "type": "bigint", "source": "NumPedido"}, ...], ...}
 ```
 
 [`examples/orders.yaml`](examples/orders.yaml) is a complete job (Portuguese column names,
@@ -200,7 +201,7 @@ target:
   s3: {endpoint_url: "http://minio:9000", allow_http: true}   # also used for the quarantine
 ```
 
-`s3://` paths are read and written with Hadoop S3A (`hadoop-aws` 3.4.2 + AWS SDK v2 bundle
+`s3://` paths are read and written with Hadoop S3A (`hadoop-aws` 3.5.0 + AWS SDK v2 bundle
 2.61.4, pinned by sha256 in [`jars.lock`](jars.lock) and baked into the image). Settings
 are **per bucket** (`fs.s3a.bucket.<bucket>.*`), so source and target may use different
 endpoints or regions; one bucket used with two different `s3` blocks is refused (exit 1).
@@ -244,7 +245,7 @@ tasks whose failures are data problems.
 
 | Item | Value |
 |------|-------|
-| Image | `<registry>/spark-silver:<tag>` (about 2.6 GB: Python 3.12 slim bookworm, Temurin JRE 21, PySpark 4.1.4, hadoop-aws jars); nothing is downloaded at run time |
+| Image | `<registry>/spark-silver:<tag>` (about 2.6 GB: Python 3.12 slim bookworm, Temurin JRE 21, PySpark 4.3.0, hadoop-aws jars); nothing is downloaded at run time |
 | Runs as | a one-off Kubernetes pod per job (started by Airflow); exits when done |
 | User | non-root, uid 10001, home `/home/silver` |
 | Ports | none exposed. The driver binds `127.0.0.1` only (ephemeral ports inside the pod); outbound HTTPS to S3 only |
@@ -253,7 +254,7 @@ tasks whose failures are data problems.
 | Env (optional) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (MinIO / CI only), `AWS_REGION` / `AWS_DEFAULT_REGION`, `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` (injected by IRSA), `AWS_EC2_METADATA_DISABLED=true` off-cloud |
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | `/tmp` writable (an `emptyDir`; Spark spill, shuffle files, S3A upload buffers; size ≥ 2× the curated data for large jobs); optional ConfigMap for job files |
-| Filesystem | writes only to results, target, quarantine (incl. their `_silver_tmp_<run id>/` staging prefix) and `/tmp` |
+| Filesystem | writes only to run log, results, target, quarantine (incl. their `_silver_tmp_<run id>/` staging prefix) and `/tmp` |
 | S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing: `cores` = CPU limit, `driver_memory` ≈ 60-70% of the memory limit (the rest is
@@ -277,6 +278,7 @@ S3 permissions (IAM policy of the pod's role):
 | silver `<bucket>/<silver prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts` | stage, rename (copy + delete), read existing rows (merge), delete replaced files |
 | quarantine `<bucket>/<quarantine prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | same staging/rename pattern for rejected rows |
 | results `<bucket>/<results prefix>/*` | `s3:GetObject`, `s3:PutObject` | one file per run, written in place; without the permission the job fails |
+| run log `<bucket>/<run_log prefix>/*` | `s3:PutObject` | one file per run; without the permission the job warns and succeeds |
 
 `s3:ListBucketMultipartUploads` on the silver/quarantine buckets lets S3A clean up
 interrupted uploads; it is optional.

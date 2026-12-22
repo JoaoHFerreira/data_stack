@@ -32,6 +32,9 @@ def test_success_prints_the_result_as_the_last_stdout_line(
         "files",
         "started_at",
         "finished_at",
+        "run_id",
+        "ingested_at",
+        "columns",
     }
     assert (result["status"], result["engine"], result["layer"]) == ("ok", "duckdb", "bronze")
     assert result["rows"] == 10

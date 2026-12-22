@@ -20,7 +20,7 @@ PROCESSOR_IMAGES = {
     "duckdb-silver", "spark-silver", "rust-silver", "duckdb-gold", "cdc-applier",
 }  # fmt: skip
 # Top-level keys of the job specs in processors/ (strict on both sides).
-BRONZE_KEYS = {"version", "source", "target", "engine_options"}
+BRONZE_KEYS = {"version", "source", "target", "run_log", "engine_options"}
 SILVER_KEYS = {
     "version",
     "source",
@@ -29,8 +29,10 @@ SILVER_KEYS = {
     "quality",
     "audit",
     "target",
+    "run_log",
     "engine_options",
 }
+TS_NODASH = "20261221T021700"
 GOLD_KEYS = {"version", "inputs", "query", "keys", "quality", "target", "s3"}
 RUN_ID = "scheduled__2026-12-19T02:17:00+00:00"
 JINJA = re.compile(r"\{\{\s*var\.value\.get\('(\w+)',\s*'([^']*)'\)\s*\}\}")
@@ -38,8 +40,10 @@ QUERY_FILE = re.compile(r"\{% set query %\}\{% include '([^']+)' %\}\{% endset %
 
 
 def render(text):
-    """Stand-in for Airflow's rendering: every Variable falls back to its default."""
-    rendered = JINJA.sub(lambda m: m.group(2), text).replace("{{ run_id }}", RUN_ID)
+    """Stand-in for Airflow's rendering: every Variable falls back to its default, on one fixed run."""
+    rendered = JINJA.sub(lambda m: m.group(2), text)
+    for name, value in (("ts_nodash", TS_NODASH), ("run_id", RUN_ID)):
+        rendered = rendered.replace(f"{{{{ {name} }}}}", value)
     if match := QUERY_FILE.search(rendered):
         query = json.dumps((DOMAINS_DIR.parent / match.group(1)).read_text())
         rendered = QUERY_FILE.sub("", rendered).replace("{{ query | tojson }}", query)
@@ -136,6 +140,18 @@ def test_personal_data_that_gold_does_not_need_stays_out_of_the_lake():
     for task_id, words in personal.items():
         query = jobs[task_id]["source"]["query"]
         assert [word for word in words if word in query] == [], task_id
+
+
+def test_lake_daily_keeps_a_record_of_every_run():
+    """Per table and DAG run, outside the table: overwrite must not delete it."""
+    specs = job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))
+    jobs = [job for task, job in specs if not task.task_id.startswith("gold_")]  # gold has no run_log yet
+
+    assert len(jobs) == 16
+    for job in jobs:
+        table = job["target"]["path"].removeprefix("s3://lake/")
+        assert table.startswith(("bronze/", "silver/"))
+        assert job["run_log"] == {"path": f"s3://lake/_runs/{table}/{TS_NODASH}"}
 
 
 def test_lake_daily_quarantines_rejected_rows():
@@ -248,14 +264,15 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
         @staticmethod
         def get(name, default=None):
             layers = ("bronze", "silver", "gold", "quarantine", "quality")
-            return {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}.get(name, default)
+            variables = {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}
+            return {"lake_bucket": "my-lake", **variables}.get(name, default)
 
     env = dag.get_template_env(force_sandboxed=False)
     env.undefined = jinja2.StrictUndefined
     for task in dag.tasks:
         if task.task_type != "KubernetesPodOperator":
             continue
-        context = {"var": {"value": Var}, "run_id": RUN_ID}
+        context = {"var": {"value": Var}, "run_id": RUN_ID, "ts_nodash": TS_NODASH}
         image = env.from_string(task.image).render(context)
         assert image.endswith(":dev")
         job = json.loads(env.from_string(task.arguments[1]).render(context))

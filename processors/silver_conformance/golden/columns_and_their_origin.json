@@ -1,0 +1,127 @@
+{
+ "description": "columns of the result line: rename, snake_case, exclude, a hive partition, audit columns",
+ "case": "columns_and_their_origin",
+ "runs": [
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 4,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 4,
+    "quality": [
+     {
+      "rule": "cast_failed:order_id",
+      "action": "fail",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:total",
+      "action": "fail",
+      "violations": 0
+     }
+    ],
+    "rows_total": 4,
+    "quarantine": null,
+    "columns": [
+     "order_id: bigint, from NumPedido",
+     "total: decimal(12,2), from ValorTotal",
+     "customer_name: string, from customerName",
+     "region: string, from Region",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
+   }
+  },
+  {
+   "exit_code": 0,
+   "result": {
+    "status": "ok",
+    "layer": "silver",
+    "mode": "overwrite",
+    "rows_in": 4,
+    "rows_filtered": 0,
+    "rows_deduplicated": 0,
+    "rows_rejected": 0,
+    "rows_quarantined": 0,
+    "rows_out": 4,
+    "quality": [
+     {
+      "rule": "cast_failed:order_id",
+      "action": "fail",
+      "violations": 0
+     },
+     {
+      "rule": "cast_failed:total",
+      "action": "fail",
+      "violations": 0
+     }
+    ],
+    "rows_total": 4,
+    "quarantine": null,
+    "columns": [
+     "order_id: bigint, from NumPedido",
+     "total: decimal(12,2), from ValorTotal",
+     "customer_name: string, from customerName",
+     "region: string, from Region"
+    ]
+   }
+  }
+ ],
+ "silver": {
+  "schema": [
+   [
+    "order_id",
+    "int64",
+    true
+   ],
+   [
+    "total",
+    "decimal128(12, 2)",
+    true
+   ],
+   [
+    "customer_name",
+    "string",
+    true
+   ]
+  ],
+  "partition_by": [
+   "region"
+  ],
+  "rows": [
+   {
+    "order_id": "1",
+    "total": "1.50",
+    "customer_name": "a",
+    "region": "N"
+   },
+   {
+    "order_id": "3",
+    "total": "1.50",
+    "customer_name": "a",
+    "region": "S"
+   },
+   {
+    "order_id": "2",
+    "total": "2.50",
+    "customer_name": "b",
+    "region": "N"
+   },
+   {
+    "order_id": "4",
+    "total": "2.50",
+    "customer_name": "b",
+    "region": "S"
+   }
+  ]
+ },
+ "quarantine": null
+}

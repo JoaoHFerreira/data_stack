@@ -22,7 +22,16 @@
      }
     ],
     "rows_total": null,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: bigint, from id",
+     "day: date, from day",
+     "v: string, from v",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   },
   {
@@ -45,7 +54,16 @@
      }
     ],
     "rows_total": null,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: bigint, from id",
+     "day: date, from day",
+     "v: string, from v",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

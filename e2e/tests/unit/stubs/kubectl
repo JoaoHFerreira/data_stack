@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# A cluster whose Airflow has the runs of $STATE/runs, "<id> <state>" per line, newest last.
+# A started run gets the state in $STATE/outcome, and its tasks are $STATE/bad-task. The second
+# registration of the tables in Trino answers $STATE/registered, and the second publishing of the
+# dashboard $STATE/published.
+echo "kubectl $* [$KUBECONFIG]" | tr '\n' ' ' >>"$STATE/calls"; echo >>"$STATE/calls"
+runs="$STATE/runs"
+start_run() { echo "$1 $(cat "$STATE/outcome" 2>/dev/null || echo success)" >>"$runs"; }
+case "$*" in
+  *readyz*) [[ -s "$STATE/clusters" && -f "$KUBECONFIG" ]] ;;
+  *"dags unpause"*) touch "$STATE/unpaused"; [[ -s "$runs" ]] || start_run scheduled__1 ;;
+  *"dags trigger"*) start_run "${*: -1}" ;;
+  *"SELECT is_active"*) echo t ;;
+  *"SELECT is_paused"*) if [[ -f "$STATE/unpaused" ]]; then echo f; else echo t; fi ;;
+  *"SELECT run_id FROM"*) tail -n 1 "$runs" | cut -d' ' -f1 ;;
+  *"SELECT state FROM"*) tail -n 1 "$runs" | cut -d' ' -f2 ;;
+  *"SELECT r.state"*)
+    # up_for_retry counts as a failure only when the caller asks for it.
+    bad=""; if [[ "$*" == *"('failed', 'up_for_retry')"* ]]; then bad="$(cat "$STATE/retried-task" 2>/dev/null)"; fi
+    echo "$(tail -n 1 "$runs" | cut -d' ' -f2)|$bad|21 of 21 tasks done; now: -" ;;
+  *"SELECT count(*) FROM dag_run WHERE"*) grep -c ' success$' "$runs" || true ;;
+  *"SELECT count(*) FROM dag_run"*) wc -l <"$runs" ;;
+  *"psql -X"*) sql="$(cat)"; if [[ "$sql" == *"RETURNING order_id"* ]]; then echo 7; else echo "SQL ran"; fi ;;
+  *"exec mysql"*) cat >/dev/null; echo "MySQL ran" ;;
+  *"logs job/catalog-register"*) cat "$STATE/registered" 2>/dev/null || echo '{"tables": {"gold_commerce.daily_sales": "unchanged"}, "unreadable": {}}' ;;
+  *"logs job/metabase-dashboards"*) cat "$STATE/published" 2>/dev/null || echo '{"actions": {"Net sales": "updated"}, "failing": {}}' ;;
+  *"get secret"*) printf secret | base64 ;;
+  *port-forward*)
+    ports="${*: -1}"
+    [[ -z "${ports%%:*}" ]] || exec python3 -c '
+import socket, sys, time
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+time.sleep(60)' "${ports%%:*}"
+    echo "Forwarding from 127.0.0.1:45678 -> ${ports#:}"; exec sleep 60 ;;
+  *restartCount*) echo "cdc-applier-x=0" ;;
+esac

@@ -200,6 +200,7 @@ class Job:
     target: Target
     engine_options: Mapping[str, Any]
     raw: Mapping[str, Any]
+    run_log: Location | None = None  # folder of the run records; uses target.s3
 
 
 def load_raw(job_path: str | None, job_json: str | None) -> dict[str, Any]:
@@ -419,7 +420,17 @@ def parse_job(raw: Mapping[str, Any], engine: str, validate_options: OptionsVali
     top = _mapping(
         raw,
         "",
-        ("version", "source", "transform", "deduplicate", "quality", "audit", "target", "engine_options"),
+        (
+            "version",
+            "source",
+            "transform",
+            "deduplicate",
+            "quality",
+            "audit",
+            "target",
+            "run_log",
+            "engine_options",
+        ),
         ("version", "source", "target"),
     )
     if top["version"] != 1 or isinstance(top["version"], bool):
@@ -432,8 +443,9 @@ def parse_job(raw: Mapping[str, Any], engine: str, validate_options: OptionsVali
     audit = _parse_audit(top.get("audit"))
     target = _parse_target(top["target"], dedup)
     options = _parse_engine_options(top.get("engine_options"), engine, validate_options)
-    _check_distinct_locations(source, quality, target)
-    return Job(source, transform, dedup, quality, audit, target, options, dict(raw))
+    run_log = _parse_run_log(top.get("run_log"), target)
+    _check_distinct_locations(source, quality, target, run_log)
+    return Job(source, transform, dedup, quality, audit, target, options, dict(raw), run_log)
 
 
 def _parse_source(value: Any) -> Source:
@@ -872,6 +884,18 @@ def _parse_merge_keys(value: Any, mode: str, dedup: Deduplicate | None) -> tuple
     return dedup.keys
 
 
+def _parse_run_log(value: Any, target: Target) -> Location | None:
+    if value is None:
+        return None
+    data = _mapping(value, "run_log", ("path",), ("path",))
+    location = _location(data["path"], "run_log.path")
+    if location.scheme != target.location.scheme:
+        raise InvalidJobError(
+            "run_log.path must be on the same storage as target.path (both s3:// or both local)"
+        )
+    return location
+
+
 def _parse_engine_options(value: Any, engine: str, validate: OptionsValidator | None) -> dict[str, Any]:
     data = _mapping(value, "engine_options", ENGINES)
     own = data.get(engine)
@@ -882,12 +906,16 @@ def _parse_engine_options(value: Any, engine: str, validate: OptionsValidator | 
     return validate(own, f"engine_options.{engine}") if validate else dict(own)
 
 
-def _check_distinct_locations(source: Source, quality: Quality, target: Target) -> None:
+def _check_distinct_locations(
+    source: Source, quality: Quality, target: Target, run_log: Location | None
+) -> None:
     locations = [("source.path", source.location), ("target.path", target.location)]
     if quality.quarantine is not None:
         locations.append(("quality.quarantine.path", quality.quarantine.location))
     if quality.results is not None:
         locations.append(("quality.results.path", quality.results.location))
+    if run_log is not None:
+        locations.append(("run_log.path", run_log))
     for (name_a, loc_a), (name_b, loc_b) in itertools.combinations(locations, 2):
         if loc_a.contains(loc_b) or loc_b.contains(loc_a):
             raise InvalidJobError(

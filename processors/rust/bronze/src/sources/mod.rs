@@ -67,6 +67,20 @@ pub struct SourceStream {
 }
 
 impl SourceStream {
+    /// A source that is already in memory: the whole pipeline without a database.
+    #[cfg(test)]
+    pub fn in_memory(batch: RecordBatch) -> Self {
+        let (sender, batches) = mpsc::channel(1);
+        let schema = batch.schema();
+        sender.try_send(batch).expect("an empty channel has room");
+        SourceStream {
+            columns: Vec::new(),
+            schema,
+            batches,
+            task: None,
+        }
+    }
+
     /// The next batch, `None` at the end. A failure of the source task is returned here.
     pub async fn next(&mut self) -> anyhow::Result<Option<RecordBatch>> {
         if let Some(batch) = self.batches.recv().await {

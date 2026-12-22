@@ -22,7 +22,10 @@ DIRS := $(foreach c,$(COMPONENTS),$(call path_of,$(c)))
 
 TARGETS := lint test-unit test-integration image clean
 
-.PHONY: $(TARGETS) check-docs components help dev-services checkpoint
+# The steps of the demo (docs/demo.md), each a command of e2e/demo/demo.sh.
+DEMO_STEPS := demo-source demo-run demo-gold demo-break-row demo-quarantine demo-quality demo-change-order demo-ui
+
+.PHONY: $(TARGETS) check-docs components help dev-services checkpoint demo demo-full demo-down $(DEMO_STEPS)
 
 
 $(TARGETS):
@@ -45,9 +48,22 @@ check-docs:  ## links, anchors, make commands and diagrams in every Markdown fil
 dev-services:  ## start PostgreSQL, MySQL and Docker for integration tests
 	scripts/dev-services.sh up
 
+demo:  ## the platform on kind, to show it: databases, Airflow, the pipeline up to gold (docs/demo.md)
+	@e2e/demo/demo.sh start
+
+demo-full:  ## the same with CDC and the Grafana dashboards; needs more memory
+	@e2e/demo/demo.sh start full
+
+$(DEMO_STEPS):
+	@e2e/demo/demo.sh $(@:demo-%=%)
+
+demo-down:  ## remove the demo
+	@e2e/demo/demo.sh down
+
 checkpoint:  ## snapshot the working tree into refs/checkpoints/*
 	scripts/checkpoint.sh save
 
 help:
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+	@echo "$(DEMO_STEPS): the steps to show, one by one"
 	@echo "lint test-unit test-integration image clean: run in COMPONENTS (default: all of ci/components.toml)"

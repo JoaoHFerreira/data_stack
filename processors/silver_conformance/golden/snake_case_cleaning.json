@@ -27,7 +27,21 @@
      }
     ],
     "rows_total": 3,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "order_id: bigint, from OrderID",
+     "http_status_code: string, from HTTPStatusCode",
+     "preco_unitario_r: decimal(3,1), from Preço Unitário (R$)",
+     "address_line_2: string, from Address Line 2",
+     "customer_name: string, from customerName",
+     "Cao_Raw: string, from ÇÃO",
+     "already_snake: string, from already_snake",
+     "_internal: string, from _internal",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

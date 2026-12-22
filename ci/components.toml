@@ -157,7 +157,8 @@ description = "Debezium + Kafka Connect image, connector configs and the cdc-app
 toolchains = ["python"]
 # The e2e tests start their own Kafka; PostgreSQL and MySQL are the shared test services.
 services = ["postgres", "mysql", "s3"]
-images = ["cdc-connect", "cdc-applier"]
+# cdc-connect: docker compose and the integration tests; cdc-connect-strimzi: Kubernetes (kafka chart).
+images = ["cdc-connect", "cdc-applier", "cdc-connect-strimzi"]
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 60
 
@@ -190,6 +191,21 @@ images = []
 # The integration tests run Trino with the files of the chart.
 paths = ["k8s/charts/trino/**"]
 
+[components.lineage]
+path = "lineage"
+description = "Lineage of the batch pipelines: where a column or a row comes from"
+toolchains = ["python"]
+services = []
+images = []
+# Its unit tests compare the keys it knows with the specs and read the real pipeline.
+paths = [
+  "processors/BRONZE_JOB_SPEC.md",
+  "processors/SILVER_JOB_SPEC.md",
+  "airflow/dags/domains/**",
+]
+# Its integration tests run these engines and compare the answers with what they wrote.
+depends_on = ["duckdb-bronze", "duckdb-silver"]
+
 [components.e2e]
 path = "e2e"
 description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver -> gold, started by Airflow"
@@ -210,8 +226,8 @@ depends_on = [
   "rust-bronze",
   "rust-silver",
 ]
-# e2e/cdc is a component of its own, below.
-paths = ["!e2e/cdc/**"]
+# Components of their own, below. `analytics` brings the table definitions.
+paths = ["!e2e/cdc/**", "!e2e/observability/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 
@@ -223,8 +239,27 @@ services = []
 images = []
 # `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
 depends_on = ["cdc", "k8s", "oltp-simulator"]
-# The functions it shares with `e2e`.
-paths = ["e2e/scripts/kind-lib.sh"]
+# The functions it shares with `e2e`, and the steps of the demo that need CDC.
+paths = ["e2e/scripts/*-lib.sh", "e2e/demo/**"]
+integration_timeout_minutes = 45
+
+[components.e2e-observability]
+path = "e2e/observability"
+description = "Breaks a pipeline and CDC on kind and waits for the alerts of the observability chart"
+toolchains = ["python", "docker"]
+services = []
+images = []
+# `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
+depends_on = ["cdc", "k8s", "oltp-simulator"]
+# What it shares with `e2e` and `e2e-cdc`, and the pipeline it breaks. Not `airflow` as a whole: `e2e` runs
+# for every change there.
+paths = [
+  "e2e/scripts/kind-lib.sh",
+  "e2e/cdc/scripts/install-cdc.sh",
+  "e2e/values-airflow.yaml",
+  "airflow/dags/domains/commerce/cdc_maintenance.yaml",
+  "airflow/dags/domains/commerce/_defaults.yaml",
+]
 integration_timeout_minutes = 45
 
 [components.terraform]
@@ -236,10 +271,25 @@ images = []
 # Its kind test installs the charts, so a chart change can break it.
 depends_on = ["k8s"]
 
+[components.portal]
+path = "portal"
+description = "Self-service data portal: the user interface, with sample data"
+toolchains = []
+services = []
+images = []
+
 [components.ci]
 path = "ci"
 description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, shellcheck) and script tests"
 toolchains = ["python"]
 services = []
 images = []
-paths = [".github/**", ".pre-commit-config.yaml"]
+paths = [
+  ".github/**",
+  ".pre-commit-config.yaml",
+  # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
+  "k8s/charts/*/values*.yaml",
+  "k8s/charts/*/templates/**",
+  "terraform/modules/platform/main.tf",
+  "terraform/modules/registry/variables.tf",
+]

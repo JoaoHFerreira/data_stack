@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/JoaoHFerreira/data_stack/main/lineage/schemas/DataStackLineageGapsDatasetFacet.json",
+  "$defs": {
+    "DataStackLineageGapsDatasetFacet": {
+      "allOf": [
+        {"$ref": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/DatasetFacet"},
+        {
+          "type": "object",
+          "properties": {
+            "gaps": {
+              "description": "What the job does not tell about this dataset. An empty list is never written.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "description": "columns: a column, or some columns, have unknown inputs. rows: something else also decides which rows stay. transformation: the input is certain, how it is changed is not.",
+                    "enum": ["columns", "rows", "transformation"]
+                  },
+                  "field": {"description": "The column concerned; absent for the whole dataset.", "type": "string"},
+                  "reason": {"type": "string"}
+                },
+                "required": ["scope", "reason"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["gaps"]
+        }
+      ],
+      "type": "object"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "dataStack_lineageGaps": {"$ref": "#/$defs/DataStackLineageGapsDatasetFacet"}
+  }
+}

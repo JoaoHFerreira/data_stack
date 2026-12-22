@@ -6,6 +6,7 @@ Spark starts (exit 1).
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import io
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from spark_bronze.cli import main
+from spark_bronze.columns import Column
 from spark_bronze.errors import JobRuntimeError
 from spark_bronze.job import parse_job
 from spark_bronze.metadata import check_no_conflict, ingestion_timestamp
@@ -116,6 +118,8 @@ def test_result_line_format():
         started_at=started,
         finished_at=started + dt.timedelta(seconds=3),
         run_id="u",
+        ingested_at=started,
+        columns=[Column("id", "bigint"), Column("amount", "decimal(12,2)")],
     )
     assert result.as_dict() == {
         "status": "ok",
@@ -127,7 +131,11 @@ def test_result_line_format():
         "started_at": "2025-08-30T22:17:32Z",
         "finished_at": "2025-08-30T22:17:35Z",
         "run_id": "u",
+        "ingested_at": "2025-08-30T22:17:32.123456Z",
+        "columns": [{"name": "id", "type": "bigint"}, {"name": "amount", "type": "decimal(12,2)"}],
     }
+    without_metadata = dataclasses.replace(result, ingested_at=None)
+    assert without_metadata.as_dict()["ingested_at"] is None
 
 
 def test_metadata_column_conflicts():

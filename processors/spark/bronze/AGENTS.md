@@ -20,7 +20,7 @@ processors/spark/bronze/
 ├── Makefile                   lint / test-unit / test-integration / image / test-image / clean (+ venv, jars)
 ├── pyproject.toml             package metadata, ruff, mypy, pytest config
 ├── .flake8                    complexity plugins only (CCR001, ECE001); ruff does the rest
-├── requirements.txt           pinned runtime deps (pyspark 4.1.4, py4j, PyYAML) used by the image
+├── requirements.txt           pinned runtime deps (pyspark 4.3.0, py4j, PyYAML) used by the image
 ├── requirements-dev.txt       pinned lint/test deps
 ├── jars.lock                  JDBC drivers + hadoop-aws + AWS SDK bundle, with sha256
 ├── scripts/fetch_jars.py      downloads/verifies jars.lock; on 429/5xx tries Google's mirror, then waits and retries (stdlib only; used by Dockerfile and `make jars`;
@@ -44,6 +44,8 @@ processors/spark/bronze/
 │   ├── reader.py              JDBC options, customSchema merge, partitioning (incl. range predicates)
 │   ├── metadata.py            _ingested_at / _source
 │   ├── writer.py              staging write, final names, overwrite/append/error_if_exists commit
+│   ├── columns.py             column names and types of the result line
+│   ├── run_log.py             the record of a run (run_log.path)
 │   ├── runner.py              one run: session -> read -> write -> RunResult
 │   └── log4j2.properties      JVM logging: warnings only, stderr
 └── tests/
@@ -55,10 +57,12 @@ processors/spark/bronze/
     │   ├── test_session_and_storage.py
     │   ├── test_writer_commit.py   commit logic on a pathlib FileSystem
     │   ├── test_cli.py
+    │   ├── test_columns_and_run_log.py
     │   └── test_fetch_jars.py
     └── integration/           real services, CLI as a subprocess (make test-integration / test-image)
         ├── conftest.py        marks everything `integration`, re-exports fixtures
         ├── spark_bronze_it.py service config (TEST_* env), DB/S3 fixtures, run_cli, readers
+        ├── test_run_log.py    real Spark with a DataFrame in place of the database (local and S3)
         ├── test_postgres.py
         ├── test_mysql.py
         ├── test_s3.py
@@ -98,8 +102,11 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
 - Exit 2 happens before any I/O: validation lives in `job.py` / `spark_options.py` /
   `fields.py` and must stay JVM-free. Unknown keys are errors everywhere except other
   engines' entries in `engine_options`.
-- Result keys `status, engine, layer, rows, target, files, started_at, finished_at`
-  (plus `run_id`); `files` relative to `target.path`; timestamps `YYYY-MM-DDTHH:MM:SSZ`.
+- Result keys `status, engine, layer, rows, target, files, started_at, finished_at,
+  run_id, ingested_at, columns`; `files` relative to `target.path`; timestamps `YYYY-MM-DDTHH:MM:SSZ`.
+- The run record (`run_log.path`) must hold no value of a row, because records
+  are kept: no `files` (hive folders) and no record for a failed run (database errors quote rows).
+  It is written last, and its failure is only a warning.
 - File names `part-<5 digits>-<run id>.parquet`, numbered over the run; staging under
   `<target>/_tmp-spark-bronze-<run id>/` (must start with `_`), always removed.
 - overwrite deletes old files only after all new files are moved; a failed move rolls back.
@@ -127,9 +134,13 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
   `SparkOptions`, parse/validate it in `parse_spark_options`, use it in `reader.py` /
   `session.py` / `writer.py`, add a unit test (valid + invalid), document it in the
   README table. Never read an option that is not validated.
-- **Upgrade Spark**: bump `pyspark` in requirements*.txt and pyproject, set `hadoop-aws` to
-  the bundled Hadoop version and the AWS SDK bundle to the version in that Hadoop's
-  `hadoop-project` pom, refresh hashes, run all suites.
+- **Upgrade Spark** (together with `../silver`, same pins): bump `pyspark` in requirements.txt and
+  pyproject; in `jars.lock` set `hadoop-aws` to the bundled Hadoop version, and take the AWS SDK
+  bundle (that version or a later 2.x) and `analyticsaccelerator-s3` from that Hadoop's
+  `hadoop-project` pom; refresh hashes; read the Spark and PySpark migration guides; run all
+  suites and `processors/silver_conformance` with `ENGINES=spark`; check the netty line in
+  `ci/trivyignore`. Dependabot only moves `pyspark`, so its pull request fails the
+  `hadoop-aws` unit test until the jars follow.
 - **Change a type rule**: `override_for` in the dialect + unit test + integration assertion + README table.
 
 ## Gotchas

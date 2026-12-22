@@ -21,7 +21,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `charts_dir` | Directory of the k8s/ charts. Run `make -C k8s deps` first (airflow, kafka and observability have upstream dependencies). | `string` | `null` |
 | `releases` | Which releases to install (install order of k8s/README.md is enforced with depends_on). minio and trino are forced off on aws; trino is off unless asked for. | `object(...)` | `{}` |
 | `image_registry` | global.imageRegistry / DAG_FACTORY_IMAGE_REGISTRY: "" locally (kind load), the ECR prefix in AWS. | `string` | `see variables.tf` |
-| `image_tag` | Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the chart's appVersion. | `string` | `null` |
+| `image_tag` | Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the tag in the chart's values-<target>.yaml. | `string` | `null` |
 | `lake` | Lake settings for lake-config (RUNTIME_CONTRACT.md §4). endpoint/allow_http/url_style only locally. | `object(...)` | `required` |
 | `role_arns` | IRSA role ARN per service account key (iam_workloads output role_arns; empty locally). | `map(string)` | `{}` |
 | `databases` | External database hosts (aws: RDS endpoints) for the oltp-simulator chart; null locally (StatefulSets). | `object(...)` | `null` |

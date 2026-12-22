@@ -81,7 +81,7 @@ repo root starts them; `oltp_simulator/` creates the `commerce` and `operations`
 
 ```bash
 cd cdc
-make image                     # cdc-connect:dev and cdc-applier:dev
+make image-connect image-applier   # cdc-connect:dev and cdc-applier:dev
 make infra-up                  # Kafka :19092, Connect :18083 (add the UI: docker compose -f infra/docker-compose.yml --profile ui up -d)
 
 # 1. prepare the source once (DBA): user, grants, signal table, publication
@@ -111,10 +111,9 @@ Per [docs/component-contract.md](../docs/component-contract.md); CI calls `make 
 |--------|------|-------|
 | `make lint` | ruff check + format check, flake8 complexity plugins ([code style](../docs/code-style.md)), mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
 | `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (seconds) |
-| `make test-integration` | builds both images, then the end-to-end suite (~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
-| `make image` | `cdc-connect` and `cdc-applier`, context `cdc/` | Docker; `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |
+| `make test-integration` | builds `cdc-connect` and `cdc-applier`, then the end-to-end suite (~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
+| `make image` | the three images CI publishes: `cdc-connect`, `cdc-applier` and `cdc-connect-strimzi`, context `cdc/`; one of them: `make image-connect`, `image-applier`, `image-strimzi` | Docker, quay.io (Strimzi); `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |
 | `make clean` | removes the venv, caches and `__pycache__` | |
-| `make image-strimzi` | `cdc-connect-strimzi`: the same plugins on Strimzi's Kafka image, for the `kafka` chart | Docker, quay.io |
 | `make infra-up` / `infra-down` | local Kafka + Connect | Docker |
 | `make plugin-checksums` | SHA-256 of the Debezium archives, for a version bump | network |
 
@@ -304,7 +303,7 @@ retries the conflicting commit.
 | Image | Base | Contents | Runs as |
 |-------|------|----------|---------|
 | `cdc-connect` | `apache/kafka:4.4.0` (Docker Hub, Java 25) | Debezium 3.8.0.Final Postgres + MySQL plugins (sha256-pinned), env-driven entrypoint | uid 1000 (`appuser`) |
-| `cdc-connect-strimzi` (`make image-strimzi`) | `quay.io/strimzi/kafka` | the same plugins, for the Strimzi operator of the `kafka` chart; no entrypoint of ours | uid 1001 |
+| `cdc-connect-strimzi` | `quay.io/strimzi/kafka` | the same plugins, for the Strimzi operator of the `kafka` chart; no entrypoint of ours | uid 1001 |
 | `cdc-applier` | `python:3.12-slim` | `cdc-applier` CLI (deltalake 1.x, confluent-kafka 2.x, pyarrow), locked with uv | uid 10001 |
 
 `quay.io` (the usual Debezium image registry) is unreachable from this build

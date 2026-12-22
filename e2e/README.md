@@ -5,13 +5,16 @@ jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is
 source tables, first in the files and then with SQL through Trino. The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
+The test uses the commands of the [demo](../docs/demo.md), in [demo/](demo/demo.sh), so the demo is tested too.
+
 ```mermaid
 flowchart LR
-  B[build and load images] --> C[install charts<br/>runtime, minio, oltp-simulator, airflow]
-  C --> U[unpause commerce__lake_daily]
-  U --> W[wait for the run]
-  W --> D[compare bronze, silver and gold<br/>with the source tables]
-  D --> T[install trino<br/>compare gold again, asked in SQL]
+  B["demo start<br/>cluster, images, charts, first run"] --> C[compare bronze, silver and gold<br/>with the source tables]
+  C --> U["demo break-row, demo run<br/>a rule must reject an order"]
+  U --> W[compare again]
+  W --> S["demo start again changes nothing"]
+  S --> T[install trino<br/>compare gold again, asked in SQL]
+  T --> D["demo down removes the cluster"]
 ```
 
 ## Run it
@@ -26,7 +29,7 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 |---|---|---|
 | `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
 | `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
-| `DAG_TIMEOUT` | `1200` | seconds the DAG run may take |
+| `DAG_TIMEOUT` | `1200` | seconds one DAG run may take |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## What it checks
@@ -39,14 +42,17 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 |---|---|---|
 | `products`, `warehouses`, `categories` | every source row | every source row: their rules fail or warn, never reject |
 | `orders` | every source row | the rows whose `grand_total` is not negative |
-| `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
+| `shipment_events` | every source row, repeats included | the rows with `event_id`, `shipment_id`, `event_type` and `event_time`; of the rows with the same last three, only the lowest `event_id` |
 | `order_items`, `shipments` | every source row | the rows whose key and other required columns are filled |
 | `refunds` | every source row | the same, and a processed refund must have its date |
 
-Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
+The seed has events that a carrier sent twice, and the test calculates from the source which row must
+stay: a missing event and a repeat left in silver both fail. In the other tables deduplication removes
+nothing: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An
-empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
-see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
+empty source table is a failure. The seed breaks none of the rules that reject rows. `demo break-row` makes the
+total of one order negative, so the second run must leave it out of silver and put it in the quarantine. The
+other rules are covered by [silver_conformance](../processors/silver_conformance/README.md).
 
 3. **The numbers.** Every measure of every gold table is compared with a value calculated from the source
    rows. The calculation is written in Python from
@@ -57,7 +63,13 @@ see a row in the quarantine; [silver_conformance](../processors/silver_conforman
    [definition](../analytics/README.md).
 5. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
-6. **SQL on gold.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
+6. **The run records.** Each bronze and silver job left a record of its run, which
+   [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.
+7. **The demo.** Every step for the batch pipeline runs. A second `demo start` starts no other DAG run, and
+   `demo down` leaves no cluster. The unit tests run the same scripts with stand-ins for Docker, kind, Helm
+   and kubectl, for what a cluster test cannot show: a missing tool, a failure in the middle, a cluster
+   with the same name that belongs to somebody else.
+8. **SQL on gold.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
    able to read every column. Then every row that Trino returns, and the total per currency that it adds up, are compared
    with the same calculation from the source rows.
 
@@ -66,7 +78,8 @@ the logs of the task pods, which include the logs of the processor pods.
 
 ## Limits
 
-One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
+One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md), and so have the
+alerts, [observability/](observability/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).
 

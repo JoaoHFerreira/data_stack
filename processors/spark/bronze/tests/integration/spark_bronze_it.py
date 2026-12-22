@@ -319,6 +319,33 @@ def schema_of(path: Path) -> pa.Schema:
     return pq.read_schema(next(path.rglob("*.parquet")))
 
 
+RESULT_TYPES = {
+    pa.int8(): "tinyint",
+    pa.int16(): "smallint",
+    pa.int32(): "int",
+    pa.int64(): "bigint",
+    pa.float32(): "float",
+    pa.float64(): "double",
+    pa.bool_(): "boolean",
+    pa.string(): "string",
+    pa.binary(): "binary",
+    pa.date32(): "date",
+    pa.timestamp("us"): "timestamp",
+    pa.timestamp("us", tz="UTC"): "timestamp",
+}
+
+
+def written_columns(schema: pa.Schema) -> list[dict[str, str]]:
+    """The ``columns`` a result line must have for a Parquet file with this schema."""
+
+    def name(kind: pa.DataType) -> str:
+        if pa.types.is_decimal(kind):
+            return f"decimal({kind.precision},{kind.scale})"
+        return RESULT_TYPES.get(kind, "other")
+
+    return [{"name": field.name, "type": name(field.type)} for field in schema]
+
+
 @pytest.fixture
 def lake(tmp_path: Path) -> Path:
     return tmp_path / "lake"
