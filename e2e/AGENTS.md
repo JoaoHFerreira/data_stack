@@ -48,6 +48,8 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 
 - **The pipeline gets a table or changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
+- **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
+  The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 
 ## Decisions and gotchas

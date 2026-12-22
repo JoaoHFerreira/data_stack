@@ -48,7 +48,15 @@ def test_dataset_describes_the_job(dataset):
     source = jobs("bronze")[dataset.name]["source"]
     assert (source["database"], source_table(source)) == (dataset.database, dataset.table)
     silver = jobs("silver")[dataset.name]
-    assert silver.get("deduplicate", {"keys": [dataset.key]})["keys"] == [dataset.key]
+    deduplicate = silver.get("deduplicate", {"keys": [dataset.key]})
+    if dataset.same_when_equal:  # silver_condition keeps the lowest key
+        assert deduplicate == {
+            "keys": list(dataset.same_when_equal),
+            "order_by": [dataset.key],
+            "keep": "earliest",
+        }
+    else:
+        assert deduplicate["keys"] == [dataset.key]
     # A filter would remove rows that kept_in_silver does not know about.
     assert "filters" not in silver["transform"]
     assert "where" not in silver["source"]
