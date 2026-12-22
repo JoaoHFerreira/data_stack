@@ -15,10 +15,13 @@ cd "$(git rev-parse --show-toplevel)"
 KEEP=${CHECKPOINT_KEEP:-50}
 
 save() {
-  local msg=${1:-checkpoint} index tree parent commit stamp
+  local msg=${1:-checkpoint} index src tree parent commit stamp
   index=$(mktemp)
   trap 'rm -f "$index"' RETURN
-  cp .git/index "$index" 2>/dev/null || true
+  # In a linked worktree .git is a file and the index lives under the worktree's own git dir.
+  # Without an index, the temporary one stays absent: git then starts an empty index.
+  src=$(git rev-parse --git-path index)
+  if [ -f "$src" ]; then cp "$src" "$index"; else rm -f "$index"; fi
   GIT_INDEX_FILE=$index git add -A
   tree=$(GIT_INDEX_FILE=$index git write-tree)
   if parent=$(git rev-parse -q --verify refs/checkpoints/latest) &&

@@ -13,8 +13,8 @@ Instructions for AI coding agents. Human docs: [README.md](README.md).
 
 - The services are shared by every session on the machine. `setup` restarts both databases, and
   `up` replaces a Docker daemon that does not answer. Let one agent manage them.
-- `checkpoint.sh save` fails in a linked worktree with `index file smaller than expected`: it
-  copies `.git/index`, and there `.git` is a file.
+- In a linked worktree `.git` is a file: `checkpoint.sh save` finds the index with
+  `git rev-parse --git-path index` (covered by `ci/tests/test_checkpoint.py`).
 - Checkpoint refs, `latest` included, are shared by all worktrees of a clone: `restore` without a
   ref may bring back another tree's files.
 - `restore` overwrites uncommitted changes, stages what it restores, and keeps files created
@@ -24,9 +24,9 @@ Instructions for AI coding agents. Human docs: [README.md](README.md).
 
 ## Checking a change
 
-`make -C ci lint` does not cover this folder and nothing tests it. Run
-`shellcheck scripts/*.sh` (`make -C ci tools` installs it in `ci/.bin`), and try `checkpoint.sh`
-in a scratch repository.
+`make -C ci lint` runs ShellCheck on this folder (`ci/components.toml` lists it in the `ci`
+component), and `make -C ci test-unit` saves a checkpoint from a linked worktree of a scratch
+repository. Try `checkpoint.sh` in a scratch repository after a change.
 
 ## Also check
 

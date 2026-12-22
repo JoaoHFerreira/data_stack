@@ -56,7 +56,7 @@ ci/
 ## Commands (exact)
 
 ```bash
-make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
+make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck ci/scripts and scripts/, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
 make -C ci test-unit         # pytest + node --test
 make -C ci test-integration  # Docker: test-services up/verify/down on ports 25432/23306/25000
 make -C ci act-lint          # act: ci.yml `changes` job
