@@ -4,7 +4,7 @@
 # kind cluster, builds and loads the images, installs the charts and runs the pipeline. Bronze,
 # silver, gold and the quality results are compared with the source tables, once with the data of
 # the seed and once after `break-row` made a rule reject an order. Then it installs trino and
-# compares what SQL on the lake answers with the source tables.
+# metabase, and compares what SQL on the lake answers, and what the dashboard shows, with the source tables.
 # On failure it prints task states, events and logs. KEEP_CLUSTER=1 keeps the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,6 +35,8 @@ diagnose() {
   if ((IN_BI)); then
     section "log of catalog-register"; kubectl -n bi logs job/catalog-register --tail=50 >&2
     section "log of trino"; kubectl -n bi logs deploy/trino --tail=80 >&2
+    section "log of metabase-dashboards"; kubectl -n bi logs job/metabase-dashboards --tail=50 >&2
+    section "log of metabase"; kubectl -n bi logs deploy/metabase --tail=80 >&2
   fi
 }
 
@@ -69,6 +71,22 @@ check_sql() {
   TRINO_PORT="$LOCAL_PORT" with_sources check-trino || die "Trino does not give the numbers of the sources"
 }
 
+check_dashboard() {
+  log "installing metabase"
+  release metabase bi metabase --set gold.enabled=true --wait --timeout 12m
+  # An upgrade must find the same administrator, connection and dashboard.
+  release metabase bi metabase --set gold.enabled=true --wait --timeout 5m
+  local published
+  published="$(kubectl -n bi logs job/metabase-dashboards)"
+  log "$published"
+  [[ "$published" == *'"failing": {}'* ]] || die "a card of the dashboard gives an error"
+  if [[ "$published" =~ \"(created|removed)\" ]]; then die "publishing twice made or removed something"; fi
+  forward_to_free_port bi metabase 80
+  METABASE_PORT="$LOCAL_PORT" METABASE_EMAIL="$(secret bi metabase-admin email)" \
+    METABASE_PASSWORD="$(secret bi metabase-admin password)" \
+    with_sources check-metabase || die "the dashboard does not show the numbers of the sources"
+}
+
 use_cluster "$DEMO_CLUSTER" "$DEMO_HOME/kubeconfig"
 demo start
 CLUSTER_READY=1
@@ -93,6 +111,8 @@ demo start
 
 log "asking the same in SQL"
 check_sql
+log "asking the same through the dashboard"
+check_dashboard
 
 if [[ "${KEEP_CLUSTER:-0}" != 1 ]]; then
   demo down

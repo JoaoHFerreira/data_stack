@@ -3,7 +3,9 @@
 One file per silver and gold table of the batch pipeline says which columns it has, what they mean and
 who owns it. It is for people who want to know what they can ask, and for tools: the
 [data portal](../portal/README.md) shows the definitions, and Trino needs the list of columns before it
-can read the Parquet files of gold. The job that gives them to Trino is here too.
+can read the Parquet files of gold. The dashboards on gold are here too, and three jobs: one brings the tables to
+Trino, one the dashboards to Metabase, and one reports the columns of the lake that
+[nobody described](#columns-that-nobody-described).
 
 ```
 analytics/tables/gold/commerce/daily_sales.yaml     the definition
@@ -68,19 +70,142 @@ columns and a folder, so the job never touches a file of the lake, and running i
 An unreadable column is not a failure, because it is expected between a deployment and the next run. A wrong
 definition is: the job stops before it changes anything. So does an empty list, which would otherwise drop every table.
 
+## Columns that nobody described
+
+A source can get a new column at any time. A bronze job that reads a whole table takes it along, silver keeps it, and
+CDC adds it by itself. [jobs/check_columns.py](jobs/check_columns.py) makes that visible. It compares names, and reads no row:
+
+| Table | Which columns it has | Compared with |
+|---|---|---|
+| silver, batch | the run record of the job ([silver spec](../processors/SILVER_JOB_SPEC.md#run-log)) | its definition |
+| bronze, batch | the run record of the job ([bronze spec](../processors/BRONZE_JOB_SPEC.md#run-log)) | the definition of the silver table made from it, because bronze has none |
+| kept by CDC | the schema in the log of the Delta table, as it is now | its definition; none exists yet |
+
+Gold is not checked: its jobs name every column, and a test compares them with the definitions.
+
+The task `check_columns` runs it every night after the silver jobs of `commerce__lake_daily`. By hand, for the newest
+run of each table, with the S3 settings of [airflow/README.md](../airflow/README.md#rejected-rows):
+
+```bash
+cd analytics
+uv run python jobs/check_columns.py tables --domain commerce --lake s3://lake > /tmp/report.json
+```
+
+What it says, and what to do:
+
+| Line | Meaning | What to do |
+|---|---|---|
+| `new column x (string) is not described` | the source has a column that no definition has | describe it here, with `personal: true` if it is about a person; or leave it out of the job (`source.query` in bronze keeps it out of the lake, `exclude` in silver only out of silver) |
+| `and its name sounds personal` | one of the words in `PERSONAL_WORDS` is in the name. A hint: `sku_7` could hold an e-mail address too | look at this one first |
+| `column x is described, but was not written` | removed in the source. Together with a new column: renamed | change the definition |
+| `nobody described this table` | said once, with the columns that sound personal, not once per column | write a definition |
+| `unknown` | no record of a good run: the job failed, or its image lists no columns. **It does not mean that nothing is new** | look at the job |
+
+A new column shows in bronze and in silver, because it is in both. A bronze column that the silver job names in
+`exclude` is not new: somebody decided about it. It is in the report under `left_out`.
+
+**A report, not a stop.** The owner has not decided whether a new column should stop the pipeline, so exit code 0 also
+means "found something". With `--stop` the exit code is 3 for a new column or an unknown table, not for a table without
+definition or a column that is gone. To use it in the pipeline, add `--stop` to the task, remove its `trigger_rule`, and
+add it to the `upstream` of the gold tasks: silver is written by then, gold is not.
+
+### The report
+
+With `--save`, `s3://<lake>/quality/columns/<domain>/<run>.json`, one file per DAG run. A repeated run replaces its own.
+The names sort by time, so the last one is the newest.
+
+```json
+{"version": 1, "domain": "commerce", "run": "20261221T021700", "checked_at": "2026-12-21T02:24:10Z",
+ "summary": {"described": 15, "differs": 1, "not_described": 0, "unknown": 0, "new_columns": 1, "missing_columns": 0},
+ "tables": [
+   {"table": "silver.commerce.products", "kind": "batch", "status": "differs", "reason": null,
+    "run_id": "<uuid>", "written_at": "2026-12-21T02:19:02.120000Z", "columns": 17,
+    "new": [{"name": "supplier_email", "type": "string"}],
+    "missing": [], "left_out": [], "sounds_personal": ["supplier_email"]}]}
+```
+
+| Key | Meaning |
+|---|---|
+| `version` | changes when a key changes its meaning or goes away; new keys can appear without it |
+| `run` | the DAG run (`ts_nodash`, UTC) |
+| `summary` | how many tables have each status, and how many columns are new or missing. A column new in bronze and silver counts twice |
+| `table` | `<layer>.<domain>.<table>`; with `/` for `.` and `.yaml` it is the path of the definition |
+| `kind` | `batch` or `cdc` |
+| `status` | `described`: nothing to do. `differs`: see `new` and `missing`. `not_described`, `unknown`: see `reason` |
+| `run_id`, `written_at` | the run of the job that wrote the columns; null for CDC and for `unknown` |
+| `columns` | how many the table has; null for `unknown` |
+| `new` | written and not described, with the [type name of the job specs](../processors/BRONZE_JOB_SPEC.md) |
+| `missing` | described and not written; silver and CDC only |
+| `left_out` | bronze only: named in `exclude` of the silver job |
+| `sounds_personal` | names among `new`, or among all columns of a table that is `not_described` |
+
+It says what the source had at that run, with names of columns and never a value.
+
+**Limits.** It reads the tables of one domain and one DAG run: with a second batch pipeline in the domain, the tables
+of the other one are `unknown`. A table that left the pipeline stays `unknown` until its folder in `_runs/` is deleted.
+A type that changed is not reported here.
+
+## Dashboards
+
+A file in [dashboards/](dashboards/) is one Metabase dashboard: a filter, and cards with their SQL, place and look.
+There is one, [Sales and deliveries](dashboards/commerce/sales_and_deliveries.yaml), on the three gold tables. The metabase
+chart publishes the files with [jobs/publish_dashboards.py](jobs/publish_dashboards.py) after every install and upgrade
+([how to switch it on and log in](../k8s/charts/metabase/README.md#dashboards-on-gold)).
+
+The job creates the administrator at the first start, then the connection to Trino, then the cards and the dashboard. Running
+it again is safe:
+
+| Situation | What the job does |
+|---|---|
+| the card or dashboard exists | it is found by its name and changed in place, so links keep working |
+| somebody changed it in Metabase | Git wins |
+| it is no longer in Git | it goes to Metabase's trash, where it can be restored |
+| somebody saved a card of their own | nothing, as long as it is not in the collection *From Git* |
+| a card gives an error | the card is named under `failing`; this is not a failure, for the same reason as `unreadable` above |
+| Trino does not answer, or the password is wrong | the job fails and says so |
+
+`sql` may use only what Trino and Athena share, so that the same file can serve AWS later. Money is always
+filtered by one currency, because amounts of two currencies cannot be added up. `settings` are Metabase's own
+`visualization_settings`.
+
+### Which dashboards use a table
+
+A program answers this from the files, without Metabase. Metabase is only needed for the link.
+
+```yaml
+name: Sales and deliveries                  # the title; unique, also among the cards
+cards:
+  - name: Net sales
+    sql: |
+      SELECT sum(net_amount) AS net_sales
+      FROM gold_commerce.daily_sales
+```
+
+- **The tables of a card** are the names after `FROM` and `JOIN` in its `sql`, always as `<layer>_<domain>.<table>`. That is
+  the definition `tables/<layer>/<domain>/<table>.yaml`. A unit test checks that every name there has one.
+- **The link** is `<Metabase>/dashboard/<id>`, and `?currency=USD` also chooses the filter (`filter.variable`). Metabase gives
+  the `id` when it creates the dashboard. It stays the same at every publishing, but another Metabase, or one with an
+  empty application database, has another. So look it up by name, never write it down:
+  `GET /api/search?models=dashboard&q=<name>`, then the item of `data` with exactly this `name`, and `From Git` as `collection.name`.
+- **The rights.** An API key (header `x-api-key`) of a group that may only read the collection is enough. A new Metabase
+  lets the group *All Users* change everything: set its collections to *View* first, or a key in any group can write.
+
 ## Run it
 
 ```bash
 make -C analytics lint test-unit       # no Docker
-make -C analytics test-integration     # Trino in Docker with the chart's configuration, about 1.5 GB of memory
+make -C analytics test-integration     # Trino and Metabase in Docker, as in their charts; about 3 GB of memory;
+                                       # and the column check on what duckdb-bronze, duckdb-silver and cdc-applier write
 ```
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `TEST_S3_ENDPOINT` | none | an S3 for the tests, with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; without it a moto server is started |
-| `ANALYTICS_TRINO_PORT`, `ANALYTICS_MOTO_PORT` | 18085, 9121 | ports of the test's Trino and moto |
+| `ANALYTICS_TRINO_PORT`, `ANALYTICS_METABASE_PORT`, `ANALYTICS_MOTO_PORT` | 18085, 18086, 9121 | ports of the test's containers and moto |
 
-The job itself needs `TRINO_URL` and `LAKE_GOLD_URI` (one `LAKE_<LAYER>_URI` for each layer that has definitions).
+`register_tables.py` needs `TRINO_URL` and `LAKE_GOLD_URI` (one
+`LAKE_<LAYER>_URI` for each layer that has definitions). `publish_dashboards.py` needs `METABASE_URL`,
+`METABASE_ADMIN_EMAIL`, `METABASE_ADMIN_PASSWORD`, `TRINO_HOST` and `TRINO_PORT`.
 
 ## What keeps them true
 
@@ -88,9 +213,14 @@ The job itself needs `TRINO_URL` and `LAKE_GOLD_URI` (one `LAKE_<LAYER>_URI` for
 |---|---|---|
 | [test_table_definitions.py](../processors/duckdb/gold/tests/unit/test_table_definitions.py) runs the pipeline's jobs on a few rows and compares names, order, types and keys with the Parquet files they write | every pull request that touches a definition, a query or the gold processor | a changed query or definition, a measure that the business rules do not explain, a table without a definition |
 | the [portal](../portal/server/tests/test_repository.py) reads them together with the pipelines | every pull request that touches a definition or a pipeline | a silver or gold table without a definition, a definition without a table, other keys than the job, a column that sounds personal without the mark |
-| the [end-to-end test](../e2e/README.md#what-it-checks) compares the silver and gold files in the lake, and asks Trino for every row | a pull request that affects the pipeline | a type that comes from the real source tables, or a table that Trino cannot read (gold) |
+| the [end-to-end test](../e2e/README.md#what-it-checks) compares the silver and gold files in the lake, asks Trino for every row of gold, and the dashboard for its totals | a pull request that affects the pipeline | a type that comes from the real source tables, or a gold table that Trino or Metabase cannot read |
+| the task `check_columns` ([above](#columns-that-nobody-described)) | every night | a column that a source added, renamed or removed |
 
 ## Deployment requirements
 
-No image: the chart runs the job's file in a plain Python image. The job may create and drop tables in Trino as the user
-`catalog-register`, and needs no access to the lake. It runs only on kind.
+No image: the charts run the files of `jobs/` in a plain Python image. The registration may create and drop tables in Trino
+as the user `catalog-register`, and needs no access to the lake. The publishing needs the password of Metabase's
+administrator, from a Secret. Both run only on kind.
+
+The chart `pipeline-runtime` puts the column check into the ConfigMap `column-check`, and the pipeline runs it in
+the image `duckdb-silver` as `silver-runner`: it reads `_runs/` and `silver/` and writes `quality/`.

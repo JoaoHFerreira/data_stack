@@ -2,7 +2,7 @@
 by measure.
 
 It also compares the columns of silver and gold with the table definitions, and checks the stored
-quality results of the silver jobs and the run records.
+quality results of the silver jobs, the run records and the reports about new columns.
 """
 
 from __future__ import annotations
@@ -19,7 +19,14 @@ import pymysql
 from pyarrow.fs import FileSelector, S3FileSystem
 
 from pipeline_e2e.columns import Columns, compare_columns, written_columns
-from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, records_problem, results_problem
+from pipeline_e2e.datasets import (
+    DATASETS,
+    Dataset,
+    key_differences,
+    records_problem,
+    report_problem,
+    results_problem,
+)
 from pipeline_e2e.gold_check import Row, compare_gold
 
 
@@ -87,7 +94,13 @@ class Lake:
         return self.dataset("quality/silver").to_table(columns=["run_id", "target", "status"]).to_pylist()
 
     def run_records(self, layer: str) -> list[dict[str, Any]]:
-        files = self._files.get_file_info(FileSelector(f"{self._bucket}/_runs/{layer}", recursive=True))
+        return self._json_below(f"_runs/{layer}")
+
+    def column_reports(self) -> list[dict[str, Any]]:
+        return self._json_below("quality/columns/commerce")
+
+    def _json_below(self, folder: str) -> list[dict[str, Any]]:
+        files = self._files.get_file_info(FileSelector(f"{self._bucket}/{folder}", recursive=True))
         return [self._json(file.path) for file in files if file.is_file]
 
     def _json(self, path: str) -> dict[str, Any]:
@@ -162,6 +175,14 @@ def _check_records(lake: Lake, layer: str) -> LayerResult:
     return LayerResult(layer, "_runs", len(records), records_problem(layer, records))
 
 
+def _check_reports(lake: Lake) -> LayerResult:
+    try:
+        reports = lake.column_reports()
+    except FileNotFoundError as error:
+        return LayerResult("columns", "quality", 0, f"no column report in the lake: {error}")
+    return LayerResult("columns", "quality", len(reports), report_problem(reports), "reports")
+
+
 def check_lake() -> bool:
     """Print one line per dataset and layer; True when all of them are right."""
     source, lake = SourceDatabases(os.environ), Lake(os.environ)
@@ -175,6 +196,7 @@ def check_lake() -> bool:
         ),
         _check_results(lake),
         *(_check_records(lake, layer) for layer in ("bronze", "silver")),
+        _check_reports(lake),
     ]
     for result in results:
         print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.count} {result.counted}'}")

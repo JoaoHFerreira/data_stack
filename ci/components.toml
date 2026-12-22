@@ -176,20 +176,28 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
-# The chart `trino` holds links to these files.
-paths = ["analytics/tables/**", "analytics/jobs/**"]
+# The charts `trino` and `metabase` hold links to these files.
+paths = ["analytics/tables/**", "analytics/dashboards/**", "analytics/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
 
 [components.analytics]
 path = "analytics"
-description = "Table definitions of gold, and the job that registers them in Trino"
+description = "Table definitions and dashboards of gold, and the jobs that bring them to Trino and Metabase"
 toolchains = ["python", "docker"]
 services = ["s3"]
 images = []
-# The integration tests run Trino with the files of the chart.
-paths = ["k8s/charts/trino/**"]
+# The integration tests run Trino and Metabase with the image, memory and configuration of the charts, and a
+# unit test looks at the links of pipeline-runtime. The column check is tested on what the jobs of the pipeline write.
+paths = [
+  "k8s/charts/trino/**",
+  "k8s/charts/metabase/**",
+  "k8s/charts/pipeline-runtime/files/**",
+  "airflow/dags/domains/commerce/lake_daily.yaml",
+  "lineage/tests/integration/duckdb_file_bronze.py",
+]
+depends_on = ["duckdb-bronze", "duckdb-silver"]
 
 [components.lineage]
 path = "lineage"

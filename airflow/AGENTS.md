@@ -122,6 +122,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
   `overwrite` deletes what is in it (`test_example_pipelines.py`). An image from before `run_log`
   refuses the job (exit 2): deploy images first. What reads them: [lineage/](../lineage/README.md).
+- **New columns** (`commerce__lake_daily`): the task `check_columns` reads the run records of its DAG run. It is
+  not a job: its script comes from the ConfigMap `column-check`, and `cmds` replaces the entry point of the image, by
+  which `lineage/` knows to skip it. A new silver task goes into its `upstream`, which a test checks. It is a leaf,
+  next to `silver_done` and not after it: with `trigger_rule: all_done` it succeeds when a silver job failed.
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at

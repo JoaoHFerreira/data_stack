@@ -12,6 +12,7 @@ dependencies = [
     "pyarrow==26.0.1",
     "pymysql[rsa]>=1.1",
     "pyyaml>=6.0",
+    "requests>=2.32",
     "trino>=0.336",
 ]
 
@@ -19,7 +20,7 @@ dependencies = [
 pipeline-e2e = "pipeline_e2e.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.4", "ruff>=0.14", "mypy>=1.18", "shellcheck-py>=0.11", "types-pyyaml", "types-pymysql"]
+dev = ["pytest>=8.4", "ruff>=0.14", "mypy>=1.18", "shellcheck-py>=0.11", "types-pyyaml", "types-pymysql", "types-requests"]
 
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]

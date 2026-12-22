@@ -20,8 +20,9 @@ e2e/
 │   ├── columns.py                # the columns of the silver and gold files against analytics/tables
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/silver and _runs
 │   ├── trino_check.py            # the gold tables again, read with SQL
+│   ├── metabase_check.py         # the totals on the dashboard, read through Metabase's API
 │   ├── show.py                   # gold, quality results and quarantine as tables in the terminal
-│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | show-gold | show-quality | show-quarantine
+│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | check-metabase | show-gold | show-quality | show-quarantine
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 ├── observability/                # a component of its own: the alerts test (observability/AGENTS.md)
 └── tests/unit/                   # the comparison; that it matches the pipeline; the scripts, with stand-ins (stubs/)
@@ -82,7 +83,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   that each component's `image` job writes (`scope=<component>`), and never writes it.
 - Disk is the tightest resource in CI. The `docker` toolchain removes preinstalled SDKs, and the
   script deletes each image and the build cache after loading it, only on GitHub Actions.
-- Trino is installed after the run, so that it shares neither memory nor disk with the pipeline: on GitHub Actions the
+- Trino and Metabase are installed after the run, so that they share neither memory nor disk with the pipeline: on GitHub Actions the
   processor images are removed from the node first. A test of its own would have to build those images and run the
   pipeline again, only to have gold files to read.
 - Two tasks at a time: the whole DAG asks for more CPU than a 4 CPU node has left.

@@ -1,0 +1,57 @@
+suite: dashboards on the gold tables
+release: {name: metabase, namespace: bi}
+templates: [templates/gold.yaml]
+tests:
+  - it: off by default
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: off on aws
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: the administrator's Secret has a random password and outlives the release
+    set: {gold.enabled: true}
+    documentSelector: {path: kind, value: Secret}
+    asserts:
+      - equal: {path: metadata.name, value: metabase-admin}
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: data.email, value: admin@example.com, decodeBase64: true}
+      - matchRegex: {path: data.password, pattern: '^[A-Za-z0-9]{24}-[0-9]{4}$', decodeBase64: true}
+  - it: an upgrade keeps the password
+    set: {gold.enabled: true}
+    kubernetesProvider:
+      scheme:
+        v1/Secret: {gvr: {version: v1, resource: secrets}, namespaced: true}
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: metabase-admin, namespace: bi}
+          data: {email: YUBiLmNv, password: a2VwdA==}
+    documentSelector: {path: kind, value: Secret}
+    asserts:
+      - equal: {path: data, value: {email: YUBiLmNv, password: a2VwdA==}}
+  - it: with an existing Secret nothing is generated, and the job reads it
+    set: {gold.enabled: true, gold.admin.existingSecret: my-admin}
+    asserts:
+      - hasDocuments: {count: 2}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: METABASE_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: my-admin, key: password}}}
+        documentSelector: {path: kind, value: Job}
+  - it: the job runs after every install and upgrade, as metabase, restricted
+    set: {gold.enabled: true}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}
+      - equal: {path: spec.template.spec.serviceAccountName, value: metabase}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: METABASE_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: metabase-admin, key: password}}}
+  - it: the job gets the dashboards of analytics/dashboards
+    set: {gold.enabled: true}
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["dashboards.json"]', pattern: '"commerce/sales_and_deliveries":\{"cards":\['}
+      - matchRegex: {path: 'data["publish_dashboards.py"]', pattern: 'def publish'}
