@@ -21,7 +21,7 @@ bronze ingestion, CDC (Debezium) and silver components read from these databases
 oltp_simulator/
 ├── AGENTS.md                     this file
 ├── README.md                     user docs: ERDs, catalogue, data-quality issues, CLI, deployment requirements
-├── Makefile                      component-contract targets: lint, test-unit, test-integration, image, test-image (nothing to do), clean (+ sync, format, test)
+├── Makefile                      component-contract targets: lint, test-unit, test-integration, image, test-image (the image on the test servers, `tests/integration/test_docker.py`), clean (+ sync, format, test)
 ├── pyproject.toml                package metadata, deps, `oltp-sim` script, pytest/ruff/mypy config
 ├── .flake8                       flake8 cognitive (CCR001 ≤ 12) and expression (ECE001 ≤ 7) complexity
 ├── uv.lock                       pinned dependency versions (Faker version affects generated data)
@@ -86,6 +86,7 @@ make test-integration                     # == uv run pytest tests/integration
 #   env: TEST_PG_HOST/PORT/USER/PASSWORD (default localhost:5432 test/test)
 #        TEST_MYSQL_HOST/PORT/USER/PASSWORD (default 127.0.0.1:3306 test/test)
 make image IMAGE_REGISTRY=<registry> IMAGE_TAG=<tag>   # builds <registry>/oltp-simulator:<tag>; default tag dev
+make test-image IMAGE_TAG=<tag>           # that image on the same servers: schema, seed, workload, checks
 #   behind a TLS-intercepting proxy: DOCKER_BUILD_ARGS="--secret id=extra_ca,src=/path/ca.crt"
 make clean                                # remove caches, build output
 

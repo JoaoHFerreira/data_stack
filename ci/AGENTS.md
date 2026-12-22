@@ -125,8 +125,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - CD and releases build again (`_publish.yml`), so the `build-push` job runs `test-image` too: after the Trivy scan,
   before the registry login, on the local images that `publish-images.sh` then tags and pushes. A separate job would
   build a third time. `test-images.sh` fails when an image ID changed during the tests. What the publish jobs must
-  get from `cd.yml` and `release.yml` (`toolchains`, `services`) is tested in `test_workflows.py`. An image whose
-  `test-image` prints `nothing to do` (`cdc`, `oltp-simulator`) is published without a test of its own here.
+  get from `cd.yml` and `release.yml` (`toolchains`, `services`) is tested in `test_workflows.py`, and that no
+  component with images has an empty `test-image` in `test_registry.py`.
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
