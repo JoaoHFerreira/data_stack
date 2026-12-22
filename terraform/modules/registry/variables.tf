@@ -28,8 +28,8 @@ variable "images" {
   description = "Image names (docs/component-contract.md, RUNTIME_CONTRACT.md §8); one ECR repository <project>-<env>/<image> each."
   type        = list(string)
   default = [
-    "duckdb-bronze", "duckdb-silver", "spark-bronze", "spark-silver", "rust-bronze", "rust-silver",
-    "cdc-applier", "cdc-connect", "cdc-connect-strimzi", "oltp-simulator",
+    "duckdb-bronze", "duckdb-silver", "duckdb-gold", "spark-bronze", "spark-silver", "rust-bronze",
+    "rust-silver", "cdc-applier", "cdc-connect", "cdc-connect-strimzi", "oltp-simulator",
   ]
 
   validation {

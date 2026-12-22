@@ -2,7 +2,7 @@
 
 > A data platform that runs on a laptop (kind + MinIO) and on AWS (EKS, S3, RDS) with the same
 > pipelines: simulated OLTP sources, bronze and silver layers with three interchangeable engines
-> (DuckDB, Spark, Rust), CDC through Debezium and a Delta applier, Airflow driven by YAML, Helm
+> (DuckDB, Spark, Rust), gold tables built with SQL, CDC through Debezium and a Delta applier, Airflow driven by YAML, Helm
 > charts, Terraform and GitHub Actions.
 
 ## Start here
@@ -10,12 +10,14 @@
 - [docs/README.md](docs/README.md): the index of every document, grouped by what you want to do
 - [AGENTS.md](AGENTS.md): rules for AI agents that apply everywhere in the repository
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, decisions and glossary
+- [docs/business-rules.md](docs/business-rules.md): what the numbers in the gold tables mean
 - [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and questions for the owner
 
 ## Contracts
 
 - [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md): bronze job contract, all engines
 - [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md): silver job contract, all engines
+- [processors/GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md): gold job contract
 - [cdc/CDC_SPEC.md](cdc/CDC_SPEC.md): cdc-applier job contract
 - [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md): names shared by pipelines, charts and Terraform
 - [docs/component-contract.md](docs/component-contract.md): the make targets every component has

@@ -41,7 +41,7 @@ flowchart LR
 | bronze | source tables copied as Parquet, plus `_ingested_at` / `_source` | `processors/<engine>/bronze` |
 | **silver** | curated, typed, deduplicated, validated tables | **this processor** (and the Spark / Rust silver engines) |
 | hot tables | high-frequency changes (CDC) applied to a table format | `cdc/` |
-| gold | business aggregates | not built yet |
+| gold | business aggregates | [`processors/duckdb/gold`](../gold/README.md) |
 
 Choose DuckDB for small and medium tables (up to tens of millions of rows per run on one
 pod); Spark for large ones; Rust for the smallest footprint.

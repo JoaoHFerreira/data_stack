@@ -7,6 +7,6 @@ Purpose: The S3 lake of RUNTIME_CONTRACT.md §4: ONE bucket `<project>-<env>-lak
 - Conventions: see [../../AGENTS.md](../../AGENTS.md) (naming `<project>-<env>-<component>`, tags, policies with `jsonencode`, no secrets in state).
 - Invariants:
 - Why one bucket with prefixes: it is the contract every chart and processor reads (`LAKE_BUCKET` + layer URIs); least privilege is enforced per prefix in IAM (iam_workloads), lifecycle per prefix filter; one KMS/policy baseline. A layer can still move to its own bucket via `lake.layers.<layer>.uri` in the charts.
-- `silver/`, `gold/` (Delta), `quality/` (rule results) and `_cdc/` (checkpoints) never expire.
+- `silver/`, `gold/`, `quality/` (rule results) and `_cdc/` (checkpoints) never expire.
 - Names and ARNs are computed from inputs, so policies are known at plan time and testable.
 - After changing variables/outputs: regenerate the README tables; add or update an assertion in `tests/`.

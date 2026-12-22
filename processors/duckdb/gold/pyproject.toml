@@ -1,0 +1,68 @@
+[project]
+name = "duckdb-gold"
+version = "1.0.0"
+description = "Gold processor: build one gold table from silver Parquet datasets (local disk or S3) with DuckDB."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # DuckDB is compute only (no extensions): all I/O goes through pyarrow.fs.
+    "duckdb==2.0.1",
+    # Parquet read/write and the S3 client (AWS default credential chain, IRSA included).
+    "pyarrow==26.0.1",
+    "pyyaml>=6.0.2,<7",
+]
+
+[project.scripts]
+duckdb-gold = "gold_duckdb.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+    "moto[server]>=5.1",
+    "boto3>=1.40",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "gold_duckdb"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs S3 (moto is started on port 9106 if TEST_S3_ENDPOINT is unset)",
+    "docker: builds/runs the duckdb-gold image",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: the message is the user-facing contract (result line "error"); one exception
+# class per exit code (errors.py) is the spec's model, not one class per message.
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"tests/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true
