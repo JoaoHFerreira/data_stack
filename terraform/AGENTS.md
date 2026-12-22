@@ -11,6 +11,14 @@ installed by the `platform` module. The names shared with the charts and pipelin
 by [`../k8s/RUNTIME_CONTRACT.md`](../k8s/RUNTIME_CONTRACT.md).
 Before editing `envs/`, read [envs/AGENTS.md](envs/AGENTS.md).
 
+Each module has its own `AGENTS.md`: [aws_stack](modules/aws_stack/AGENTS.md), [network](modules/network/AGENTS.md),
+[eks](modules/eks/AGENTS.md), [lake](modules/lake/AGENTS.md), [registry](modules/registry/AGENTS.md),
+[irsa_role](modules/irsa_role/AGENTS.md), [iam_workloads](modules/iam_workloads/AGENTS.md),
+[databases](modules/databases/AGENTS.md), [kafka](modules/kafka/AGENTS.md), [secrets](modules/secrets/AGENTS.md),
+[k8s_secrets](modules/k8s_secrets/AGENTS.md), [platform](modules/platform/AGENTS.md),
+[github_oidc](modules/github_oidc/AGENTS.md), [state_backend](modules/state_backend/AGENTS.md),
+[local_cluster](modules/local_cluster/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+
 ## File tree
 
 ```
