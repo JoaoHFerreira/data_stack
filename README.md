@@ -160,6 +160,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Area | For people | For agents |
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
+| Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |

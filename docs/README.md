@@ -15,6 +15,7 @@ that every link in this index and in the others works.
 | What does the repository contain and how do I run it? | [README.md](../README.md) (map, engine guide, quickstart) |
 | What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
+| What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |

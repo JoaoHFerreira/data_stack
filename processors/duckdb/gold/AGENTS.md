@@ -13,6 +13,7 @@ src/gold_duckdb/
 ├── storage.py    # pyarrow.fs: read a silver dataset, replace the one gold file
 └── errors.py     # one exception per exit status
 tests/unit/       # no S3, no Docker; tests/integration/ has both
+tests/commerce.py # hand-made silver rows, to run the queries of the commerce pipeline on
 ```
 
 ## Commands
@@ -33,7 +34,20 @@ make test-docker      # builds duckdb-gold:dev first
 5. The rules mean what they mean in [SILVER_JOB_SPEC.md](../../SILVER_JOB_SPEC.md#rules).
    Change both or neither.
 
+## How to
+
+- **Change or add a gold table**: the query is in
+  [airflow/dags/domains/](../../../airflow/dags/domains/)`<domain>/gold/<table>.sql`, the job in the
+  pipeline's YAML. What a measure means is in [docs/business-rules.md](../../../docs/business-rules.md):
+  change it there first, with the owner. Then `tests/unit/test_commerce_tables.py`: a rule is a
+  check there, and each check also runs on SQL with the mistake it is there to catch. Last, the
+  independent calculation in `e2e/src/pipeline_e2e/gold_check.py`.
+- **Add a key to the job**: the spec first, then `spec.py` and its tests.
+
 ## Decisions and gotchas
+
+- The table tests run with a session time zone that is not UTC, although the processor sets UTC:
+  the query has to be right in any DuckDB.
 
 - `spec.py` and `storage.py` repeat some code of the silver processor. A shared package would have
   to be copied into both images, whose build context is their own folder.

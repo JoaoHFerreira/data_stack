@@ -1,7 +1,9 @@
 # Gold job spec, version 1
 
 One gold job = several **silver** Parquet datasets → one SQL query → checks on the result → one
-Parquet table in **gold**. The engine is [duckdb-gold](duckdb/gold/README.md).
+Parquet table in **gold**. The engine is [duckdb-gold](duckdb/gold/README.md). This page says how a
+job works; **what the numbers mean** is in [docs/business-rules.md](../docs/business-rules.md), which
+every gold query follows.
 
 **DuckDB only, on purpose.** Bronze and silver have three engines because source tables can be
 large. A gold table is a small aggregate: the query reads silver column by column and returns

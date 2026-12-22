@@ -105,6 +105,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
   `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
   "Rejected rows".
+- **Gold tables**: the query is a file, `domains/<domain>/gold/<table>.sql`, included in the job
+  (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
+  are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and
+  [e2e/](../e2e/AGENTS.md) compares the tables with the source.
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
@@ -116,6 +120,9 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `config.py`, plus a test.
 
 ## Gotchas
+
+- `build_dag` sets `template_searchpath` to `dags/`. Without it, `include` depends on the file that
+  Airflow believes defines the DAG, which is another one in the tests.
 
 - PyYAML silently keeps the last of duplicate mapping keys; tasks are a **list** so
   duplicate task_ids can be detected. Keep it a list.

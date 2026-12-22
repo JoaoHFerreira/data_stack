@@ -12,6 +12,7 @@ e2e/
 ├── src/pipeline_e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
 │   ├── datasets.py               # the tables, their keys, and the rows silver keeps
+│   ├── gold_check.py             # the gold tables, calculated again from the source rows
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer
 │   └── cli.py                    # pipeline-e2e images | check-lake
 └── tests/unit/                   # the comparison, and that it still matches the pipeline
@@ -34,8 +35,13 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 4. Every component whose image or configuration the pipeline uses is in `depends_on` of `e2e` in
    `ci/components.toml` (a unit test checks it).
 5. Passwords are read from the cluster's Secrets, never written in the script.
+6. `gold_check.py` never runs or imports the SQL of a gold table: it is a second opinion, written from
+   [docs/business-rules.md](../docs/business-rules.md).
 
 ## How to
+
+- **A gold table is added or a measure changes**: the unit tests fail when a table, its keys or its
+  inputs differ from the job; add the calculation to `GOLD_TABLES`.
 
 - **The pipeline gets a table or changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.

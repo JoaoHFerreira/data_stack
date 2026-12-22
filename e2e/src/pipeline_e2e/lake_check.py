@@ -1,4 +1,4 @@
-"""Compare bronze and silver with the source tables, key by key."""
+"""Compare the lake with the source tables: bronze and silver key by key, gold measure by measure."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import pymysql
 from pyarrow.fs import S3FileSystem
 
 from pipeline_e2e.datasets import DATASETS, Dataset, key_differences
+from pipeline_e2e.gold_check import Row, compare_gold
 
 
 class KeySource(Protocol):
@@ -50,6 +51,14 @@ class SourceDatabases:
             cursor.execute(f"SELECT {dataset.key} FROM {dataset.table} WHERE {condition}")
             return [key for (key,) in cursor.fetchall()]
 
+    def rows(self, dataset: str) -> list[Row]:
+        """The rows of a table that silver keeps, which are the ones gold is built from."""
+        table = next(item for item in DATASETS if item.name == dataset)
+        with self._connections[table.database].cursor() as cursor:
+            cursor.execute(f"SELECT * FROM {table.table} WHERE {table.kept_in_silver}")
+            columns = [column[0] for column in cursor.description]
+            return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+
 
 class Lake:
     """The Parquet datasets of the lake, addressed by layer."""
@@ -64,9 +73,14 @@ class Lake:
         )
 
     def keys(self, layer: str, dataset: Dataset) -> list[Any]:
-        path = f"{self._bucket}/{layer}/commerce/{dataset.name}"
-        table = ds.dataset(path, filesystem=self._files, format="parquet").to_table(columns=[dataset.key])
+        table = self._dataset(layer, dataset.name).to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
+
+    def gold(self, name: str) -> list[Row]:
+        return self._dataset("gold", name).to_table().to_pylist()
+
+    def _dataset(self, layer: str, name: str) -> ds.Dataset:
+        return ds.dataset(f"{self._bucket}/{layer}/commerce/{name}", filesystem=self._files, format="parquet")
 
 
 @dataclass(frozen=True)
@@ -97,8 +111,12 @@ def _compare_layer(
 
 
 def check_lake() -> bool:
-    """Print one line per dataset and layer; True when all of them are complete."""
-    results = list(compare_layers(SourceDatabases(os.environ), Lake(os.environ)))
+    """Print one line per dataset and layer; True when all of them agree with the source."""
+    source, lake = SourceDatabases(os.environ), Lake(os.environ)
+    results = [
+        *compare_layers(source, lake),
+        *(LayerResult(name, "gold", rows, problem) for name, rows, problem in compare_gold(source, lake)),
+    ]
     for result in results:
         print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.rows} rows'}")
     return not any(result.problem for result in results)

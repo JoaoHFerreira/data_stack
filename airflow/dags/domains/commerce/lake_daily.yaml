@@ -1,5 +1,5 @@
-# DAG commerce__lake_daily: snapshot tables of the OLTP simulator into bronze, then curate
-# them into silver. One table per engine choice, to show the three engines side by side:
+# DAG commerce__lake_daily: snapshot tables of the OLTP simulator into bronze, curate
+# them into silver, then build the gold tables. One table per engine choice, to show the three engines side by side:
 #
 #   table                        bronze engine  why                      silver engine
 #   sales.products (PG)          duckdb         small, cold              duckdb
@@ -10,20 +10,22 @@
 #   sales.order_items (PG)       rust           large, low memory        rust
 #   operations.shipments (MySQL) rust           large, low memory        rust
 #
+# Gold (duckdb-gold) starts as soon as the silver tables it reads are written.
+#
 # Hot tables also flow continuously through CDC (cdc/, DAG commerce__cdc_apply) into
 # s3://<lake>/silver/sales|operations/...; this batch path writes to .../commerce/... so the
 # two never share a dataset.
 #
-# Job specs: processors/BRONZE_JOB_SPEC.md and processors/SILVER_JOB_SPEC.md, passed with
+# Job specs: processors/{BRONZE,SILVER,GOLD}_JOB_SPEC.md, passed with
 # --job-json so the lake URIs come from Airflow Variables (k8s/RUNTIME_CONTRACT.md §7)
 # and the same file works on kind and EKS. Everything else comes from the cluster
 # (pipeline-runtime + oltp-simulator charts): service accounts bronze-runner /
-# silver-runner, ConfigMap lake-config, Secret lake-s3-credentials (local only), Secrets
+# silver-runner / gold-runner, ConfigMap lake-config, Secret lake-s3-credentials (local only), Secrets
 # db-commerce-bronze-reader / db-operations-bronze-reader.
 #
 # Needs, in the cluster: the images (make image in each processor, then
 #   kind load docker-image <engine>-<layer>:dev --name <cluster>), and the Airflow
-# Variables lake_bronze_uri / lake_silver_uri (set by the airflow chart). Optional
+# Variables lake_bronze_uri / lake_silver_uri / lake_gold_uri (set by the airflow chart). Optional
 # Variable data_stack_image_tag (default dev) picks the image tag.
 #
 # Rows rejected by a quality rule are not discarded: silver leaves them out of the table and
@@ -34,9 +36,9 @@
 #
 # The jobs have no s3 block: every engine takes the endpoint and region from lake-config
 # (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
-description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver
+description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver, then gold
 schedule: "17 2 * * *"
-tags: [bronze, silver, batch]
+tags: [bronze, silver, gold, batch]
 
 tasks:
   # ------------------------------------------------------------------ bronze
@@ -426,3 +428,90 @@ tasks:
                             "mode": "overwrite"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments",
                     "mode": "overwrite", "compression": "zstd"}}
+
+  # ------------------------------------------------------------------ gold
+  # One job per table: processors/GOLD_JOB_SPEC.md. The query is a file, so that it can be read and
+  # tested as SQL; Airflow puts it in the job. What the measures mean: docs/business-rules.md.
+  - task_id: gold_daily_sales
+    operator: kubernetes_pod
+    upstream: [silver_orders, silver_order_items, silver_refunds]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: &gold_labels
+      data-stack.io/layer: gold
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: lake_daily
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/daily_sales.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "orders": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders"},
+             "order_items": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items"},
+             "refunds": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/refunds"}},
+         "query": {{ query | tojson }},
+         "keys": ["day", "currency", "channel", "country"],
+         "quality": {"rules": [
+             {"type": "accepted_values", "column": "currency", "values": ["BRL", "USD"], "action": "warn"},
+             {"type": "expression", "name": "discount_within_gross",
+              "expression": "discount_amount BETWEEN 0 AND gross_amount", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/daily_sales"}}
+
+  - task_id: gold_product_sales
+    operator: kubernetes_pod
+    upstream: [silver_orders, silver_order_items, silver_products, silver_categories]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: *gold_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/product_sales.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "orders": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders"},
+             "order_items": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items"},
+             "products": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/products"},
+             "categories": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/categories"}},
+         "query": {{ query | tojson }},
+         "keys": ["day", "currency", "product_id"],
+         "quality": {"rules": [
+             {"type": "range", "column": "units", "min": 1, "action": "fail"},
+             {"type": "not_null", "columns": ["sku", "category"], "action": "warn"},
+             {"type": "expression", "name": "discount_within_gross",
+              "expression": "item_discount_amount BETWEEN 0 AND item_gross_amount", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/product_sales"}}
+
+  - task_id: gold_delivery_performance
+    operator: kubernetes_pod
+    upstream: [silver_shipments, silver_warehouses]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: *gold_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/delivery_performance.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "shipments": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments"},
+             "warehouses": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/warehouses"}},
+         "query": {{ query | tojson }},
+         "keys": ["month", "warehouse_id", "carrier"],
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["warehouse_code"], "action": "warn"},
+             {"type": "range", "column": "days_to_deliver_avg", "min": 0, "action": "warn"},
+             {"type": "expression", "name": "delivered_within_shipments",
+              "expression": "on_time + late <= delivered AND delivered <= shipments", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/delivery_performance"}}
+
+  - task_id: gold_done
+    operator: empty
+    upstream: [gold_daily_sales, gold_product_sales, gold_delivery_performance]

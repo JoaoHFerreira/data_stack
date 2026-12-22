@@ -6,7 +6,19 @@ import re
 import pytest
 
 from pipeline_e2e.datasets import DATASETS
+from pipeline_e2e.gold_check import GOLD_TABLES
 from pipeline_e2e.pipeline import pipeline_tasks, registry_components, required_images
+
+
+def gold_jobs():
+    """Job JSON of each gold task, by table name, without its query, which is a file."""
+    found = {}
+    for task in pipeline_tasks():
+        if task["labels"]["data-stack.io/layer"] == "gold":
+            text = re.sub(r"\{%.*?%\}", "", task["arguments"][1]).replace("{{ query | tojson }}", '""')
+            job = json.loads(re.sub(r"\{\{.*?\}\}", "s3://lake", text))
+            found[job["target"]["path"].removeprefix("s3://lake/commerce/")] = job
+    return found
 
 
 def jobs(layer):
@@ -55,6 +67,17 @@ def test_kept_in_silver_names_the_columns_of_every_rejecting_rule(dataset):
     columns = {column for rule in rejecting for column in rule_columns(rule)}
     assert {column for column in columns if column not in dataset.kept_in_silver} == set()
     assert bool(columns) == (dataset.kept_in_silver != "TRUE")
+
+
+@pytest.mark.parametrize("table", GOLD_TABLES, ids=lambda table: table.name)
+def test_gold_table_describes_the_job(table):
+    job = gold_jobs()[table.name]
+    assert tuple(job["keys"]) == table.keys
+    assert set(job["inputs"]) == set(table.sources)
+
+
+def test_every_gold_table_of_the_pipeline_is_checked():
+    assert set(gold_jobs()) == {table.name for table in GOLD_TABLES}
 
 
 def test_ci_runs_this_test_when_an_image_changes():

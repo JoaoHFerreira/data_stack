@@ -35,6 +35,8 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   [ci/components.toml](ci/components.toml) (`make -C ci test-unit` checks it).
 - **Specs are contracts.** A job spec change updates the spec and every engine that
   implements it in the same change; engines never add keys outside `engine_options`.
+- **Business rules are the owner's.** A gold table or a dashboard follows
+  [docs/business-rules.md](docs/business-rules.md); changing a rule there needs the owner.
 - **Runtime names are contracts.** Namespaces, service accounts, `lake-config`, `db-*`
   ConfigMaps/Secrets, image names: change them only together with the charts, Terraform
   and pipelines (see RUNTIME_CONTRACT.md).

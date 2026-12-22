@@ -54,7 +54,7 @@ and the configuration locked: it can read the declared inputs and nothing else.
 
 ```bash
 make lint
-make test-unit          # job validation, checks, replacement of the table
+make test-unit          # job validation, checks, replacement of the table, and the SQL of the gold tables
 make test-integration   # S3 (moto, or TEST_S3_ENDPOINT) and the image if it exists
 make test-docker        # builds the image, then runs it
 ```

@@ -121,7 +121,8 @@ description = "Gold tables (silver Parquet -> one small aggregate) on DuckDB"
 toolchains = ["python"]
 services = ["s3"]
 images = ["duckdb-gold"]
-paths = ["processors/GOLD_JOB_SPEC.md"]
+# The unit tests run the SQL of the gold tables, which is part of the pipelines.
+paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**"]
 version_file = "pyproject.toml"
 
 [components.silver-conformance]
@@ -176,7 +177,7 @@ integration_timeout_minutes = 45
 
 [components.e2e]
 path = "e2e"
-description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver, started by Airflow"
+description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver -> gold, started by Airflow"
 toolchains = ["python", "docker"]
 services = []
 images = []
@@ -187,6 +188,7 @@ depends_on = [
   "oltp-simulator",
   "duckdb-bronze",
   "duckdb-silver",
+  "duckdb-gold",
   "spark-bronze",
   "spark-silver",
   "rust-bronze",
