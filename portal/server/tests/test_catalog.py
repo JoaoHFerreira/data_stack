@@ -4,6 +4,7 @@ import pytest
 
 from portal_server.catalog import read_catalog
 from portal_server.pipelines import ReadError
+from portal_server.words import ACTIONS
 
 PIPELINE = "airflow/dags/domains/shop/daily.yaml"
 DEFINITION = "analytics/tables/silver/shop/orders.yaml"
@@ -72,6 +73,17 @@ def test_only_the_rules_the_owner_decided_are_terms(repository):
             "term": "A cancelled order is not a sale",
             "meaning": "It is in no measure, only in cancelled_orders.",
         }
+    ]
+
+
+def test_a_rule_without_an_action_stops_the_job(repository):
+    """processors/SILVER_JOB_SPEC.md: `action` is optional, and `fail` is the default."""
+    path = repository / PIPELINE
+    action = ', "action": "quarantine"'
+    assert action in path.read_text()
+    path.write_text(path.read_text().replace(action, ""))
+    assert tables(repository)["silver-shop-orders"]["checks"] == [
+        {"text": "order_id: never empty", "action": ACTIONS["fail"]}
     ]
 
 
