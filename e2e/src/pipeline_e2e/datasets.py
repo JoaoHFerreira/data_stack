@@ -17,9 +17,22 @@ class Dataset:
     table: str
     key: str
     # Rows silver keeps, in SQL on the source: the complement of the pipeline's rules that reject
-    # rows (`action: drop` or `quarantine`). Its deduplication keys are the tables' primary keys
-    # and bronze is one snapshot, so deduplicating removes nothing.
+    # rows (`action: drop` or `quarantine`).
     kept_in_silver: str = "TRUE"
+    # The columns that are equal in two rows of one thing that arrived twice; silver keeps the row
+    # with the lowest key. Empty when the pipeline deduplicates by the primary key: bronze is one
+    # snapshot, so that removes nothing.
+    same_when_equal: tuple[str, ...] = ()
+
+    @property
+    def silver_condition(self) -> str:
+        """Which source rows silver must hold: no fewer and no more."""
+        if not self.same_when_equal:
+            return self.kept_in_silver
+        return (
+            f"{self.key} IN (SELECT MIN({self.key}) FROM {self.table} "
+            f"WHERE {self.kept_in_silver} GROUP BY {', '.join(self.same_when_equal)})"
+        )
 
 
 DATASETS = (
@@ -38,7 +51,9 @@ DATASETS = (
         "operations",
         "shipment_events",
         "event_id",
-        kept_in_silver="event_id IS NOT NULL AND shipment_id IS NOT NULL AND event_time IS NOT NULL",
+        kept_in_silver="event_id IS NOT NULL AND shipment_id IS NOT NULL AND event_type IS NOT NULL "
+        "AND event_time IS NOT NULL",
+        same_when_equal=("shipment_id", "event_type", "event_time"),
     ),
     Dataset("categories", "commerce", "sales.categories", "category_id"),
     Dataset(

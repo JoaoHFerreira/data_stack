@@ -95,7 +95,8 @@ One pull request each.
 - [x] The connectors say whether they run and how far behind they are (kafka chart).
 - [x] Chart [`observability`](../../k8s/charts/observability/README.md): Prometheus, Alertmanager, Grafana, the exporters, the alerts with their tests,
       two dashboards, a runbook, and the switch in Terraform.
-- [ ] Prove it in a cluster in CI: install the chart on kind, let a pipeline fail, wait for the alert.
+- [x] Prove it in a cluster in CI ([e2e/observability](../../e2e/observability/README.md)): install the chart on kind,
+      break a pipeline, an applier and a connector, wait for the alerts, repair them.
 - [ ] Send the alerts to people. The owner decides where: Slack, e-mail or a pager.
 - [ ] An outside check that notices when the cluster or Alertmanager is gone.
 - [ ] Alerts on the freshness and quality of tables, after the quality results are stored (O17).

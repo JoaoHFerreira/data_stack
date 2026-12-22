@@ -107,7 +107,9 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
-  or `e2e/scripts/kind-lib.sh` change runs both.
+  or `e2e/scripts/kind-lib.sh` change runs both, and `e2e-observability`.
+- `e2e-observability` also has its own component: a red one means monitoring, not CDC or batch. It needs one pipeline, so
+  it names that file and not `airflow`.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).

@@ -26,6 +26,7 @@ updates:
       - "/cdc"
       - "/e2e"
       - "/e2e/cdc"
+      - "/e2e/observability"
       - "/lineage"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}

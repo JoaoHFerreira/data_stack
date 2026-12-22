@@ -105,6 +105,10 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
   `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
   "Rejected rows".
+- **Deduplication keys** (`commerce__lake_daily`): the key says when two rows are the same thing, which
+  is not always the primary key. `shipment_events` gets a new `event_id` for an event sent twice, so its
+  key is `shipment_id`, `event_type`, `event_time`; `order_by: [event_id]` with `keep: earliest` keeps the
+  first one received, on every run and engine. The key's columns are in the `not_null` rule.
 - **Gold tables**: the query is a file, `domains/<domain>/gold/<table>.sql`, included in the job
   (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
   are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and

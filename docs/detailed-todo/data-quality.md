@@ -55,8 +55,8 @@ Counted from the 18 simulator tables (255 columns), the four silver jobs in
 
 | Need | How common | Today |
 |---|---|---|
-| Deduplication | 2 of 4 silver jobs | **covered**, but one job uses the wrong key ([below](#found-on-the-way)) |
-| Key present and unique | all 18 tables have a primary key | **partly**: 4 of 4 jobs check presence, 2 of 4 uniqueness; the other 2 rely on deduplication |
+| Deduplication | 2 of 4 silver jobs | **covered** |
+| Key present and unique | all 18 tables have a primary key | **partly**: 4 of 4 jobs check presence, 3 of 4 uniqueness; the other relies on deduplication |
 | Accepted values | 18 columns in 10 tables | **partly**: rule exists, used in 1 job |
 | Ranges, for example no negative money | 20 decimal columns in 11 tables | **partly**: rule exists, used in 1 job |
 | Share of missing values per column | 57 nullable columns in 14 tables | **missing**: `not_null` is all or nothing |
@@ -273,7 +273,7 @@ One pull request each, most valuable first. Each is useful alone.
 
 | # | Step | What you get |
 |---|---|---|
-| 1 | Correct the `shipment_events` key | repeated events are removed |
+| 1 | Correct the `shipment_events` key (done) | repeated events are removed |
 | 2 | dbt tests as a component and an Airflow task: CDC tables first, then references and freshness. Start by proving Delta on S3 with a large table | first checks on CDC, and on links between tables |
 | 3 | Remove unused personal columns at the source, batch and CDC | less to protect, everywhere |
 | 4 | Shared rules file, expanded by the DAG factory. A test fails if a column marked personal reaches silver without a mask or an explicit "keep" | less repetition; new tables start with the right checks |
@@ -297,9 +297,11 @@ Easy to reverse: dbt tests (delete the folder) and the shared file (commit the e
 
 ## Found on the way
 
-- **`silver_shipment_events` deduplicates by `event_id`, but a repeated webhook arrives with a new
-  `event_id`.** On the simulator's data it removes nothing; the key
-  `shipment_id, event_type, event_time` removes 41 repeated events. This is a configuration change.
+- **`silver_shipment_events` deduplicated by `event_id`, but a repeated webhook arrives with a new
+  `event_id`** (corrected). The key is now `shipment_id, event_type, event_time`, and the first event
+  received stays. The configuration alone was not enough: the simulator's workload gave a repeated event
+  a later `event_time`, so it now copies the event it repeats. A key without `event_time` is wrong: a
+  shipment has several real `in_transit` events, often with the same place and text.
 - **Do not deduplicate people by dropping rows.** Keeping one customer per email would leave 23
   orders without a customer. That needs a table that maps old ids to the one kept.
 

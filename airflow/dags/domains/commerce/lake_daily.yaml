@@ -232,6 +232,8 @@ tasks:
          "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/orders/{{ ts_nodash }}"},
          "engine_options": {"spark": {"shuffle_partitions": 8}}}
 
+  # A carrier can send the same event twice, and the source stores the second one with a new event_id.
+  # The key is therefore what happened, to which shipment and when; the first one received stays.
   - task_id: silver_shipment_events
     operator: kubernetes_pod
     upstream: bronze_shipment_events
@@ -250,9 +252,12 @@ tasks:
          "transform": {"exclude": ["carrier_payload"], "trim": ["location", "description"],
                        "empty_to_null": true,
                        "cast": {"event_id": "bigint", "shipment_id": "bigint", "event_time": "timestamp"}},
-         "deduplicate": {"keys": ["event_id"]},
+         "deduplicate": {"keys": ["shipment_id", "event_type", "event_time"],
+                         "order_by": ["event_id"], "keep": "earliest"},
          "quality": {"rules": [
-             {"type": "not_null", "columns": ["event_id", "shipment_id", "event_time"], "action": "quarantine"}],
+             {"type": "not_null", "columns": ["event_id", "shipment_id", "event_type", "event_time"],
+              "action": "quarantine"},
+             {"type": "unique", "columns": ["event_id"], "action": "fail"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/shipment_events",
                             "mode": "overwrite"},

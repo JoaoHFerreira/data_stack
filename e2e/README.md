@@ -38,11 +38,13 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 |---|---|---|
 | `products`, `warehouses`, `categories` | every source row | every source row: their rules fail or warn, never reject |
 | `orders` | every source row | the rows whose `grand_total` is not negative |
-| `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
+| `shipment_events` | every source row, repeats included | the rows with `event_id`, `shipment_id`, `event_type` and `event_time`; of the rows with the same last three, only the lowest `event_id` |
 | `order_items`, `shipments` | every source row | the rows whose key and other required columns are filled |
 | `refunds` | every source row | the same, and a processed refund must have its date |
 
-Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
+The seed has events that a carrier sent twice, and the test calculates from the source which row must
+stay: a missing event and a repeat left in silver both fail. In the other tables deduplication removes
+nothing: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An
 empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
 see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
@@ -62,7 +64,8 @@ the logs of the task pods, which include the logs of the processor pods.
 
 ## Limits
 
-One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
+One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md), and so have the
+alerts, [observability/](observability/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).
 
