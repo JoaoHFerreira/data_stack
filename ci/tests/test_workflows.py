@@ -71,6 +71,20 @@ def test_ci_success_needs_every_job():
     assert agg["if"] == "always()"
 
 
+def test_the_image_job_tests_the_images_it_built():
+    steps = load(GITHUB / "workflows" / "_component.yml")["jobs"]["image"]["steps"]
+    runs = [step.get("run", "") for step in steps]
+    built = next(i for i, run in enumerate(runs) if "build-images.sh" in run)
+    tested = next(i for i, run in enumerate(runs) if "test-image" in run)
+    services = next(i for i, run in enumerate(runs) if "test-services.sh up" in run)
+    assert built < tested
+    assert services < tested
+    step = steps[tested]
+    assert step["env"]["IMAGE_REGISTRY"] == "${{ steps.build.outputs.registry }}"
+    assert step["env"]["IMAGE_TAG"] == "${{ steps.build.outputs.tag }}"
+    assert "if" not in step, "every component with images has `test-image`: nothing may leave it out"
+
+
 def test_no_static_cloud_keys():
     for path in WORKFLOWS + ACTIONS:
         text = path.read_text()

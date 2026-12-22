@@ -1,0 +1,13 @@
+[
+  "vpc_cidr",
+  "az_count",
+  "single_nat_gateway",
+  "kubernetes_version",
+  "node_groups",
+  "db_multi_az",
+  "db_instance_class",
+  "deletion_protection",
+  "kafka_mode",
+  "releases",
+  "release_overrides"
+]

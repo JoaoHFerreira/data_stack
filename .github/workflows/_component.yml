@@ -129,3 +129,24 @@ jobs:
       - uses: ./.github/actions/scan-image
         with:
           images: ${{ steps.build.outputs.refs }}
+      # The tests of the images just built: here, and not in test-integration, because only this job has them.
+      - if: contains(fromJSON(inputs.toolchains), 'python')
+        uses: ./.github/actions/setup-python-uv
+        with:
+          working-directory: ${{ inputs.path }}
+      - name: Start test services
+        if: inputs.services != '[]'
+        env:
+          SERVICES: ${{ inputs.services }}
+        run: |
+          # shellcheck disable=SC2046 # one argument per service
+          ci/scripts/test-services.sh up --github-env $(jq -r '.[]' <<< "$SERVICES")
+      - name: make test-image
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          IMAGE_REGISTRY: ${{ steps.build.outputs.registry }}
+          IMAGE_TAG: ${{ steps.build.outputs.tag }}
+        run: make -C "$COMPONENT_PATH" test-image IMAGE_REGISTRY="$IMAGE_REGISTRY" IMAGE_TAG="$IMAGE_TAG"
+      - name: Service logs
+        if: failure() && inputs.services != '[]'
+        run: ci/scripts/test-services.sh logs

@@ -36,6 +36,7 @@ this page.
 | 11 | Self-service for our own company, or a product to sell? And who is the first real user? ([details](detailed-todo/self-service.md#what-the-owner-decides)) | our own company first | the order of the portal steps | |
 | 14 | Is there an AWS account for a development environment? | parked: only local work for now | O1, O5, O28, O29, the AWS half of O6 | |
 | 15 | In which order do the [roadmap](ROADMAP.md#to-decide) chapters come? Reading only what changed (O38) is the largest one | – | O38, then O39 | |
+| 16 | Which tasks of the [self-service plan](self-service-plan.md) do you want: yes, later or no? | T1, T5 and T8 first | the tasks answered with yes | |
 
 Smaller choices of a single topic stay in its design: [query engine](detailed-todo/query-engine.md#what-the-owner-decides),
 [data quality](detailed-todo/data-quality.md#what-the-owner-decides) and

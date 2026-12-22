@@ -46,6 +46,10 @@ make -C portal format
   notice on top (`SAMPLE_PAGES` in `src/App.tsx`). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
 - The server only reads, and only answers to its own name on this computer, until there is a sign-in.
+- Lineage comes from `stack-lineage` as a library (`connections/lineage.py`): no lineage logic in the portal.
+  A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
+  The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
+  shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
@@ -55,7 +59,7 @@ make -C portal format
 
 - **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).
   1. A module in `server/src/portal_server/connections/` with `connect(settings, repository)`, and `connect` in
-     `KNOWN`. `read(tables)` returns `Additions`; `routes()` is for what a page asks later, below `/api/<name>`.
+     `KNOWN` (`known.py`). `read(tables)` returns `Additions`; `routes()` is for what a page asks later, below `/api/<name>`.
      The settings start with `PORTAL_<NAME>_` and are described at the top of the module.
   2. Its name in `Part` in `src/types.ts`. The pages show what `has('<name>')` guards. Without it, `NoTool` says
      that the tool is not connected, or why it cannot be read now (`AwayError`).
@@ -68,6 +72,13 @@ make -C portal format
 - **Stored state changes shape:** raise the number in `PREFIX` in `src/state.tsx`.
 
 ## Gotchas
+
+- Prometheus (`connections/prometheus.py`): the alert names, metrics and labels are those of
+  `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
+  said with what is unknown next to it. An alert is put at a table only when its labels name it.
+- `integration/test_prometheus.py` renders the rules of the chart with a Helm container, without the upstream
+  chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
+  `k8s/scripts/install-tools.sh`.
 
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.

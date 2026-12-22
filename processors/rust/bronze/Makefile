@@ -9,7 +9,7 @@ CARGO_JOBS        ?=
 JOBS              := $(if $(CARGO_JOBS),-j $(CARGO_JOBS),)
 TARGET_DIR        := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 
-.PHONY: lint test-unit test-integration image smoke test-e2e clean
+.PHONY: lint test-unit test-integration image test-image image-present smoke clean
 
 # `pedantic` and its exceptions live only in Cargo.toml [lints.clippy]: a command-line `-W` would override them.
 lint:  ## rustfmt check + clippy pedantic (Cargo.toml [lints], clippy.toml) with warnings as errors
@@ -25,12 +25,15 @@ test-integration:  ## Postgres/MySQL from TEST_PG_* / TEST_MYSQL_*; S3 from TEST
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE) .
 
+test-image: image-present smoke  ## run $(IMAGE) against TEST_PG_* / TEST_MYSQL_* / S3 (--network host); a missing image fails
+	IMAGE=$(IMAGE) TARGET_DIR=$(TARGET_DIR) ./tests/e2e_docker.sh
+
+image-present:
+	@docker image inspect $(IMAGE) >/dev/null 2>&1 || { echo "image $(IMAGE) not found: run 'make image' first" >&2; exit 1; }
+
 smoke:  ## the image starts and validates a job (exit 2 on an invalid one)
 	docker run --rm $(IMAGE) --version
 	docker run --rm $(IMAGE) --job-json '{"version": 1}'; test $$? -eq 2
-
-test-e2e:  ## run the image against the TEST_PG_* / TEST_MYSQL_* databases (Docker, --network host)
-	IMAGE=$(IMAGE) ./tests/e2e_docker.sh
 
 clean:
 	$(CARGO) clean

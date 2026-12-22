@@ -52,8 +52,9 @@ applied is open point O1 in [CHECKLIST.md](../../docs/CHECKLIST.md#open-points).
 
 4. Read the plan. Stop at any line that destroys or replaces the lake, a database, the cluster or
    a KMS key, unless that is the change you meant.
-5. In `terraform.tfvars`, check the spelling of each key inside `stack`: an unknown one is
-   ignored and the default is used, so a misspelled `deletion_protection` turns protection off.
+5. In `terraform.tfvars`, check the values inside `stack`. The plan refuses an unknown key
+   (the keys are listed in [stack_keys.json](../modules/aws_stack/stack_keys.json)), but a key that
+   is left out takes its default, and `deletion_protection` is off by default.
 6. `-var enable_platform=false` is for the first apply only. On a running environment it plans
    to remove every Helm release and Kubernetes Secret.
 
