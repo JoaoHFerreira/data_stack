@@ -123,8 +123,8 @@ description = "Gold tables (silver Parquet -> one small aggregate) on DuckDB"
 toolchains = ["python"]
 services = ["s3"]
 images = ["duckdb-gold"]
-# The unit tests run the SQL of the gold tables, which is part of the pipelines.
-paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**"]
+# The unit tests run the gold jobs of the pipeline and compare the files with the table definitions.
+paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**", "airflow/dags/domains/commerce/lake_daily.yaml", "analytics/tables/**"]
 version_file = "pyproject.toml"
 
 [components.silver-conformance]
@@ -215,7 +215,7 @@ depends_on = [
   "rust-silver",
 ]
 # Components of their own, below.
-paths = ["!e2e/cdc/**", "!e2e/observability/**"]
+paths = ["!e2e/cdc/**", "!e2e/observability/**", "analytics/tables/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 

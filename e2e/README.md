@@ -54,7 +54,9 @@ see a row in the quarantine; [silver_conformance](../processors/silver_conforman
    [docs/business-rules.md](../docs/business-rules.md) and shares nothing with the SQL of the
    pipeline, so that a mistake in the SQL cannot confirm itself. A missing or unexpected row and a
    difference of one cent both fail.
-4. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+4. **The columns.** Names, order and types of every gold file are those of its
+   [definition](../analytics/README.md).
+5. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
 5. **The run records.** Each bronze and silver job left a record of its run, which
    [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.

@@ -1,7 +1,8 @@
 # Business rules
 
 What the numbers in the gold tables mean. This page is the only place for these definitions: SQL,
-other documents, dashboards and questions about a number link here.
+other documents, dashboards and questions about a number link here. The one-line descriptions of the
+columns, for tools, are in [analytics/](../analytics/README.md).
 
 A gold table or a dashboard follows this page. **Changing a rule needs the owner**, and changes this
 page, the SQL and its tests in the same pull request. The tables are built by

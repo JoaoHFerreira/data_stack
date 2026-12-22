@@ -148,6 +148,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
 ├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
+├── analytics/                definitions of the gold tables: columns, types, meaning, owner
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
@@ -170,6 +171,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
+| Gold table definitions | [analytics/README.md](analytics/README.md): the columns, their types and their meaning | [AGENTS.md](analytics/AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |

@@ -1,6 +1,6 @@
 # Query engine on the lake, and Metabase on gold
 
-**Status: a proposal, nothing here is built.** It covers open point O6 and
+**Status: step 1 of the [steps](#steps) is built, the rest is a proposal.** It covers open point O6 and
 [roadmap chapter 4](../ROADMAP.md#chapter-4-usable-data). The gold tables themselves are being built
 separately; this is about reading them.
 
@@ -39,14 +39,12 @@ image runs on the laptop and on AWS, so the numbers never depend on the query en
 gold to a table format (Delta or Iceberg) when one of these is true: silver moves too, gold is
 updated instead of rewritten, or people read it [while it is being replaced](#what-was-tested).
 
-**Example.** The file `gold/commerce/daily_sales/part-….parquet` becomes the table
+**Example.** The file `gold/commerce/daily_sales/part-00000.parquet` becomes the table
 `gold_commerce.daily_sales`, and a dashboard card is this query, equal in both places:
 
 ```sql
-SELECT sales_date, sum(revenue) FROM gold_commerce.daily_sales GROUP BY 1 ORDER BY 1
+SELECT day, sum(net_amount) FROM gold_commerce.daily_sales WHERE currency = 'BRL' GROUP BY 1 ORDER BY 1
 ```
-
-The column names here are examples; the gold job spec has the real ones.
 
 **Metabase** uses its official Athena driver on AWS, with the pod's IAM role and no password. On
 the laptop it uses its Starburst driver, which also speaks to Trino. Both are in the image we use. Cards made with Metabase's
@@ -168,7 +166,7 @@ The single `lakehouse` connector of Trino does not work here: it hides `register
 
 One pull request each. Each is useful even if the next never comes.
 
-- [ ] **1. Table definitions.** One file per gold table, with names, types and meaning, and a check
+- [x] **1. Table definitions** ([analytics/](../../analytics/README.md)). One file per gold table, with names, types and meaning, and a check
   that the files written by the gold job match. *Useful alone:* gold is documented, and a changed type
   stops the pull request. *CI:* unit tests; the check runs in the `e2e` test after the gold jobs.
 - [ ] **2. Trino on kind.** A chart, off by default, and the register step. Trino is read-only: it could

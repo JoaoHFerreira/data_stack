@@ -13,7 +13,7 @@ src/gold_duckdb/
 ├── storage.py    # pyarrow.fs: read a silver dataset, replace the one gold file
 └── errors.py     # one exception per exit status
 tests/unit/       # no S3, no Docker; tests/integration/ has both
-tests/commerce.py # hand-made silver rows, to run the queries of the commerce pipeline on
+tests/commerce.py # hand-made silver rows, to run the queries and jobs of the commerce pipeline on
 ```
 
 ## Commands
@@ -40,8 +40,9 @@ make test-docker      # builds duckdb-gold:dev first
   [airflow/dags/domains/](../../../airflow/dags/domains/)`<domain>/gold/<table>.sql`, the job in the
   pipeline's YAML. What a measure means is in [docs/business-rules.md](../../../docs/business-rules.md):
   change it there first, with the owner. Then `tests/unit/test_commerce_tables.py`: a rule is a
-  check there, and each check also runs on SQL with the mistake it is there to catch. Last, the
-  independent calculation in `e2e/src/pipeline_e2e/gold_check.py`.
+  check there, and each check also runs on SQL with the mistake it is there to catch. Then the
+  definition in [analytics/tables/](../../../analytics/README.md): `test_table_definitions.py` runs the
+  pipeline's job and says which column differs. Last, the independent calculation in `e2e/src/pipeline_e2e/gold_check.py`.
 - **Add a key to the job**: the spec first, then `spec.py` and its tests.
 
 ## Decisions and gotchas
