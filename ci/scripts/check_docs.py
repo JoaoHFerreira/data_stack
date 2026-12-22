@@ -34,7 +34,7 @@ UNQUOTED_LABEL_WITH_PARENS = re.compile(r"\w\[(?![\"(\[/])[^\]\"]*\([^\]\"]*\]")
 LOST_PLACEHOLDER = re.compile(r"<(?!br\b|-)[a-z][\w-]*>")
 DOCS = ("README.md", "AGENTS.md")
 # Folders that are not components but need both pages too (checked when the folder exists).
-DOC_FOLDERS = ("metabase", "processors", "scripts", "terraform/envs", "tests")
+DOC_FOLDERS = ("analytics", "metabase", "processors", "scripts", "terraform/envs", "tests")
 ROOT_DOCS = DOCS
 # Markdown that is read by a tool, not followed by links: GitHub loads it by its name.
 UNREACHABLE_OK = frozenset({".github/pull_request_template.md"})
