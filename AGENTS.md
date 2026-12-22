@@ -10,14 +10,18 @@ applies everywhere.
 1. New to the repository: read [docs/architecture.md](docs/architecture.md) (flow, decisions,
    what does not exist yet, glossary). Then the open points in
    [docs/CHECKLIST.md](docs/CHECKLIST.md#open-points): pick or confirm your task there.
+   [docs/GAPS.md](docs/GAPS.md) has the evidence and proposed fix of O8 to O19; a fix removes
+   its section there.
    [docs/ROADMAP.md](docs/ROADMAP.md) lists future topics: do not start a chapter before the
    owner has discussed it.
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
    (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
-4. Check `git status`: another agent may be working in a folder at the same time. Do not
-   touch folders that belong to another task in progress.
+4. Check `git status` and the open pull requests: another agent may be working in a folder at
+   the same time. Do not touch folders that belong to another task in progress.
+5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
+   question or proposing something: it may be asked, or decided, already.
 
 ## Rules
 
@@ -51,10 +55,35 @@ applies everywhere.
   network (some registries blocked, a TLS-intercepting proxy). Elsewhere, ignore those notes.
 - **Checkpoints.** Long work is snapshotted with `scripts/checkpoint.sh save "<message>"`
   (also `make checkpoint`); `scripts/checkpoint.sh loop` saves every 10 min. Restore with
-  `scripts/checkpoint.sh list` / `restore <ref>`. Checkpoints never touch the branch.
+  `scripts/checkpoint.sh list` / `restore <ref>`. Checkpoints never touch the branch. They are
+  local refs: on a cloud machine they disappear with it, so also push a branch.
 - **Commits.** Do not commit or push unless the user asks; never rewrite shared history.
 - **Generated and heavy files** (`.venv*`, `target/`, `data/`, images, caches) are never
   committed; see `.gitignore`.
+
+## Starting in a cloud session
+
+A cloud session gets a new machine with a clean clone. Nothing outside Git survives from the
+session before: no databases, virtual environments, images, caches or checkpoints.
+
+1. `scripts/dev-services.sh setup` (as root, about a minute): installs PostgreSQL and MySQL with
+   the settings the tests need, and starts them and Docker. Later, `up` and `status`.
+2. Unit tests need nothing else: `make lint test-unit COMPONENTS=<name>`. Integration tests need
+   step 1.
+3. Before you stop, leave the state in Git: push the branch, and record open questions and
+   decisions in docs/CHECKLIST.md. A decision that exists only in the chat is lost.
+
+Known limits of this kind of machine, and what to do:
+
+| Limit | What to do |
+|-------|-----------|
+| kind does not start (`kubeadm wait-control-plane` times out) | render and lint locally; `k8s`, `e2e` and `terraform` integration tests run in the pull request's CI |
+| HTTPS goes through a TLS-inspecting proxy | image builds: `DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<CA file>"`; Spark images also take `BUILD_CA=<CA file>`, the simulator's secret is `extra_ca` |
+| registry.terraform.io is blocked | `terraform/scripts/mirror-providers.sh <dir>`, then `export TF_CLI_CONFIG_FILE=<dir>/terraformrc` |
+| quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` image cannot be built; CI builds it |
+| Docker Hub and Maven Central answer 429 | wait, or reuse what is there; never remove a checksum to get past it |
+| Two starts of the services at once broke Docker's socket before | the script takes a lock now; still, let one agent manage the services |
+| Little disk (the Spark images are 2.6 GB each) | `docker builder prune -f`; keep virtual environments and Cargo targets outside the repository |
 
 ## Pull requests
 
@@ -84,7 +113,6 @@ make lint test-unit                             # every component (KEEP_GOING=0 
 make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
 make -C <component> test-integration            # one component
 make check-docs                                 # links, commands and diagrams in the docs
-make root-test                                  # the root Kaggle CLI tests (tests/, dummy credentials)
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)
 ```
 

@@ -39,7 +39,7 @@ updates:
       rust-minor: {update-types: [minor, patch]}
 
   - package-ecosystem: docker
-    directories: ["/processors/*/*", "/cdc/**", "/oltp_simulator", "/airflow"]
+    directories: ["/processors/*/*", "/cdc/**", "/oltp_simulator"]
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:

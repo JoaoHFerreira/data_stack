@@ -8,13 +8,15 @@ A data platform that runs locally (kind + MinIO) and on AWS (EKS + S3 + RDS) wit
 pipelines: simulated OLTP sources → bronze extraction (DuckDB / Spark / Rust) and CDC
 (Debezium + Delta applier) → S3 lake → silver curation (DuckDB / Spark / Rust) →
 orchestration by Airflow on Kubernetes, with Helm charts, Terraform and GitHub Actions.
-The original Kaggle downloader CLI (root Python project) is still part of it.
 
 Start with [docs/architecture.md](docs/architecture.md) (flow, decisions, glossary, what does
 not exist yet) and [README.md](README.md) (diagram, engine guide, quickstart, doc map),
 [AGENTS.md](AGENTS.md) (rules for agents: contract, checklist, checkpoints, no secrets)
 and [docs/CHECKLIST.md](docs/CHECKLIST.md) (open points, component status). Each component folder has
 its own `README.md` and `AGENTS.md`; read them before editing it.
+
+New session on a new machine: AGENTS.md, "Starting in a cloud session". What the owner has been
+asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions".
 
 ## Components
 
@@ -30,38 +32,22 @@ its own `README.md` and `AGENTS.md`; read them before editing it.
 | `terraform/` | AWS + local kind environments |
 | `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
-| `main.py`, `src/`, `tests/` | Kaggle downloader CLI (root Python project) |
+| `tests/dag_factory/` | tests of the Airflow DAG factory |
 
 Every component follows [docs/component-contract.md](docs/component-contract.md):
 `make -C <folder> lint | test-unit | test-integration | image | clean`.
 
-## Kaggle CLI (root Python project)
-
-- `src/ingestion/kaggle.py` - KaggleDatasetDownloader class for downloading Kaggle datasets
-- `src/cleanup/dataset.py` - DatasetCleaner class for managing downloaded datasets
-- `main.py` - Interactive CLI menu (`MainMenu`, `DatasetManagementMenu`): download a dataset by name, list, delete one, delete all
-- `data/raw/datasets/` - Raw downloaded datasets are stored here
-- Python 3.12 (`.python-version`), dependencies in `pyproject.toml` with uv; copy
-  `.env.example` to `.env` (Kaggle credentials, or `~/.config/kaggle/kaggle.json`)
-- Also runs in Airflow as `kaggle__dataset_ingestion` (image `airflow/Dockerfile.processor`)
-
 ## Common Commands
 
 ```bash
-scripts/dev-services.sh up          # PostgreSQL :5432, MySQL :3306, Docker for integration tests
+scripts/dev-services.sh setup       # new machine: install PostgreSQL and MySQL, start them and Docker
+scripts/dev-services.sh up          # start PostgreSQL :5432, MySQL :3306 and Docker
 make components                     # list components (from ci/components.toml)
 make lint test-unit                 # all components; COMPONENTS="airflow cdc" for a subset
 make -C <folder> test-integration   # one component's integration tests
 make check-docs                     # links, commands and diagrams in the docs
 make image IMAGE_TAG=dev            # build every image
 scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoints/*)
-
-# Kaggle CLI
-make lint-root                      # ruff + flake8 (docs/code-style.md); also part of `make lint`
-uv sync                             # install dependencies
-python main.py                      # interactive menu
-pytest                              # root tests (tests/; dummy Kaggle credentials via tests/conftest.py)
-pytest --cov                        # with coverage
 
 # Airflow DAG factory
 make -C airflow airflow-venv        # once: Airflow 2.11.0 / Python 3.12 venv

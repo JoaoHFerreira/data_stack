@@ -160,7 +160,7 @@ def test_repository_pipelines_build_and_airflow_parses_only_the_generator():
 
     assert bag.import_errors == {}
     assert [Path(stat.file).name for stat in bag.dagbag_stats] == ["generate_dags.py"]
-    assert "kaggle__dataset_ingestion" in bag.dags
+    assert "commerce__lake_daily" in bag.dags
 
 
 def test_kubernetes_pod_env_from(domains):
