@@ -46,6 +46,10 @@ make -C portal format
   notice on top (`SAMPLE_PAGES` in `src/App.tsx`). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
 - The server only reads, and only answers to its own name on this computer, until there is a sign-in.
+- Lineage comes from `stack-lineage` as a library (`connections/lineage.py`): no lineage logic in the portal.
+  A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
+  The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
+  shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.

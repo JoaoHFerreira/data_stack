@@ -54,7 +54,9 @@ class Connection(Protocol):
 
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
-KNOWN: tuple[Connect, ...] = ()
+from portal_server.connections import lineage  # noqa: E402  # a module needs the classes above
+
+KNOWN: tuple[Connect, ...] = (lineage.connect,)
 
 
 def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:
