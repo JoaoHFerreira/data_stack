@@ -32,7 +32,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `db_instance_class` | Instance class for the OLTP sources (null: module default). | `string` | `null` |
 | `deletion_protection` | Deletion protection for EKS and RDS, and no force-destroy of buckets/repositories (prod). | `bool` | `false` |
 | `kafka_mode` | strimzi \| msk_serverless \| msk_provisioned. | `string` | `strimzi` |
-| `image_tag` | Tag of our images deployed by the charts (null: chart appVersion). | `string` | `null` |
+| `image_tag` | Tag of our images deployed by the charts (null: the tag in each chart's values-aws.yaml). | `string` | `null` |
 | `enable_platform` | Install the k8s charts and Secrets. false for the first apply (cluster first), see README. | `bool` | `true` |
 | `releases` | Releases to install (platform module). | `any` | `{}` |
 | `release_overrides` | Extra values per release (platform module). | `any` | `{}` |

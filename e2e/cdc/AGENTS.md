@@ -53,7 +53,7 @@ charts' connector configuration and job files. That is how to develop it in the 
 ## Decisions and gotchas
 
 - A component of its own: batch and CDC share the charts but no image and no failure cause.
-- The Connect image is built here from the stage `strimzi` of `cdc/infra/connect/Dockerfile`, not by Strimzi in the
+- The Connect image is built here with `make -C cdc image-strimzi`, the recipe of the published image, not by Strimzi in the
   cluster: that would need a registry and download the plugins in a place that no cache reaches.
 - The reload drops a table from the publication for a moment. PostgreSQL decides per transaction what it sends,
   so the change of `sales.payments` that follows tells when CDC is past the missed one.
