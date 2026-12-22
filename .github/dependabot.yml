@@ -24,6 +24,7 @@ updates:
       - "/processors/silver_conformance"
       - "/cdc"
       - "/e2e"
+      - "/lineage"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:

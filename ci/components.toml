@@ -165,6 +165,21 @@ images = []
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
 
+[components.lineage]
+path = "lineage"
+description = "Lineage of the batch pipelines: where a column or a row comes from"
+toolchains = ["python"]
+services = []
+images = []
+# Its unit tests compare the keys it knows with the specs and read the real pipeline.
+paths = [
+  "processors/BRONZE_JOB_SPEC.md",
+  "processors/SILVER_JOB_SPEC.md",
+  "airflow/dags/domains/**",
+]
+# Its integration tests run these engines and compare the answers with what they wrote.
+depends_on = ["duckdb-bronze", "duckdb-silver"]
+
 [components.e2e]
 path = "e2e"
 description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver, started by Airflow"

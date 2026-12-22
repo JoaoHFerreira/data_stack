@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from stack_lineage.cli import main
+
+PIPELINE = Path(__file__).parents[3] / "airflow/dags/domains/commerce/lake_daily.yaml"
+SOURCE_TABLE = "postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.sales.orders"
+
+
+def run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, str, str]:
+    code = main(arguments)
+    output = capsys.readouterr()
+    return code, output.out, output.err
+
+
+def test_lake_daily_gives_an_event_per_job(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = run(capsys, "events", "--pipeline", str(PIPELINE))
+    names = [json.loads(line)["job"]["name"] for line in out.splitlines()]
+    tables = ["products", "warehouses", "orders", "shipment_events"]
+    assert (code, err) == (0, "")
+    assert names == [f"{layer}.commerce.{table}" for layer in ("bronze", "silver") for table in tables]
+
+
+def test_a_column_the_job_names_is_followed_without_any_run(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = run(
+        capsys, "columns", "silver.commerce.orders", "grand_total", "--pipeline", str(PIPELINE)
+    )
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[1].startswith("  <- s3://lake/bronze/commerce/orders  grand_total  [transformation: cast to")
+    assert lines[2] == f"     <- {SOURCE_TABLE}  grand_total  [unchanged]"
+
+
+def test_a_column_the_job_does_not_name_is_unknown(capsys: pytest.CaptureFixture[str]) -> None:
+    """``channel`` does exist in silver, but nothing in the job says so."""
+    _, out, _ = run(capsys, "columns", "silver.commerce.orders", "channel", "--pipeline", str(PIPELINE))
+    assert out.splitlines()[1].startswith("  unknown: the job has no `select`")
+
+
+def test_variables_replace_the_defaults(capsys: pytest.CaptureFixture[str]) -> None:
+    arguments = ("--pipeline", str(PIPELINE), "--var", "lake_silver_uri=s3://other/silver")
+    _, out, _ = run(capsys, "columns", "s3://other/silver/commerce/orders", *arguments)
+    assert out.startswith("s3://other/silver/commerce/orders\n")
+
+
+@pytest.mark.parametrize(
+    ("template", "problem"),
+    [("{{ ds }}", "only Airflow can fill"), ("{{ var.value.lake }}", "--var lake=")],
+)
+def test_a_template_that_cannot_be_filled_gives_no_lineage(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, template: str, problem: str
+) -> None:
+    job = json.dumps({"version": 1, "source": {"path": f"{template}/x"}, "target": {"path": "/y"}})
+    tasks = [
+        {"task_id": "a", "image": "duckdb-silver:{{ tag }}", "arguments": ["--job-json", job]},
+        {"task_id": "b", "image": "duckdb-silver:dev", "arguments": ["--job", "/jobs/b.yaml"]},
+        {"task_id": "c", "image": "busybox"},
+    ]
+    pipeline = tmp_path / "sales" / "p.yaml"
+    pipeline.parent.mkdir()
+    pipeline.write_text(json.dumps({"tasks": tasks}))
+    code, out, err = run(capsys, "events", "--pipeline", str(pipeline))
+    assert (code, out) == (0, "")
+    first, second = err.splitlines()
+    assert "sales__p.a" in first and problem in first
+    assert "sales__p.b" in second and "inside the pod" in second
+
+
+def write_record(path: Path, job: dict[str, Any], result: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"job": job, "result": result}))
+
+
+def test_a_run_record_is_enough(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    job = {
+        "version": 1,
+        "source": {"path": "s3://lake/bronze/o"},
+        "transform": {"snake_case": True, "trim": True},
+        "target": {"path": "s3://lake/silver/o"},
+    }
+    columns = [
+        {"name": "order_id", "type": "string", "source": "OrderID"},
+        {"name": "amount", "type": "double", "source": "Amount"},
+        {"name": "_ingested_at", "type": "timestamp", "source": "_ingested_at"},
+        {"name": "_silver_processed_at", "type": "timestamp", "source": None},
+    ]
+    run_id = "fd8a2456-081b-4a07-bba8-c1e0c9e126e8"
+    result = {"status": "ok", "run_id": run_id, "finished_at": "2026-12-22T00:00:00Z", "columns": columns}
+    write_record(tmp_path / "20261222" / f"{run_id}.json", job, result)
+    code, out, _ = run(capsys, "events", "--record", str(tmp_path))
+    event = json.loads(out)
+    assert (code, event["run"]["runId"]) == (0, run_id)
+    facets = event["outputs"][0]["facets"]
+    subtypes = {
+        name: [t["subtype"] for i in entry["inputFields"] for t in i["transformations"]]
+        for name, entry in facets["columnLineage"]["fields"].items()
+    }
+    assert subtypes == {
+        "order_id": ["TRANSFORMATION"],
+        "amount": ["IDENTITY"],
+        "_ingested_at": ["IDENTITY"],
+        "_silver_processed_at": [],
+    }
+    assert "dataStack_lineageGaps" not in facets
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (("columns",), "no job"),
+        (("columns", "--job", "/does/not/exist.yaml"), "cannot read"),
+        (("columns", "silver.commerce.nothing", "--pipeline", str(PIPELINE)), "is not written by these jobs"),
+        (("columns", "orders", "--pipeline", str(PIPELINE)), "names more than one dataset"),
+        (("columns", "--pipeline", str(PIPELINE), "--var", "x"), "NAME=VALUE"),
+    ],
+)
+def test_wrong_requests(capsys: pytest.CaptureFixture[str], arguments: tuple[str, ...], message: str) -> None:
+    code, out, err = run(capsys, *arguments)
+    assert (code, out) == (1, "")
+    assert message in err

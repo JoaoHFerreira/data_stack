@@ -18,7 +18,7 @@ that every link in this index and in the others works.
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
-| Where does a column or a row come from, and how should lineage be built? | [detailed-todo/lineage.md](detailed-todo/lineage.md) (a proposal) |
+| Where does a column or a row come from, and how should lineage be built? | [detailed-todo/lineage.md](detailed-todo/lineage.md) (the design, with its steps), and the tool: [README](../lineage/README.md), [AGENTS](../lineage/AGENTS.md) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 
 ## Work on a component

@@ -1,6 +1,10 @@
 # Lineage design: columns and rows
 
-**Status: a proposal, nothing here is built.** It answers two questions:
+**Status: being built; the [steps](#steps) say what exists.** The owner's side of the
+[first question](#what-the-owner-decides) is settled: the contract change is accepted. No catalog
+and no Airflow provider for now. The tool is [lineage/](../../lineage/README.md).
+
+This design answers two questions:
 
 - **Column:** where does this dashboard column come from, back to the source database?
 - **Row:** which source row and which run made this silver row, and if a source row is missing from
@@ -167,14 +171,15 @@ for a `KubernetesPodOperator` it sends the task's name and state, and **no datas
 
 ## Steps
 
-One pull request each; each is useful even if the next never comes.
+Each step is useful even if the next never comes. The tool for columns was built first, because it
+needs no contract change.
 
 | # | Step | Useful for | Still wrong or missing after it |
 |---|---|---|---|
 | 1 | silver spec: `run_id`, `processed_at`, `columns`; three engines and the suite | the log names the run and the columns | lost with the log |
 | 2 | bronze spec: `run_id`, `ingested_at`, `columns`; three engines | the same for bronze | the same |
 | 3 | `run_log` (or O17's mechanism) in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; check first that no engine's error text quotes a row's value |
-| 4 | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
+| 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
 | 5 | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
 | 6 | CDC in the tool | all of silver | nothing after silver |
 | 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
@@ -284,7 +289,7 @@ OpenMetadata and Marquez all take.
 
 | Field | Value |
 |---|---|
-| `run.runId` | `run_id` |
+| `run.runId` | `run_id`; without it, the UUID in the names of the `files` |
 | `job.namespace`, `job.name` | `data-stack`, `silver.commerce.orders`: layer and folders of the target, so it does not depend on the orchestrator |
 | PostgreSQL dataset | namespace `postgres://<host>:<port>`, name `<database>.<schema>.<table>` |
 | MySQL dataset | namespace `mysql://<host>:<port>`, name `<database>.<table>` |
@@ -301,6 +306,10 @@ How a job becomes column lineage:
 | `source.where`, `filters`, rules with `drop` or `quarantine`, `on_cast_error` with the same | `dataset`, `INDIRECT` / `FILTER` |
 | `deduplicate` keys and order | `dataset`, `INDIRECT` / `WINDOW` |
 | rules with `warn` or `fail` | nothing: they change no row |
+
+A job that was not run has no `runId`. For it the tool prints a `JobEvent`, which not every catalog
+takes. What the tool cannot prove is absent from `columnLineage` and listed in a facet of our own,
+`dataStack_lineageGaps`, with the reason.
 
 `dataset` holds what decides which rows stay, once for the table. The older form repeats it on
 every column, and the OpenLineage documentation advises against it.

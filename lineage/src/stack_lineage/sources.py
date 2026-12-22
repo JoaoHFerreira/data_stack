@@ -1,0 +1,125 @@
+"""Where jobs come from: a job file, a pipeline of the DAG factory, or the record of a run."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import jinja2
+import yaml
+from jinja2.sandbox import SandboxedEnvironment
+
+from stack_lineage.errors import LineageError
+from stack_lineage.specs import Job, parse_job
+
+
+@dataclass(frozen=True)
+class JobRun:
+    """A job, and what its run reported when that is known. ``problem`` replaces an unreadable job."""
+
+    label: str
+    job: Job | None = None
+    result: Mapping[str, Any] | None = None
+    problem: str | None = None
+
+
+def read_job_file(path: Path) -> JobRun:
+    return _parsed(str(path), _load_yaml(path), None)
+
+
+def read_records(path: Path) -> list[JobRun]:
+    """Run records (``{"job": ..., "result": ...}``): one file, or every ``.json`` below a folder."""
+    files = sorted(path.rglob("*.json")) if path.is_dir() else [path]
+    if not files:
+        raise LineageError(f"no run record below {path}")
+    return [_read_record(file) for file in files]
+
+
+def _read_record(path: Path) -> JobRun:
+    record = _load_yaml(path)
+    if not isinstance(record, dict) or not isinstance(record.get("result"), dict):
+        raise LineageError(f"{path} is not a run record: it needs `job` and `result`")
+    return _parsed(str(path), record.get("job"), record["result"])
+
+
+def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None) -> JobRun:
+    try:
+        return JobRun(label, parse_job(raw), result)
+    except LineageError as reason:
+        return JobRun(label, problem=str(reason), result=result)
+
+
+def _load_yaml(path: Path) -> Any:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise LineageError(f"cannot read {path}: {exc}") from None
+
+
+class _VariableStub:
+    """Stands for Airflow's ``var.value``: the given variables, else the default in the template."""
+
+    def __init__(self, variables: Mapping[str, str]):
+        self._variables = variables
+
+    def get(self, name: str, default: str | None = None) -> str:
+        value = self._variables.get(name, default)
+        if value is None:
+            raise LineageError(f"the Airflow variable {name} has no default: give it with --var {name}=...")
+        return value
+
+    def __getattr__(self, name: str) -> str:
+        return self.get(name)
+
+
+class PipelineReader:
+    """Reads the jobs of a pipeline file: tasks that pass ``--job-json`` to a processor image."""
+
+    _PROCESSOR = re.compile(r"(^|/)[a-z]+-(bronze|silver)(:|@|$)")
+
+    def __init__(self, variables: Mapping[str, str] | None = None):
+        self._variables = _VariableStub(variables or {})
+        self._templates = SandboxedEnvironment(undefined=jinja2.StrictUndefined)
+
+    def read(self, path: Path) -> list[JobRun]:
+        content = _load_yaml(path)
+        tasks = content.get("tasks") if isinstance(content, dict) else None
+        if not isinstance(tasks, list):
+            raise LineageError(f"{path} is not a pipeline: it has no `tasks`")
+        dag_id = f"{path.resolve().parent.name}__{path.stem}"
+        return [self._read_task(dag_id, task) for task in tasks if self._runs_a_job(task)]
+
+    def _runs_a_job(self, task: Any) -> bool:
+        image = task.get("image") if isinstance(task, dict) else None
+        return isinstance(image, str) and bool(self._PROCESSOR.search(self._image_name(image)))
+
+    @staticmethod
+    def _image_name(image: str) -> str:
+        """The tag is a template: only the part before it names the processor."""
+        return image.split("{{", 1)[0]
+
+    def _read_task(self, dag_id: str, task: Mapping[str, Any]) -> JobRun:
+        label = f"{dag_id}.{task.get('task_id')}"
+        try:
+            raw = json.loads(self._rendered(_job_argument(task.get("arguments") or [])))
+        except LineageError as reason:
+            return JobRun(label, problem=str(reason))
+        except json.JSONDecodeError as exc:
+            return JobRun(label, problem=f"--job-json is not valid JSON: {exc}")
+        return _parsed(label, raw, None)
+
+    def _rendered(self, text: str) -> str:
+        try:
+            return self._templates.from_string(text).render(var={"value": self._variables})
+        except jinja2.TemplateError as exc:
+            raise LineageError(f"the job has a template that only Airflow can fill: {exc}") from None
+
+
+def _job_argument(arguments: Sequence[Any]) -> str:
+    if "--job-json" not in arguments[:-1]:
+        raise LineageError("the job is a file inside the pod (--job), not part of the pipeline")
+    return str(arguments[arguments.index("--job-json") + 1])
