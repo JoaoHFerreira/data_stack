@@ -2,7 +2,7 @@
 #
 #   make lint              ruff + flake8 (complexity plugins) + mypy
 #   make test-unit         the jobs without Trino, and that the chart runs these files
-#   make test-integration  the jobs against Trino in Docker, with the configuration of the chart (~1.5 GB RAM)
+#   make test-integration  the jobs against Trino and Metabase in Docker, as in their charts (~3 GB RAM)
 UV     := uv run --quiet --frozen --all-groups
 PYTEST := $(UV) pytest -q -p no:cacheprovider
 FLAKE8 := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8

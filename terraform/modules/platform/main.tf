@@ -72,7 +72,7 @@ locals {
       runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }
       airflow = local.airflow_sa
     }
-    trino    = { global = { environment = var.environment } }
+    trino = { global = { environment = var.environment } }
     # The dashboards read gold through Trino.
     metabase = { global = { environment = var.environment }, gold = { enabled = local.on.trino } }
     # Alerts only for what is installed: an alert on an absent component would fire for ever.

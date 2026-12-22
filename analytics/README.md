@@ -2,7 +2,7 @@
 
 One file per gold table says which columns it has, what they mean and who owns it. It is for people
 who want to know what they can ask, and for Trino, which needs the list of columns before it can read
-the Parquet files. The job that gives it to Trino is here too.
+the Parquet files. The dashboards on these tables are here too, and the jobs that bring both to Trino and Metabase.
 
 ```
 analytics/tables/gold/commerce/daily_sales.yaml     the definition
@@ -55,28 +55,53 @@ columns and a folder, so the job never touches a file of the lake, and running i
 An unreadable column is not a failure, because it is expected between a deployment and the next run. A wrong
 definition is: the job stops before it changes anything. So does an empty list, which would otherwise drop every table.
 
+## Dashboards
+
+A file in [dashboards/](dashboards/) is one Metabase dashboard: a filter, and cards with their SQL, place and look.
+There is one, [Sales and deliveries](dashboards/commerce/sales_and_deliveries.yaml), on the three gold tables. The metabase
+chart publishes the files with [jobs/publish_dashboards.py](jobs/publish_dashboards.py) after every install and upgrade
+([how to switch it on and log in](../k8s/charts/metabase/README.md#dashboards-on-gold)).
+
+The job creates the administrator at the first start, then the connection to Trino, then the cards and the dashboard. Running
+it again is safe:
+
+| Situation | What the job does |
+|---|---|
+| the card or dashboard exists | it is found by its name and changed in place, so links keep working |
+| somebody changed it in Metabase | Git wins |
+| it is no longer in Git | it goes to Metabase's trash, where it can be restored |
+| somebody saved a card of their own | nothing, as long as it is not in the collection *From Git* |
+| a card gives an error | the card is named under `failing`; this is not a failure, for the same reason as `unreadable` above |
+| Trino does not answer, or the password is wrong | the job fails and says so |
+
+`sql` may use only what Trino and Athena share, so that the same file can serve AWS later. Money is always
+filtered by one currency, because amounts of two currencies cannot be added up. `settings` are Metabase's own
+`visualization_settings`.
+
 ## Run it
 
 ```bash
 make -C analytics lint test-unit       # no Docker
-make -C analytics test-integration     # Trino in Docker with the chart's configuration, about 1.5 GB of memory
+make -C analytics test-integration     # Trino and Metabase in Docker, as in their charts; about 3 GB of memory
 ```
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `TEST_S3_ENDPOINT` | none | an S3 for the tests, with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; without it a moto server is started |
-| `ANALYTICS_TRINO_PORT`, `ANALYTICS_MOTO_PORT` | 18085, 9121 | ports of the test's Trino and moto |
+| `ANALYTICS_TRINO_PORT`, `ANALYTICS_METABASE_PORT`, `ANALYTICS_MOTO_PORT` | 18085, 18086, 9121 | ports of the test's containers and moto |
 
-The job itself needs `TRINO_URL` and `LAKE_GOLD_URI` (one `LAKE_<LAYER>_URI` for each layer that has definitions).
+`register_tables.py` needs `TRINO_URL` and `LAKE_GOLD_URI`. `publish_dashboards.py` needs `METABASE_URL`,
+`METABASE_ADMIN_EMAIL`, `METABASE_ADMIN_PASSWORD`, `TRINO_HOST` and `TRINO_PORT`.
 
 ## What keeps them true
 
 | Check | When | Catches |
 |---|---|---|
 | [test_table_definitions.py](../processors/duckdb/gold/tests/unit/test_table_definitions.py) runs the pipeline's jobs on a few rows and compares names, order, types and keys with the Parquet files they write | every pull request that touches a definition, a query or the gold processor | a changed query or definition, a measure that the business rules do not explain, a table without a definition |
-| the [end-to-end test](../e2e/README.md#what-it-checks) compares the files in the lake, and asks Trino for every row | a pull request that affects the pipeline | a type that comes from the real source tables, or a table that Trino cannot read |
+| the [end-to-end test](../e2e/README.md#what-it-checks) compares the files in the lake, asks Trino for every row, and the dashboard for its totals | a pull request that affects the pipeline | a type that comes from the real source tables, or a table that Trino cannot read |
 
 ## Deployment requirements
 
-No image: the chart runs the job's file in a plain Python image. The job may create and drop tables in Trino as the user
-`catalog-register`, and needs no access to the lake. It runs only on kind.
+No image: the charts run the files of `jobs/` in a plain Python image. The registration may create and drop tables in Trino
+as the user `catalog-register`, and needs no access to the lake. The publishing needs the password of Metabase's
+administrator, from a Secret. Both run only on kind.
