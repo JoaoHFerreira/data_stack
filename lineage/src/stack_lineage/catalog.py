@@ -6,14 +6,15 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from stack_lineage.bronze import BronzeLineage
+from stack_lineage.cdc import CdcLineage
 from stack_lineage.errors import LineageError
 from stack_lineage.mapping import ColumnMapping
 from stack_lineage.model import Column, Dataset, Gap, InputField, JobLineage, OutputLineage
 from stack_lineage.silver import SilverLineage
 from stack_lineage.sources import JobRun
-from stack_lineage.specs import BronzeJob, SilverJob, result_columns
+from stack_lineage.specs import BronzeJob, CdcTable, Job, SilverJob, result_columns
 
-ColumnReader = Callable[[Dataset, BronzeJob | SilverJob], Sequence[Column] | None]
+ColumnReader = Callable[[Dataset, Job], Sequence[Column] | None]
 
 
 @dataclass
@@ -34,7 +35,7 @@ class ColumnTrace:
 
 
 class LineageCatalog:
-    """The lineage of a set of jobs. ``read_columns`` looks at the bronze files, if allowed."""
+    """The lineage of a set of jobs. ``read_columns`` looks at the files in the lake, if allowed."""
 
     def __init__(self, runs: Iterable[JobRun], read_columns: ColumnReader | None = None):
         self._read_columns = read_columns
@@ -48,6 +49,9 @@ class LineageCatalog:
         try:
             if isinstance(run.job, BronzeJob):
                 return ResolvedRun(run, BronzeLineage(run.job, self._bronze_columns(run, run.job)).resolve())
+            if isinstance(run.job, CdcTable):
+                columns = self._read_columns(run.job.target, run.job) if self._read_columns else None
+                return ResolvedRun(run, CdcLineage(run.job, columns).resolve())
             return ResolvedRun(run, SilverLineage(run.job, self._mapping(run, run.job)).resolve())
         except LineageError as reason:
             return ResolvedRun(run, _without_answers(run.job, str(reason)))
@@ -130,8 +134,6 @@ def _reason_for(output: OutputLineage, column: str) -> str:
     raise LineageError(f"{output.dataset} has no column {column}")
 
 
-def _without_answers(job: BronzeJob | SilverJob, reason: str) -> JobLineage:
+def _without_answers(job: Job, reason: str) -> JobLineage:
     gaps = (Gap("columns", reason), Gap("rows", reason))
-    layer = "bronze" if isinstance(job, BronzeJob) else "silver"
-    inputs = () if isinstance(job, BronzeJob) else (job.source,)
-    return JobLineage(job.name, layer, inputs, (OutputLineage(job.target, gaps=gaps),))
+    return JobLineage(job.name, job.layer, job.inputs, (OutputLineage(job.target, gaps=gaps),))

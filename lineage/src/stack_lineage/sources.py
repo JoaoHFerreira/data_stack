@@ -1,11 +1,11 @@
-"""Where jobs come from: a job file, a pipeline of the DAG factory, or the record of a run."""
+"""Where jobs come from: a job file, a pipeline of the DAG factory, a run record, the CDC applier."""
 
 from __future__ import annotations
 
 import copy
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,8 +14,9 @@ import jinja2
 import yaml
 from jinja2.sandbox import SandboxedEnvironment
 
+from stack_lineage.connectors import Connector, TopicTables
 from stack_lineage.errors import LineageError
-from stack_lineage.specs import Job, parse_job
+from stack_lineage.specs import Job, parse_cdc_job, parse_job
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,9 @@ class JobRun:
     job: Job | None = None
     result: Mapping[str, Any] | None = None
     problem: str | None = None
-    engine: str | None = None  # duckdb, spark or rust, when the pipeline or the result line tells
+    engine: str | None = (
+        None  # duckdb, spark, rust or cdc-applier, when the pipeline or the result line tells
+    )
 
     @property
     def wrote(self) -> bool:
@@ -56,6 +59,29 @@ def _read_record(path: Path) -> JobRun:
         raise LineageError(f"{path} is not a run record: it needs `job` and `result`")
     result = record["result"]
     return _parsed(str(path), record.get("job"), result, result.get("engine"))
+
+
+def read_cdc_jobs(path: Path, connectors: Iterable[Connector] = ()) -> list[JobRun]:
+    """One entry per table of the applier: its job file, or the values of the cdc-applier chart.
+
+    ``connectors`` (:func:`stack_lineage.connectors.read_connectors`) say which table is behind a topic.
+    """
+    content = _load_yaml(path)
+    if not isinstance(content, dict) or not (isinstance(content.get("jobs"), dict) or "tables" in content):
+        raise LineageError(f"{path} is neither a job of the CDC applier nor the values of its chart")
+    jobs = (
+        {"": content} if "tables" in content else {f".{n}": j.get("spec") for n, j in content["jobs"].items()}
+    )
+    find_source = TopicTables(connectors)
+    return [run for name, raw in jobs.items() for run in _cdc_tables(f"{path}{name}", raw, find_source)]
+
+
+def _cdc_tables(label: str, raw: Any, find_source: TopicTables) -> list[JobRun]:
+    try:
+        tables = parse_cdc_job(raw, find_source)
+    except LineageError as reason:
+        return [JobRun(label, problem=str(reason))]
+    return [JobRun(f"{label}: {table.topic}", table, engine="cdc-applier") for table in tables]
 
 
 def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None, engine: str | None = None) -> JobRun:

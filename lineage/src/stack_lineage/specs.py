@@ -1,4 +1,4 @@
-"""The two job specs, as far as lineage needs them.
+"""The job specs, as far as lineage needs them.
 
 The engines validate a job; this module only refuses what it would misread. A key it does not know
 could change what the job does, so such a job has no lineage until this file learns the key
@@ -10,9 +10,9 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset
@@ -24,6 +24,10 @@ RECORD_HASH = "_record_hash"
 REJECTION_REASON = "_rejection_reason"
 BRONZE_METADATA = (INGESTED_AT, SOURCE)
 AUDIT_COLUMNS = (*BRONZE_METADATA, PROCESSED_AT, RECORD_HASH)
+
+# Written by the CDC applier; it refuses a source column with one of these names.
+CDC_SOFT_DELETE = ("_deleted", "_deleted_at")
+CDC_METADATA = (SOURCE, PROCESSED_AT, "_cdc_op", "_cdc_position", "_cdc_source_ts", *CDC_SOFT_DELETE)
 
 DEFAULT_PORTS = {"postgres": 5432, "mysql": 3306}
 REMOVING_ACTIONS = ("drop", "quarantine")
@@ -61,6 +65,24 @@ SILVER_KEYS = _keys(
     audit=_keys("processed_at", "keep_lineage", "record_hash", "record_hash_columns"),
     target=_keys("path", "mode", "merge_keys", "partition_by", "compression", s3=_S3),
 )
+CDC_KEYS = _keys(
+    *("version", "tables", "engine_options"),
+    source=_keys("connector"),
+    kafka=_keys(
+        *("bootstrap_servers", "group_id", "auto_offset_reset", "security_protocol", "sasl_mechanism"),
+        *("sasl_username_env", "sasl_password_env", "properties"),
+    ),
+    apply=_keys("delete_mode", "max_batch_messages", "max_batch_seconds", "position_guard"),
+    maintenance=_keys(
+        *("optimize_every", "vacuum_every", "vacuum_retention_hours", "target_file_size_mb", "strategy")
+    ),
+    s3=_S3,
+)
+CDC_TABLE_KEYS = _keys(
+    *("name", "topic", "primary_key", "delete_mode"),
+    target=_keys("path", "partition_by", "table_properties"),
+    changelog=_keys("path"),
+)
 RULE_KEYS = {
     "not_null": ("columns",),
     "unique": ("columns",),
@@ -78,6 +100,13 @@ def lake_dataset(path: str) -> Dataset:
         bucket, _, prefix = text[len("s3://") :].strip("/").partition("/")
         return Dataset(f"s3://{bucket}", prefix)
     return Dataset("file", os.path.abspath(text.removeprefix("file://")))
+
+
+def table_dataset(kind: str, server: str, database: str, schema: str | None, table: str) -> Dataset:
+    """A table of a source. In MySQL a schema is a database; PostgreSQL's default is ``public``."""
+    if kind == "postgres":
+        return Dataset(f"{kind}://{server}", f"{database}.{schema or 'public'}.{table}")
+    return Dataset(f"{kind}://{server}", f"{schema or database}.{table}")
 
 
 def job_name(layer: str, dataset: Dataset) -> str:
@@ -101,6 +130,8 @@ def snake_case(name: str) -> str:
 
 @dataclass(frozen=True)
 class BronzeJob:
+    layer: ClassVar[str] = "bronze"
+
     raw: Mapping[str, Any]
     source_type: str
     server: str  # host:port
@@ -133,14 +164,15 @@ class BronzeJob:
 
     @property
     def name(self) -> str:
-        return job_name("bronze", self.target)
+        return job_name(self.layer, self.target)
+
+    @property
+    def inputs(self) -> tuple[Dataset, ...]:
+        """Known without the query, whose tables only its text tells."""
+        return () if self.table is None else (self.source_table(),)
 
     def table_dataset(self, schema: str | None, table: str) -> Dataset:
-        """PostgreSQL tables without a schema are named under ``public``, its default."""
-        namespace = f"{self.source_type}://{self.server}"
-        if self.source_type == "postgres":
-            return Dataset(namespace, f"{self.database}.{schema or 'public'}.{table}")
-        return Dataset(namespace, f"{schema or self.database}.{table}")
+        return table_dataset(self.source_type, self.server, self.database, schema, table)
 
     def source_table(self) -> Dataset:
         schema, _, table = (self.table or "").rpartition(".")
@@ -168,6 +200,8 @@ class Deduplicate:
 
 @dataclass(frozen=True)
 class SilverJob:
+    layer: ClassVar[str] = "silver"
+
     raw: Mapping[str, Any]
     source: Dataset
     target: Dataset
@@ -223,7 +257,11 @@ class SilverJob:
 
     @property
     def name(self) -> str:
-        return job_name("silver", self.target)
+        return job_name(self.layer, self.target)
+
+    @property
+    def inputs(self) -> tuple[Dataset, ...]:
+        return (self.source,)
 
     @property
     def target_holds_one_run(self) -> bool:
@@ -238,7 +276,73 @@ class SilverJob:
         return bronze_name
 
 
-Job = BronzeJob | SilverJob
+@dataclass(frozen=True)
+class TopicSource:
+    """The table behind a topic of change events, or the reason why it is ``unknown``."""
+
+    table: Dataset | None = None
+    unknown: str | None = None
+    missing_rows: tuple[str, ...] = ()  # why the topic may not hold every row of the table
+
+
+@dataclass(frozen=True)
+class CdcTable:
+    """One table of a CDC applier job (cdc/CDC_SPEC.md): one topic to one Delta table."""
+
+    layer: ClassVar[str] = "silver"
+
+    raw: Mapping[str, Any]  # the whole job
+    connector: str  # postgres or mysql
+    topic: str
+    target: Dataset
+    changelog: Dataset | None
+    named_columns: tuple[str, ...]  # the few that the job names
+    primary_key: tuple[str, ...]  # empty: the key of the source table
+    marks_deleted: bool  # delete_mode soft
+    reads_from_latest: bool
+    source: TopicSource
+
+    @property
+    def name(self) -> str:
+        return job_name(self.layer, self.target)
+
+    @property
+    def inputs(self) -> tuple[Dataset, ...]:
+        return () if self.source.table is None else (self.source.table,)
+
+
+SourceFinder = Callable[[str, str], TopicSource]  # connector type and topic -> the table
+
+
+def parse_cdc_job(raw: Any, find_source: SourceFinder) -> tuple[CdcTable, ...]:
+    if not isinstance(raw, Mapping) or raw.get("version") != 1 or not isinstance(raw.get("tables"), list):
+        raise LineageError("this is not a job of CDC_SPEC.md, version 1")
+    _refuse_unknown_keys(raw, CDC_KEYS, "")
+    return tuple(_parse_cdc_table(raw, item, find_source) for item in raw["tables"])
+
+
+def _parse_cdc_table(raw: Mapping[str, Any], item: Any, find_source: SourceFinder) -> CdcTable:
+    _refuse_unknown_keys(item or None, CDC_TABLE_KEYS, "tables")
+    connector = _text(_section(raw, "source"), "connector")
+    if connector not in DEFAULT_PORTS:
+        raise LineageError(f"source.connector must be postgres or mysql, not {connector!r}")
+    topic, target, changelog = _text(item, "topic"), _section(item, "target"), _section(item, "changelog")
+    primary_key = _names(item, "primary_key")
+    return CdcTable(
+        raw=raw,
+        connector=connector,
+        topic=topic,
+        target=lake_dataset(_text(target, "path")),
+        changelog=lake_dataset(_text(changelog, "path")) if changelog else None,
+        named_columns=tuple(dict.fromkeys([*primary_key, *_names(target, "partition_by")])),
+        primary_key=primary_key,
+        marks_deleted=(item.get("delete_mode") or _section(raw, "apply").get("delete_mode")) == "soft",
+        reads_from_latest=_section(raw, "kafka").get("auto_offset_reset") == "latest",
+        source=find_source(connector, topic),
+    )
+
+
+Job = BronzeJob | SilverJob | CdcTable
 
 
 def parse_job(raw: Any) -> Job:

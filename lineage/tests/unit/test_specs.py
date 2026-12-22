@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -8,14 +9,23 @@ import pytest
 import yaml
 
 from stack_lineage.errors import LineageError
-from stack_lineage.specs import BRONZE_KEYS, SILVER_KEYS, BronzeJob, SilverJob, parse_job, snake_case
+from stack_lineage.specs import (
+    BRONZE_KEYS,
+    CDC_KEYS,
+    CDC_TABLE_KEYS,
+    SILVER_KEYS,
+    BronzeJob,
+    SilverJob,
+    parse_job,
+    snake_case,
+)
 
-PROCESSORS = Path(__file__).parents[3] / "processors"
+ROOT = Path(__file__).parents[3]
 
 
 def documented_job(spec: str) -> dict[str, Any]:
     """The first YAML block below "Job file": every key of the spec, with its default."""
-    text = (PROCESSORS / spec).read_text().split("## Job file", 1)[1]
+    text = re.split(r"^## .*Job file", (ROOT / spec).read_text(), maxsplit=1, flags=re.M)[1]
     job: dict[str, Any] = yaml.safe_load(text.split("```yaml", 1)[1].split("```", 1)[0])
     return job
 
@@ -29,13 +39,22 @@ def unknown_keys(documented: Mapping[str, Any], known: Mapping[str, Any]) -> lis
 
 
 @pytest.mark.parametrize(
-    ("spec", "known"), [("BRONZE_JOB_SPEC.md", BRONZE_KEYS), ("SILVER_JOB_SPEC.md", SILVER_KEYS)]
+    ("spec", "known"),
+    [("processors/BRONZE_JOB_SPEC.md", BRONZE_KEYS), ("processors/SILVER_JOB_SPEC.md", SILVER_KEYS)],
 )
 def test_every_key_of_the_spec_is_known(spec: str, known: Mapping[str, Any]) -> None:
     """A key added to a spec needs a decision here: does it change where a column comes from?"""
     documented = documented_job(spec)
     assert {"source", "target"} <= set(documented)
     assert unknown_keys(documented, known) == []
+
+
+def test_every_key_of_the_cdc_spec_is_known() -> None:
+    documented = documented_job("cdc/CDC_SPEC.md")
+    assert unknown_keys(documented, CDC_KEYS) == []
+    (table,) = documented["tables"]
+    assert {"topic", "target", "changelog"} <= set(table)
+    assert unknown_keys(table, CDC_TABLE_KEYS) == []
 
 
 SILVER = {"version": 1, "source": {"path": "/lake/bronze/a"}, "target": {"path": "/lake/silver/a"}}

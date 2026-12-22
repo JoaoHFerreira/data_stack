@@ -102,6 +102,7 @@ class JobLineage:
     input_schema: tuple[Column, ...] | None = None  # of the only input, when all of it is known
     query: str | None = None
     query_dialect: str | None = None
+    is_stream: bool = False
 
     def output(self, dataset: Dataset) -> OutputLineage | None:
         return next((o for o in self.outputs if o.dataset == dataset), None)

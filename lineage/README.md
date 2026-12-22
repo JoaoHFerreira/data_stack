@@ -1,8 +1,8 @@
 # lineage/: where a column or a row comes from
 
 `stack-lineage` is a command line tool. It reads the jobs of the batch pipelines
-([bronze spec](../processors/BRONZE_JOB_SPEC.md), [silver spec](../processors/SILVER_JOB_SPEC.md))
-and answers two questions about the lake: which bronze and source columns are behind a column, and
+([bronze spec](../processors/BRONZE_JOB_SPEC.md), [silver spec](../processors/SILVER_JOB_SPEC.md)) and of the
+[CDC applier](../cdc/CDC_SPEC.md), and answers two questions about the lake: which bronze and source columns are behind a column, and
 what happened to one row. It has no server and sends nothing. Why it works this way: [the lineage design](../docs/detailed-todo/lineage.md).
 
 When the inputs do not prove an answer, it prints **unknown** and the reason. It never guesses.
@@ -33,7 +33,8 @@ The last part lists the columns that do not give the value but decide which rows
 |---|---|---|
 | `--pipeline FILE` | a pipeline YAML; Airflow Variables take the default written in it, or `--var NAME=VALUE` | the columns the job names |
 | `--job FILE` | one job file | the same |
-| `--read-lake` with one of them | also the column names and types of the bronze files, never a row | every column |
+| `--cdc FILE` | the values of the [cdc-applier chart](../k8s/charts/cdc-applier/values.yaml), or a job file of the applier | tables written by CDC, see [below](#tables-written-by-cdc) |
+| `--read-lake` with one of them | also the column names and types of the bronze files and of the CDC tables, never a row | every column |
 | `--record FILE_OR_FOLDER` | the run records that jobs keep with `run_log` ([bronze](../processors/BRONZE_JOB_SPEC.md#run-log), [silver](../processors/SILVER_JOB_SPEC.md#run-log)), copied to disk | every column, as it was in the latest run that wrote the table |
 
 Most jobs have no `select`, so the job alone does not list the columns it keeps: the others are
@@ -49,7 +50,33 @@ Other reasons for `unknown`:
 - a job with a key this tool does not know, or a template that only Airflow can fill, such as `{{ ds }}`.
 
 `append` and `merge` tables also hold rows of earlier runs. The answer is about the job that is
-given; for older rows, use the record of their run. Tables written by CDC, and gold tables, are not covered.
+given; for older rows, use the record of their run. Gold tables are not covered.
+
+## Tables written by CDC
+
+```bash
+uv run stack-lineage columns silver.sales.customers email --read-lake \
+  --cdc ../k8s/charts/cdc-applier/values.yaml --connectors ../k8s/charts/kafka/values.yaml
+```
+
+```text
+s3://lake/silver/sales/customers  email
+  <- postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.crm.customers  email  [unchanged]
+rows: every input row stays
+```
+
+The applier copies each column under its own name, so there is one step from silver to the source. Two
+things are not in its job, and each has an option:
+
+- **Which table.** The job names a Kafka topic; only the Debezium connector says which server and database
+  are behind it. `--connectors` takes the values of the kafka chart (these are the names that the batch
+  pipelines use too), an instance file of [cdc/connectors](../cdc/connectors), or the JSON that
+  `cdcctl render` prints. Without it, or when the connector lists its tables with a regular expression or
+  sets a property this tool does not know, such as a transform, the source is `unknown`.
+- **Which columns.** The job names none. `--read-lake` takes them from the log of the Delta table, not from its
+  files, because some of those are old. Without it, a column is `unknown` with the source column it would come from.
+
+The change log in bronze is covered too: its `value` holds the whole row, so it comes from every column.
 
 ## Follow a row
 
@@ -96,7 +123,7 @@ order the deduplication.
 - Which of two rows that are equal in every column was kept: they are interchangeable.
 - In a `merge` or `append` table, only the row itself is compared, because the table also holds other runs.
 - A job that uses the column `_source` in a rule or a filter is refused, because the copy marks its rows there.
-- CDC tables have no silver job to run again. Their rows carry `_cdc_position`; what the tool
+- CDC tables have no silver job to run again, so `row` refuses them. Their rows carry `_cdc_position`; what the tool
   would need is in [the design](../docs/detailed-todo/lineage.md#cdc-tables).
 
 ## OpenLineage events
@@ -106,7 +133,7 @@ uv run stack-lineage events --read-lake --pipeline ../airflow/dags/domains/comme
 ```
 
 One JSON event per line: a `RunEvent` for a `--record` (`FAIL` and without outputs when a quality gate
-stopped the run), a `JobEvent` for a job that was not run. They
+stopped the run), a `JobEvent` for a job that was not run, and for each table of `--cdc`. They
 carry `schema` and `columnLineage` 1-2-0, and are checked in the tests against the schemas that
 OpenLineage publishes. A reader that knows only
 `fields` (DataHub, OpenMetadata and Marquez today) loses the columns that decide the rows, which are
@@ -120,5 +147,6 @@ different answers.
 ## Deployment requirements
 
 None: it is not deployed and has no image. To run it: Python and `uv`, and with `--read-lake`
-read access to the bronze prefix (`s3:ListBucket`, `s3:GetObject`). To follow rows also read access to
+read access to the bronze prefix, and to the `_delta_log` folders of the CDC tables (`s3:ListBucket`,
+`s3:GetObject`). To follow rows also read access to
 silver and the quarantine, and a silver engine.

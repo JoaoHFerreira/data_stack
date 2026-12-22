@@ -13,7 +13,7 @@ from stack_lineage.errors import LineageError
 from stack_lineage.model import DIRECT, IDENTITY, Dataset, InputField
 from stack_lineage.replay import SilverEngine
 from stack_lineage.rows import BronzeRow, RowAnswer, SilverRows
-from stack_lineage.specs import BronzeJob, SilverJob
+from stack_lineage.specs import BronzeJob, CdcTable, SilverJob
 
 Key = Mapping[str, str]
 
@@ -43,6 +43,9 @@ class RowFollower:
             if dataset in (job.target, job.quarantine):
                 yield self._ask(resolved, job, "silver", key)
                 return
+        for resolved in self._catalog.written:
+            if isinstance(resolved.run.job, CdcTable) and resolved.lineage.output(dataset):
+                raise LineageError(f"{dataset} is written by CDC: it has no silver job to run again")
         readers = list(self._readers(dataset, key))
         if not readers:
             raise LineageError(f"none of these jobs makes silver from {dataset}: give the silver job")
