@@ -187,8 +187,22 @@ depends_on = [
   "rust-bronze",
   "rust-silver",
 ]
+# A component of its own, below.
+paths = ["!e2e/cdc/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
+
+[components.e2e-cdc]
+path = "e2e/cdc"
+description = "Runs CDC on kind: databases -> Debezium -> Kafka -> cdc-applier -> Delta silver"
+toolchains = ["python", "docker"]
+services = []
+images = []
+# `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
+depends_on = ["cdc", "k8s", "oltp-simulator"]
+# The functions it shares with `e2e`.
+paths = ["e2e/scripts/kind-lib.sh"]
+integration_timeout_minutes = 45
 
 [components.terraform]
 path = "terraform"

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from cdc_applier.config import InvalidJobError, load_job, parse_job
+from cdc_applier.config import InvalidJobError, S3Config, load_job, parse_job
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 BASE = {
@@ -77,3 +77,24 @@ def test_json_and_file_errors(tmp_path):
         load_job(text="{nope")
     with pytest.raises(InvalidJobError, match="cannot read"):
         load_job(path=str(tmp_path / "missing.yaml"))
+
+
+LAKE_CONFIG = {
+    "AWS_REGION": "eu-west-1",
+    "AWS_ENDPOINT_URL_S3": "http://minio:9000",
+    "AWS_ALLOW_HTTP": "true",
+}
+
+
+def test_s3_settings_missing_in_the_job_come_from_the_environment(monkeypatch):
+    for name, value in LAKE_CONFIG.items():
+        monkeypatch.setenv(name, value)
+    assert parse_job(job()).s3 == S3Config("http://minio:9000", "eu-west-1", True)
+    explicit = {"endpoint_url": "https://s3.example", "region": "us-west-2", "allow_http": False}
+    assert parse_job(job(s3=explicit)).s3 == S3Config("https://s3.example", "us-west-2", False)
+
+
+def test_s3_defaults_to_aws(monkeypatch):
+    for name in (*LAKE_CONFIG, "AWS_ENDPOINT_URL", "AWS_DEFAULT_REGION"):
+        monkeypatch.delenv(name, raising=False)
+    assert parse_job(job()).s3 == S3Config(None, "us-east-1", False)

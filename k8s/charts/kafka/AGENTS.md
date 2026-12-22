@@ -33,4 +33,4 @@ make -C k8s lint
 
 ## Gotchas
 
-KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The cdc `cdc-connect` image (apache/kafka base) is not Strimzi-compatible: use `connect.build` or build a Strimzi-based image. Strimzi images live on quay.io.
+KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The `cdc-connect` image (apache/kafka base) does not work with Strimzi: use `cdc-connect-strimzi` (`make -C cdc image-strimzi`; local and aws) or `connect.build`. Strimzi images live on quay.io. A Strimzi or Kafka version bump also changes the ARGs of `cdc/infra/connect/Dockerfile` (a unit test of `e2e/cdc` compares them).
