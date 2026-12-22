@@ -1,0 +1,16 @@
+# EKS: Prometheus and Alertmanager (silences) keep their data on EBS volumes.
+global: {environment: dev}
+cdc:
+  commerceDatabase: {sslMode: require}
+kube-prometheus-stack:
+  prometheus:
+    prometheusSpec:
+      retentionSize: 8GB                   # delete old data before the volume is full
+      storageSpec:
+        volumeClaimTemplate:
+          spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  alertmanager:
+    alertmanagerSpec:
+      storage:
+        volumeClaimTemplate:
+          spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}

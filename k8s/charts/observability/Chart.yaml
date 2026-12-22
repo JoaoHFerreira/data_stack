@@ -1,0 +1,16 @@
+apiVersion: v2
+name: observability
+description: "Prometheus, Alertmanager and Grafana (kube-prometheus-stack, trimmed) with the alerts and dashboards for pipelines and CDC."
+type: application
+version: 0.1.0
+appVersion: "0.96.0"                      # Prometheus operator of kube-prometheus-stack 96.9.1
+annotations:
+  data-stack.io/namespace: observability  # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: platform
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common
+  - name: kube-prometheus-stack
+    version: 96.9.1
+    repository: https://prometheus-community.github.io/helm-charts

@@ -1,0 +1,29 @@
+# Reads pg_replication_slots of the commerce database. The connection comes from SQLEXPORTER_TARGET_DSN.
+# No target name on purpose: with one, sql_exporter answers 200 while the database is down.
+global: {scrape_timeout: 10s, max_connections: 1, max_idle_connections: 1}
+target:
+  data_source_name: "from-environment"
+  collectors: [slots]
+collectors:
+  - collector_name: slots
+    metrics:
+      - metric_name: postgres_replication_slot_retained_bytes
+        type: gauge
+        help: WAL the server keeps on disk because this slot has not read it yet.
+        key_labels: [slot_name]
+        values: [retained_bytes]
+        query_ref: slots
+      - metric_name: postgres_replication_slot_active
+        type: gauge
+        help: 1 while a consumer is connected to the slot.
+        key_labels: [slot_name]
+        values: [active]
+        query_ref: slots
+    queries:
+      - query_name: slots
+        query: |
+          SELECT slot_name::text AS slot_name,
+            pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)::float8 AS retained_bytes,
+            active::int::float8 AS active
+          FROM pg_replication_slots
+          WHERE slot_type = 'logical' AND database = current_database() AND restart_lsn IS NOT NULL

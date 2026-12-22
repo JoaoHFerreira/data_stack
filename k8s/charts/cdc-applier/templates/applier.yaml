@@ -35,12 +35,18 @@ containers:
     args: {{- toJson (concat (list "--job" (printf "/jobs/%s.yaml" .name)) .args) | nindent 6 }}
     env:
       - {name: CDC_APPLIER_LOG_LEVEL, value: {{ $.Values.logLevel | quote }}}
+      {{- if .metrics }}
+      - {name: CDC_APPLIER_METRICS_PORT, value: "9108"}
+      {{- end }}
       {{- range $k, $v := $.Values.extraEnv }}
       - {name: {{ $k }}, value: {{ $v | quote }}}
       {{- end }}
     envFrom:
       {{- include "ds.lakeEnvFrom" $ | nindent 6 }}
       - configMapRef: {name: kafka-config, optional: true}
+    {{- if .metrics }}
+    ports: [{name: metrics, containerPort: 9108}]
+    {{- end }}
     resources: {{- toYaml .resources | nindent 6 }}
     securityContext: {{- include "ds.containerSecurityContext" $.Values.securityContext | nindent 6 }}
     volumeMounts:
@@ -69,8 +75,8 @@ spec:
       annotations:
         checksum/job: {{ toYaml $job.spec | sha256sum | trunc 16 }}
     spec:
-      {{- include "applier.pod" (dict "ctx" $ "name" $name "args" list "resources" $.Values.resources) | nindent 6 }}
-      # no port: liveness = the process (it exits non-zero on fatal errors)
+      {{- include "applier.pod" (dict "ctx" $ "name" $name "args" list "resources" $.Values.resources "metrics" $.Values.metrics.enabled) | nindent 6 }}
+      # no probe: liveness = the process (it exits non-zero on fatal errors)
 {{- end }}
 {{- range $mode := list "once" "maintenance" }}
 {{- $m := index $job $mode | default dict }}

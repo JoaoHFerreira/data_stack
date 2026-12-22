@@ -1,0 +1,72 @@
+{{- /*
+Two sql_exporter Deployments with the same image: one next to the Airflow metadata Secret, one next
+to the Debezium Secret, because a pod can only read Secrets of its own namespace.
+*/ -}}
+{{- define "observability.exporter" -}}
+{{- $ := .ctx -}}
+{{- $labels := dict "ctx" $ "name" "sql-exporter" "component" .component -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .component }}
+  namespace: {{ .namespace }}
+  labels: {{- include "ds.labels" $labels | nindent 4 }}
+data:
+  sql_exporter.yml: |
+    {{- $.Files.Get (printf "files/sql-exporter/%s.yml" .component) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .component }}
+  namespace: {{ .namespace }}
+  labels: {{- include "ds.labels" $labels | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ $.Files.Get (printf "files/sql-exporter/%s.yml" .component) | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "ds.imagePullSecrets" $ | nindent 6 }}
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 65534 "runAsGroup" 65534) | nindent 8 }}
+      containers:
+        - name: sql-exporter
+          image: {{ include "ds.image" (dict "ctx" $ "image" $.Values.sqlExporter.image) }}
+          imagePullPolicy: {{ $.Values.sqlExporter.image.pullPolicy }}
+          args: [--config.file=/etc/sql-exporter/sql_exporter.yml]
+          env:
+            {{- .env | nindent 12 }}
+            # the exporter only reads: the database refuses anything else in its sessions
+            - {name: PGOPTIONS, value: "-c default_transaction_read_only=on"}
+          ports: [{name: metrics, containerPort: 9399}]
+          readinessProbe: {httpGet: {path: /healthz, port: metrics}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /healthz, port: metrics}, initialDelaySeconds: 10, periodSeconds: 30}
+          resources: {{- toYaml $.Values.sqlExporter.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" dict | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/sql-exporter, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: {{ .component }}}}
+{{- end }}
+
+{{- with .Values.pipelines }}
+{{- if .enabled }}
+{{- $env := printf "- {name: SQLEXPORTER_TARGET_DSN, valueFrom: {secretKeyRef: {name: %s, key: %s}}}" .metadataSecret.name .metadataSecret.key }}
+---
+{{ include "observability.exporter" (dict "ctx" $ "component" "airflow-exporter" "namespace" .namespace "env" $env) }}
+{{- end }}
+{{- end }}
+{{- with .Values.cdc }}
+{{- if .enabled }}
+{{- $db := .commerceDatabase }}
+{{- $dsn := printf "postgresql://$(DB_USER):$(DB_PASSWORD)@%s:%v/%s?sslmode=%s" $db.host $db.port $db.name $db.sslMode }}
+{{- $env := printf "- {name: DB_USER, valueFrom: {secretKeyRef: {name: %s, key: username}}}\n- {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: %s, key: password}}}\n- {name: SQLEXPORTER_TARGET_DSN, value: %q}" $db.secret $db.secret $dsn }}
+---
+{{ include "observability.exporter" (dict "ctx" $ "component" "replication-slot-exporter" "namespace" .namespace "env" $env) }}
+{{- end }}
+{{- end }}

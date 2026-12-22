@@ -19,7 +19,7 @@ run "aws_releases_in_contract_order" {
   command = apply
 
   assert {
-    condition     = output.releases == { runtime = "default", oltp = "sources", kafka = "cdc", "cdc-applier" = "cdc", airflow = "airflow", metabase = "bi" }
+    condition     = output.releases == { runtime = "default", oltp = "sources", kafka = "cdc", "cdc-applier" = "cdc", airflow = "airflow", metabase = "bi", observability = "observability" }
     error_message = "every AWS release in its contract namespace; no MinIO on AWS"
   }
 
@@ -95,7 +95,7 @@ run "local_target" {
     image_registry = ""
     image_tag      = null
     databases      = null
-    releases       = { kafka = false, cdc_applier = false, airflow = false, metabase = false }
+    releases       = { kafka = false, cdc_applier = false, airflow = false, metabase = false, observability = false }
   }
 
   assert {
@@ -106,6 +106,49 @@ run "local_target" {
   assert {
     condition     = output.computed_values.runtime.lake.endpoint == "http://minio.lake.svc.cluster.local:9000" && !contains(keys(output.computed_values.oltp), "postgres")
     error_message = "local: MinIO endpoint, in-cluster databases"
+  }
+}
+
+run "observability_turns_on_what_it_reads" {
+  command = apply
+
+  assert {
+    condition     = output.computed_values.kafka.connect.metrics.enabled && output.computed_values["cdc-applier"].metrics.enabled
+    error_message = "Connect and the applier must serve metrics when observability is installed"
+  }
+
+  assert {
+    condition     = output.computed_values.observability.pipelines.enabled && output.computed_values.observability.cdc.enabled
+    error_message = "alerts for pipelines and CDC when both are installed"
+  }
+
+  assert {
+    condition     = toset(output.computed_values.observability.cdc.applierJobs) == toset(keys(output.computed_values["cdc-applier"].jobs))
+    error_message = "every continuous applier job is watched"
+  }
+}
+
+run "observability_ignores_what_is_not_installed" {
+  command = apply
+  variables {
+    releases = { kafka = false, cdc_applier = false }
+  }
+
+  assert {
+    condition     = output.computed_values.observability.pipelines.enabled && !output.computed_values.observability.cdc.enabled
+    error_message = "no CDC alerts without CDC: they would fire for ever"
+  }
+}
+
+run "without_observability_nothing_serves_metrics" {
+  command = apply
+  variables {
+    releases = { observability = false }
+  }
+
+  assert {
+    condition     = !contains(keys(output.releases), "observability") && !output.computed_values.kafka.connect.metrics.enabled && !output.computed_values["cdc-applier"].metrics.enabled
+    error_message = "observability off: no release and no metrics endpoints"
   }
 }
 

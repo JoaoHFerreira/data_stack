@@ -24,11 +24,15 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 - `templates/connectors.yaml`: KafkaConnector per `connectors.items`
 - `templates/topics.yaml`: extra KafkaTopics
 - `templates/kafka-config.yaml`: `kafka-config` in cdc and data-pipelines
+- `files/connect-metrics.yml`: which JMX numbers of Connect and Debezium become metrics (`connect.metrics.enabled`)
 - `files/connectors/`: copy of cdc/connectors/{templates,instances} (make sync-connectors)
 
 ## Notes
 
 KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The `cdc-connect` image (apache/kafka base) does not work with Strimzi: use `cdc-connect-strimzi` (`make -C cdc image-strimzi`; local and aws) or `connect.build`. Strimzi images live on quay.io.
+
+`connect.metrics.enabled` serves the state and the lag of the connectors on port 9404, for the
+[observability chart](../observability/README.md).
 
 ## Tests
 

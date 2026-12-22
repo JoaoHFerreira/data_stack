@@ -1,0 +1,2 @@
+# kind: nothing is stored on disk, so a restarted Prometheus starts with an empty history.
+global: {environment: local}
