@@ -133,7 +133,9 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 5. **Commit order**: a scenario that touches both DBs commits MySQL first, then PG. There is no distributed
    transaction. Keep that window small and do not add a second cross-db write path.
 6. **CDC readiness**: PG tables have `REPLICA IDENTITY FULL` and are in publication `dbz_commerce`. MySQL needs ROW
-   binlog, FULL row image and GTID.
+   binlog, FULL row image and GTID. `apply` resets the publication's table list, so whatever Debezium reads must be
+   in that list: the business tables, and `public.debezium_signal` / `public.debezium_heartbeat`
+   (`CDC_TABLES` in `schema/postgres.py`) when they exist and the `apply` role owns them.
 7. Messiness stays controlled and documented: every defect in `generators/messy.py` has a README row.
 
 ## How to add a table
@@ -166,5 +168,8 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
 - Docker build behind the agent TLS proxy fails with CERTIFICATE_VERIFY_FAILED unless you pass the CA as the
   `extra_ca` BuildKit secret. Never disable verification.
 - Integration tests must use their own `oltp_`-prefixed databases on shared servers and drop them. Never reconfigure
-  shared servers.
+  shared servers. The same prefix and clean-up apply to roles and replication slots they create
+  (`test_cdc_publication.py`; a slot left behind keeps WAL until the disk is full).
+- The simulator does not create the `public.debezium_*` tables. Created after `apply`, they are published only by
+  the next `apply`; owned by another role, they are skipped with a warning (README, "Debezium").
 - `stats --check` while the workload runs may show transient mismatches (the commit window from invariant 5).
