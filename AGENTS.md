@@ -10,6 +10,8 @@ applies everywhere.
 1. New to the repository: read [docs/architecture.md](docs/architecture.md) (flow, decisions,
    what does not exist yet, glossary). Then the open points in
    [docs/CHECKLIST.md](docs/CHECKLIST.md#open-points): pick or confirm your task there.
+   [docs/GAPS.md](docs/GAPS.md) has the evidence and proposed fix of O8 to O15; a fix removes
+   its section there.
    [docs/ROADMAP.md](docs/ROADMAP.md) lists future topics: do not start a chapter before the
    owner has discussed it.
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
