@@ -159,7 +159,21 @@
           }
         },
         "image": {
-          "type": "string"
+          "type": "object",
+          "properties": {
+            "registry": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            }
+          }
         },
         "resources": {
           "type": "object"

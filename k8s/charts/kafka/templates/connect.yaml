@@ -20,10 +20,9 @@ spec:
   configStorageTopic: {{ index $c.config "config.storage.topic" }}
   offsetStorageTopic: {{ index $c.config "offset.storage.topic" }}
   statusStorageTopic: {{ index $c.config "status.storage.topic" }}
-  {{- with $c.image }}
   {{- if not $c.build.enabled }}
-  image: {{ . }}
-  {{- end }}
+  {{- $_ := required "connect.image.tag is required when connect.build.enabled is false" (coalesce $c.image.tag $c.image.digest) }}
+  image: {{ include "ds.image" (dict "ctx" . "image" $c.image) }}
   {{- end }}
   config:
     {{- range $key, $v := $c.config }}

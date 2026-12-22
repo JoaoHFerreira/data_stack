@@ -216,6 +216,11 @@ The release fails if the commit is not on `main` or the version file disagrees.
 3. `make -C ci test-unit`: the registry tests fail if a folder with a contract Makefile is
    missing from the registry or a registered folder lacks a target.
 
+A new image also needs its ECR repository (`images` in `terraform/modules/registry`), its name in
+[RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md), section 8 and, if a chart runs it, its tag in
+`terraform/modules/platform`. `test_image_names.py` compares these lists, and fails when a chart names an
+image of ours that no component builds.
+
 Nothing else: no workflow changes. A new toolchain means a composite action in
 `.github/actions/` plus a line in `setup-component`. The `docker` toolchain gives a job buildx, the
 image caches and more free disk.

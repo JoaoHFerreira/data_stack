@@ -45,6 +45,7 @@ ci/
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
+    ├── test_image_names.py    # images of the charts, Terraform, RUNTIME_CONTRACT.md and `make image` = `images` in components.toml
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
@@ -108,6 +109,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
   or `e2e/scripts/kind-lib.sh` change runs both.
+- `ci` also runs when chart values, chart templates or Terraform's image lists change: `test_image_names.py` reads them.
+  An image name without a registry counts as ours, so a chart must give a third-party image its registry.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).
@@ -115,7 +118,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   own `paths` comes after it and can re-include a file (e.g. `processors/BRONZE_JOB_SPEC.md`).
 - Matrix outputs of reusable workflows collide between legs: per-image work (attestations)
   is a nested matrix inside `_publish.yml`, keyed on that job's own output.
-- Multi-image components share one GHA cache scope (last writer wins the index).
+- Multi-image components share one GHA cache scope (last writer wins the index). In `cdc` the last one is
+  `cdc-connect-strimzi`, so the checked Debezium download stays cached and `apk upgrade` of `cdc-connect` always runs.
 - Under `act`, compose ports bind on the Docker host, not inside the job container:
   integration jobs need `--container-options --network=host`.
 - `zizmor --offline` is used (no GitHub API in the sandbox); online audits run nowhere yet.

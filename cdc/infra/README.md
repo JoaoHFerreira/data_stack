@@ -18,7 +18,7 @@ next to other Kafka or Airflow instances on the same machine.
 
 ```bash
 cd cdc
-make image          # builds cdc-connect and cdc-applier
+make image-connect image-applier
 make infra-up       # kafka + connect, waits until both are healthy
 docker compose -f infra/docker-compose.yml --profile ui up -d kafka-ui
 APPLIER_JOB=$PWD/applier/examples/local-postgres.yaml APPLIER_LAKE_DIR=/tmp/cdc-lake \
@@ -56,7 +56,9 @@ TLS) can be mounted under `/certificates` with `USE_SYSTEM_CA_CERTS=1`.
 The Strimzi operator only runs images built on its own Kafka image, so Kubernetes gets another one:
 `make image-strimzi` builds `cdc-connect-strimzi` from the same Dockerfile (stage `strimzi`), with the same
 verified plugins in `/opt/kafka/plugins`. Strimzi configures the worker, so the entrypoint above is not in it.
+CI builds, scans and publishes it with `cdc-connect` and `cdc-applier` (`make image`), and
+[e2e/cdc](../../e2e/cdc/README.md) runs it in a cluster, built by the same target.
 `STRIMZI_KAFKA_IMAGE` must carry the operator's version (`k8s/charts/kafka/Chart.yaml`).
 
-Build: `make image` (context is `cdc/`, see `../.dockerignore`). A version bump:
+Build: `make image-connect` (context is `cdc/`, see `../.dockerignore`). A version bump:
 change the ARGs, then `make plugin-checksums` prints the new SHA-256s.
