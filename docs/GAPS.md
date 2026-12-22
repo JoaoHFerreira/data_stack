@@ -34,7 +34,7 @@ can run in parallel.
 
 | Step | Work | Needs first | Why it waits |
 |---|---|---|---|
-| **1** | O10 local files, O11 Kaggle CLI, O13 Hadoop test, O14 folder docs, O16 CDC reload | nothing | |
+| **1** | O10 local files, O13 Hadoop test, O14 folder docs, O16 CDC reload | nothing | |
 | **1** | Merge PR #26, O9 protect `main`, O15 license | an answer from the owner | see [the questions](#questions-for-the-owner) and CHECKLIST.md |
 | **2** | O8 conformance in CI | PR #26 | both change how CI prepares a component |
 | **2** | O12 dependency updates | PR #26 | both change `.github/dependabot.yml` |
@@ -76,7 +76,7 @@ flowchart LR
 | Order | First task | Second task |
 |---|---|---|
 | 1 | O16 CDC reload | O10 local files |
-| 2 | O8 conformance | O11 Kaggle CLI |
+| 2 | O8 conformance | O9 protect `main` |
 | 3 | O17 quarantine | O13 Hadoop test |
 | 4 | CDC cluster test | O14 folder docs |
 | 5 | O12 dependency updates | O19 index |
@@ -124,17 +124,6 @@ All of these match `.gitignore` but were added before it, or by force:
 **Fix:** `git rm --cached`, and a check in CI that no tracked file is ignored
 (`git ls-files -ci --exclude-standard` prints nothing).
 
-### O11: errors in the Kaggle CLI
-
-In [src/ingestion/kaggle.py](../src/ingestion/kaggle.py) and
-[src/cleanup/dataset.py](../src/cleanup/dataset.py):
-
-- When the zip is missing, the "not found" result is ignored and the next step fails with
-  `FileNotFoundError`.
-- Names are not checked. Deleting the dataset `..` points at `data/raw`, so one "y" would delete
-  the whole folder.
-- It says "dataset" but calls Kaggle's *competition* download, so ordinary datasets do not work.
-
 ### O12: dependencies nobody updates
 
 - Dependabot looks for Python in `/cdc`, but the project is in `cdc/applier`.
@@ -158,7 +147,7 @@ checks the components. These folders have neither:
 |---|---|
 | `terraform/envs/` | four environments; the place where a wrong command costs most |
 | `processors/` | holds both job specs and six processors, with no entry page or shared rules |
-| `src/` and `tests/` | the Kaggle CLI has no page of its own, and `tests/dag_factory/` belongs to Airflow |
+| `tests/` | no page says that `tests/dag_factory/` belongs to Airflow |
 | `docs/` | no page says which document answers which question (O19) |
 | `scripts/` | two scripts that every session uses |
 | `metabase/` | when to use the compose file and when the chart |

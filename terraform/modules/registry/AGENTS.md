@@ -7,5 +7,5 @@ Purpose: One ECR repository per image (`<project>-<env>/<image>`): immutable tag
 - Conventions: see [../../AGENTS.md](../../AGENTS.md) (naming `<project>-<env>-<component>`, tags, policies with `jsonencode`, no secrets in state).
 - Invariants:
 - Promotion dev → prod copies an immutable tag by digest into the prod repositories.
-- Image list = docs/component-contract.md + RUNTIME_CONTRACT.md §8 (+ cdc-connect-strimzi, kaggle-processor).
+- Image list = docs/component-contract.md + RUNTIME_CONTRACT.md §8 (+ cdc-connect-strimzi).
 - After changing variables/outputs: regenerate the README tables; add or update an assertion in `tests/`.
