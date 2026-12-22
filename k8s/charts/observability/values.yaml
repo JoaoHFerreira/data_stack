@@ -9,7 +9,12 @@ sqlExporter:
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
-  scrapeInterval: 60s
+  scrapeInterval: 60s                      # 15s or more: the time that one read may take
+
+# How long the alerts wait. The test on kind (e2e/observability) shortens both; it changes no rule.
+alerts:
+  for: 5m                                  # a problem must last this long, for the alerts that can pass by themselves
+  window: 10m                              # "not running" means: no answer for most of this time
 
 # Alerts PipelineFailed and PipelineLate, and the "Pipelines" dashboard.
 pipelines:

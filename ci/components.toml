@@ -199,8 +199,8 @@ depends_on = [
   "rust-bronze",
   "rust-silver",
 ]
-# A component of its own, below.
-paths = ["!e2e/cdc/**"]
+# Components of their own, below.
+paths = ["!e2e/cdc/**", "!e2e/observability/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 
@@ -214,6 +214,25 @@ images = []
 depends_on = ["cdc", "k8s", "oltp-simulator"]
 # The functions it shares with `e2e`.
 paths = ["e2e/scripts/kind-lib.sh"]
+integration_timeout_minutes = 45
+
+[components.e2e-observability]
+path = "e2e/observability"
+description = "Breaks a pipeline and CDC on kind and waits for the alerts of the observability chart"
+toolchains = ["python", "docker"]
+services = []
+images = []
+# `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
+depends_on = ["cdc", "k8s", "oltp-simulator"]
+# What it shares with `e2e` and `e2e-cdc`, and the pipeline it breaks. Not `airflow` as a whole: `e2e` runs
+# for every change there.
+paths = [
+  "e2e/scripts/kind-lib.sh",
+  "e2e/cdc/scripts/install-cdc.sh",
+  "e2e/values-airflow.yaml",
+  "airflow/dags/domains/commerce/cdc_maintenance.yaml",
+  "airflow/dags/domains/commerce/_defaults.yaml",
+]
 integration_timeout_minutes = 45
 
 [components.terraform]

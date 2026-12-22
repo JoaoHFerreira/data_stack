@@ -57,7 +57,7 @@ class SourceDatabases:
         """The rows of a table that silver keeps, which are the ones gold is built from."""
         table = next(item for item in DATASETS if item.name == dataset)
         with self._connections[table.database].cursor() as cursor:
-            cursor.execute(f"SELECT * FROM {table.table} WHERE {table.kept_in_silver}")
+            cursor.execute(f"SELECT * FROM {table.table} WHERE {table.silver_condition}")
             columns = [column[0] for column in cursor.description]
             return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
@@ -99,9 +99,9 @@ class LayerResult:
 
 
 def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
-    """Bronze must hold every source row, silver every row its rules do not reject."""
+    """Bronze must hold every source row, silver every row its rules do not reject, once."""
     for dataset in DATASETS:
-        for layer, condition in (("bronze", "TRUE"), ("silver", dataset.kept_in_silver)):
+        for layer, condition in (("bronze", "TRUE"), ("silver", dataset.silver_condition)):
             yield _compare_layer(source, lake, dataset, layer, condition)
 
 

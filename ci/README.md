@@ -105,7 +105,9 @@ official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
 `e2e / test-integration` runs the DAG `commerce__lake_daily` on kind and checks its data
 ([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
-Delta silver ([e2e/cdc/README.md](../e2e/cdc/README.md)). `terraform`, `k8s`, `e2e` and `e2e-cdc` install their own pinned tools (`make tools`).
+Delta silver ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability / test-integration`
+installs the observability chart next to both, breaks something and waits for the alerts
+([e2e/observability/README.md](../e2e/observability/README.md)). `terraform`, `k8s` and the three `e2e` components install their own pinned tools (`make tools`).
 
 ## Required checks
 
