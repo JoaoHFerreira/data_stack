@@ -5,6 +5,7 @@ DOCKER_BUILD_ARGS ?=
 PREFIX            := $(if $(IMAGE_REGISTRY),$(IMAGE_REGISTRY)/,)
 APPLIER_IMAGE     := $(PREFIX)cdc-applier:$(IMAGE_TAG)
 CONNECT_IMAGE     := $(PREFIX)cdc-connect:$(IMAGE_TAG)
+STRIMZI_IMAGE     := $(PREFIX)cdc-connect-strimzi:$(IMAGE_TAG)
 UV                := uv run --quiet --project applier --all-groups
 RUFF              := --config applier/pyproject.toml
 PY_PATHS          := applier/src applier/tests connectors tests
@@ -12,7 +13,7 @@ PYTEST_ARGS       ?= -q -p no:cacheprovider
 COMPOSE           := docker compose -f infra/docker-compose.yml
 FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
-.PHONY: lint test-unit test-integration image infra-up infra-down plugin-checksums clean
+.PHONY: lint test-unit test-integration image image-connect image-applier image-strimzi infra-up infra-down plugin-checksums clean
 
 lint:  ## ruff + mypy + shell/JSON syntax; nothing external
 	$(UV) ruff check $(RUFF) $(PY_PATHS)
@@ -32,9 +33,17 @@ test-integration: image
 	CDC_APPLIER_IMAGE=$(APPLIER_IMAGE) IMAGE_PREFIX=$(PREFIX) IMAGE_TAG=$(IMAGE_TAG) \
 	  $(UV) pytest $(PYTEST_ARGS) -s tests/integration
 
-image:  ## cdc-connect (Kafka Connect + Debezium) and cdc-applier; build context: this folder
+image: image-connect image-applier  ## cdc-connect (Kafka Connect + Debezium) and cdc-applier; build context: this folder
+
+image-connect:
 	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile -t $(CONNECT_IMAGE) .
+
+image-applier:
 	docker build $(DOCKER_BUILD_ARGS) -f applier/Dockerfile -t $(APPLIER_IMAGE) .
+
+# Not part of `image`: its base is on quay.io, which some networks block.
+image-strimzi:  ## cdc-connect-strimzi: the Connect image that the kafka chart runs
+	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile --target strimzi -t $(STRIMZI_IMAGE) .
 
 infra-up:  ## local Kafka + Connect (docker compose ... --profile ui adds Kafka UI on :18080)
 	IMAGE_PREFIX=$(PREFIX) IMAGE_TAG=$(IMAGE_TAG) $(COMPOSE) up -d --wait kafka connect

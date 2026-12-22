@@ -1,7 +1,7 @@
 # cdc/infra: local Kafka + Kafka Connect (Debezium)
 
 A local stack for development and the integration tests, plus the `cdc-connect` image.
-In Kubernetes the same image (or Strimzi with the same plugins) runs Connect; see the
+In Kubernetes Strimzi runs Connect with the same plugins (`cdc-connect-strimzi`, below); see the
 "Deployment requirements" section of [../README.md](../README.md).
 
 | Service | Image | Port (host network) | Heap | Profile |
@@ -52,6 +52,11 @@ starts the worker. Config providers:
 
 Logging is log4j2 to stdout (`connect/log4j2.yaml`). Extra CA certificates (for database
 TLS) can be mounted under `/certificates` with `USE_SYSTEM_CA_CERTS=1`.
+
+The Strimzi operator only runs images built on its own Kafka image, so Kubernetes gets another one:
+`make image-strimzi` builds `cdc-connect-strimzi` from the same Dockerfile (stage `strimzi`), with the same
+verified plugins in `/opt/kafka/plugins`. Strimzi configures the worker, so the entrypoint above is not in it.
+`STRIMZI_KAFKA_IMAGE` must carry the operator's version (`k8s/charts/kafka/Chart.yaml`).
 
 Build: `make image` (context is `cdc/`, see `../.dockerignore`). A version bump:
 change the ARGs, then `make plugin-checksums` prints the new SHA-256s.
