@@ -113,7 +113,6 @@ make lint test-unit                             # every component (KEEP_GOING=0 
 make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
 make -C <component> test-integration            # one component
 make check-docs                                 # links, commands and diagrams in the docs
-make root-test                                  # the root Kaggle CLI tests (tests/, dummy credentials)
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)
 ```
 

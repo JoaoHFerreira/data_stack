@@ -7,6 +7,7 @@ mock_provider "random" {}
 variables {
   project     = "data-stack"
   environment = "dev"
+  placeholders = ["example-credentials"]
 }
 
 run "contract_secrets_exist" {
@@ -21,7 +22,7 @@ run "contract_secrets_exist" {
   }
 
   assert {
-    condition     = aws_secretsmanager_secret.this["db-commerce-debezium"].name == "data-stack/dev/db-commerce-debezium" && contains(keys(aws_secretsmanager_secret.this), "kaggle-credentials")
+    condition     = aws_secretsmanager_secret.this["db-commerce-debezium"].name == "data-stack/dev/db-commerce-debezium" && contains(keys(aws_secretsmanager_secret.this), "example-credentials")
     error_message = "secrets are named <project>/<env>/<k8s secret name>"
   }
 

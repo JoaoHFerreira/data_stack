@@ -10,7 +10,7 @@ There is **one DAG file**. Every DAG is declared in YAML, one folder per domain,
 ```mermaid
 flowchart LR
     subgraph repo["airflow/dags/"]
-        Y1["domains/kaggle/dataset_ingestion.yaml"]
+        Y1["domains/commerce/cdc_apply.yaml"]
         Y2["domains/commerce/lake_daily.yaml"]
         G["generate_dags.py<br/>(the only DAG file)"]
         subgraph F["dag_factory/"]
@@ -22,7 +22,7 @@ flowchart LR
     Y1 & Y2 --> C --> B
     O --> B
     G --> B
-    B --> D1["DAG kaggle__dataset_ingestion"]
+    B --> D1["DAG commerce__cdc_apply"]
     B --> D2["DAG commerce__lake_daily"]
     D1 & D2 -->|kubernetes_pod / docker| K["Compute: pods and containers<br/>(Spark, DuckDB, Rust, CDC applier, ...)"]
 ```
@@ -68,7 +68,6 @@ airflow/
 │           └── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
-├── Dockerfile.processor        # image of the Kaggle downloader used by kaggle__dataset_ingestion
 └── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run
 ```
 
