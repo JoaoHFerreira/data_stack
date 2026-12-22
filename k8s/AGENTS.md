@@ -106,6 +106,13 @@ helm unittest --strict k8s/charts/kafka      # one chart
 
 ## Gotchas
 
+- Dependabot updates `Chart.yaml` only: add the new line to `scripts/deps.lock` in the same pull request.
+  It is told to ignore the `docker.io` images of the values files (they are checked by hand,
+  [README](README.md#upgrades)): for them its helm updater asks the host `docker.io`, which its proxy blocks,
+  and that fails the whole run. Its docker updater would reach Docker Hub, but it rewrites a tag only when
+  `tag:` starts its own line, not inside `image: {...}`.
+- A chart repository that Dependabot does not know is blocked without an error: declare it under `registries`
+  in `.github/dependabot.yml` (`ci/tests/test_dependabot.py`).
 - `my`/`pg` in `kind-smoke.sh` must show the database's errors: name the database in MySQL queries
   (`operations.<table>`), and never discard stderr, or a failed query ends the script without a message.
 - `kind-smoke.sh` builds `oltp-simulator:dev` only when it is missing: after changing the simulator, rebuild it

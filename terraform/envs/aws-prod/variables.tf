@@ -22,9 +22,19 @@ variable "tags" {
 }
 
 variable "stack" {
-  description = "Settings of modules/aws_stack (see its variables): vpc_cidr, node_groups, db_multi_az, deletion_protection, kafka_mode, ..."
+  description = "Settings of modules/aws_stack (see its variables). The keys it takes are listed in modules/aws_stack/stack_keys.json; any other key is refused."
   type        = any
   default     = {}
+
+  # An object type would not do this: Terraform drops the attributes it does not know.
+  validation {
+    condition     = length(setsubtract(keys(var.stack), local.stack_keys)) == 0
+    error_message = "Unknown key in stack: ${join(", ", setsubtract(keys(var.stack), local.stack_keys))}. Known keys: ${join(", ", local.stack_keys)}."
+  }
+}
+
+locals {
+  stack_keys = jsondecode(file("${path.module}/../../modules/aws_stack/stack_keys.json"))
 }
 
 variable "endpoint_public_access_cidrs" {

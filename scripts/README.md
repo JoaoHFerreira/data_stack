@@ -28,4 +28,4 @@ scripts/checkpoint.sh loop [minutes]   # save repeatedly
 ```
 
 Checkpoints are local Git refs: they are lost with the clone unless pushed (see the header of the
-script). `save` does not work in a linked worktree (`git worktree`).
+script). `save` works in the main checkout and in a linked worktree (`git worktree`).

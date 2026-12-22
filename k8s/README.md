@@ -303,6 +303,19 @@ kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.
 
 ## Upgrades
 
+Dependabot proposes newer versions of the chart dependencies (`Chart.yaml`), but not of the images in
+the values files, and it does not edit `scripts/deps.lock`. So:
+
+1. In each pull request of a chart dependency, change `scripts/deps.lock` too. Without its line
+   `make deps` falls back to the chart repository, with no checksum of ours. `make -C ci test-unit`
+   fails until both match.
+2. From time to time, list the images and compare each tag with the registry:
+   `grep -rnE "([Ii]mage): \{" charts/*/values.yaml`. Keep the majors of PostgreSQL and MySQL
+   (component contract). Metabase has its own steps ([chart](charts/metabase/AGENTS.md)), Trino is below.
+3. A dependency from a new chart repository needs an entry under `registries` in
+   [dependabot.yml](../.github/dependabot.yml), or Dependabot cannot reach it
+   (`make -C ci test-unit` checks it).
+
 - **Strimzi / Kafka**: bump `strimzi` in `charts/kafka/Chart.yaml` and `scripts/deps.lock`
   (sha512), check the supported `kafkaVersion`, re-run `make lint` (schemas are
   regenerated from the new CRDs). Helm does not upgrade CRDs: apply the new

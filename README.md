@@ -180,7 +180,8 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ## Documentation
 
 Every document of the repository, grouped by what you want to do: [docs/README.md](docs/README.md).
-Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md).
+Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Proposals to decide, one card per task:
+[docs/self-service-plan.md](docs/self-service-plan.md).
 
 | Area | For people | For agents |
 |------|-----------|------------|

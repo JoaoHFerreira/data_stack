@@ -8,7 +8,7 @@ UV                := uv run --quiet --all-groups
 PYTEST_ARGS       ?= -q -p no:cacheprovider
 FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
-.PHONY: lint test-unit test-integration image smoke clean
+.PHONY: lint test-unit test-integration image test-image image-present smoke clean
 
 lint:
 	$(UV) ruff check src tests
@@ -24,6 +24,11 @@ test-integration:  ## Postgres/MySQL from TEST_PG_* / TEST_MYSQL_*; S3 from TEST
 
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE) .
+
+test-image: image-present smoke  ## check $(IMAGE) (build it first with `make image`); a missing image fails
+
+image-present:
+	@docker image inspect $(IMAGE) >/dev/null 2>&1 || { echo "image $(IMAGE) not found: run 'make image' first" >&2; exit 1; }
 
 smoke:  ## the image answers and its extensions load
 	docker run --rm --entrypoint duckdb-bronze-extensions $(IMAGE) verify
