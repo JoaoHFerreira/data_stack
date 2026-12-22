@@ -18,8 +18,11 @@ on:
 
 permissions: {}
 
+# A newer push cancels the older run of the same pull request. On main one push runs at a time and is never
+# cancelled; GitHub drops a waiting one when a newer push arrives, so the `changes` job compares with the last
+# successful run. Every other run has a group of its own: nothing replaces it, and it replaces no push.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -29,6 +32,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # last-successful-run.sh
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}
       names: ${{ steps.detect.outputs.names }}
@@ -41,9 +45,14 @@ jobs:
       - id: detect
         env:
           COMPONENTS: ${{ inputs.components }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -n "${COMPONENTS:-}" ]]; then
             args=(--all --only "$COMPONENTS")
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # When GitHub does not answer, everything runs: never fewer components than needed.
+            base="$(ci/scripts/last-successful-run.sh ci.yml)" || base=""
+            if [[ -n "$base" ]]; then args=(--base "$base" --head "$GITHUB_SHA"); else args=(--all); fi
           else
             args=(--event-path "$GITHUB_EVENT_PATH" --event-name "$GITHUB_EVENT_NAME")
           fi
@@ -138,4 +147,7 @@ jobs:
       - name: Aggregate job results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 ci/scripts/ci_success.py --require changes
+        # terraform-plan is the only job that may be skipped although its component is affected.
+        run: >-
+          python3 ci/scripts/ci_success.py --require changes,docs,hygiene
+          --expect component=names --expect airflow=names:airflow --may-skip terraform-plan
