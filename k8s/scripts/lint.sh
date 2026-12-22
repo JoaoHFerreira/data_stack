@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make lint: for every chart and every values file (values.yaml, values-local.yaml,
 # values-aws.yaml): helm lint --strict, then helm template | kubeconform -strict against the
-# Kubernetes schemas of K8S_VERSION and the Strimzi CRD schemas. Also checks that the
+# Kubernetes schemas of K8S_VERSION and the schemas of the Strimzi and Prometheus CRDs. Also checks that the
 # kafka chart's copy of cdc/connectors is up to date.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,7 +9,7 @@ export PATH="$HERE/.bin:$PATH"
 K8S_VERSION="${K8S_VERSION:-1.34.1}"
 CACHE="$HERE/.cache/kubeconform"; mkdir -p "$CACHE"
 OUT="$HERE/.out/rendered"; rm -rf "$OUT"; mkdir -p "$OUT"
-charts=("$@"); [[ ${#charts[@]} -eq 0 ]] && charts=(pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job)
+charts=("$@"); [[ ${#charts[@]} -eq 0 ]] && charts=(pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job observability)
 
 "$HERE/scripts/sync-connectors.sh" --check
 "$HERE/scripts/crd-schemas.sh"

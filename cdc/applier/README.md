@@ -88,4 +88,5 @@ uv run --project applier --all-groups pytest applier/tests/unit -k merge
 | `sink.py` | Delta table: create, schema evolution, MERGE plan + commit with txn offsets, maintenance |
 | `changelog.py` | bronze Parquet change log |
 | `storage.py` | path normalization, delta-rs / pyarrow S3 options |
+| `metrics.py` | lag per table for Prometheus, served by a thread in continuous mode |
 | `runner.py` | consumer, manual assignment, batching loop, offsets, scheduled maintenance |

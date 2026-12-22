@@ -198,14 +198,16 @@ infinite and delete-only.
 | Postgres slot lag | `pg_replication_slots`: `pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)` | > 1 GB or growing for 30 min |
 | Slot active | `pg_replication_slots.active` | false for > 5 min |
 | MySQL binlog | `SHOW BINARY LOGS`, connector JMX `MilliSecondsBehindSource` | lag > 60 s |
-| Kafka consumer lag of the applier | `kafka-consumer-groups.sh --describe --group <group_id>` | growing for 10 min |
+| Applier behind its topics | `cdc_applier_lag_seconds`, `cdc_applier_lag_messages` ([CDC_SPEC.md](CDC_SPEC.md#1-invocation)), or `kafka-consumer-groups.sh --describe --group <group_id>` | > 5 min |
 | Applier freshness | result line / logs: `max_lag_ms` (source commit → applied) | > SLA |
 | Applier exit | Deployment restarts / Airflow task failures | exit 1 twice in a row |
 | Delta file count | `--maintenance` result (`files_removed`), table history | small files keep growing (maintenance not running) |
 
-Debezium exposes JMX metrics (`debezium.postgres:type=connector-metrics,...`). Scrape them
-with the Prometheus JMX exporter in the Connect pod (Strimzi `metricsConfig`). Kafka UI
-(`--profile ui`, :18080) shows topics, groups and connectors locally.
+In Kubernetes the [observability chart](../k8s/charts/observability/README.md) watches the
+connectors, the applier and the slot, and its [runbook](../k8s/charts/observability/RUNBOOK.md)
+says what to do first for each alert. The connector numbers come from Debezium's JMX metrics
+through the Prometheus JMX exporter in the Connect pod (`connect.metrics.enabled` in the kafka
+chart). Kafka UI (`--profile ui`, :18080) shows topics, groups and connectors locally.
 
 ## Latency and throughput tuning
 
@@ -367,9 +369,9 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
 |-|-|
 | Modes | **long-running** Deployment (`--job /jobs/x.yaml`, `replicas: 1`, `strategy: Recreate`, SIGTERM → finishes the batch, `terminationGracePeriodSeconds: 60`), or **`--once`** pod from Airflow (`max_active_runs: 1`). `--maintenance` as a nightly pod |
 | Args | `--job <file>` (ConfigMap mount) or `--job-json '<json>'` |
-| Env | `CDC_APPLIER_LOG_LEVEL`; S3: `AWS_REGION`, plus `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` for MinIO, or nothing extra with IRSA (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` are injected); Kafka SASL: the env vars named in `kafka.sasl_*_env` |
+| Env | `CDC_APPLIER_LOG_LEVEL`; `CDC_APPLIER_METRICS_PORT` (Prometheus metrics, off by default); S3: `AWS_REGION`, plus `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` for MinIO, or nothing extra with IRSA (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` are injected); Kafka SASL: the env vars named in `kafka.sasl_*_env` |
 | Secrets | S3 keys (MinIO only), Kafka SASL user/password; none in the image or the job |
-| Ports | none (no inbound traffic) |
+| Ports | none, or the metrics port when it is set (9108 in the chart) |
 | CPU / memory | request 250m / 512 MiB, limit 1 GiB with the default `max_batch_messages: 10000`; MERGE of large tables and `--maintenance` with z-order: 2 GiB |
 | Disk | none (temp only); `readOnlyRootFilesystem` works with an `emptyDir` on `/tmp` |
 | S3 IAM | on `arn:aws:s3:::<bucket>/silver/<domain>/*` and `…/bronze/cdc/<domain>/*`: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` (vacuum, log cleanup); on the bucket: `s3:ListBucket` (with prefix conditions); `s3:AbortMultipartUpload` for large files |

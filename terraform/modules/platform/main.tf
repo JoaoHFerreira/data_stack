@@ -10,6 +10,7 @@ locals {
     cdc_applier    = var.releases.cdc_applier
     airflow        = var.releases.airflow
     metabase       = var.releases.metabase
+    observability  = var.releases.observability
   }
 
   global = merge(
@@ -58,16 +59,30 @@ locals {
     })
     kafka = merge({ global = local.global }, var.kafka == null ? {} : {
       external = { enabled = true, bootstrapServers = var.kafka.bootstrap_servers, securityProtocol = var.kafka.security_protocol }
-      }, var.image_registry == "" ? {} : {
-      connect = { image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(local.tags["cdc-connect-strimzi"], "latest")}" }
+      }, {
+      connect = merge({ metrics = { enabled = local.on.observability } }, var.image_registry == "" ? {} : {
+        image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(local.tags["cdc-connect-strimzi"], "latest")}"
+      })
     })
-    cdc-applier = merge({ global = local.global, jobs = local.applier_jobs }, local.image_values["cdc-applier"])
+    cdc-applier = merge(
+      { global = local.global, jobs = local.applier_jobs, metrics = { enabled = local.on.observability } },
+      local.image_values["cdc-applier"],
+    )
     airflow = {
       global  = { environment = var.environment }
       runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }
       airflow = local.airflow_sa
     }
     metabase = { global = { environment = var.environment } }
+    # Alerts only for what is installed: an alert on an absent component would fire for ever.
+    observability = {
+      global    = { environment = var.environment }
+      pipelines = { enabled = local.on.airflow }
+      cdc = {
+        enabled     = local.on.kafka && local.on.cdc_applier
+        applierJobs = [for name, job in local.applier_jobs : name if job.continuous]
+      }
+    }
   }
 
   values = { for k, v in local.computed : k => [
@@ -79,7 +94,7 @@ locals {
 
   chart_dirs = {
     runtime     = "pipeline-runtime", minio = "minio", oltp = "oltp-simulator", kafka = "kafka",
-    cdc-applier = "cdc-applier", airflow = "airflow", metabase = "metabase"
+    cdc-applier = "cdc-applier", airflow = "airflow", metabase = "metabase", observability = "observability"
   }
 }
 
@@ -175,4 +190,19 @@ resource "helm_release" "metabase" {
   timeout     = var.timeout_seconds
 
   depends_on = [helm_release.airflow, helm_release.runtime]
+}
+
+# Last: its exporters read Secrets of the airflow and cdc namespaces.
+resource "helm_release" "observability" {
+  count = local.on.observability ? 1 : 0
+
+  name        = "observability"
+  chart       = "${local.charts}/observability"
+  namespace   = "observability"
+  values      = local.values.observability
+  description = "observability; secrets ${var.secrets_ready}"
+  wait        = var.wait
+  timeout     = var.timeout_seconds
+
+  depends_on = [helm_release.airflow, helm_release.cdc_applier, helm_release.runtime]
 }

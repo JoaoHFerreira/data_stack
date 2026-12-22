@@ -101,3 +101,19 @@ tests:
       - equal: {path: metadata.name, value: cdc-sales-x}
       - equal: {path: spec.topicName, value: cdc.sales.x}
       - equal: {path: spec.replicas, value: 3}
+  - it: connect serves no metrics by default
+    template: templates/connect.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - notExists: {path: spec.metricsConfig}
+  - it: connect metrics through the JMX exporter of the Strimzi image
+    template: templates/connect.yaml
+    set: {connect.metrics.enabled: true}
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal:
+          path: spec.metricsConfig
+          value: {type: jmxPrometheusExporter, valueFrom: {configMapKeyRef: {name: cdc-connect-metrics, key: connect-metrics.yml}}}
+        documentIndex: 0
+      - matchRegex: {path: 'data["connect-metrics.yml"]', pattern: "MilliSecondsBehindSource"}
+        documentIndex: 1

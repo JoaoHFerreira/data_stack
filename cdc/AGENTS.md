@@ -34,7 +34,7 @@ cdc/
 │   ├── sql/{postgres,mysql}_setup.sql
 │   └── tests/test_cdcctl.py    # unit (rendering)
 ├── applier/                    # Python package cdc_applier + Dockerfile + examples + unit tests
-│   ├── src/cdc_applier/{cli,config,events,schema,batch,sink,changelog,storage,runner}.py
+│   ├── src/cdc_applier/{cli,config,events,schema,batch,sink,changelog,storage,metrics,runner}.py
 │   ├── examples/*.yaml
 │   └── tests/unit/             # no Kafka, no DB, no S3, no Docker
 └── tests/integration/          # end to end: real Debezium + Kafka + PG/MySQL + Delta (+ moto S3, + docker image)

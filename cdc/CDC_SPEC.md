@@ -13,7 +13,7 @@ A change to this file comes first; the code (`applier/src/cdc_applier/`) and the
 
 ```
 cdc-applier (--job FILE | --job-json JSON) [--once | --maintenance | --validate]
-            [--reset-offsets earliest] [--log-level LEVEL] [--version]
+            [--reset-offsets earliest] [--metrics-port PORT] [--log-level LEVEL] [--version]
 ```
 
 | Mode | Behaviour |
@@ -26,6 +26,15 @@ cdc-applier (--job FILE | --job-json JSON) [--once | --maintenance | --validate]
 `--reset-offsets earliest` ignores the consumer group's committed offsets (it never goes
 before the offset already applied to the Delta table, see §5), to re-read the topic for
 the change log.
+
+`--metrics-port` (or `CDC_APPLIER_METRICS_PORT`; default 0, off) serves Prometheus metrics on
+`/metrics` in continuous mode. The other modes ignore it: they end before anything reads them.
+
+| Metric | Labels | Meaning |
+|--------|--------|---------|
+| `cdc_applier_lag_seconds` | `table` | age of the oldest change that was read and is not applied yet; 0 when none waits |
+| `cdc_applier_lag_messages` | `table` | messages of the topic that are not applied yet |
+| `cdc_applier_messages_applied_total` | `table` | messages applied since the process started |
 
 | Exit code | Meaning |
 |-----------|---------|

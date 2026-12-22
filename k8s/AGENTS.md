@@ -11,7 +11,7 @@ Terraform installs them from these paths; pipelines rely on the names they creat
 Each chart has its own `AGENTS.md`: [common](charts/common/AGENTS.md), [pipeline-runtime](charts/pipeline-runtime/AGENTS.md),
 [minio](charts/minio/AGENTS.md), [oltp-simulator](charts/oltp-simulator/AGENTS.md), [kafka](charts/kafka/AGENTS.md),
 [cdc-applier](charts/cdc-applier/AGENTS.md), [airflow](charts/airflow/AGENTS.md), [metabase](charts/metabase/AGENTS.md),
-[processor-job](charts/processor-job/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+[processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
 
 ## Layout
 
@@ -24,12 +24,13 @@ k8s/
 ├── .gitignore                # .bin/ .cache/ .out/ charts/*/charts/ *.tgz
 ├── kind/cluster.yaml         # kind cluster (node v1.34.0 pinned, repo mounted at /data-stack)
 ├── scripts/
-│   ├── install-tools.sh      # pinned helm, helm-unittest, kubeconform, kind, kubectl -> .bin/ (checksums)
+│   ├── install-tools.sh      # pinned helm, helm-unittest, kubeconform, promtool, kind, kubectl -> .bin/ (checksums)
 │   ├── deps.sh               # chart dependencies into charts/*/charts (library + deps.lock archives)
-│   ├── deps.lock             # Airflow chart 1.22.0, Strimzi 1.4.0: URL + sha512
-│   ├── crd-schemas.sh        # kubeconform schemas from the pinned Strimzi CRDs -> .cache/schemas
+│   ├── deps.lock             # Airflow, Strimzi, kube-prometheus-stack: version, URL + sha512
+│   ├── crd-schemas.sh        # kubeconform schemas from the pinned Strimzi and Prometheus CRDs -> .cache/schemas
 │   ├── lint.sh               # helm lint --strict + kubeconform -strict, every chart x values file
 │   ├── sync-connectors.sh    # cdc/connectors -> charts/kafka/files/connectors (--check in lint)
+│   ├── test-alerts.sh        # alert rules of charts/observability with promtool (part of test-unit)
 │   └── kind-smoke.sh         # make test-integration
 └── charts/
     ├── common/               # library chart data-stack-common: ds.* helpers
@@ -40,6 +41,7 @@ k8s/
     ├── cdc-applier/          # applier Deployments / CronJobs
     ├── airflow/              # official Airflow chart + contract glue
     ├── metabase/             # BI
+    ├── observability/        # Prometheus, Alertmanager, Grafana, exporters, alerts, dashboards (optional)
     └── processor-job/        # run a processor image once
 ```
 
@@ -52,8 +54,8 @@ Each chart: `Chart.yaml` (annotations `data-stack.io/namespace`, `data-stack.io/
 ```bash
 make -C k8s tools             # once: tools into k8s/.bin (helm built with Go if get.helm.sh is blocked)
 make -C k8s deps              # chart dependencies (network once; cached)
-make -C k8s lint              # 24 helm lint runs + kubeconform (368 resources)
-make -C k8s test-unit         # helm-unittest, no cluster
+make -C k8s lint              # helm lint + kubeconform, every chart x values file
+make -C k8s test-unit         # helm-unittest + promtool, no cluster
 make -C k8s test-integration  # kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
 make -C k8s template CHART=oltp-simulator VALUES=aws
 export PATH=$PWD/k8s/.bin:$PATH HELM_PLUGINS=$PWD/k8s/.bin/helm-plugins

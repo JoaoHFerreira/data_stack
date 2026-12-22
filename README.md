@@ -113,7 +113,7 @@ for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-
   kind load docker-image "$c:dev" --name data-stack          # after make image
 done
 # then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
-# kafka, cdc-applier, airflow, metabase
+# kafka, cdc-applier, airflow, metabase, observability (optional)
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce__lake_daily
 ```
 

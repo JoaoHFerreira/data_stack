@@ -20,7 +20,7 @@ variable "target" {
 }
 
 variable "charts_dir" {
-  description = "Directory of the k8s/ charts. Run `make -C k8s deps` first (airflow and kafka have upstream dependencies)."
+  description = "Directory of the k8s/ charts. Run `make -C k8s deps` first (airflow, kafka and observability have upstream dependencies)."
   type        = string
   default     = null
 }
@@ -34,6 +34,7 @@ variable "releases" {
     cdc_applier    = optional(bool, true)
     airflow        = optional(bool, true)
     metabase       = optional(bool, true)
+    observability  = optional(bool, true)
   })
   default = {}
 }
@@ -86,14 +87,14 @@ variable "kafka" {
 }
 
 variable "release_overrides" {
-  description = "Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase), merged last."
+  description = "Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase, observability), merged last."
   # any, not map(any): each release has values of a different shape.
   type    = any
   default = {}
 
   validation {
-    condition     = length(setsubtract(keys(var.release_overrides), ["runtime", "minio", "oltp", "kafka", "cdc-applier", "airflow", "metabase"])) == 0
-    error_message = "release_overrides keys: runtime, minio, oltp, kafka, cdc-applier, airflow, metabase."
+    condition     = length(setsubtract(keys(var.release_overrides), ["runtime", "minio", "oltp", "kafka", "cdc-applier", "airflow", "metabase", "observability"])) == 0
+    error_message = "release_overrides keys: runtime, minio, oltp, kafka, cdc-applier, airflow, metabase, observability."
   }
 }
 

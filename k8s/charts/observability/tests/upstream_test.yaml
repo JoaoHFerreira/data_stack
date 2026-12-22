@@ -1,0 +1,39 @@
+suite: what is on and off in kube-prometheus-stack
+release: {name: observability, namespace: observability}
+templates:
+  - charts/kube-prometheus-stack/templates/prometheus/prometheus.yaml
+  - charts/kube-prometheus-stack/templates/alertmanager/alertmanager.yaml
+  - charts/kube-prometheus-stack/templates/alertmanager/secret.yaml
+  - charts/kube-prometheus-stack/charts/grafana/templates/secret.yaml
+tests:
+  - it: Prometheus reads the monitors and rules of every release and keeps no data on kind
+    template: charts/kube-prometheus-stack/templates/prometheus/prometheus.yaml
+    values: [../values-local.yaml]
+    asserts:
+      - equal: {path: metadata.name, value: observability-prometheus}
+      - equal: {path: spec.podMonitorSelector, value: {}}
+      - equal: {path: spec.ruleSelector, value: {}}
+      - exists: {path: spec.resources.limits.memory}
+      - notExists: {path: spec.storage}
+  - it: aws keeps metrics and silences on volumes
+    values: [../values-aws.yaml]
+    asserts:
+      - equal: {path: spec.storage.volumeClaimTemplate.spec.resources.requests.storage, value: 10Gi}
+        template: charts/kube-prometheus-stack/templates/prometheus/prometheus.yaml
+      - equal: {path: spec.storage.volumeClaimTemplate.spec.resources.requests.storage, value: 1Gi}
+        template: charts/kube-prometheus-stack/templates/alertmanager/alertmanager.yaml
+  - it: the default receiver sends nothing
+    template: charts/kube-prometheus-stack/templates/alertmanager/secret.yaml
+    asserts:
+      - matchRegex: {path: 'data["alertmanager.yaml"]', pattern: "receivers:\n- name: ui-only\n", decodeBase64: true}
+  - it: the Alertmanager configuration can come from a Secret made by hand
+    set:
+      kube-prometheus-stack.alertmanager.alertmanagerSpec: {useExistingSecret: true, configSecret: alertmanager-config}
+    asserts:
+      - {hasDocuments: {count: 0}, template: charts/kube-prometheus-stack/templates/alertmanager/secret.yaml}
+      - {equal: {path: spec.configSecret, value: alertmanager-config}, template: charts/kube-prometheus-stack/templates/alertmanager/alertmanager.yaml}
+  - it: the Grafana password is generated, not a value of this chart
+    template: charts/kube-prometheus-stack/charts/grafana/templates/secret.yaml
+    asserts:
+      - equal: {path: metadata.name, value: grafana}
+      - matchRegex: {path: 'data["admin-password"]', pattern: "^[A-Za-z0-9]{40}$", decodeBase64: true}

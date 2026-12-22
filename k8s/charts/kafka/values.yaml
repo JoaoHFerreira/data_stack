@@ -51,6 +51,9 @@ connect:
       mysql: {sha512sum: ""}
   # ... or use a prebuilt Strimzi-based image (build.enabled=false)
   image: ""
+  # Prometheus endpoint of the Connect pods (port 9404) with the state of the connectors and how far
+  # they are behind their database. The observability chart reads it.
+  metrics: {enabled: false}
   resources:
     requests: {cpu: 500m, memory: 1Gi}
     limits: {memory: 2Gi}

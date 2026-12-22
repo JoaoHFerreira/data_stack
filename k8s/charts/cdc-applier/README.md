@@ -21,7 +21,7 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 
 ## Notes
 
-Job paths carry the bucket (`s3://lake/...`): Terraform must override `jobs.*.spec` paths with the AWS bucket. No probes: the applier has no port; it exits non-zero on fatal errors.
+Job paths carry the bucket (`s3://lake/...`): Terraform must override `jobs.*.spec` paths with the AWS bucket. No probes: the applier exits non-zero on fatal errors. `metrics.enabled` opens port 9108 on the continuous Deployments, for the [observability chart](../observability/README.md).
 
 ## Tests
 

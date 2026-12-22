@@ -67,7 +67,7 @@ flowchart LR
     RT[pipeline-runtime: namespaces, SAs,<br/>lake-config, lake-s3-credentials]
     MINIO[(MinIO bucket lake<br/>ns lake)]
     OLTP[(Postgres commerce + MySQL operations<br/>ns sources)]
-    MORE[kafka · cdc-applier · airflow · metabase<br/>opt-in]
+    MORE[kafka · cdc-applier · airflow · metabase · observability<br/>opt-in]
   end
   PR --> RT --> MINIO
   PR --> OLTP
@@ -169,7 +169,7 @@ cd terraform/envs/local && terraform init
 terraform apply -target=module.cluster             # the cluster first: the seed Job needs our image in it
 make -C ../../../oltp_simulator image && kind load docker-image oltp-simulator:dev --name data-stack
 terraform apply                                    # runtime + MinIO + OLTP sources
-terraform apply -var 'releases={kafka=true,cdc_applier=true,airflow=true,metabase=true}'
+terraform apply -var 'releases={kafka=true,cdc_applier=true,airflow=true,metabase=true,observability=true}'
 terraform destroy
 ```
 

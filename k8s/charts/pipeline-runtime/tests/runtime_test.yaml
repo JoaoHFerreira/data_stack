@@ -1,10 +1,10 @@
 suite: pipeline-runtime contract objects
 release: {name: runtime}
 tests:
-  - it: creates the six contract namespaces with pod-security labels and keep policy
+  - it: creates the seven contract namespaces with pod-security labels and keep policy
     template: templates/namespaces.yaml
     asserts:
-      - hasDocuments: {count: 6}
+      - hasDocuments: {count: 7}
       - isKind: {of: Namespace}
       - equal: {path: 'metadata.labels["pod-security.kubernetes.io/enforce"]', value: baseline}
       - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
@@ -12,7 +12,7 @@ tests:
     template: templates/namespaces.yaml
     values: [../values-aws.yaml]
     asserts:
-      - hasDocuments: {count: 5}
+      - hasDocuments: {count: 6}
   - it: service accounts have no IRSA annotation locally
     template: templates/serviceaccounts.yaml
     values: [../values-local.yaml]
@@ -97,7 +97,7 @@ tests:
   - it: default-deny + same-namespace policies per namespace, disabled on demand
     template: templates/networkpolicies.yaml
     asserts:
-      - hasDocuments: {count: 10}
+      - hasDocuments: {count: 12}
       - isKind: {of: NetworkPolicy}
   - it: no network policies when disabled
     template: templates/networkpolicies.yaml

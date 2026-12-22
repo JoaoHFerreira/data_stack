@@ -52,7 +52,8 @@ Prices are for `us-east-1`, read on 2026-12-22 for about 500 metric series read 
 How the numbers were found:
 
 - **Memory:** the real programs, in the versions of the chart, on Linux, reading real output of
-  Airflow, Kafka Connect, the applier and PostgreSQL. The operator's image could not be downloaded
+  Airflow, Kafka Connect, the applier and PostgreSQL. Grafana used between 230 MiB (idle) and 380 MiB
+  (dashboards open). The operator's image could not be downloaded
   here, so its memory is not measured; the chart gives it at most 192 MiB.
 - **Node price:** 8 GiB of [t3.large](https://aws.amazon.com/ec2/instance-types/t3/) is about 61 USD a
   month, so 1 GiB is about 7.6; [gp3 disk](https://aws.amazon.com/ebs/pricing/) is 0.08 USD per GB.
@@ -90,9 +91,9 @@ How the numbers were found:
 
 One pull request each.
 
-- [ ] The applier says how far behind each table is (`cdc-applier --metrics-port`).
-- [ ] The connectors say whether they run and how far behind they are (kafka chart).
-- [ ] Chart `observability`: Prometheus, Alertmanager, Grafana, the exporters, the alerts with their tests,
+- [x] The applier says how far behind each table is (`cdc-applier --metrics-port`).
+- [x] The connectors say whether they run and how far behind they are (kafka chart).
+- [x] Chart [`observability`](../../k8s/charts/observability/README.md): Prometheus, Alertmanager, Grafana, the exporters, the alerts with their tests,
       two dashboards, a runbook, and the switch in Terraform.
 - [ ] Prove it in a cluster in CI: install the chart on kind, let a pipeline fail, wait for the alert.
 - [ ] Send the alerts to people. The owner decides where: Slack, e-mail or a pager.

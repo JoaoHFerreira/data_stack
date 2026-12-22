@@ -85,6 +85,7 @@ change that touches every implementation in the same pull request.
 | `kafka` | [README](../k8s/charts/kafka/README.md): Strimzi, Kafka, Connect and the connectors | [AGENTS](../k8s/charts/kafka/AGENTS.md) |
 | `cdc-applier` | [README](../k8s/charts/cdc-applier/README.md): applier deployments and cron jobs | [AGENTS](../k8s/charts/cdc-applier/AGENTS.md) |
 | `airflow` | [README](../k8s/charts/airflow/README.md): Airflow and its runtime glue | [AGENTS](../k8s/charts/airflow/AGENTS.md) |
+| `observability` | [README](../k8s/charts/observability/README.md): metrics, alerts and dashboards; [RUNBOOK](../k8s/charts/observability/RUNBOOK.md): what to do when an alert fires | [AGENTS](../k8s/charts/observability/AGENTS.md) |
 | `metabase` | [README](../k8s/charts/metabase/README.md): the BI tool and its database | [AGENTS](../k8s/charts/metabase/AGENTS.md) |
 | `processor-job` | [README](../k8s/charts/processor-job/README.md): run one processor image as a Job | [AGENTS](../k8s/charts/processor-job/AGENTS.md) |
 
