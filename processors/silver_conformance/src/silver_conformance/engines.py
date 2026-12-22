@@ -119,7 +119,7 @@ def _docker(name: str) -> tuple[tuple[str, ...] | None, str]:
 
 
 def resolve(name: str, runner: str | None = None) -> tuple[Engine | None, str]:
-    """The engine, or None and the reason it is missing (the test is then skipped)."""
+    """The engine, or None and the reason it is missing (see `required`)."""
     runner = runner or os.environ.get("CONFORMANCE_RUNNER", "local")
     if name not in ENGINES:
         return None, f"unknown engine {name!r} (expected one of {', '.join(ENGINES)})"
@@ -130,6 +130,11 @@ def resolve(name: str, runner: str | None = None) -> tuple[Engine | None, str]:
         return None, f"CONFORMANCE_RUNNER must be local or docker, not {runner!r}"
     argv, why = _local(name)
     return (Engine(name, argv) if argv else None), why
+
+
+def required() -> bool:
+    """Whether a missing engine is a failure: always in CI, else only for engines named in ENGINES."""
+    return bool(os.environ.get("CI") or os.environ.get("ENGINES"))
 
 
 def selected() -> list[str]:
