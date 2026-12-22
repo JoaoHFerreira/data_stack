@@ -14,7 +14,7 @@ this page.
 | 1 | Which license: Apache 2.0 or MIT? | Apache 2.0 | O15: others may use the code | |
 | 2 | Turn on private vulnerability reporting and Dependabot security updates? | yes | O40 | |
 | 3 | Turn on the protection of `main`: a pull request and green checks, no approval? | yes | O9 | |
-| 12 | Open the pull requests of the finished branches (portal step 1, lineage, demo, Trino), and merge each one when it is green? | yes, one at a time | [Finish first](GAPS.md#finish-first) | |
+| 12 | Open the pull requests of the finished branches (portal step 1, lineage, demo, Trino), and merge each one when it is green? | yes, one at a time | the four are part of pull request [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | 13 | Redis 8 or 7.2 in Airflow's docker compose? Only used on a laptop | 7.2, as in Airflow's own file: Redis changed its license | a one-line change | |
 | 9 | After its dashboards read gold, may Metabase lose its access to the source databases? | yes | O6, the last step | |
 

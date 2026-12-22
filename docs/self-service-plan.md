@@ -17,8 +17,9 @@ Before you try the commands: be in the main folder of the repository, on Linux o
 because some end by restoring a file. Some cards use the portal: run `make -C portal serve`
 ([what it needs](../portal/README.md#run-it)), open <http://localhost:8100>, and stop it with Ctrl-C.
 
-The portal is being connected to more tools while this is written. **If a Try no longer shows the
-problem, somebody solved it: answer no.** Finished work to look at is in the [second half](#review-what-was-built-in-this-run).
+The portal reads the lake, the check results, the alerts and the source databases now, when they are connected. Without
+settings it shows only the files, and that is enough for the cards here. **If a Try no longer shows the problem,
+somebody solved it: answer no.** Finished work to look at is in the [second half](#review-what-was-built-in-this-run).
 
 ## All tasks
 
@@ -31,7 +32,7 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | [T1](#t1-a-misspelled-name-is-an-error) | A misspelled name is an error | LLM | S | `haiku` | – | |
 | [T2](#t2-search-understands-everyday-words) | Search understands everyday words | user | S | `sonnet` | – | |
 | [T3](#t3-a-question-that-reaches-a-person) | A question that reaches a person | user | S | `haiku` | – | |
-| [T4](#t4-say-when-nothing-checks-a-table) | Say when nothing checks a table | user | S | `haiku` | portal step 3 | |
+| [T4](#t4-say-when-nothing-checks-a-table) | Say when nothing checks a table | user | S | `haiku` | – | |
 | [T5](#t5-a-mistake-in-a-table-description-is-found-at-once) | A mistake in a table description is found at once | both | S | `sonnet` | – | |
 | [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | T5 | |
 | [T7](#t7-the-first-pages-tell-the-truth) | The first pages tell the truth | LLM | S | `haiku` | – | |
@@ -40,10 +41,10 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | T5 | |
 | [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | T8 | |
 | [T11](#t11-lineage-answers-that-a-program-can-read) | Lineage answers that a program can read | LLM | S | `sonnet` | O26 | |
-| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | T2, portal steps 2 to 9 | |
+| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | T2, portal steps 5 and 8 | |
 | | **Large** | | | | | |
 | [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | T8 | |
-| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | portal steps 2 to 9 | |
+| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | portal steps 5 and 8 | |
 | [T15](#t15-a-small-practice-lake) | A small practice lake, without Docker | both | L | `opus` | – | |
 
 **No time?** Say yes to T1, T5 and T8. They are the base for the others, and nothing that people see changes.
@@ -141,7 +142,8 @@ people keep asking in person.
 **Today.** The portal calls all clean tables "checked, without repeats". For the live tables that is not true: no
 rule checks them (O17), and *Shipment events (live)* keeps its repeats
 ([what is in each layer](../processors/README.md#what-is-in-each-layer)). When a table has no checks, the
-page leaves the part *Checks* out and says nothing.
+page leaves the part *Checks* out and says nothing. That is still so with the lake connected: the server knows that a live table has
+no results, but the page does not show it.
 
 **After.** The page says: "Nothing checks this table yet. It shows what the source system holds." The word
 "checked" is only used for tables that have checks.
@@ -309,9 +311,10 @@ at the latest. *No*: mistakes appear when the pipeline runs.
 
 *Find and trust*
 
-**Today.** The tables that follow each change in the source (CDC) have no meaning, no owner and no columns in the
-portal. *Customers* exists only as such a table: it holds e-mail addresses and tax numbers, and the page does not
-say that this is personal data. There is also *Orders* and *Orders (live)*, without a word about which to use.
+**Today.** The tables that follow each change in the source (CDC) have no meaning and no owner in the portal. With the
+lake connected their columns appear, but no rows, because nobody has written down which columns are personal.
+*Customers* exists only as such a table: it holds e-mail addresses and tax numbers, and the page does not say that
+this is personal data. There is also *Orders* and *Orders (live)*, without a word about which to use.
 
 **After.** The live tables have a description file like the others, personal columns marked. Where two tables look the
 same, both say when to use which: "For reports, use *Orders*. For the state of this minute, use *Orders (live)*."
@@ -326,7 +329,7 @@ same, both say when to use which: "For reports, use *Orders*. For the state of t
 **Done when.** Each live table has a file that passes T5. A test compares its columns with the source tables of the
 simulator, and fails when a column that sounds personal is not marked. Two tables from the same source name each other.
 
-**Decide.** *Yes* (recommended): portal step 2 may only show rows of tables whose personal columns are marked.
+**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns.
 *Later*: the live tables stay unclear. *No*: hide them from business users instead.
 
 **How to start it.** "Do task T9 of docs/self-service-plan.md."
@@ -388,7 +391,7 @@ cd ..
 You see `unknown`, and not that the name is wrong.
 
 **How to judge.**
-- Will an assistant or the portal use this tool? Both need data, not text.
+- Will an assistant use this tool? It needs data, not text. The portal already uses the code behind it.
 - Is "unknown" the right word for a typo?
 
 **Done when.** `columns` and `row` have `--json`, with a described and tested format. "Unknown" stays the answer when
@@ -421,7 +424,7 @@ is not possible.
 **Done when.** A test follows each guide on the real tables and fails when a step is not there. One person who did not build it
 finishes a guide without help.
 
-**Decide.** *Yes*: after portal steps 2 to 9. *Later* (recommended): when the first real user has a name. *No*: remove the
+**Decide.** *Yes*: after portal steps 5 and 8. *Later* (recommended): when the first real user has a name. *No*: remove the
 guides that do not work.
 
 **How to start it.** "Do task T12 of docs/self-service-plan.md."
@@ -466,7 +469,7 @@ documents stay the only description.
 *Work with an LLM*
 
 **Today.** The portal's server knows all tables, meanings and rules. It gives them in one large answer only: there is no
-way to search or to ask for one table. An assistant reads everything, or searches the code.
+way to search or to ask for one table, except for a few of its rows. An assistant reads everything, or searches the code.
 
 **After.** A small read-only connection (an MCP server, which Claude can use directly) with a few questions: *search*,
 *describe one table*, *where does it come from*, *what does this word mean*. You ask Claude "which table has late
@@ -488,7 +491,7 @@ The first number is the size of the only answer there is. The second is `404`: y
 **Done when.** It uses the portal's catalog, not a second copy. It gives meanings and never rows, changes nothing, and
 listens only on this computer. A list of test questions gets the expected tables, and "I do not know" when there is none.
 
-**Decide.** *Yes* (recommended after the portal steps): the base for questions in plain language. *Later*: assistants
+**Decide.** *Yes* (recommended after portal steps 5 and 8): the base for questions in plain language. *Later*: assistants
 search the code. *No*: the portal is for people only.
 
 **How to start it.** "Do task T14 of docs/self-service-plan.md. Show me the questions it answers before you build."
@@ -499,7 +502,8 @@ search the code. *No*: the portal is for people only.
 
 **Today.** The only ready way to see one row of gold is to start the whole platform, which asks for a strong computer
 ([what the demo needs](demo.md#what-you-need)). An analyst cannot try a query without it. An assistant in a cloud
-session, where the cluster does not start, has to put databases, simulator and jobs together by hand.
+session, where the cluster does not start, has to put databases, simulator and jobs together by hand. We did: the real
+bronze and silver jobs of the nightly pipeline write into a folder without a change of their code, and the portal can read that folder.
 
 **After.** One command writes the invented shop into files on disk, and runs the same silver and gold jobs on them,
 without Docker. A second command asks a question: `SELECT ... FROM gold_commerce.daily_sales`. Nothing can break, and
@@ -535,10 +539,10 @@ step 11. *No*: `make demo` stays the only way.
 | `docs` | written for engineers | much to read; a few old sentences | T7, T10 |
 | `e2e` | nothing to use here | one more table fails here late, but with a clear message | T10 |
 | `k8s` | nothing to use here | good: every chart has a schema and a README | T13 copies the idea |
-| `lineage` | answers one of the best questions, but only in a terminal; the portal shows it in step 7 | no data output; a typo looks like "unknown" | T11 |
+| `lineage` | answers one of the best questions; for columns, the portal shows it too | no data output; a typo looks like "unknown" | T11 |
 | `metabase` | empty until somebody adds a database; the dashboards of O6 change that | nothing new | – |
 | `oltp_simulator` | the invented shop; nothing to do | nothing new: commands have help and `--json` | T15 reads it |
-| `portal` | the best place to start; search, checks and help promise more than they do | one large answer | T2, T4, T12, T14 |
+| `portal` | the best place to start, and it shows real data now; search, *Clean* and help still promise more than they do | one large answer | T2, T4, T12, T14 |
 | `processors` | nothing to use here | good messages, but only when the job runs | T8, T13 |
 | `scripts` | nothing to use here | nothing new after O33 | – |
 | `terraform` | nothing to use here | nothing new; AWS is parked | – |
@@ -554,7 +558,7 @@ These help people the most, but they have a plan already, so they have no card h
 
 | What | Where |
 |---|---|
-| Real rows, freshness, alerts, SQL and forms in the portal | [portal-connections.md](detailed-todo/portal-connections.md) |
+| Last runs, SQL, links to dashboards, and forms that send something, in the portal | [portal-connections.md](detailed-todo/portal-connections.md) |
 | A new table from a short file, and shared rules | C1 and C2 in [self-service.md](detailed-todo/self-service.md#c-bring-data-in); step 4 in [data-quality.md](detailed-todo/data-quality.md#steps). **Decide it before portal step 12:** otherwise that form writes the long version |
 | Checks on live tables and between tables | O17 in [GAPS.md](GAPS.md#waits-for-the-owner) |
 | A new source column that nobody notices | O37 in [GAPS.md](GAPS.md#open-now) |
@@ -565,29 +569,30 @@ These help people the most, but they have a plan already, so they have no card h
 ## Review what was built in this run
 
 **This part is about finished work, not proposals.** The cards have the same form, but here the decision means: *yes*, it
-stays in the pull request; *no*, Claude takes it out again (each one is a merge commit of its own). When you are done, merge the
-pull request.
+stays; *no*, Claude takes it out again, with a new pull request if it is on `main` already. *Status* names the pull request
+where you find it.
 
 | # | What | Status | Your decision |
 |---|---|---|---|
-| [O31](#o31-the-tests-of-the-images-run) | The tests of the images run in CI | ready | |
-| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | ready; proof on its next weekly run | |
-| [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | ready | |
-| [O34](#o34-documents-match-the-code) | Documents match the code | ready | |
-| [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | ready | |
-| [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | ready | |
-| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | ready | |
-| [Portal 6](#portal-6-what-is-broken-now) | What is broken now | ready; not tried on a cluster | |
+| [O31](#o31-the-tests-of-the-images-run) | The tests of the images run in CI | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63); proof on its next weekly run | |
+| [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O34](#o34-documents-match-the-code) | Documents match the code | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [Portal 2](#portal-2-the-real-rows-of-a-table) | The real rows of a table | ready, [#64](https://github.com/JoaoHFerreira/data_stack/pull/64); not tried on a cluster | |
+| [Portal 3](#portal-3-what-the-checks-found) | What the checks found | ready, [#64](https://github.com/JoaoHFerreira/data_stack/pull/64); not tried on a cluster | |
+| [Portal 6](#portal-6-what-is-broken-now) | What is broken now | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63); not tried on a cluster | |
+| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | ready, [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
+| O36 | Pull requests wait less for each other | in review, [#65](https://github.com/JoaoHFerreira/data_stack/pull/65) | |
+| O43 | Images are tested before they are published | in review, [#67](https://github.com/JoaoHFerreira/data_stack/pull/67) | |
 | O6 | A dashboard on gold in Metabase | being built | |
 | O26 | Lineage of live and gold tables | being built | |
-| O36 | Pull requests wait less for each other | being built | |
 | O37 | A new source column is noticed | being built | |
-| Portal 2 | The lake: rows, sizes, freshness | being built | |
-| Portal 3 | Quality results | being built | |
-| Portal 4 | Links to dashboards | after O6 | |
 | Portal 5 | Airflow, only reading | being built | |
 | Portal 8 | SQL through Trino | being built | |
-| Portal 9 | Tables of the source databases | being built | |
+| Portal 4 | Links to dashboards | after O6 | |
 
 ### O31: The tests of the images run
 
@@ -609,9 +614,10 @@ You see `Failed: image duckdb-silver:not-there not found`.
 - Is a red check better than a green one that tested nothing?
 - In the pull request, does the `image` job of `spark-silver` show the step `make test-image` with passed tests?
 
-**Checked.** The three DuckDB images were built and tested here. A missing image fails for all processors.
+**Checked.** The tests ran in CI for all seven images and passed
+([run](https://github.com/JoaoHFerreira/data_stack/actions/runs/51093611628)). A missing image fails for all processors.
 
-**Not checked.** The Rust and Spark images: they are tested in CI for the first time, so a failure there would be a real finding.
+**Not checked.** The tests of `duckdb/bronze` and of the two Rust images only prove that the image starts, not that it moves data (O43).
 
 **Decide.** *Yes*: keep it. *No*: broken images can pass again.
 
@@ -743,31 +749,62 @@ You see `test_every_chart_dependency_has_its_checksum` fail.
 
 **Decide.** *Yes*: keep it. *No*: remove the test, and updates need no extra line.
 
-### Portal 7: Follow one column to its source
+### Portal 2: The real rows of a table
 
-*Trust*
+*Find and trust*
 
-**Before.** The portal showed which table feeds which, but not where one column comes from.
+**Before.** The portal said "not connected yet" for rows, size and freshness. The lake had one key, and it could change everything.
 
-**Now.** Choose a column of a clean table and read its way back in plain words, up to the company system. When the files do not
-prove an answer, the page says "We cannot tell, because ..." and does not guess.
+**Now.** A table shows its real columns, number of rows, size, when it was loaded, and a few rows without the personal columns. The
+portal has a key of its own that can only read, and that cannot open the rejected rows.
 
-**Try it yourself.**
+**Try it yourself.** This needs the [demo](demo.md) on a strong computer:
 
 ```bash
+make demo
+export KUBECONFIG=$PWD/.demo/kubeconfig
+k8s/.bin/kubectl -n lake port-forward svc/minio 9000 &
+export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
+export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
 make -C portal serve
 ```
 
-Open <http://localhost:8100/#lineage-silver-commerce-orders> and choose the column *Grand total*. You see: clean, changed to
-`decimal(12,2)`; raw copy, unchanged; starts in PostgreSQL, database `commerce`. Then choose *Status*: we cannot tell.
+Open <http://localhost:8100/#table-silver-commerce-orders>. You see "Loaded ... ago", the number of rows, the size, a few rows, and
+"6 columns not shown". Then stop the portal with Ctrl-C, run `kill %1`, start the portal and open the page again: "The lake does not
+answer", and the rest of the page still works.
 
 **How to judge.**
-- Do you understand the way back without help?
-- Is "We cannot tell" better for you than an answer that is probably right?
+- Do you see enough to know that this is the table you need?
+- Is it right that no row is shown of a table whose personal columns nobody has marked? Today that is so for all live and raw tables.
 
-**Checked.** The tests of the portal, with the real pipelines. The page on a computer and on a phone.
+**Checked.** The tests with a real MinIO, and files written by the real silver job: the key of the portal cannot write. The page was also
+opened with the real pipeline's tables in a folder.
 
-**Not checked.** Many columns say "we cannot tell", because the pipelines do not name them. The lake knows them: that is a next step.
+**Not checked.** The commands above on a cluster: none starts on this machine. AWS, and large tables.
+
+**Decide.** *Yes*: keep it. *No*: say what should not be shown.
+
+### Portal 3: What the checks found
+
+*Trust*
+
+**Before.** The portal listed the rules of a table, but not whether the data follows them.
+
+**Now.** Each rule has its result of the last run, with the number of bad rows. Fourteen small boxes show the last days. A day without a
+run is grey: it is not the same as a day that passed.
+
+**Try it yourself.** Use the commands of [Portal 2](#portal-2-the-real-rows-of-a-table), and look at *Checks* on the same page. You see "All
+rows pass" under each rule, "Last run with results", and grey boxes for the days before the demo. For a bad row: `make demo-break-row`,
+then `make demo-run`, and load the page again.
+
+**How to judge.**
+- Would you use a number from this table today? Does the page help you to decide?
+- Do you see the difference between "no result" and "passed"?
+
+**Checked.** The tests with results that the real silver job wrote: one bad row for each rule, and a day without a run.
+
+**Not checked.** The commands on a cluster. Gold tables have no stored results, and their page says so. Live tables have no checks, and
+their page does not say it yet ([T4](#t4-say-when-nothing-checks-a-table)).
 
 **Decide.** *Yes*: keep it. *No*: say what confuses you.
 
@@ -800,6 +837,77 @@ to change Prometheus are refused.
 
 **Decide.** *Yes*: keep it. *No*: alarms stay for engineers.
 
+### Portal 7: Follow one column to its source
+
+*Trust*
+
+**Before.** The portal showed which table feeds which, but not where one column comes from.
+
+**Now.** Choose a column of a clean table and read its way back in plain words, up to the company system. When the files do not
+prove an answer, the page says "We cannot tell, because ..." and does not guess.
+
+**Try it yourself.**
+
+```bash
+make -C portal serve
+```
+
+Open <http://localhost:8100/#lineage-silver-commerce-orders> and choose the column *Grand total*. You see: clean, changed to
+`decimal(12,2)`; raw copy, unchanged; starts in PostgreSQL, database `commerce`. Then choose *Status*: we cannot tell.
+
+**How to judge.**
+- Do you understand the way back without help?
+- Is "We cannot tell" better for you than an answer that is probably right?
+
+**Checked.** The tests of the portal, with the real pipelines. The page on a computer and on a phone.
+
+**Not checked.** Many columns say "we cannot tell", because the pipelines do not name them. The lake knows them: that is a next step.
+
+**Decide.** *Yes*: keep it. *No*: say what confuses you.
+
+### Portal 9: The real tables to bring in
+
+*Build*
+
+**Before.** "Bring data in" offered invented tables only.
+
+**Now.** It offers the real tables of both source databases, and marks the columns that sound personal. The portal sees names and
+types. It cannot read a row. Sending is not real yet: nobody receives the request, and the page says so.
+
+**Try it yourself.** It needs Docker. **Did you use the simulator before?** Its old databases do not know the new user. Then run
+`docker compose down -v` in `oltp_simulator` first, which **deletes all data of the simulator**. The first line below also replaces your
+file `.env`.
+
+```bash
+cd oltp_simulator && cp .env.example .env
+docker compose --profile seed run --rm seed
+export PORTAL_SOURCES=postgres://catalog_reader@localhost:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
+PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
+```
+
+Open <http://localhost:8100/#create-pipeline>. Six tables are offered, such as *Suppliers* and *Purchase orders*; 12 are *Already in the
+platform*. Choose *Suppliers* and press *Next* twice: the page waits until you decide about Tax id, Contact name, Contact email and
+Phone. The portal cannot read a row. To see that, in a second terminal, in `oltp_simulator`:
+
+```bash
+docker compose exec -e PGPASSWORD=change-me-catalog postgres \
+  psql -h 127.0.0.1 -U catalog_reader commerce -c 'SELECT * FROM crm.customers'
+```
+
+You see `permission denied`.
+
+**How to judge.**
+- Do you recognise the tables by their names?
+- Is it good that a person must decide about each column that sounds personal?
+
+**Checked.** The tests with real PostgreSQL and MySQL. For this card: the page with both databases, the refused `SELECT`, and one database
+stopped: the other one stays.
+
+**Not checked.** A cluster, AWS, and a database that asks for an encrypted connection. MySQL can show some values of a column to this user, if
+somebody made statistics of it ([how to avoid it](../portal/README.md#source-databases)).
+
+**Decide.** *Yes*: keep it. *No*: the form offers samples until step 12.
+
 ### Add a card
 
 Copy this, fill in each part, and put a link to it in the table. Keep it on one screen. Write only commands that
@@ -831,4 +939,4 @@ you ran, and what they really showed.
 - The pull request that finishes a task removes its card and its row here.
 - A **no** removes the card too. The reason goes into the
   [decisions](CHECKLIST.md#decisions), so that nobody proposes it again.
-- The review cards leave this page after their pull request is merged.
+- A review card leaves this page when the owner has decided, also if its pull request is merged already.

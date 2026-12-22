@@ -3,9 +3,20 @@
 The front door of the platform: a page where people find a table, bring data in, build a gold table,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
-**Status: the first connections of the list.** Home, Data, One table, Lineage and Help show the real tables of
-the platform, read from the files of this repository, and from the lake when it is connected. Create and Requests still work with sample data, say
-so on top of the page, and nobody receives what they send.
+**Status: it reads, and cannot ask for anything yet.** Home, Data, One table, Lineage and Help show the real tables of
+the platform. Create and Requests still work with sample data, say so on top of the page, and nobody receives what
+they send. "Bring data in" is partly real: with the source databases it offers their real tables and columns.
+
+| Connection | What it shows | Switched on by |
+|---|---|---|
+| Files of this repository | the tables, their meaning, owner, rules, schedule and SQL | always on |
+| [Lineage](#lineage) | where a column of a batch table comes from | always on |
+| [Lake](#lake) | real columns, rows, size, freshness | `PORTAL_LAKE_URI` |
+| [Quality results](#quality-results) | what each check found, 14 days back | `PORTAL_LAKE_URI` |
+| [Prometheus](#prometheus) | alerts that fire, and how far live tables are behind | `PORTAL_PROMETHEUS_URL` |
+| [Source databases](#source-databases) | the tables that nobody brought in yet | `PORTAL_SOURCES` |
+| Metabase, Airflow, Trino, GitHub | – | not connected yet |
+
 [portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
 [self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
 [the table below](#from-the-analysis-to-the-screens) says where each point is.
@@ -33,8 +44,8 @@ flowchart LR
     S["portal/server<br/>GET /api/catalog"] --> W["the page"]
 ```
 
-The server reads the files again on each visit, and changes nothing. It runs no pipeline and needs no
-password. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
+The server reads the files again on each visit, and changes nothing. It runs no pipeline, and the files need no
+password. The tools below have their own settings. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
 are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
@@ -126,7 +137,8 @@ make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
 and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
 files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
-hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
+hold counts and rule names, never rows. Gold tables have none, and say so. Live tables have no checks at all; their
+pages do not say so yet.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
 `<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
@@ -200,8 +212,9 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 
 ## From the analysis to the screens
 
-"Screen" means that a person can see and use it here. B1, B2 and B6 are real, and so is lineage by table (part
-of B3); the others work with sample data.
+"Screen" means that a person can see and use it here. B1, B2, B4 and B6 are real, and so are lineage by column of
+the batch tables (part of B3), the marks for freshness and checks (B5), what is late or broken (G7), and the list of
+source tables in the template (part of C1). The others work with sample data.
 
 | Part of [self-service.md](../docs/detailed-todo/self-service.md) | Has a screen | Has no screen yet |
 |---|---|---|
