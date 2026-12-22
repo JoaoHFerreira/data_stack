@@ -11,6 +11,10 @@ each engine compared with reviewed golden files (result lines, Parquet schemas, 
 quarantine rows, `_record_hash`). It never changes an engine: a divergence becomes an
 `xfail(strict=True)` with a reason, and is reported to the engine's owner.
 
+**CI does not run the engines yet** (O8 in [docs/GAPS.md](../../docs/GAPS.md)): its job is green
+with every case skipped. After changing an engine, run `make test-integration` with the engines
+installed and check that the result says `passed`, not `skipped`.
+
 ## Layout
 
 ```
