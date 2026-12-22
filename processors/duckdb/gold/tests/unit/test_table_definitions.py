@@ -86,7 +86,8 @@ def _type_name(kind: pa.DataType) -> str:
 
 def test_every_gold_table_has_a_definition_and_no_definition_is_left_over():
     assert sorted(path.stem for path in GOLD.glob("*.yaml")) == TABLES
-    assert {path.parent for path in DEFINITIONS.rglob("*.*")} == {GOLD}, "one folder per layer and domain"
+    files = {path.parent for path in (DEFINITIONS / "gold").rglob("*.*")}
+    assert files == {GOLD}, "one folder per layer and domain"
 
 
 @pytest.mark.parametrize("table", TABLES)

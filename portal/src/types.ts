@@ -14,6 +14,8 @@ export interface Column {
   name: string;
   title: string;
   type: ColumnType;
+  /** The type in the files of the lake. */
+  stored?: string;
   meaning: string;
   key?: boolean;
   personal?: boolean;
@@ -25,8 +27,10 @@ export interface Column {
 
 export interface Check {
   text: string;
-  /** Rows that broke the rule in the last run. */
-  failed: number;
+  /** Rows that broke the rule in the last run. Absent: we do not know. */
+  failed?: number;
+  /** What happens to a row that breaks it. */
+  action?: string;
 }
 
 export type Rule =
@@ -86,6 +90,33 @@ export interface Table {
   recipe?: Recipe;
   /** Rows of a file somebody uploaded. */
   uploaded?: Row[];
+  // The rest only comes from the server (portal/server).
+  /** When it is loaded, in words. */
+  schedule?: string;
+  /** Where it is in the lake. */
+  path?: string;
+  madeBy?: { pipeline: string; engine: string; file: string };
+  sql?: string;
+  /** False: nobody has written down what it means yet. */
+  described?: boolean;
+}
+
+export interface Term {
+  term: string;
+  meaning: string;
+  table?: string;
+}
+
+/** What the server reads: docs/detailed-todo/portal-connections.md has the steps. */
+export type Part = 'files' | 'lake' | 'quality' | 'airflow' | 'lineage' | 'trino' | 'github';
+export interface Catalog {
+  connected: Part[];
+  /** The commit of the repository that was read. */
+  version: string | null;
+  tables: Table[];
+  terms: Term[];
+  /** Files that could not be read. */
+  problems: string[];
 }
 
 export interface DataApi {

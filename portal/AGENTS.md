@@ -10,17 +10,23 @@ portal/
 ├── src/types.ts                 # tables, recipes (gold), requests, APIs: start here
 ├── src/samples/                 # sample data: sources, rows, and the catalog made from them
 ├── src/lib/                     # no React: engine (gold tables, SQL), pipeline (rules, masking), lineage, csv
-├── src/state.tsx                # requests and drafts in localStorage, the page in location.hash
+├── src/connection.ts            # asks the server for the real catalog
+├── src/state.tsx                # the real catalog or the sample; requests and drafts in localStorage, the page in location.hash
 ├── src/ui/                      # shared parts: Wizard, Graph, fields, tables, bars
 ├── src/pages/                   # one file per screen
-└── tests/                       # logic.test.ts, and flows.test.tsx: a person who clicks through each flow
+├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog)
+├── integration/                 # starts the server on this repository and opens every real table
+└── server/                      # Python: the page and GET /api/catalog
+    └── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, words.py, app.py
 ```
 
 ## Commands
 
 ```bash
-make -C portal run
+make -C portal serve                    # the real tables, http://localhost:8100
+make -C portal run                      # the sample, reloads while you edit
 make -C portal lint test-unit
+make -C portal test-integration         # needs no Docker and no network
 make -C portal format
 ```
 
@@ -34,11 +40,19 @@ make -C portal format
 - The sample tables are seeded: the same on each visit and in each test.
 - Plain words on the screen: "Clean", not "silver", first. A technical word may follow.
 - A colour means a stage: grey system, bronze raw, silver clean, gold ready, black app.
-- The page says that it is a preview until a backend exists. Do not remove that line earlier.
+- **Never show a sample as real.** With a catalog, a page without a connection is inside `SampleWorld` and has the
+  notice on top (`SAMPLE_PAGES` in `src/App.tsx`). Something unknown is said to be unknown: `has('lake')` and the
+  others guard it. No tick without a result. When the server fails, the page shows the error.
+- The server only reads, and only answers to its own name on this computer, until there is a sign-in.
+- One bad file is a line in `problems`, not a portal without tables.
+- The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
 - No secret in the portal, ever: it is a public file.
 
 ## How to extend
 
+- **A connection:** the next row of [portal-connections.md](../docs/detailed-todo/portal-connections.md). Add its
+  name to `CONNECTED` in `server/src/portal_server/app.py` and to `Part` in `src/types.ts`; the pages then show
+  what `has(...)` guards.
 - **A screen:** a file in `src/pages/`, a line in `PAGES` (longest route first) and in `MENU` in `src/App.tsx`.
 - **A form:** `Wizard` with one decision per step; `problem` says in words what is missing. Keep the draft
   with `useStored`, and let the address follow the choice (`go`).

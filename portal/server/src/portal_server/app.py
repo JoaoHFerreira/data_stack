@@ -1,0 +1,77 @@
+"""The web server: the page of the portal, and the data it asks for."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+from pathlib import Path
+
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from portal_server.catalog import Json, read_catalog
+from portal_server.pipelines import ReadError
+
+log = logging.getLogger("portal_server")
+
+#: What is connected: the steps of docs/detailed-todo/portal-connections.md.
+CONNECTED = ["files"]
+
+HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    # The page is one file and talks to this server only.
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+        "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+}
+
+
+def create_app(repository: Path, page: Path, hosts: list[str]) -> FastAPI:
+    app = FastAPI(title="Data portal", docs_url=None, redoc_url=None, openapi_url=None)
+    # Without a sign-in only this computer may ask: another web site must not reach it under its own name.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    @app.middleware("http")
+    async def add_headers(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
+        response: Response = await call_next(request)
+        response.headers.update(HEADERS)
+        return response
+
+    @app.exception_handler(ReadError)
+    async def not_readable(_: Request, error: ReadError) -> JSONResponse:
+        log.error("%s", error)
+        return JSONResponse({"error": str(error)}, status_code=503)
+
+    @app.get("/")
+    def index() -> HTMLResponse:
+        try:
+            text = page.read_text()
+        except OSError as error:
+            raise ReadError("the page is not built: make -C portal build") from error
+        # The page asks the server only when it comes from one. Opened as a file it shows sample data.
+        return HTMLResponse(text.replace("<html", '<html data-server="yes"', 1))
+
+    @app.get("/api/health")
+    def health() -> Json:
+        return {"status": "ok"}
+
+    @app.get("/api/catalog")
+    def catalog() -> Json:
+        # Read again for each visit: it takes a moment, and a changed file shows at once.
+        content = read_catalog(repository)
+        for problem in content["problems"]:
+            log.warning("%s", problem)
+        return {"connected": CONNECTED, "version": _version(repository), **content}
+
+    return app
+
+
+def _version(repository: Path) -> str | None:
+    try:
+        command = ["git", "-C", str(repository), "rev-parse", "--short", "HEAD"]
+        return subprocess.run(command, capture_output=True, text=True, check=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None

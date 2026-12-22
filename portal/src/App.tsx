@@ -9,7 +9,7 @@ import { Home } from './pages/Home';
 import { Lineage } from './pages/Lineage';
 import { Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
-import { forgetEverything, usePortal, useRoute } from './state';
+import { forgetEverything, SampleWorld, usePortal, useRoute, useSample } from './state';
 import type { Role } from './types';
 
 /** Longest name first: `create-gold-silver-orders` is the gold page, started with a table. */
@@ -26,6 +26,8 @@ const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
   ['help', () => <Help />],
   ['home', () => <Home />],
 ];
+/** These have no connection yet: next to the real catalog they still work with the sample. */
+const SAMPLE_PAGES = ['create', 'create-pipeline', 'create-gold', 'create-table', 'create-api', 'requests'];
 const MENU = [
   ['home', 'Home'],
   ['data', 'Data'],
@@ -37,13 +39,19 @@ const MENU = [
 
 export function App() {
   const route = useRoute();
-  const { role, setRole, requests } = usePortal();
+  const { role, setRole, catalog, tables } = usePortal();
+  const { requests, tables: sampleTables, apis: sampleApis } = useSample();
   const main = useRef<HTMLElement>(null);
   const [name, page] = PAGES.find(([start]) => route === start || route.startsWith(`${start}-`)) ?? [
     'home',
     () => <Home />,
   ];
   const place = name === 'table' ? 'data' : name.split('-')[0];
+  const rest = route.slice(name.length + 1);
+  // A page of the sample links to tables of the sample, and they open as such.
+  const isSampleItem =
+    !tables.has(rest) && (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
+  const sample = catalog !== null && (SAMPLE_PAGES.includes(name) || isSampleItem);
   const waiting = requests.filter((request) => request.stage !== 'Ready').length;
   useEffect(() => {
     scrollTo(0, 0);
@@ -64,7 +72,7 @@ export function App() {
           {MENU.map(([to, title]) => (
             <a key={to} href={`#${to}`} aria-current={place === to ? 'page' : undefined}>
               {title}
-              {to === 'requests' && waiting > 0 && <span>{waiting}</span>}
+              {to === 'requests' && !catalog && waiting > 0 && <span>{waiting}</span>}
             </a>
           ))}
         </nav>
@@ -78,10 +86,22 @@ export function App() {
         </label>
       </header>
       <main ref={main} tabIndex={-1}>
-        {page(route.slice(name.length + 1))}
+        {sample ? (
+          <>
+            <p className="sample" role="note">
+              <strong>Sample.</strong> This page is not connected yet. The data is invented, and nobody
+              receives what you send. <a href="#data">Go to the real tables</a>
+            </p>
+            <SampleWorld>{page(rest)}</SampleWorld>
+          </>
+        ) : (
+          page(rest)
+        )}
       </main>
       <footer>
-        Preview with sample data. Requests stay in this browser and nobody receives them.{' '}
+        {catalog
+          ? `The tables come from the files of the platform${catalog.version ? ` (version ${catalog.version})` : ''}. What is not connected yet says so. `
+          : 'Preview with sample data. Requests stay in this browser and nobody receives them. '}
         <button type="button" className="link" onClick={forgetEverything}>
           Reset the preview
         </button>

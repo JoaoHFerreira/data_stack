@@ -3,19 +3,40 @@
 The front door of the platform: a page where people find a table, bring data in, build a gold table,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
-**Status: only the user interface.** It works with sample data in the browser. It is not connected to
-the lake, Airflow or Git, and nobody receives the requests. It follows
-[self-service.md](../docs/detailed-todo/self-service.md), which lists what a self-service platform
-needs; [the table below](#from-the-analysis-to-the-screens) says where each point is.
+**Status: the first of 17 connections.** Home, Data, One table, Lineage and Help show the real tables of
+the platform, read from the files of this repository. Create and Requests still work with sample data, say
+so on top of the page, and nobody receives what they send.
+[portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
+[self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
+[the table below](#from-the-analysis-to-the-screens) says where each point is.
 
 ## Run it
 
-Needs Node 22.
+Needs Node 22 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-make -C portal run    # http://localhost:5173, reloads while you edit
-make -C portal build  # one file, portal/dist/index.html: open it in a browser
+make -C portal serve  # http://localhost:8100: the real tables of this repository
+make -C portal run    # http://localhost:5173: only the page, with sample data; reloads while you edit
+make -C portal build  # one file, portal/dist/index.html: open it in a browser for the sample
 ```
+
+`serve` listens on this computer only, because there is no sign-in yet. Another port: `PORTAL_PORT=8200`.
+
+## Where the real data comes from
+
+```mermaid
+flowchart LR
+    P["airflow/dags/domains<br/>pipelines, rules, SQL"] --> S
+    D["analytics/tables<br/>meaning, owner, personal"] --> S
+    C["cdc-applier values<br/>live tables"] --> S
+    B["docs/business-rules.md<br/>business terms"] --> S
+    S["portal/server<br/>GET /api/catalog"] --> W["the page"]
+```
+
+The server reads the files again on each visit, and changes nothing. It runs no pipeline and needs no
+password. What the page cannot know yet, it says: rows, freshness and the results of the checks are "not
+connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
+If the server does not answer, the page says so and shows no sample instead.
 
 ## The screens
 
@@ -46,8 +67,8 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 
 ## From the analysis to the screens
 
-"Screen" means that a person can see and use it here with sample data. Nothing behind it is built by
-this folder.
+"Screen" means that a person can see and use it here. B1, B2 and B6 are real, and so is lineage by table (part
+of B3); the others work with sample data.
 
 | Part of [self-service.md](../docs/detailed-todo/self-service.md) | Has a screen | Has no screen yet |
 |---|---|---|
@@ -63,10 +84,9 @@ this folder.
 
 ## What comes next
 
-1. A small backend that reads the real catalog: table contracts, lineage and quality results.
-2. "Send for approval" opens a pull request with the pipeline YAML, so that Git stays the only way in.
-3. Sign-in and rights, before anybody outside the data team uses it.
+The next connection in [the list](../docs/detailed-todo/portal-connections.md): the lake, for rows, sizes and
+freshness.
 
 ## Deployment requirements
 
-None yet: no image, no secrets, no ports. The build is one static file.
+None yet: no image and no secrets. It must not be reachable by others before it has a sign-in.

@@ -1,0 +1,41 @@
+# Files in silver/commerce/categories. Format: analytics/README.md.
+description: One row per product category. A category can be part of another one.
+owner: data-team
+keys: [category_id]
+columns:
+  - name: category_id
+    type: integer
+    description: Category in the commerce database
+  - name: parent_category_id
+    type: integer
+    description: The category above it; empty at the top
+  - name: code
+    type: varchar
+    description: Three letters that start the code of its products
+  - name: name
+    type: varchar
+    description: Name
+  - name: slug
+    type: varchar
+    description: Name in the address of the web page
+  - name: is_active
+    type: boolean
+    description: Whether it is shown in the shop
+  - name: sort_order
+    type: integer
+    description: Position in the menu
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _ingested_at
+    type: timestamp
+    description: When the row was copied from the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When this table was written

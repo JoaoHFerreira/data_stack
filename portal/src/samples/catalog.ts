@@ -1,6 +1,6 @@
 import { recipeColumns, recipeInputs, type Tables } from '../lib/engine';
 import { pipelineTables, sourceTable, suggestRules, tableId } from '../lib/pipeline';
-import type { DataApi, PortalRequest, Recipe, Table } from '../types';
+import type { DataApi, PortalRequest, Recipe, Table, Term } from '../types';
 import { SOURCES } from './sources';
 
 export const DOMAINS = ['Sales', 'Customers', 'Logistics', 'Finance', 'Marketing'] as const;
@@ -169,7 +169,7 @@ export const REQUESTS: PortalRequest[] = [
   },
 ];
 
-export const TERMS: { term: string; meaning: string; table?: string }[] = [
+export const TERMS: Term[] = [
   {
     term: 'Sale',
     meaning: 'An order that was not cancelled. It counts on the day it was placed.',

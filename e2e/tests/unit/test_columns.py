@@ -2,6 +2,7 @@ import pyarrow as pa
 import pytest
 
 from pipeline_e2e.columns import DEFINITIONS, compare_columns, written_columns
+from pipeline_e2e.datasets import DATASETS
 from pipeline_e2e.gold_check import GOLD_TABLES
 
 DELIVERY = pa.schema(
@@ -28,20 +29,31 @@ class OneTableLake:
     def __init__(self, schema):
         self._schema = schema
 
-    def gold_columns(self, name):
+    def columns(self, layer, name):
         if name != "delivery_performance":
             raise FileNotFoundError(name)
-        return written_columns(self._schema)
+        return written_columns(self._schema, layer)
 
 
 def problem_of(schema):
-    results = {name: problem for name, _, problem in compare_columns(OneTableLake(schema))}
+    results = {name: problem for name, _, problem in compare_columns(OneTableLake(schema), "gold")}
     assert "no dataset" in results["daily_sales"]
     return results["delivery_performance"]
 
 
 def test_the_checked_tables_are_the_defined_ones():
-    assert {path.stem for path in DEFINITIONS.glob("*.yaml")} == {table.name for table in GOLD_TABLES}
+    assert defined("gold") == {table.name for table in GOLD_TABLES}
+    assert defined("silver") == {dataset.name for dataset in DATASETS}
+
+
+def defined(layer):
+    return {path.stem for path in (DEFINITIONS / layer / "commerce").glob("*.yaml")}
+
+
+def test_silver_may_keep_a_smaller_integer_than_its_definition_and_gold_may_not():
+    schema = pa.schema({"boxes": pa.uint8(), "capacity": pa.uint32()})
+    assert written_columns(schema, "silver") == [("boxes", "integer"), ("capacity", "bigint")]
+    assert written_columns(schema, "gold") == [("boxes", "uint8"), ("capacity", "uint32")]
 
 
 def test_the_same_columns_are_no_problem():

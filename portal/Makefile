@@ -1,10 +1,15 @@
 # portal — targets from docs/component-contract.md (CI calls `make -C portal <target>`).
 #
-#   make run        the portal on http://localhost:5173, reloads while you edit
-#   make build      one file, dist/index.html: open it in a browser, no server needed
-#   make lint       biome (format and rules) + TypeScript
-#   make test-unit  the logic, and a person who clicks through each flow (no browser, no network)
-#   make format     repair what biome can repair
+#   make serve      the portal with the real tables of this repository, on http://localhost:8100
+#   make run        only the page, with sample data, on http://localhost:5173; reloads while you edit
+#   make build      one file, dist/index.html: open it in a browser for the sample, no server needed
+#   make lint       page: biome (format and rules) + TypeScript; server: docs/code-style.md
+#   make test-unit  page: the logic, and a person who clicks through each flow; server: the catalog
+#   make test-integration  starts the server on this repository and opens every real table in the page
+#   make format     repair what the formatters can repair
+
+UV     := uv run --quiet --directory server --all-groups
+FLAKE8 := uvx --quiet --directory server --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
 # A CI runner brings several versions of Node: take the one in .nvmrc. Elsewhere, the one in PATH.
 NODE_BIN := $(lastword $(sort $(wildcard $(RUNNER_TOOL_CACHE)/node/$(shell cat .nvmrc).*/x64/bin)))
@@ -12,12 +17,16 @@ ifneq ($(NODE_BIN),)
 export PATH := $(NODE_BIN):$(PATH)
 endif
 
-.PHONY: run build lint format test-unit test-integration image clean
+.PHONY: serve run build lint format test-unit test-integration image clean
 
 node_modules: package.json package-lock.json .nvmrc
 	@node --version | grep -q "^v$$(cat .nvmrc)\." || { echo "This needs Node $$(cat .nvmrc), found $$(node --version)"; exit 1; }
 	npm ci --no-fund --no-audit
 	@touch $@
+
+serve: build
+	@echo "http://localhost:$${PORTAL_PORT:-8100} (Ctrl-C stops it)"
+	$(UV) portal-server
 
 run: node_modules
 	npm run dev
@@ -27,17 +36,26 @@ build: node_modules
 
 lint: node_modules
 	npm run lint
+	$(UV) ruff check src tests
+	$(UV) ruff format --check src tests
+	$(UV) mypy src
+	$(FLAKE8) src tests
 
 format: node_modules
 	npm run format
+	$(UV) ruff check --fix src tests
+	$(UV) ruff format src tests
 
 test-unit: node_modules
 	npm test
+	$(UV) pytest -q -p no:cacheprovider
 
-test-integration: build  ## nothing to integrate with yet: proves that the page can be built
+test-integration: build  ## no Docker and no network: the files of this repository are the real thing
+	uv sync --quiet --directory server
+	integration/run.sh
 
 image:
 	@echo "nothing to do: the portal is not deployed yet"
 
 clean:
-	rm -rf node_modules dist
+	rm -rf node_modules dist server/.venv server/.mypy_cache server/.ruff_cache

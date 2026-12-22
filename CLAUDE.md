@@ -34,7 +34,7 @@ asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions".
 | `terraform/` | AWS + local kind environments |
 | `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `e2e/cdc/` | end-to-end test of CDC on kind: changes both databases and compares silver with them |
-| `portal/` | self-service data portal: user interface with sample data (React, TypeScript) |
+| `portal/` | self-service data portal: pages (React, TypeScript) and a server (Python) that reads this repository |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `tests/dag_factory/` | tests of the Airflow DAG factory |
 

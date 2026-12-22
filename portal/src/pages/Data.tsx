@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { DOMAINS, TERMS } from '../samples/catalog';
 import { usePortal } from '../state';
-import type { Layer, Role, Table } from '../types';
+import type { Layer, Role, Table, Term } from '../types';
 import { count, LAYERS } from '../ui/format';
 import { Empty, HealthMark, LayerTag } from '../ui/parts';
 
@@ -13,15 +12,15 @@ const START: Record<Role, Layer[]> = {
 const CHOICES: Layer[] = ['gold', 'silver', 'bronze', 'source'];
 
 /** Every word must appear somewhere: in the name, the meaning, or a column. Titles count most. */
-export function searchTables(tables: Table[], text: string): Table[] {
+export function searchTables(tables: Table[], text: string, terms: Term[]): Table[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const score = (table: Table) => {
     const title = `${table.title} ${table.name}`.toLowerCase();
-    const terms = TERMS.filter((term) => term.table === table.id).map(
-      (term) => `${term.term} ${term.meaning}`,
-    );
+    const told = terms
+      .filter((term) => term.table === table.id)
+      .map((term) => `${term.term} ${term.meaning}`);
     const columns = table.columns.map((column) => `${column.title} ${column.name} ${column.meaning}`);
-    const rest = [table.meaning, table.owner, table.domain, ...terms, ...columns].join(' ').toLowerCase();
+    const rest = [table.meaning, table.owner, table.domain, ...told, ...columns].join(' ').toLowerCase();
     if (!words.every((word) => title.includes(word) || rest.includes(word))) return -1;
     return words.filter((word) => title.includes(word)).length;
   };
@@ -43,11 +42,12 @@ function firstWords(): string {
 }
 
 export function Data() {
-  const { tables, role, canRead } = usePortal();
+  const { tables, role, canRead, terms, has } = usePortal();
+  const subjects = [...new Set([...tables.values()].map((table) => table.domain))].sort();
   const [text, setText] = useState(firstWords);
   const [layers, setLayers] = useState(START[role]);
   const [domain, setDomain] = useState('');
-  const matches = searchTables([...tables.values()], text).filter(
+  const matches = searchTables([...tables.values()], text, terms).filter(
     (table) => !domain || table.domain === domain,
   );
   const shown = matches.filter((table) => layers.includes(table.layer));
@@ -76,7 +76,7 @@ export function Data() {
           onChange={(event) => setDomain(event.target.value)}
         >
           <option value="">All subjects</option>
-          {DOMAINS.map((name) => (
+          {subjects.map((name) => (
             <option key={name}>{name}</option>
           ))}
         </select>
@@ -114,7 +114,7 @@ export function Data() {
             </div>
             <div>
               <LayerTag layer={table.layer} />
-              {table.layer !== 'source' && <HealthMark table={table} />}
+              {table.layer !== 'source' && has('lake') && <HealthMark table={table} />}
               {!canRead(table) && <span className="lock">Ask for access</span>}
             </div>
             <small>{table.owner}</small>

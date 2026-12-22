@@ -24,7 +24,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O26 | No lineage of columns and rows | merge the branch (batch bronze and silver); then CDC and gold | 🟡 |
 | O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | merge the branch `claude/gap-o28-pipeline-image-tag`, then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
-| O30 | The data portal shows sample data: it is connected to no tool | one connection at a time, in the order of [portal-connections.md](detailed-todo/portal-connections.md) | ⬜ |
+| O30 | The data portal reads the files of this repository, and no tool yet: no rows, no freshness, no requests | one connection at a time, in the order of [portal-connections.md](detailed-todo/portal-connections.md) | 🟡 step 1 done |
 | O31 | The tests of the processor images are skipped in CI | run them in the `image` job; a missing image fails | ⬜ |
 | O32 | Dependabot runs fail for the Helm charts and for DuckDB in bronze | a group for DuckDB; a configuration that skips our own chart library | ⬜ |
 | O33 | `scripts/checkpoint.sh` fails in a linked worktree, and CI does not check `scripts/` | a fix, and the folder in the `ci` component | ⬜ |
@@ -87,7 +87,7 @@ services after a restart.
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table; MySQL cascaded deletes are not captured (O24) |
 | Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
 | End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
-| Data portal | `portal/` | 🟡 | user interface with sample data: catalog, pipelines, gold tables, lineage, data API, requests | not connected to anything: no backend, no sign-in, no pull requests |
+| Data portal | `portal/` | 🟡 | shows the real tables from the files of this repository: meaning, owner, schedule, rules, SQL, lineage by table. The forms and requests use sample data | connected to no running tool; no sign-in, so it listens on this computer only; no image or chart; no pull requests |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 | End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |

@@ -676,6 +676,11 @@ tr.chosen {
   content: "×";
   color: var(--bad);
 }
+/* A rule whose result we do not know: no tick. */
+.checks li.unknown::before {
+  content: "–";
+  color: var(--soft);
+}
 .checks li.warn::before {
   content: "!";
   color: var(--late);
@@ -1177,4 +1182,14 @@ button.node.api:hover:not(:disabled) {
 }
 .options details {
   margin-top: 20px;
+}
+
+/* Above a page that is not connected, next to pages that are. */
+.sample {
+  max-width: calc(1240px - 2 * max(3vw, 16px));
+  margin: 16px auto 0;
+  width: calc(100% - 2 * max(3vw, 16px));
+  padding: 0.6rem 1rem;
+  border: 1px dashed currentColor;
+  border-radius: 8px;
 }
