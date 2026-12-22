@@ -207,7 +207,7 @@ source_databases() {
   title "The source: MySQL (the warehouses)"
   # shellcheck disable=SC2016 # the password is a variable of the container
   kubectl -n sources exec -i operations-mysql-0 -- \
-    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --table operations' <"$HERE/sql/source_operations.sql"
+    sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --default-character-set=utf8mb4 --table operations' <"$HERE/sql/source_operations.sql"
   look "two databases that know nothing of each other; they share the order number."
 }
 
@@ -233,7 +233,7 @@ show() {
 gold() {
   title "Gold: the numbers people use"
   show gold
-  look "refunds: they count on the day of the refund. Cancelled orders have a column of their own (docs/business-rules.md)."
+  look "the refunds. They count on the day of the refund, so a day can be negative (docs/business-rules.md)."
 }
 
 quarantine() {

@@ -25,6 +25,11 @@ GOLD_QUERIES = {
         FROM daily_sales
         WHERE day IN (SELECT DISTINCT day FROM daily_sales WHERE orders > 0 ORDER BY day DESC LIMIT 7)
         GROUP BY day, currency ORDER BY day DESC, currency""",
+    "The last 3 days with a refund (daily_sales)": """
+        SELECT day, currency, sum(orders)::int AS orders, sum(gross_amount)::decimal(18, 2) AS gross,
+               sum(discount_amount)::decimal(18, 2) AS discount, sum(refund_amount)::decimal(18, 2) AS refunds,
+               sum(net_amount)::decimal(18, 2) AS net
+        FROM daily_sales GROUP BY day, currency HAVING refunds > 0 ORDER BY day DESC, currency LIMIT 3""",
     "The products that sold best in the last 30 days (product_sales)": """
         SELECT currency, sku, category, sum(units)::int AS units, sum(item_net_amount)::decimal(18, 2) AS net
         FROM product_sales
@@ -48,7 +53,7 @@ REJECTED_COLUMNS = {
 QUALITY_QUERIES = {
     "Each run": """
         SELECT run_id, min(started_at)::timestamp(0) AS started, count(DISTINCT target) AS tables,
-               count(*) AS rules, count(*) FILTER (violations > 0) AS rules_violated,
+               count(*) AS checks, count(*) FILTER (violations > 0) AS checks_violated,
                string_agg(DISTINCT status, ', ') AS status
         FROM quality GROUP BY run_id ORDER BY started DESC LIMIT 5""",
     "The rules that found something, newest run first": """
