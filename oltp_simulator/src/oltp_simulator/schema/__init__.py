@@ -8,7 +8,7 @@ import psycopg
 from psycopg import sql
 
 from oltp_simulator.config import Config
-from oltp_simulator.db import connect_mysql, connect_pg
+from oltp_simulator.db import PgConnection, connect_mysql, connect_pg
 from oltp_simulator.schema import mysql as my_ddl
 from oltp_simulator.schema import postgres as pg_ddl
 from oltp_simulator.schema.tables import ALL_TABLES, MYSQL_TABLES, PG_TABLES, TableInfo
@@ -33,6 +33,28 @@ def _pg_ensure_database(cfg: Config) -> None:
         )
 
 
+def _publishable_cdc_tables(conn: PgConnection, publication: str) -> list[str]:
+    """The Debezium tables that exist and that this role may put in a publication (owner)."""
+    owned = dict(
+        conn.execute(
+            "SELECT t.name, pg_has_role(c.relowner, 'USAGE') FROM unnest(%s::text[]) AS t(name) "
+            "JOIN pg_class c ON c.oid = to_regclass(t.name) WHERE c.relkind IN ('r', 'p')",
+            (list(pg_ddl.CDC_TABLES),),
+        ).fetchall()
+    )
+    for name in pg_ddl.CDC_TABLES:
+        if name not in owned:
+            log.info("%s does not exist; not in publication %s (apply again once created)", name, publication)
+        elif not owned[name]:
+            log.warning(
+                "%s belongs to another role; not in publication %s, so Debezium will not see it. "
+                "Make this role its owner and apply again",
+                name,
+                publication,
+            )
+    return [name for name in pg_ddl.CDC_TABLES if owned.get(name)]
+
+
 def apply_postgres(cfg: Config, create_database: bool = True) -> None:
     if create_database:
         _pg_ensure_database(cfg)
@@ -50,7 +72,8 @@ def apply_postgres(cfg: Config, create_database: bool = True) -> None:
             missing = [r for r in cdc.grant_select_to if r not in roles]
             if missing:
                 log.info("roles %s do not exist here; skipping their SELECT grants", missing)
-            for stmt in pg_ddl.cdc_statements(cdc, has_pub, roles):
+            extra = _publishable_cdc_tables(conn, cdc.publication) if cdc.publication else []
+            for stmt in pg_ddl.cdc_statements(cdc, has_pub, roles, extra):
                 conn.execute(stmt)  # type: ignore[arg-type]
         conn.commit()
     log.info("PostgreSQL schema applied on %s", cfg.postgres.display())
