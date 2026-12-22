@@ -70,3 +70,36 @@ export const troubleBefore = (id: string, tables: Tables): Table[] =>
   [...traceTable(id, tables, []).before]
     .flatMap((before) => tables.get(before) ?? [])
     .filter((table) => ['late', 'broken'].includes(health(table)));
+
+/** One column on the way back, as far as lineage knows it. */
+export interface Step {
+  ref: Ref;
+  table: Table;
+  column: Table['columns'][number] | undefined;
+}
+
+/** The column and everything before it, nearest first. */
+export function chainBefore(ref: Ref, tables: Tables): Step[] {
+  return [ref, ...traceColumn(ref, tables, []).before].flatMap((item) => {
+    const [id, name] = splitRef(item);
+    const table = tables.get(id);
+    return table ? [{ ref: item, table, column: table.columns.find((column) => column.name === name) }] : [];
+  });
+}
+
+/** Why nobody can tell where this column comes from; null when we can, also when it starts here. */
+export function whyUnknown(table: Table, column: Step['column']): string | null {
+  if (column?.unknown) return column.unknown;
+  if (table.layer === 'source' || column?.generated || (column?.from.length ?? 0) > 0) return null;
+  return table.lineage ?? 'nothing says which column it is made from';
+}
+
+/** Tables after this one where a column, or the choice of rows, may use it without us knowing. */
+export function mayUse(id: string, tables: Tables): Table[] {
+  return [...traceTable(id, tables, []).after]
+    .flatMap((after) => tables.get(after) ?? [])
+    .filter(
+      (table) =>
+        table.lineage || table.rowsUnknown || table.columns.some((column) => whyUnknown(table, column)),
+    );
+}

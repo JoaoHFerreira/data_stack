@@ -18,7 +18,7 @@ processors/rust/bronze/
 ├── clippy.toml                 # too-many-lines-threshold = 60
 ├── Cargo.toml / Cargo.lock     # [lints.clippy] allows with reasons; arrow-* 60, parquet 60, object_store 0.14 move together; lock is committed
 ├── Dockerfile                  # rust:1.97-slim build (deps layer cached) -> distroless/cc nonroot
-├── Makefile                    # lint, test-unit, test-integration, image, smoke, test-e2e, clean
+├── Makefile                    # lint, test-unit, test-integration, image, test-image, smoke, clean
 ├── .gitignore / .dockerignore  # target/ never in the repo or the build context
 ├── examples/                   # job files: postgres->S3, mysql query->local, local MinIO
 ├── src/
@@ -61,7 +61,7 @@ make lint                     # cargo fmt --check + cargo clippy --all-targets -
 make test-unit                # cargo test --locked (nothing external)
 make test-integration         # needs TEST_PG_* / TEST_MYSQL_* (defaults localhost, test/test); moto auto-started
 make image                    # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
-make smoke test-e2e           # image checks (Docker + DBs)
+make test-image               # built image: smoke + tests/e2e_docker.sh (Docker + DBs, psql, mysql); CI's image job
 make CARGO_JOBS=2 test-unit   # limit parallel rustc jobs on a shared machine
 cargo test --test integration -- --ignored postgres_   # one group, TEST_S3_ENDPOINT must be set for S3 tests
 ```

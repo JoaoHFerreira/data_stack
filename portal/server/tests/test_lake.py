@@ -13,7 +13,8 @@ from deltalake import DeltaTable, write_deltalake
 from fastapi.testclient import TestClient
 
 from portal_server.app import create_app
-from portal_server.connections import add_connections, connections, lake
+from portal_server.connections import add_connections, lake
+from portal_server.connections.known import connections
 from portal_server.connections.lake import connect
 
 ORDERS = "silver-shop-orders"

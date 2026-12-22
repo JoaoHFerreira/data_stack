@@ -1,7 +1,8 @@
 """The tools that the portal reads, one module each. docs/detailed-todo/portal-connections.md has the order.
 
 A module has a class with the shape of `Connection`, and a function `connect(settings, repository)` that
-returns None when nobody has given the address of the tool. To add one: write it, and put it in KNOWN.
+returns None when nobody has given the address of the tool. To add one: write it, and put it in KNOWN of
+known.py.
 
 - A tool only adds to the catalog. It never changes what the files of the repository say.
 - A tool that cannot be read raises `AwayError`: its part of the page says so, and the rest goes on.
@@ -12,10 +13,9 @@ returns None when nobody has given the address of the tool. To add one: write it
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import APIRouter
@@ -51,17 +51,6 @@ class Connection(Protocol):
 
     def routes(self) -> APIRouter | None:
         """More questions that the page may ask, below /api/<name>."""
-
-
-Connect = Callable[[Mapping[str, str], Path], Connection | None]
-# Here, below what the modules import from this one.
-from portal_server.connections import lake, quality  # noqa: E402
-
-KNOWN: tuple[Connect, ...] = (lake.connect, quality.connect)
-
-
-def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:
-    return [found for connect in KNOWN if (found := connect(settings, repository))]
 
 
 def add_connections(content: Json, found: Sequence[Connection], limit: float = LIMIT) -> Json:

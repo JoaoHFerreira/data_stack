@@ -82,6 +82,20 @@ Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere el
 `<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
 above and open a silver table: **Checks** has the result of each rule and the 14 days.
 
+### Lineage
+
+One table says per column where it comes from and how it was changed, and which columns only decide which rows
+are there. Lineage follows one column back to the company system. The answers are those of
+[stack-lineage](../lineage/README.md), which the server uses as a library. It reads the pipeline files only, so
+it is always on: no settings, no rights, no lake.
+
+The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
+the page says "We cannot tell, because ..." with the reason. Gold and live (CDC) tables are not followed yet,
+and the page never says that nothing uses a column when such a table may. Run records and the files of the
+lake would answer more: lineage does not use them yet.
+
+To try it: `make -C portal serve`, open Lineage, choose the clean table Orders and the column Grand total.
+
 ## The screens
 
 | Screen | What a person does there |

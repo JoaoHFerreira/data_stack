@@ -8,6 +8,7 @@
 # tag produced, so CI never hard-codes how many images a Makefile builds.
 # Prints one local reference per line; with $GITHUB_OUTPUT set, also writes
 #   refs=<multi-line list>   names=<JSON list of image names>
+#   registry=<IMAGE_REGISTRY>   tag=<IMAGE_TAG>   (for `make test-image` of the same images)
 # Fails when an expected image (ci/components.toml `images`) was not built.
 # DOCKER_BUILD_ARGS is passed through (CI: --load + GHA cache).
 set -euo pipefail
@@ -48,6 +49,13 @@ done
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   json="$(printf '%s\n' ${names[@]+"${names[@]}"} | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split() if l]))')"
-  { echo "refs<<__REFS__"; echo "${refs}"; echo "__REFS__"; echo "names=${json}"; } >>"${GITHUB_OUTPUT}"
+  {
+    echo "refs<<__REFS__"
+    echo "${refs}"
+    echo "__REFS__"
+    echo "names=${json}"
+    echo "registry=${registry}"
+    echo "tag=${tag}"
+  } >>"${GITHUB_OUTPUT}"
 fi
 echo "${refs}"

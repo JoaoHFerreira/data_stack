@@ -3,7 +3,7 @@ ROOT       := $(abspath ..)
 BIN        := $(CURDIR)/.bin
 WORKFLOWS  := $(ROOT)/.github/workflows
 YAML       := $(ROOT)/.github $(CURDIR)/services $(CURDIR)/yamllint.yaml $(ROOT)/.pre-commit-config.yaml
-SHELL_SRC  := $(wildcard scripts/*.sh)
+SHELL_SRC  := $(wildcard scripts/*.sh) $(wildcard ../scripts/*.sh)
 UV         := uv run --project $(CURDIR) --frozen --quiet
 FLAKE8     := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
@@ -12,7 +12,7 @@ FLAKE8     := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexit
 tools:  ## pinned actionlint + shellcheck into ci/.bin (checksummed)
 	@scripts/install-tools.sh actionlint shellcheck
 
-lint: tools  ## actionlint (+shellcheck on run: blocks), shellcheck, yamllint, zizmor, ruff, flake8
+lint: tools  ## actionlint (+shellcheck on run: blocks), shellcheck (ci/scripts, scripts/), yamllint, zizmor, ruff, flake8
 	cd $(ROOT) && $(BIN)/actionlint -config-file .github/actionlint.yaml -shellcheck $(BIN)/shellcheck
 	$(BIN)/shellcheck -x $(SHELL_SRC)
 	$(UV) yamllint -s -c yamllint.yaml $(YAML)

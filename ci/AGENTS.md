@@ -31,7 +31,7 @@ ci/
 │   ├── ci_success.py          # aggregates toJSON(needs) into the single required check
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
-│   ├── build-images.sh        # make image + discovery of the built images + declared-image check
+│   ├── build-images.sh        # make image + discovery of the built images + declared-image check; outputs registry and tag
 │   ├── last-published.sh      # commit of the last successful CD run: CD builds what changed since then
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
@@ -46,6 +46,7 @@ ci/
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
     ├── test_image_names.py    # images of the charts, Terraform, RUNTIME_CONTRACT.md and `make image` = `images` in components.toml
+    ├── test_dependabot.py     # dependabot.yml watches every uv project and can reach every chart repository
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_metabase_version.py  # Compose file and chart run one fixed Metabase tag
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
@@ -56,7 +57,7 @@ ci/
 ## Commands (exact)
 
 ```bash
-make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck scripts, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
+make -C ci lint              # actionlint+shellcheck (run: blocks), shellcheck ci/scripts and scripts/, yamllint, zizmor, ruff + flake8 (docs/code-style.md), registry load
 make -C ci test-unit         # pytest + node --test
 make -C ci test-integration  # Docker: test-services up/verify/down on ports 25432/23306/25000
 make -C ci act-lint          # act: ci.yml `changes` job
@@ -107,7 +108,11 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   under the key of `rust-silver / lint`.
 - `ci` also runs for `metabase/**` and `k8s/charts/metabase/**`, so a pull request that changes the Metabase
   version in one place fails.
+- Dependabot blocks hosts it does not know and says only "no update" in a run that may be green. `ci` runs for
+  every `Chart.yaml`, so that `test_dependabot.py` refuses a chart repository missing from `registries`.
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
+- The `image` job runs `make test-image` after the build, with the registry and tag that `build-images.sh` outputs:
+  only that job has the images. A component with `images` needs the target (tested).
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator

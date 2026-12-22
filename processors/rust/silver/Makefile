@@ -9,7 +9,7 @@ CARGO_JOBS        ?=
 JOBS              := $(if $(CARGO_JOBS),-j $(CARGO_JOBS),)
 TARGET_DIR        := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 
-.PHONY: lint test-unit test-integration image smoke clean
+.PHONY: lint test-unit test-integration image test-image image-present smoke clean
 
 # `pedantic` and its exceptions live only in Cargo.toml [lints.clippy]: a command-line `-W` would override them.
 lint:  ## rustfmt check + clippy pedantic (Cargo.toml [lints], clippy.toml) with warnings as errors
@@ -24,6 +24,11 @@ test-integration:  ## S3 from TEST_S3_ENDPOINT, else a moto server on a free por
 
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE) .
+
+test-image: image-present smoke  ## check $(IMAGE) (build it first with `make image`); a missing image fails
+
+image-present:
+	@docker image inspect $(IMAGE) >/dev/null 2>&1 || { echo "image $(IMAGE) not found: run 'make image' first" >&2; exit 1; }
 
 smoke:  ## the image starts and validates a job (exit 2 on an invalid one)
 	docker run --rm $(IMAGE) --version

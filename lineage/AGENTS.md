@@ -39,6 +39,14 @@ make test-integration       # duckdb-bronze and duckdb-silver, through uv; no da
 `LINEAGE_ENGINES=duckdb,spark,rust` runs `test_every_row_has_the_fate_that_its_note_says` on the other
 silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
+## Used as a library
+
+The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
+`PipelineReader`, `LineageCatalog` (`find_dataset`, `output`, `trace`), the types of `model.py` and
+`LineageError`. It also puts some reasons and transformation descriptions into plain words by their text, so
+after a change to them or to those names run `make -C portal test-unit test-integration`. A change in `src/`
+or `pyproject.toml` makes CI test the portal too.
+
 ## Invariants: do not break
 
 1. **Unknown is an answer, a guess is a bug.** Raise `UnresolvedError` with the reason when the

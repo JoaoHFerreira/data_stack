@@ -21,7 +21,8 @@ from deltalake import DeltaTable, write_deltalake
 from fastapi.testclient import TestClient
 
 from portal_server.app import create_app
-from portal_server.connections import AwayError, add_connections, connections
+from portal_server.connections import AwayError, add_connections
+from portal_server.connections.known import connections
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "k8s/charts/minio"
