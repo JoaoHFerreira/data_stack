@@ -30,6 +30,7 @@ asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions"
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |
+| `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `tests/dag_factory/` | tests of the Airflow DAG factory |
 

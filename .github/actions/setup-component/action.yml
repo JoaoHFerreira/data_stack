@@ -5,7 +5,7 @@ inputs:
     description: Component folder.
     required: true
   toolchains:
-    description: JSON list (python, rust, java, terraform, helm).
+    description: JSON list (python, rust, java, terraform, helm, docker).
     default: "[]"
   java-version:
     description: JDK for the java toolchain.
@@ -34,3 +34,12 @@ runs:
       uses: ./.github/actions/setup-helm-tools
       with:
         working-directory: ${{ inputs.path }}
+    - if: contains(fromJSON(inputs.toolchains), 'docker')
+      uses: ./.github/actions/setup-docker-build
+    # A runner guarantees about 14 GB free; a kind cluster with the Spark images needs more.
+    - if: contains(fromJSON(inputs.toolchains), 'docker')
+      name: Free disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+        df -h /

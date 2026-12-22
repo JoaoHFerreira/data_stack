@@ -1,0 +1,54 @@
+[project]
+name = "pipeline-e2e"
+version = "1.0.0"
+description = "End-to-end test: a real pipeline from the databases to silver, started by Airflow on kind."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    # Same pin as the processors: reads the lake over S3.
+    "pyarrow==26.0.1",
+    "pymysql[rsa]>=1.1",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+pipeline-e2e = "pipeline_e2e.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.4", "ruff>=0.14", "mypy>=1.18", "shellcheck-py>=0.11", "types-pyyaml", "types-pymysql"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pipeline_e2e"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert literal expected counts; naming each one would hide the expectation.
+"tests/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true

@@ -144,6 +144,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
+├── e2e/                      end-to-end test: a real pipeline on kind, database to silver
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
@@ -171,6 +172,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Airflow | [airflow/README.md](airflow/README.md), [DAG_DEVELOPMENT_GUIDE.md](airflow/DAG_DEVELOPMENT_GUIDE.md) | [AGENTS.md](airflow/AGENTS.md) |
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
+| End-to-end test | [e2e/README.md](e2e/README.md) | [AGENTS.md](e2e/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
 | DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |

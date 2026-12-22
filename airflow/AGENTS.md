@@ -39,6 +39,9 @@ Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Air
 commerce YAMLs: job specs parse as JSON after rendering, runtime-contract names,
 and that they build).
 
+`commerce__lake_daily` also runs for real on kind in [e2e/](../e2e/AGENTS.md): a change to its tables,
+its `drop` rules or its images can need a change there (`make -C e2e test-unit` says so).
+
 ## Commands
 
 Targets from [docs/component-contract.md](../docs/component-contract.md):

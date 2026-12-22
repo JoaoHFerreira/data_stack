@@ -16,7 +16,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
 │   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke
 ├── actions/
-│   ├── setup-component/      # meta: installs the toolchains listed in components.toml
+│   ├── setup-component/      # meta: installs the toolchains listed in components.toml (`docker`: buildx + free disk)
 │   ├── setup-python-uv/      # uv (pinned) + cache + Python from .python-version
 │   ├── setup-rust/           # rustup (rust-toolchain.toml or stable) + rust-cache
 │   ├── setup-java-spark/     # Temurin + cache of <component>/.jars, keyed by jars.lock (no restore-keys)
