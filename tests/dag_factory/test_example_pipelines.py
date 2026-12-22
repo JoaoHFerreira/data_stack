@@ -103,6 +103,17 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
             assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
 
 
+def test_personal_data_that_gold_does_not_need_stays_out_of_the_lake():
+    jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+    personal = {
+        "bronze_refunds": ("notes",),
+        "bronze_shipments": ("recipient", "city", "state", "postal", "tracking", "items", "*"),
+    }
+    for task_id, words in personal.items():
+        query = jobs[task_id]["source"]["query"]
+        assert [word for word in words if word in query] == [], task_id
+
+
 def test_lake_daily_quarantines_rejected_rows():
     jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
 
@@ -168,6 +179,7 @@ def test_example_dags_build(airflow_builder):
     assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}
     assert daily.get_task("silver_done").upstream_task_ids == {
         "silver_products", "silver_warehouses", "silver_orders", "silver_shipment_events",
+        "silver_categories", "silver_order_items", "silver_refunds", "silver_shipments",
     }  # fmt: skip
     for task in daily.tasks:
         if task.task_type == "KubernetesPodOperator":

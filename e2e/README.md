@@ -32,13 +32,15 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 
 1. **The run.** The first failed attempt of any task fails the test, even if a retry could still
    succeed: a retry would hide the failure.
-2. **The data.** For each of the four tables, the primary keys are compared one by one:
+2. **The data.** For each table of the pipeline, the primary keys are compared one by one:
 
 | Dataset | bronze must hold | silver must hold |
 |---|---|---|
-| `products`, `warehouses` | every source row | every source row: their rules fail or warn, never reject |
+| `products`, `warehouses`, `categories` | every source row | every source row: their rules fail or warn, never reject |
 | `orders` | every source row | the rows whose `grand_total` is not negative |
 | `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
+| `order_items`, `shipments` | every source row | the rows whose key and other required columns are filled |
+| `refunds` | every source row | the same, and a processed refund must have its date |
 
 Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An

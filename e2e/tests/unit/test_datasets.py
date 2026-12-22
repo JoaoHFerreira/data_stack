@@ -47,4 +47,5 @@ def test_every_missing_dataset_is_reported():
 
 def test_silver_is_compared_with_the_rows_its_rules_keep():
     found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
-    assert found == {("products", "silver"), ("warehouses", "silver")}
+    assert found == {(d.name, "silver") for d in DATASETS if d.kept_in_silver == "TRUE"}
+    assert ("products", "silver") in found and ("orders", "silver") not in found

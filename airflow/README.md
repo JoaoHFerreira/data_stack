@@ -128,7 +128,7 @@ written to the quarantine with the reason:
 | | |
 |---|---|
 | Silver table | `s3://<lake>/silver/commerce/<table>` |
-| Rejected rows | `s3://<lake>/quarantine/commerce/<table>`, only `orders` and `shipment_events` have such rules |
+| Rejected rows | `s3://<lake>/quarantine/commerce/<table>`, only for the tables whose job has a `quarantine` rule or section |
 | Columns | those of the silver table, plus `_rejection_reason` (e.g. `range:grand_total`) |
 | What is kept | the rows rejected by the last successful run: each run replaces them, like the table |
 

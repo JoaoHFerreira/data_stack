@@ -24,10 +24,17 @@ def test_every_dataset_of_the_pipeline_is_checked():
     assert set(jobs("bronze")) == set(jobs("silver")) == names
 
 
+def source_table(source):
+    """The table of a bronze job; a query may choose columns, but not rows."""
+    if "table" in source:
+        return source["table"]
+    return re.fullmatch(r"SELECT [a-z_, ]+ FROM ([a-z_.]+)", source["query"]).group(1)
+
+
 @pytest.mark.parametrize("dataset", DATASETS, ids=lambda dataset: dataset.name)
 def test_dataset_describes_the_job(dataset):
     source = jobs("bronze")[dataset.name]["source"]
-    assert (source["database"], source["table"]) == (dataset.database, dataset.table)
+    assert (source["database"], source_table(source)) == (dataset.database, dataset.table)
     silver = jobs("silver")[dataset.name]
     assert silver.get("deduplicate", {"keys": [dataset.key]})["keys"] == [dataset.key]
     # A filter would remove rows that kept_in_silver does not know about.
@@ -35,11 +42,17 @@ def test_dataset_describes_the_job(dataset):
     assert "where" not in silver["source"]
 
 
+def rule_columns(rule):
+    if rule["type"] == "expression":  # names in lower case; keywords and literals are not columns
+        return re.findall(r"\b[a-z_]+\b", re.sub(r"'[^']*'", "", rule["expression"]))
+    return rule.get("columns", [rule.get("column")])
+
+
 @pytest.mark.parametrize("dataset", DATASETS, ids=lambda dataset: dataset.name)
 def test_kept_in_silver_names_the_columns_of_every_rejecting_rule(dataset):
     rules = jobs("silver")[dataset.name]["quality"]["rules"]
     rejecting = [rule for rule in rules if rule["action"] in ("drop", "quarantine")]
-    columns = {column for rule in rejecting for column in rule.get("columns", [rule.get("column")])}
+    columns = {column for rule in rejecting for column in rule_columns(rule)}
     assert {column for column in columns if column not in dataset.kept_in_silver} == set()
     assert bool(columns) == (dataset.kept_in_silver != "TRUE")
 
