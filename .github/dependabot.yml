@@ -15,6 +15,7 @@ updates:
     directories:
       - "/"
       - "/ci"
+      - "/cdc/applier"
       - "/oltp_simulator"
       - "/processors/duckdb/bronze"
       - "/processors/duckdb/silver"
@@ -28,7 +29,7 @@ updates:
     groups:
       python-minor: {update-types: [minor, patch]}
     ignore:
-      # The DAG factory runs inside apache/airflow:2.7.3: bump Airflow deliberately.
+      # The DAG factory runs inside apache/airflow:2.11.0: bump Airflow deliberately.
       - dependency-name: "apache-airflow*"
 
   - package-ecosystem: cargo
@@ -46,7 +47,7 @@ updates:
       base-images: {patterns: ["*"]}
 
   - package-ecosystem: docker-compose
-    directories: ["/ci/services", "/airflow", "/cdc/infra", "/oltp_simulator/**"]
+    directories: ["/ci/services", "/airflow", "/cdc/infra", "/oltp_simulator/**", "/metabase"]
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     ignore:
