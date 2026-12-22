@@ -174,3 +174,16 @@ def test_summary_mentions_every_component(root):
     text = cc.summary_markdown(REG, cc.ChangeDetector(REG, root).detect(["p/bronze/x"]))
     for name in ("bronze", "silver", "late", "off"):
         assert f"`{name}`" in text
+
+
+@pytest.mark.parametrize(
+    ("file", "expected"),
+    [
+        ("e2e/scripts/kind-e2e.sh", {"e2e"}),
+        ("e2e/cdc/scripts/kind-cdc-e2e.sh", {"e2e-cdc"}),
+        ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc"}),
+        ("cdc/applier/src/cdc_applier/sink.py", {"cdc", "e2e-cdc"}),
+    ],
+)
+def test_batch_and_cdc_run_their_own_end_to_end_test(file, expected):
+    assert set(cc.ChangeDetector(load(), ROOT).detect([file]).components) == expected

@@ -344,13 +344,22 @@ def _parse_maintenance(raw: Any) -> MaintenanceConfig:
 
 
 def _parse_s3(raw: Any) -> S3Config:
+    """What the job leaves out comes from the environment, like in the processors
+    (k8s/RUNTIME_CONTRACT.md). delta-rs reads these variables itself, pyarrow does not."""
     s3 = _mapping(raw or {}, "s3")
     _keys(s3, "s3", optional=("endpoint_url", "region", "allow_http"))
+    env_endpoint = _first_env("AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL")
+    env_region = _first_env("AWS_REGION", "AWS_DEFAULT_REGION") or "us-east-1"
+    env_allow_http = (_first_env("AWS_ALLOW_HTTP") or "").lower() == "true"
     return S3Config(
-        endpoint_url=_opt_str(s3.get("endpoint_url"), "s3.endpoint_url"),
-        region=_str(s3.get("region", "us-east-1"), "s3.region"),
-        allow_http=_bool(s3.get("allow_http", False), "s3.allow_http"),
+        endpoint_url=_opt_str(s3.get("endpoint_url", env_endpoint), "s3.endpoint_url"),
+        region=_str(s3.get("region", env_region), "s3.region"),
+        allow_http=_bool(s3.get("allow_http", env_allow_http), "s3.allow_http"),
     )
+
+
+def _first_env(*names: str) -> str | None:
+    return next((os.environ[name] for name in names if os.environ.get(name)), None)
 
 
 def _parse_engine_options(raw: Any) -> EngineOptions:

@@ -57,6 +57,8 @@ boto3, moto[server]).
 - Postgres incremental snapshot events have no `lsn`. See `runner.PartitionPositions` and
   `test_incremental_snapshot.py`.
 - `pa.concat_tables(promote_options="permissive")` is needed when a batch spans schema versions.
+- pyarrow ignores `AWS_ENDPOINT_URL*`, delta-rs reads them: without `S3Config`'s defaults from the environment the
+  Delta tables go to MinIO and the change log to AWS.
 - Do not call `create_dir` on S3 (it creates marker objects): see `changelog.py`.
 - Run ruff from `cdc/` with `--config applier/pyproject.toml`. isort sections are pinned
   there (`known-first-party`, `known-local-folder`).
