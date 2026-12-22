@@ -63,7 +63,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
-| Table definitions | How is a gold table described, and what checks the description? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
+| Table definitions | How is a gold table described, what checks the description, and how does Trino get it? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
 
@@ -95,6 +95,7 @@ change that touches every implementation in the same pull request.
 | `cdc-applier` | [README](../k8s/charts/cdc-applier/README.md): applier deployments and cron jobs | [AGENTS](../k8s/charts/cdc-applier/AGENTS.md) |
 | `airflow` | [README](../k8s/charts/airflow/README.md): Airflow and its runtime glue | [AGENTS](../k8s/charts/airflow/AGENTS.md) |
 | `observability` | [README](../k8s/charts/observability/README.md): metrics, alerts and dashboards; [RUNBOOK](../k8s/charts/observability/RUNBOOK.md): what to do when an alert fires | [AGENTS](../k8s/charts/observability/AGENTS.md) |
+| `trino` | [README](../k8s/charts/trino/README.md): SQL on the gold tables, on a laptop | [AGENTS](../k8s/charts/trino/AGENTS.md) |
 | `metabase` | [README](../k8s/charts/metabase/README.md): the BI tool and its database | [AGENTS](../k8s/charts/metabase/AGENTS.md) |
 | `processor-job` | [README](../k8s/charts/processor-job/README.md): run one processor image as a Job | [AGENTS](../k8s/charts/processor-job/AGENTS.md) |
 

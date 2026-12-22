@@ -96,8 +96,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 
 ## What does not exist yet
 
-- **No query engine on the lake.** The gold tables are Parquet files that no dashboard reads yet:
-  Metabase reads the source databases.
+- **No query engine on AWS.** On a laptop an optional [Trino pod](../k8s/charts/trino/README.md) answers SQL on the gold
+  tables. No dashboard reads them yet: Metabase reads the source databases.
 - **Nobody is notified yet.** The optional [observability chart](../k8s/charts/observability/README.md) has alerts
   and dashboards, but no address to send them to. It has not run in a cluster.
 - **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
