@@ -148,8 +148,8 @@ little history, so set the time range to the last 15 or 30 minutes.
 
 ## What is not shown yet
 
-- **Charts for business users.** Metabase cannot read the lake: there is no query engine on it yet
-  ([the proposal](detailed-todo/query-engine.md)). The gold tables are shown in the terminal.
+- **Charts for business users.** The demo shows the gold tables in the terminal. There is a
+  [dashboard on them](../analytics/README.md#dashboards), but the demo does not install Trino and Metabase, which it needs.
 - **An alert that reaches a person.** The alerts exist, but they are not sent to anybody.
 - **AWS.** The demo is local. The databases and the shop are simulated.
 
