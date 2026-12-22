@@ -30,6 +30,7 @@ services:
       POSTGRES_PASSWORD: ${OLTP_PG_PASSWORD:?copy .env.example to .env}
       OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD:?copy .env.example to .env}
       OLTP_READER_PASSWORD: ${OLTP_READER_PASSWORD:?copy .env.example to .env}
+      OLTP_CATALOG_READER_PASSWORD: ${OLTP_CATALOG_READER_PASSWORD:?copy .env.example to .env}
     command:
       - postgres
       - -c
@@ -62,6 +63,7 @@ services:
       MYSQL_PASSWORD: ${OLTP_MYSQL_PASSWORD:?copy .env.example to .env}
       OLTP_DEBEZIUM_PASSWORD: ${OLTP_DEBEZIUM_PASSWORD:?copy .env.example to .env}
       OLTP_READER_PASSWORD: ${OLTP_READER_PASSWORD:?copy .env.example to .env}
+      OLTP_CATALOG_READER_PASSWORD: ${OLTP_CATALOG_READER_PASSWORD:?copy .env.example to .env}
     command:
       - --server-id=1
       - --log-bin=mysql-bin

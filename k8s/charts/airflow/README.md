@@ -20,6 +20,43 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 - `templates/runtime-env.yaml`: airflow-runtime-env, airflow-runtime-secrets, airflow-webserver-secret
 - `templates/metadata-db.yaml`: local Postgres + Secret airflow-metadata
 - `templates/local-dags.yaml`: PV/PVC airflow-dags-local (kind hostPath /data-stack/airflow/dags)
+- `templates/portal-reader.yaml`: the user of the data portal (Secret, script, Job after each install and upgrade)
+
+## The user of the data portal
+
+The [portal](../../../portal/README.md#airflow) shows the last run of each pipeline. For that it needs a user of
+Airflow, and Airflow must take a password on its REST API, which it does not by default.
+`portalReader.enabled` does both. It is on in `values-local.yaml`, off in `values.yaml` and `values-aws.yaml`.
+
+**What the user can do.** Read DAGs, DAG runs and task instances, through a role of its own (`portal_reader`).
+It cannot start, clear or change a run, nor read connections, variables, the configuration, users, logs, XCom or the
+code of a DAG. The built-in role Viewer is wider: it reads logs, XCom, code, pools, datasets and import errors.
+Two things to know: a task instance shows the arguments of its job, so the names of tables, columns and environment
+variables (never put a password there), and the user can also sign in to the web pages and see the same there (Airflow
+gives that right to every role by itself).
+`portal/server/integration/test_airflow.py` asks a real Airflow each of these questions.
+
+**What else changes.** Airflow cannot give password access to one user only. Once it is on, *every* user can call the
+API with their password, also `admin`, whose default password in the official chart is known to everybody. Nothing
+new is reachable from outside: the API is on the same address as the web pages. But do not switch it on in a shared
+cluster before that password is changed (`airflow.createUserJob.defaultUser.password`) and the address has HTTPS.
+
+**On.** `portalReader: {enabled: true, password: ...}`. Without `password` the chart expects a Secret
+`airflow-portal-reader` with the key `password`, made by hand or by Terraform. The Job runs again with each upgrade:
+it sets the password and takes away every right that somebody added to the role. It refuses a name that another user
+already has. After switching it on or off in a running Airflow, restart the web pages, which read the setting when
+they start:
+
+```bash
+kubectl -n airflow rollout restart deploy/airflow-webserver
+```
+
+**Off.** `portalReader: {enabled: false}`, the upgrade and that restart: no password works on the API any more. The
+user stays in the database, with only its reading rights. To remove it as well:
+
+```bash
+kubectl -n airflow exec deploy/airflow-scheduler -c scheduler -- airflow users delete --username portal
+```
 
 ## Notes
 

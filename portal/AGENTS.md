@@ -50,10 +50,30 @@ make -C portal format
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
   shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
+- Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
+  catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
+  offer a number that it does not prove, and do not write such a list by hand. Silver is not asked: the owner decides.
+- A run of Airflow says what Airflow did, not how old the data is: `connections/airflow.py` never sets `age`. A step
+  is shown only when Airflow names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
 - No secret in the portal, ever: it is a public file.
+
+## The lake
+
+- `connections/lake.py`: a table with `madeBy.engine` `cdc`, or with a `_delta_log`, is Delta. Never read its
+  folder as Parquet: old files stay there and give wrong rows with no error.
+- The catalog reads listings, footers and Delta logs only. Rows come from `/api/lake/rows/<table id>`: only
+  columns that a definition names as not personal, never `_record_hash`, at most `MAX_ROWS` rows and
+  `MAX_STORED_BYTES`.
+- `age` is the newest data file (Parquet) or the last commit that changed rows (Delta; `OPTIMIZE` and `VACUUM`
+  are not loads). `changesOnly` tables are never late. Unknown age: no health mark (`health` is `unknown`).
+- Integration tests need Docker and `uv`: they run `processors/duckdb/silver` to write the files, and use the
+  policy file of the minio chart.
+
+- `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
+  names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
 
 ## How to extend
 
@@ -80,8 +100,19 @@ make -C portal format
   chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
   `k8s/scripts/install-tools.sh`.
 
+- No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
+- `integration/test_trino.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
+  are in `write_gold.py`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
+- `madeBy.task` (`pipelines.py`) is the step of the pipeline that writes the table. The newest run is the one with the
+  latest `execution_date`, as in the alarms of the observability chart, so that Home does not say two things.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
+- Source databases (`connections/sources.py`): `information_schema` of PostgreSQL shows only tables that the user has a
+  right on, `pg_catalog` shows all; in MySQL only `REFERENCES` shows columns without giving rows. A table that no pipeline
+  reads is in `sourceTables`, not in `tables`, and has `notBroughtIn`: Home and Lineage leave it out. `soundsPersonal`
+  is a proposal; only a person sets `personal`. The integration test runs the SQL of the README: keep both the same.
+- "Bring data in" is partly real with that connection: it is not inside `SampleWorld`, and says itself what is real. Its
+  requests still go to the sample, without tables. The CSV way is the same in both.
 - CI takes the Node version in `.nvmrc` from the runner; the Makefile finds it.

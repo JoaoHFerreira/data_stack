@@ -10,6 +10,12 @@ dependencies = [
     # Pipelines are Airflow templates; queries say which columns and tables a job reads.
     "jinja2>=3.1.6,<4",
     "sqlglot>=26",
+    # Connections. The source databases: only their list of tables. rsa: passwords of MySQL 8 without TLS.
+    "psycopg[binary]>=3.2,<4",
+    "pymysql[rsa]>=1.1,<2",
+    # The lake: Parquet and S3 as the processors read them, Delta as cdc-applier writes it.
+    "pyarrow>=17",
+    "deltalake>=1.7,<2",
     # The lineage connection: the tool of the folder lineage/, used as a library.
     "stack-lineage",
 ]
@@ -27,6 +33,7 @@ dev = [
     "ruff>=0.14",
     "mypy>=1.18",
     "types-pyyaml>=6.0",
+    "types-pymysql>=1.1",
 ]
 
 [build-system]

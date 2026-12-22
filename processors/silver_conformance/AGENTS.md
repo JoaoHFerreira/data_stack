@@ -120,6 +120,5 @@ report), `PLR2004` in tests only. Fix new findings by refactoring, not by adding
 - `pyarrow` decimal(38, s) needs a high-precision `decimal.Context` (see `canon._DEC_CTX`).
 - The rust binary in a debug build is fine (each job is tiny). A release build in the same target
   folder wins over it, also when it is older.
-- CI caches the Rust build (`rust_workspace` in `ci/components.toml`). The cache key is the job name
-  and the lockfile, so this suite shares it with `rust-silver / test-integration`; both build the
-  debug profile. With another profile here, give it its own key.
+- CI caches the Rust build (`rust_workspace` in `ci/components.toml`). The key has this folder's name:
+  `rust-silver` builds the same workspace with other commands, and has a cache of its own.

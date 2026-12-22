@@ -9,6 +9,11 @@ auth:
   existingSecret: ""          # keys rootUser / rootPassword
   rootUser: minioadmin
   rootPassword: minioadmin-dev-only
+  reader:                     # a second user that only reads bronze, silver, gold and quality
+    enabled: true             # for the data portal; files/read-only-policy.json has its rights
+    existingSecret: ""        # keys accessKey / secretKey
+    accessKey: lake-reader
+    secretKey: minioadmin-dev-only   # the development password of the root user, on this key too
 buckets: [lake]               # created by the post-install Job
 persistence: {enabled: true, size: 10Gi, storageClass: ""}
 service: {port: 9000, consolePort: 9001}

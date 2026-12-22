@@ -24,10 +24,15 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 2. No password or key in `files/etc`: the S3 keys come from the environment (`lake-s3-credentials`).
 3. Tables come from `analytics/tables/gold` only. Definitions of other layers are left out: they can describe personal
    data, and everybody who reaches Trino reads all its tables. The Job drops a table that is not defined there, also one made by hand.
-4. Nothing is installed on AWS, and Terraform installs it only when `releases.trino` is true.
+4. The user `portal` reads gold only, and its limits come from Trino (`resource-groups.json`, `session-property-config.json`);
+   the portal cannot raise them. Every other user has the limits Trino has by itself: a selector without a match would refuse
+   the query, so the group `everybody` stays last. Tested in `analytics/tests/integration/test_portal_user.py`.
+5. Nothing is installed on AWS, and Terraform installs it only when `releases.trino` is true.
 
 ## Gotchas
 
+- In `access-control.json` the first rule that fits decides. A rule for a user with no privileges still shows the names of the
+  schemas; leaving the user out of the general rule (`(?!portal$).*`) hides them too.
 - `/v1/info` answers 200 while Trino is still starting. The startup and readiness probes use the image's
   `health-check`, which reads the answer.
 - `UseG1GC` is set by hand: with this little memory Java would choose a collector that stops all queries while it cleans.

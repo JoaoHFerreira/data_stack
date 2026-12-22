@@ -1,6 +1,5 @@
 import {
   columnOf,
-  groupName,
   groupTitle,
   lookups,
   lowerFirst,
@@ -14,17 +13,10 @@ import {
 import { slug, tableId } from '../lib/pipeline';
 import { DOMAINS, goldTable, TEAMS } from '../samples/catalog';
 import { go, usePortal, useStored } from '../state';
-import {
-  type Filter,
-  type Group,
-  type Measure,
-  type Period,
-  REFRESHES,
-  type Recipe,
-  type Refresh,
-} from '../types';
+import { REFRESHES, type Recipe, type Refresh } from '../types';
 import { count, show } from '../ui/format';
-import { Bars, Code, DataTable, SelectField, TextField, Tick } from '../ui/parts';
+import { Bars, Code, DataTable, SelectField, TextField } from '../ui/parts';
+import { OnlyWhere, SplitBy, WhichNumbers } from '../ui/QuestionFields';
 import { Wizard } from '../ui/Wizard';
 
 interface Draft {
@@ -50,7 +42,6 @@ const EMPTY: Draft = {
   refresh: 'Every day',
 };
 
-const same = (a: Measure, b: Measure) => a.operation === b.operation && a.column === b.column;
 const isId = (name: string) => name === 'id' || name.endsWith('_id');
 
 export function CreateGold({ start }: { start: string }) {
@@ -90,16 +81,10 @@ export function CreateGold({ start }: { start: string }) {
         return (usable ?? []).map((column) => ({
           ref: `${id}.${column.name}`,
           column,
-          table: table?.title ?? '',
+          label: id === recipe.base ? column.title : `${column.title} (${table?.title})`,
         }));
       })
     : [];
-  const taken = new Set(recipe.groups.map((group) => groupName({ column: group.column }, tables)));
-  const freeLabels = labels.filter(({ ref }) => !taken.has(groupName({ column: ref }, tables)));
-  const labelOption = ({ ref, column, table }: (typeof labels)[number]) => ({
-    value: ref,
-    label: table === base?.title ? column.title : `${column.title} (${table})`,
-  });
   const valuesOf = (ref: string) => {
     const [id, name] = splitRef(ref);
     const table = tables.get(id);
@@ -135,20 +120,6 @@ export function CreateGold({ start }: { start: string }) {
         .filter(Boolean)
         .join(', ')
     : '';
-
-  const setGroup = (index: number, part: Partial<Group>) =>
-    edit({ groups: recipe.groups.map((group, i) => (i === index ? { ...group, ...part } : group)) });
-  const setFilter = (index: number, part: Partial<Filter>) =>
-    edit({ filters: recipe.filters.map((filter, i) => (i === index ? { ...filter, ...part } : filter)) });
-  const newColumn = (ref: string) => ({
-    column: ref,
-    ...(columnOf(ref, tables)?.type === 'date' && { by: 'month' as Period }),
-  });
-  const newFilter = (ref: string): Filter => ({
-    column: ref,
-    is: columnOf(ref, tables)?.type === 'text' ? 'is' : 'at least',
-    value: String(valuesOf(ref)[0] ?? ''),
-  });
 
   const submit = () => {
     send({
@@ -196,32 +167,20 @@ export function CreateGold({ start }: { start: string }) {
                 hint={base?.meaning}
               />
               {base && (
-                <fieldset>
-                  <legend>Which numbers?</legend>
-                  {[
-                    { operation: 'count' } as Measure,
+                <WhichNumbers
+                  recipe={recipe}
+                  tables={tables}
+                  onChange={edit}
+                  choices={[
+                    { operation: 'count' },
                     ...numbers.flatMap((column) =>
                       (['sum', 'average'] as const).map((operation) => ({
                         operation,
                         column: `${recipe.base}.${column.name}`,
                       })),
                     ),
-                  ].map((measure) => (
-                    <Tick
-                      key={`${measure.operation} ${measure.column}`}
-                      checked={recipe.measures.some((item) => same(item, measure))}
-                      onChange={(on) =>
-                        edit({
-                          measures: on
-                            ? [...recipe.measures, measure]
-                            : recipe.measures.filter((item) => !same(item, measure)),
-                        })
-                      }
-                    >
-                      {measureTitle(measure, recipe, tables)}
-                    </Tick>
-                  ))}
-                </fieldset>
+                  ]}
+                />
               )}
             </>
           ),
@@ -230,105 +189,25 @@ export function CreateGold({ start }: { start: string }) {
           title: 'Split and filter',
           body: (
             <>
-              <fieldset>
-                <legend>Split by</legend>
-                {recipe.groups.map((group, index) => {
-                  const title = columnOf(group.column, tables)?.title ?? '';
-                  return (
-                    <div key={group.column} className="line">
-                      <span>{title}</span>
-                      {group.by && (
-                        <select
-                          aria-label={`${title}: how long is one step`}
-                          value={group.by}
-                          onChange={(event) => setGroup(index, { by: event.target.value as Period })}
-                        >
-                          <option value="day">per day</option>
-                          <option value="week">per week</option>
-                          <option value="month">per month</option>
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label={`Remove ${title}`}
-                        onClick={() => edit({ groups: recipe.groups.filter((_, i) => i !== index) })}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  );
-                })}
-                <SelectField
-                  label="Add a split"
-                  value=""
-                  empty="Choose, for example a date or a country"
-                  options={freeLabels.map(labelOption)}
-                  onChange={(ref) => ref && edit({ groups: [...recipe.groups, newColumn(ref)] })}
-                  hint="Names in brackets come from another table. We connect it for you, and no row is counted twice."
-                />
-              </fieldset>
-              <fieldset>
-                <legend>Only count rows where</legend>
-                {recipe.filters.map((filter, index) => {
-                  const column = columnOf(filter.column, tables);
-                  const title = column?.title ?? '';
-                  return (
-                    <div key={index} className="line">
-                      <span>{title}</span>
-                      <select
-                        aria-label={`${title}: compare`}
-                        value={filter.is}
-                        onChange={(event) => setFilter(index, { is: event.target.value as Filter['is'] })}
-                      >
-                        {(column?.type === 'text' ? ['is', 'is not'] : ['at least', 'at most', 'is']).map(
-                          (option) => (
-                            <option key={option}>{option}</option>
-                          ),
-                        )}
-                      </select>
-                      {column?.type === 'text' ? (
-                        <select
-                          aria-label={`${title}: value`}
-                          value={filter.value}
-                          onChange={(event) => setFilter(index, { value: event.target.value })}
-                        >
-                          {valuesOf(filter.column).map((value) => (
-                            <option key={String(value)}>{String(value)}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          aria-label={`${title}: value`}
-                          type={column?.type === 'date' ? 'date' : 'number'}
-                          value={filter.value}
-                          onChange={(event) => setFilter(index, { value: event.target.value })}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label={`Remove the filter on ${title}`}
-                        onClick={() => edit({ filters: recipe.filters.filter((_, i) => i !== index) })}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  );
-                })}
-                <SelectField
-                  label="Add a filter"
-                  value=""
-                  empty="Choose a column"
-                  options={[
-                    ...labels.map(labelOption),
-                    ...numbers
-                      .filter((column) => column.type === 'money')
-                      .map((column) => ({ value: `${recipe.base}.${column.name}`, label: column.title })),
-                  ]}
-                  onChange={(ref) => ref && edit({ filters: [...recipe.filters, newFilter(ref)] })}
-                />
-              </fieldset>
+              <SplitBy
+                recipe={recipe}
+                tables={tables}
+                onChange={edit}
+                choices={labels}
+                hint="Names in brackets come from another table. We connect it for you, and no row is counted twice."
+              />
+              <OnlyWhere
+                recipe={recipe}
+                tables={tables}
+                onChange={edit}
+                valuesOf={valuesOf}
+                choices={[
+                  ...labels,
+                  ...numbers
+                    .filter((column) => column.type === 'money')
+                    .map((column) => ({ ref: `${recipe.base}.${column.name}`, label: column.title, column })),
+                ]}
+              />
             </>
           ),
           problem:

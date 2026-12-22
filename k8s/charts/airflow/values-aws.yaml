@@ -5,6 +5,7 @@ runtime:
   lake: {bucket: data-stack-dev-lake, region: us-east-1}
 metadataDb: {enabled: false}           # Secret airflow-metadata from Terraform (RDS)
 webserverSecret: {create: false}       # Secret airflow-webserver-secret from Terraform
+portalReader: {enabled: false}         # no passwords on the API unless somebody decides it
 airflow:
   pgbouncer: {enabled: true}
   webserver: {replicas: 2, serviceAccount: {create: true, name: airflow-webserver, annotations: {eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/data-stack-dev-airflow}}}

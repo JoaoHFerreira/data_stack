@@ -20,7 +20,7 @@ Contents: [Pipelines](#pipelines) · [Jobs per component](#jobs-per-component) �
 flowchart LR
     PR[pull_request / merge_group / push] --> CH["changes<br/>changed_components.py<br/>(ci/components.toml)"]
     CH -->|matrix of affected components| C["component (x N)<br/>_component.yml"]
-    C --> L[lint] & U[test-unit] & I["test-integration<br/>+ test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy<br/>+ test-image"]
+    C --> T["test<br/>lint, test-unit, then<br/>test-integration + test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy<br/>+ test-image"]
     CH -->|airflow affected| AF["airflow<br/>Airflow 2.11.0 / Py 3.12"]
     PR --> DC[docs<br/>check_docs.py, always]
     PR --> HY[hygiene<br/>check_ignored.py, always]
@@ -31,6 +31,12 @@ flowchart LR
 A change to `.github/**`, `ci/components.toml`, `ci/scripts/**`, `ci/services/**` or
 `docs/component-contract.md` runs **everything**; Markdown-only changes run only
 `docs`, which runs on every change (the `ci` component still lints `.github/`).
+
+Which runs wait or stop: a newer push to a pull request cancels its older run. On `main` one push runs at a
+time and is never cancelled, but GitHub drops a waiting run when a newer push arrives. A push to `main`
+therefore runs every component changed since the last **successful** push run of CI, not since the push
+before it (`last-successful-run.sh`, as CD does); if GitHub does not answer, it runs everything. Nightly and
+manual runs have a group of their own, so they never replace a waiting push.
 
 ### Main (CD)
 
@@ -79,14 +85,15 @@ therefore always converges the whole stack. CD builds every image that changed s
 ## Jobs per component
 
 `ci/components.toml` declares each component's folder, toolchains, integration services,
-images and extra trigger paths. Each affected component gets four jobs:
+images and extra trigger paths. Each affected component gets one job, and a second one if it has images:
 
 | Job | Runs | Notes |
 |-----|------|-------|
-| `<name> / lint` | `make lint` | after `setup-component` installs the declared toolchains |
-| `<name> / test-unit` | `make test-unit` | no services |
-| `<name> / test-integration` | `make test-integration` | services from `ci/scripts/test-services.sh`; logs on failure; timeout per component |
+| `<name> / test` | `make lint`, `make test-unit`, `make test-integration`, a step each | after `setup-component` installs the declared toolchains. Unit tests also run after a failed lint; the integration tests run when both passed. Services from `ci/scripts/test-services.sh` start only then; logs on failure. Each step has its own timeout, `test-integration` the one of the component |
 | `<name> / image` | `make image` via `build-images.sh`, then `make test-image` | only if `images` is set; buildx + GHA cache, `--load`, Trivy; the services of `test-integration`, on the images just built |
+
+The targets share a job because GitHub runs at most 20 jobs of this account at a time, and each job starts a
+machine and installs the toolchains again. The page of the run says which target failed; the step has its name.
 
 Integration services (identical locally, in CI and under `act`; see
 `ci/services/compose.yaml`): **postgres:16** with `wal_level=logical`,
@@ -97,23 +104,24 @@ moto (`TEST_S3_ENDPOINT`, keys `test`/`test`). They are started by a script rath
 `services:` because GitHub service containers cannot pass server arguments; the script
 verifies `wal_level`, GTID and binlog settings before tests run.
 
-Specials: `silver-conformance / test-integration` builds the three silver engines and compares them;
+Specials, all in the integration step of the `test` job: `silver-conformance` builds the three silver engines and compares them;
 a missing engine fails it. The Airflow component's `test-unit` covers Python 3.12 and its
 `test-integration` runs `airflow dags list-import-errors` inside `apache/airflow:2.11.0`;
 `airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
-official constraints. `k8s / test-integration` is the kind smoke test
-(`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
-`e2e / test-integration` runs the commands of the [demo](../docs/demo.md) on kind and checks the data
-of `commerce__lake_daily` ([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
-Delta silver, and the observability chart ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability / test-integration`
+official constraints. `k8s` runs the kind smoke test
+(`k8s/scripts/kind-smoke.sh`); `terraform` applies `envs/local` on kind.
+`e2e` runs the commands of the [demo](../docs/demo.md) on kind and checks the data
+of `commerce__lake_daily` ([e2e/README.md](../e2e/README.md)). `e2e-cdc` runs CDC on kind, from both databases to
+Delta silver, and the observability chart ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability`
 installs the observability chart next to both, breaks something and waits for the alerts
 ([e2e/observability/README.md](../e2e/observability/README.md)). `terraform`, `k8s` and the three `e2e` components install their own pinned tools (`make tools`).
 
 ## Required checks
 
 Branch protection needs **one** check: `ci-success`. It depends on every CI job, runs with
-`if: always()`, and fails if any job failed or was cancelled; skipped (unaffected) jobs
-pass.
+`if: always()`, and fails if any job failed, was cancelled, or was skipped without a reason: `ci_success.py`
+compares each skipped job with what the `changes` job found. Only `terraform-plan` may always be skipped
+(no AWS account, or a fork).
 
 ## Protecting main
 
@@ -226,7 +234,7 @@ image of ours that no component builds.
 
 Nothing else: no workflow changes. A new toolchain means a composite action in
 `.github/actions/` plus a line in `setup-component`. The `docker` toolchain gives a job buildx, the
-image caches and more free disk.
+image caches and enough free disk.
 
 ## Running locally
 
@@ -250,8 +258,9 @@ make -C ci act-lint                        # the `changes` job of ci.yml under a
 
 ## Cost and time
 
-Path filters keep a typical PR to one or two components (~5–15 min wall time, 4 jobs each).
-A run-everything change starts ~50 jobs. Biggest costs: Spark/Rust/cdc integration and the
+Path filters keep a typical PR to one or two components (~5–15 min wall time, one or two jobs each).
+All runs together share the 20 jobs that GitHub runs at a time for this account: with several pull requests
+open, the minutes of all jobs decide how long each one waits, more than the slowest job. Biggest costs: Spark/Rust/cdc integration and the
 kind tests (Docker-heavy, 10–30 min; `e2e` more when it cannot use the image caches); image builds are cached per component (GHA
 cache, 10 GB repository limit, `mode=max`). The nightly full run catches drift. Releases
 build without cache on purpose.

@@ -1,0 +1,61 @@
+{{- if .Values.portalReader.enabled }}
+{{- $p := .Values.portalReader }}
+{{- $a := .Values.airflow }}
+{{- if $p.password }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: airflow-portal-reader
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "portal-reader") | nindent 4 }}
+type: Opaque
+stringData:
+  username: {{ $p.username | quote }}
+  password: {{ $p.password | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airflow-portal-reader
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "portal-reader") | nindent 4 }}
+data:
+  portal_reader.py: {{ .Files.Get "files/portal_reader.py" | toJson }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-portal-reader
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "portal-reader") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "portal-reader") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" (dict "runAsUser" 50000 "runAsGroup" 0) | nindent 8 }}
+      containers:
+        - name: portal-reader
+          image: {{ include "airflow_image" .Subcharts.airflow }}
+          command: [bash, -c]
+          args: ["airflow db check-migrations --migration-wait-timeout 600 && exec python /job/portal_reader.py"]
+          env:
+            - {name: AIRFLOW_HOME, value: /tmp/airflow}
+            - {name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN, valueFrom: {secretKeyRef: {name: {{ $a.data.metadataSecretName }}, key: connection}}}
+            - {name: PORTAL_READER_USER, value: {{ $p.username | quote }}}
+            - {name: PORTAL_READER_PASSWORD, valueFrom: {secretKeyRef: {name: airflow-portal-reader, key: password}}}
+          resources: {{- toYaml $p.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" dict | nindent 12 }}
+          volumeMounts:
+            - {name: job, mountPath: /job, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: job, configMap: {name: airflow-portal-reader}}
+        - {name: tmp, emptyDir: {}}
+{{- end }}

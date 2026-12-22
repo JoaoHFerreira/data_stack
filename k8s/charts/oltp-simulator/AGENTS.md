@@ -1,6 +1,6 @@
 # AGENTS.md — k8s/charts/oltp-simulator
 
-Source databases of RUNTIME_CONTRACT.md section 5: Postgres 16 `commerce` (wal_level=logical) and MySQL 8.0 `operations` (ROW/FULL binlog, GTID), or `ExternalName` Services to RDS; `db-*` ConfigMaps and Secrets in the consumer namespaces; hook Jobs creating the users `oltp`, `bronze_reader`, `debezium` and the Debezium signal/heartbeat tables; the seed Job (`seed --apply-schema --if-empty`) and the `simulate` workload (oltp_simulator/README.md, Deployment requirements).
+Source databases of RUNTIME_CONTRACT.md section 5: Postgres 16 `commerce` (wal_level=logical) and MySQL 8.0 `operations` (ROW/FULL binlog, GTID), or `ExternalName` Services to RDS; `db-*` ConfigMaps and Secrets in the consumer namespaces; hook Jobs creating the users `oltp`, `bronze_reader`, `debezium`, `catalog_reader` and the Debezium signal/heartbeat tables; the seed Job (`seed --apply-schema --if-empty`) and the `simulate` workload (oltp_simulator/README.md, Deployment requirements).
 
 ## Files
 
@@ -33,5 +33,8 @@ make -C k8s lint
 - A new values switch needs a unit test for both branches, local and aws.
 
 ## Gotchas
+
+`catalog_reader` (data portal) sees the names of tables and columns and no row. Its Secret is optional in the bootstrap
+Jobs: Terraform does not create it yet, and then the user is not created. Without it the others work as before.
 
 Do not use `--wait`: Helm would wait for the workload before running the seed hook. In AWS (`values-aws.yaml`) the DBs are RDS, Terraform creates the `db-*` Secrets including `db-*-admin` (master user) used by the bootstrap Jobs.
