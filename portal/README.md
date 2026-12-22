@@ -46,7 +46,7 @@ are there. Lineage follows one column back to the company system. The answers ar
 it is always on: no settings, no rights, no lake.
 
 The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
-the page says "We cannot tell, because ..." with the reason. Gold and live (CDC) tables are not followed yet,
+the page says "We cannot tell, because ..." with the reason. Live (CDC) tables are not followed yet,
 and the page never says that nothing uses a column when such a table may. Run records and the files of the
 lake would answer more: the portal does not read them yet.
 

@@ -2,8 +2,8 @@
 except the connection to the source database (``duckdb_file_bronze.py``) and to Kafka
 (``brokerless_applier.py``).
 
-``DUCKDB_BRONZE_PYTHON``, ``DUCKDB_SILVER_CMD`` and ``CDC_APPLIER_PYTHON`` replace the commands, to
-reuse environments.
+``DUCKDB_BRONZE_PYTHON``, ``DUCKDB_SILVER_CMD``, ``DUCKDB_GOLD_CMD`` and ``CDC_APPLIER_PYTHON``
+replace the commands, to reuse environments.
 """
 
 from __future__ import annotations

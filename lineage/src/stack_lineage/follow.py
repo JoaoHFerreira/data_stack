@@ -13,7 +13,7 @@ from stack_lineage.errors import LineageError
 from stack_lineage.model import DIRECT, IDENTITY, Dataset, InputField
 from stack_lineage.replay import SilverEngine
 from stack_lineage.rows import BronzeRow, RowAnswer, SilverRows
-from stack_lineage.specs import BronzeJob, CdcTable, SilverJob
+from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, SilverJob
 
 Key = Mapping[str, str]
 
@@ -43,14 +43,19 @@ class RowFollower:
             if dataset in (job.target, job.quarantine):
                 yield self._ask(resolved, job, "silver", key)
                 return
-        for resolved in self._catalog.written:
-            if isinstance(resolved.run.job, CdcTable) and resolved.lineage.output(dataset):
-                raise LineageError(f"{dataset} is written by CDC: it has no silver job to run again")
+        self._refuse_without_silver_job(dataset)
         readers = list(self._readers(dataset, key))
         if not readers:
             raise LineageError(f"none of these jobs makes silver from {dataset}: give the silver job")
         for resolved, job, bronze_key in readers:
             yield self._ask(resolved, job, "bronze", bronze_key)
+
+    def _refuse_without_silver_job(self, dataset: Dataset) -> None:
+        writers = [r.run.job for r in self._catalog.written if r.lineage.output(dataset)]
+        if any(isinstance(job, CdcTable) for job in writers):
+            raise LineageError(f"{dataset} is written by CDC: it has no silver job to run again")
+        if any(isinstance(job, GoldJob) for job in writers):
+            raise LineageError(f"{dataset} is made by a query, whose rows are not rows of silver")
 
     def _latest_silver(self) -> list[ResolvedRun]:
         """One per table: the latest job wins, as it does in the lake."""

@@ -21,7 +21,7 @@ from stack_lineage.replay import ENGINES
 from stack_lineage.report import dataset_lines, row_lines, trace_lines
 from stack_lineage.row_report import answer_lines
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs, read_job_file, read_records
-from stack_lineage.specs import BronzeJob, CdcTable, Job
+from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job
 
 
 class JobArguments:
@@ -74,7 +74,7 @@ def _name_and_value(text: str, option: str) -> tuple[str, str]:
 
 def read_bronze_columns(dataset: Dataset, job: Job) -> Sequence[Column] | None:
     """The schema of the files in the lake: names and types only, no row is read."""
-    if isinstance(job, CdcTable):
+    if isinstance(job, CdcTable | GoldJob):
         return LakeDataset(dataset, job.raw.get("s3")).columns()
     block = job.raw.get("target" if isinstance(job, BronzeJob) else "source") or {}
     return LakeDataset(dataset, block.get("s3")).columns()

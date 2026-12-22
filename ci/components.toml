@@ -193,18 +193,23 @@ paths = ["k8s/charts/trino/**"]
 
 [components.lineage]
 path = "lineage"
-description = "Lineage of the batch pipelines: where a column or a row comes from"
+description = "Lineage of the batch pipelines and CDC: where a column or a row comes from"
 toolchains = ["python"]
 services = []
 images = []
-# Its unit tests compare the keys it knows with the specs and read the real pipeline.
+# Its unit tests compare the keys it knows with the specs, and read the real pipelines, applier jobs
+# and connectors.
 paths = [
   "processors/BRONZE_JOB_SPEC.md",
   "processors/SILVER_JOB_SPEC.md",
+  "processors/GOLD_JOB_SPEC.md",
   "airflow/dags/domains/**",
+  "k8s/charts/cdc-applier/values.yaml",
+  "k8s/charts/kafka/values.yaml",
+  "k8s/charts/kafka/files/connectors/**",
 ]
 # Its integration tests run these engines and compare the answers with what they wrote.
-depends_on = ["duckdb-bronze", "duckdb-silver"]
+depends_on = ["duckdb-bronze", "duckdb-silver", "duckdb-gold", "cdc"]
 
 [components.e2e]
 path = "e2e"

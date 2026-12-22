@@ -33,6 +33,12 @@ def test_a_column_of_silver_orders_goes_back_to_the_shop(content):
     assert (raw["from"], raw["how"]) == (["source-commerce-sales-orders.grand_total"], "unchanged")
 
 
+def test_a_column_of_gold_goes_back_to_the_clean_tables(content):
+    units = columns(content, "gold-commerce-product-sales")["units"]
+    assert units["from"] == ["silver-commerce-order-items.quantity"]
+    assert columns(content, "silver-commerce-order-items")["quantity"]["from"]
+
+
 def test_every_column_has_a_way_back_or_a_reason(content):
     """Never an empty answer that the page could read as `starts here`."""
     for table in content["tables"]:

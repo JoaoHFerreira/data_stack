@@ -23,6 +23,7 @@ PROCESSED_AT = "_silver_processed_at"
 RECORD_HASH = "_record_hash"
 REJECTION_REASON = "_rejection_reason"
 BRONZE_METADATA = (INGESTED_AT, SOURCE)
+GOLD_PROCESSED_AT = "_gold_processed_at"
 AUDIT_COLUMNS = (*BRONZE_METADATA, PROCESSED_AT, RECORD_HASH)
 
 # Written by the CDC applier; it refuses a source column with one of these names.
@@ -78,6 +79,14 @@ CDC_KEYS = _keys(
     ),
     s3=_S3,
 )
+GOLD_KEYS = _keys(
+    *("version", "query", "keys"),
+    inputs=None,  # a name of the query -> GOLD_INPUT_KEYS
+    quality=_keys("rules", "allow_empty"),
+    target=_keys("path", "compression"),
+    s3=_S3,
+)
+GOLD_INPUT_KEYS = _keys("path")
 CDC_TABLE_KEYS = _keys(
     *("name", "topic", "primary_key", "delete_mode"),
     target=_keys("path", "partition_by", "table_properties"),
@@ -342,13 +351,49 @@ def _parse_cdc_table(raw: Mapping[str, Any], item: Any, find_source: SourceFinde
     )
 
 
-Job = BronzeJob | SilverJob | CdcTable
+@dataclass(frozen=True)
+class GoldJob:
+    layer: ClassVar[str] = "gold"
+
+    raw: Mapping[str, Any]
+    tables: Mapping[str, Dataset]  # name in the query, in lower case -> silver dataset
+    query: str
+    target: Dataset
+
+    @classmethod
+    def parse(cls, raw: Mapping[str, Any]) -> GoldJob:
+        """The rules of a gold job only stop it: they change no value and remove no row."""
+        _refuse_unknown_keys(raw, GOLD_KEYS, "")
+        inputs = _section(raw, "inputs")
+        for name in inputs:
+            _refuse_unknown_keys(_section(inputs, name), GOLD_INPUT_KEYS, f"inputs.{name}")
+        return cls(
+            raw=raw,
+            tables={name.lower(): lake_dataset(_text(_section(inputs, name), "path")) for name in inputs},
+            query=_text(raw, "query"),
+            target=lake_dataset(_text(_section(raw, "target"), "path")),
+        )
+
+    @property
+    def name(self) -> str:
+        return job_name(self.layer, self.target)
+
+    @property
+    def inputs(self) -> tuple[Dataset, ...]:
+        return tuple(dict.fromkeys(self.tables.values()))
+
+
+Job = BronzeJob | SilverJob | CdcTable | GoldJob
 
 
 def parse_job(raw: Any) -> Job:
+    if isinstance(raw, Mapping) and "inputs" in raw and raw.get("version") == 1:
+        return GoldJob.parse(raw)
     source = raw.get("source") if isinstance(raw, Mapping) else None
     if not isinstance(source, Mapping) or raw.get("version") != 1:
-        raise LineageError("this is not a job of BRONZE_JOB_SPEC.md or SILVER_JOB_SPEC.md, version 1")
+        raise LineageError(
+            "this is not a job of BRONZE_JOB_SPEC.md, SILVER_JOB_SPEC.md or GOLD_JOB_SPEC.md, version 1"
+        )
     return SilverJob.parse(raw) if "path" in source else BronzeJob.parse(raw)
 
 

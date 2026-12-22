@@ -13,6 +13,8 @@ from stack_lineage.specs import (
     BRONZE_KEYS,
     CDC_KEYS,
     CDC_TABLE_KEYS,
+    GOLD_INPUT_KEYS,
+    GOLD_KEYS,
     SILVER_KEYS,
     BronzeJob,
     SilverJob,
@@ -25,7 +27,7 @@ ROOT = Path(__file__).parents[3]
 
 def documented_job(spec: str) -> dict[str, Any]:
     """The first YAML block below "Job file": every key of the spec, with its default."""
-    text = re.split(r"^## .*Job file", (ROOT / spec).read_text(), maxsplit=1, flags=re.M)[1]
+    text = re.split(r"^## .*Job(?: file)?$", (ROOT / spec).read_text(), maxsplit=1, flags=re.M)[1]
     job: dict[str, Any] = yaml.safe_load(text.split("```yaml", 1)[1].split("```", 1)[0])
     return job
 
@@ -47,6 +49,20 @@ def test_every_key_of_the_spec_is_known(spec: str, known: Mapping[str, Any]) -> 
     documented = documented_job(spec)
     assert {"source", "target"} <= set(documented)
     assert unknown_keys(documented, known) == []
+
+
+def test_every_key_of_the_gold_spec_is_known() -> None:
+    documented = documented_job("processors/GOLD_JOB_SPEC.md")
+    assert unknown_keys(documented, GOLD_KEYS) == []
+    assert all(unknown_keys(item, GOLD_INPUT_KEYS) == [] for item in documented["inputs"].values())
+    # The example does not have every key; the table below it does.
+    text = (ROOT / "processors/GOLD_JOB_SPEC.md").read_text()
+    table = text.split("## Job", 1)[1].split("## Inputs")[0]
+    cells = re.findall(r"^\| (`.*?`) \|", table, flags=re.M)
+    listed = {name for cell in cells for name in re.findall(r"`(.*?)`", cell)}
+    known = set(GOLD_KEYS) | {f"{key}.{name}" for key, block in GOLD_KEYS.items() for name in block or ()}
+    assert "quality.allow_empty" in listed
+    assert listed - {"inputs.<name>.path"} <= known
 
 
 def test_every_key_of_the_cdc_spec_is_known() -> None:

@@ -235,10 +235,12 @@ def test_wrong_files_are_refused(tmp_path: Path) -> None:
         read_connectors(empty)
 
 
-def test_rows_of_a_cdc_table_are_refused_with_the_reason(capsys: pytest.CaptureFixture[str]) -> None:
+def test_rows_of_a_cdc_or_gold_table_are_refused_with_the_reason(capsys: pytest.CaptureFixture[str]) -> None:
     arguments = ["--cdc", str(APPLIER_VALUES), "--pipeline", str(PIPELINE), "--engine", "duckdb"]
     assert main(["row", "silver.sales.orders", "order_id=1", *arguments]) == 1
     assert "written by CDC" in capsys.readouterr().err
+    assert main(["row", "gold.commerce.daily_sales", "currency=BRL", *arguments]) == 1
+    assert "whose rows are not rows of silver" in capsys.readouterr().err
 
 
 # The Delta log.

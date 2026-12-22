@@ -38,6 +38,7 @@ PLAIN = {
         "it is made from every column, and not all of them are known"
     ),
     "bronze may not have this column": "the raw table may not have this column",
+    "the columns of the table are not known": "the portal does not look into the lake",
 }
 STEPS = {
     "trim": "spaces at the ends removed",
@@ -53,7 +54,18 @@ ROWS = {
     "source.where": "a filter keeps only some rows",
     "filter": "a filter keeps only some rows",
     "deduplicate key": "rows with the same value are kept once",
+    **dict.fromkeys(("WHERE", "HAVING", "QUALIFY"), "a filter keeps only some rows"),
+    **dict.fromkeys(("JOIN ON", "JOIN USING"), "rows of two tables are put together by it"),
+    **dict.fromkeys(("GROUP BY", "GROUP BY ALL"), "there is one row for each of its values"),
     "deduplicate order; a tie is decided by the other columns": "says which of two copies of a row stays",
+}
+
+
+# What a query did with a value, when the tool gives no steps.
+KINDS = {
+    "TRANSFORMATION": "calculated from it",
+    "AGGREGATION": "calculated over many rows",
+    "CONDITIONAL": "only decides which value or which rows count",
 }
 
 
@@ -226,7 +238,7 @@ def _how(how: Transformation) -> str:
         return "unchanged"
     if how.subtype is None:
         return f"maybe changed: {_steps(how.description)}" if how.description else "we cannot tell how"
-    return _steps(how.description) or how.subtype.lower().replace("_", " ")
+    return _steps(how.description) or KINDS.get(how.subtype, how.subtype.lower().replace("_", " "))
 
 
 def _steps(description: str) -> str:

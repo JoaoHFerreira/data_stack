@@ -28,7 +28,7 @@ export interface Column {
   how?: string;
   /** Why nobody can tell what it is made from. */
   unknown?: string;
-  /** The job adds it: it comes from no column. */
+  /** It comes from no column: the job adds it, or it counts rows. */
   generated?: boolean;
   /** Only lineage knows this column: the table may have more. */
   seenByLineage?: boolean;

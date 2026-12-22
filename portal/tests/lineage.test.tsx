@@ -56,6 +56,10 @@ const CATALOG: Catalog = {
       lineage: 'the lineage tool does not follow this table',
       columns: [column('revenue')],
     }),
+    table('gold-shop-orders-per-town', 'gold', 'Orders per town', {
+      inputs: ['silver-shop-orders'],
+      columns: [column('orders', { generated: true }), column('_gold_processed_at', { generated: true })],
+    }),
   ],
 };
 
@@ -107,6 +111,12 @@ describe('lineage with the real tables', () => {
     expect(gold).not.toContain('Starts');
     const clean = screen.getAllByRole('button', { name: /^Clean orders/ })[0] as HTMLElement;
     expect(clean.className, 'it may be part of the way').not.toContain('off');
+  });
+
+  it('says that a count comes from the rows', async () => {
+    await open('table-gold-shop-orders-per-town');
+    expect(text()).toContain('A count of rows, or a fixed value: from no column');
+    expect(text()).toContain('Added by the job, from no column');
   });
 
   it('says it per column, and which columns decide the rows', async () => {

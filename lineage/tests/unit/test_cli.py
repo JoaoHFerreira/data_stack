@@ -25,10 +25,13 @@ def test_lake_daily_gives_an_event_per_job(capsys: pytest.CaptureFixture[str]) -
     for_gold = ["categories", "order_items", "refunds", "shipments"]
     assert (code, err) == (0, "")
     assert names == [
-        f"{layer}.commerce.{table}"
-        for tables in (first, for_gold)
-        for layer in ("bronze", "silver")
-        for table in tables
+        *(
+            f"{layer}.commerce.{table}"
+            for tables in (first, for_gold)
+            for layer in ("bronze", "silver")
+            for table in tables
+        ),
+        *(f"gold.commerce.{table}" for table in ("daily_sales", "product_sales", "delivery_performance")),
     ]
 
 

@@ -16,6 +16,7 @@ def complete_jobs(repository):
     """The jobs of the small copy, with what the tool needs from a job: the version and the host."""
     path = repository / PIPELINE
     text = path.read_text().replace('{"source": {', '{"version": 1, "source": {')
+    text = text.replace('{"inputs": {', '{"version": 1, "inputs": {')
     text = text.replace('"database": "shop",', '"database": "shop", "host": "db",')
     path.write_text(text)
 
@@ -68,11 +69,22 @@ def test_the_columns_that_decide_the_rows(repository):
 
 def test_a_table_the_tool_does_not_follow_says_so(repository):
     content = catalog(repository)
-    for table_id in ("gold-shop-orders-per-town", "silver-live-orders"):
-        found = table(content, table_id)
-        assert found["lineage"] == "the lineage tool does not follow this table"
-        assert "rowDeciders" not in found
-        assert all(not column["from"] for column in found["columns"])
+    found = table(content, "silver-live-orders")
+    assert found["lineage"] == "the lineage tool does not follow this table"
+    assert "rowDeciders" not in found
+    assert all(not column["from"] for column in found["columns"])
+
+
+def test_a_gold_table_is_followed(repository):
+    content = catalog(repository)
+    gold = table(content, "gold-shop-orders-per-town")
+    assert "lineage" not in gold
+    town = columns(content, "gold-shop-orders-per-town")["town"]
+    assert (town["from"], town["how"]) == (["silver-shop-orders.town"], "unchanged")
+    assert columns(content, "gold-shop-orders-per-town")["orders"]["generated"]  # count(*)
+    assert gold["rowDeciders"] == [
+        {"column": "silver-shop-orders.town", "why": "there is one row for each of its values"}
+    ]
 
 
 def test_a_job_that_cannot_be_read_is_named(repository):
@@ -104,7 +116,8 @@ def test_away_when_no_pipeline_can_be_read(repository):
             "trim if it is a string, its type is not known",
             "maybe changed: if it is text: spaces at the ends removed",
         ),
-        ("AGGREGATION", "", "aggregation"),
+        ("AGGREGATION", "", "calculated over many rows"),
+        ("SOMETHING_NEW", "", "something new"),
     ],
 )
 def test_how_a_value_was_changed_in_words(subtype, description, words):

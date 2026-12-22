@@ -121,9 +121,12 @@ class _OnlyAirflowKnows(jinja2.StrictUndefined):
         return f"{{{{ {self._undefined_name} }}}}"
 
 
-def _templates() -> SandboxedEnvironment:
-    """Without the filters and tests that would replace a value of the DAG run by a guess."""
-    environment = SandboxedEnvironment(undefined=_OnlyAirflowKnows)
+def _templates(folder: Path) -> SandboxedEnvironment:
+    """Without the filters and tests that would replace a value of the DAG run by a guess.
+
+    ``folder`` is where Airflow finds the files of ``{% include %}``.
+    """
+    environment = SandboxedEnvironment(undefined=_OnlyAirflowKnows, loader=jinja2.FileSystemLoader(folder))
     for name in ("default", "d"):
         del environment.filters[name]
     for name in ("defined", "undefined"):
@@ -134,11 +137,10 @@ def _templates() -> SandboxedEnvironment:
 class PipelineReader:
     """Reads the jobs of a pipeline file: tasks that pass ``--job-json`` to a processor image."""
 
-    _PROCESSOR = re.compile(r"(^|/)(?P<engine>[a-z]+)-(bronze|silver)(:|@|$)")
+    _PROCESSOR = re.compile(r"(^|/)(?P<engine>[a-z]+)-(bronze|silver|gold)(:|@|$)")
 
     def __init__(self, variables: Mapping[str, str] | None = None):
         self._variables = _VariableStub(variables or {})
-        self._templates = _templates()
 
     def read(self, path: Path) -> list[JobRun]:
         content = _load_yaml(path)
@@ -146,7 +148,8 @@ class PipelineReader:
         if not isinstance(tasks, list):
             raise LineageError(f"{path} is not a pipeline: it has no `tasks`")
         dag_id = f"{path.resolve().parent.name}__{path.stem}"
-        return [self._read_task(dag_id, task) for task in tasks if self._runs_a_job(task)]
+        templates = _templates(_dags_folder(path))
+        return [self._read_task(dag_id, task, templates) for task in tasks if self._runs_a_job(task)]
 
     def _runs_a_job(self, task: Any) -> bool:
         return self._processor(task) is not None
@@ -156,10 +159,10 @@ class PipelineReader:
         image = task.get("image") if isinstance(task, dict) else None
         return self._PROCESSOR.search(image.split("{{", 1)[0]) if isinstance(image, str) else None
 
-    def _read_task(self, dag_id: str, task: Mapping[str, Any]) -> JobRun:
+    def _read_task(self, dag_id: str, task: Mapping[str, Any], templates: SandboxedEnvironment) -> JobRun:
         label = f"{dag_id}.{task.get('task_id')}"
         try:
-            raw = json.loads(self._rendered(_job_argument(task.get("arguments") or [])))
+            raw = json.loads(self._rendered(_job_argument(task.get("arguments") or []), templates))
             _refuse_templates(raw)
         except LineageError as reason:
             return JobRun(label, problem=str(reason))
@@ -168,11 +171,19 @@ class PipelineReader:
         processor = self._processor(task)
         return _parsed(label, raw, None, processor and processor["engine"])
 
-    def _rendered(self, text: str) -> str:
+    def _rendered(self, text: str, templates: SandboxedEnvironment) -> str:
         try:
-            return self._templates.from_string(text).render(var={"value": self._variables})
+            return templates.from_string(text).render(var={"value": self._variables})
+        except jinja2.TemplateNotFound as exc:
+            raise LineageError(f"the job includes {exc.name}, which is not in the dags folder") from None
         except jinja2.TemplateError as exc:
             raise LineageError(f"the job has a template that only Airflow can fill: {exc}") from None
+
+
+def _dags_folder(path: Path) -> Path:
+    """Pipelines are in ``dags/domains/<domain>/``, and an include is written from ``dags/``."""
+    folders = path.resolve().parents
+    return next((folder.parent for folder in folders if folder.name == "domains"), folders[0])
 
 
 def _refuse_templates(raw: Any) -> None:

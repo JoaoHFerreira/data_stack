@@ -26,6 +26,10 @@ function Named({ column, tables }: { column: Ref; tables: Tables }) {
 export function ComesFrom({ table, column, tables }: Omit<Step, 'ref'> & { tables: Tables }) {
   const why = whyUnknown(table, column);
   if (why) return <>We cannot tell, because {why}.</>;
+  // In gold the job adds only the columns that start with _; another one is in the query.
+  if (column?.generated && table.layer === 'gold' && !column.name.startsWith('_')) {
+    return <>A count of rows, or a fixed value: from no column</>;
+  }
   if (column?.generated) return <>Added by the job, from no column</>;
   if (!column || column.from.length === 0) return <>Starts in {table.system}</>;
   return (
