@@ -77,6 +77,34 @@ kubectl -n observability port-forward svc/observability-prometheus 9090 &
 PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
 ```
 
+### Airflow
+
+One table shows the last run of the pipeline that makes it: when it started, how long it took, and whether the step
+of this table succeeded, runs, failed, waits to try again, or was not made because a step before it failed. Home
+shows the pipelines that failed, run now or did not start on time, and those that are switched off. The alarms of
+Prometheus say that something is wrong; this part says which step, and which tables were not made. All times are UTC.
+A run says nothing about the age of the data: that comes from the lake. A live (CDC) table has no pipeline in
+Airflow, and the page says so.
+
+| Setting | |
+|---|---|
+| `PORTAL_AIRFLOW_URL` | address of the webserver. Without it: not connected |
+| `PORTAL_AIRFLOW_USER` | default `portal` |
+| `PORTAL_AIRFLOW_PASSWORD` | password of that user, from the Secret `airflow-portal-reader` |
+
+Rights: the user reads DAGs, runs and task instances, and cannot start or change anything. The
+[airflow chart](../k8s/charts/airflow/README.md#the-user-of-the-data-portal) makes it, and says what else changes when
+it is switched on. A visit makes a few requests, for a limited number of pipelines and seconds.
+
+On a laptop with the platform on kind:
+
+```bash
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080 &
+export PORTAL_AIRFLOW_URL=http://localhost:8080
+export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-reader -o jsonpath='{.data.password}' | base64 -d)"
+make -C portal serve
+```
+
 ## The screens
 
 | Screen | What a person does there |

@@ -18,6 +18,7 @@ import {
   TextField,
 } from '../ui/parts';
 import { TableAlerts } from './Monitoring';
+import { LastRun } from './Runs';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -261,6 +262,7 @@ export function TablePage({ id }: { id: string }) {
           the rows, how fresh they are, and what the checks found. Everything else on this page is real.
         </NoTool>
       )}
+      <LastRun table={table} />
       {table.described === false && table.layer !== 'bronze' && (
         <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
       )}

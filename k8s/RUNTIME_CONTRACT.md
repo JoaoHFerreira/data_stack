@@ -185,6 +185,7 @@ installed with `credentials.create=false`.
 | Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri`, `lake_quality_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
+| User of the data portal | Secret `airflow-portal-reader` (`username`, `password`): it reads DAGs, runs and tasks over `/api/v1` with a password, and nothing else. Only with `portalReader.enabled` (local); then the API takes the password of every Airflow user ([why](charts/airflow/README.md#the-user-of-the-data-portal)) |
 
 ## 8. Images
 
@@ -235,6 +236,7 @@ latter.
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
+| `airflow-portal-reader` Secret and user (optional) | `airflow` chart | off; by hand when somebody switches it on |
 | Secret with the Alertmanager receiver (optional) | by hand | by hand |
 
 ## 11. Example pipeline task

@@ -2,6 +2,7 @@ runtime:
   lake: {bucket: lake, region: us-east-1, endpoint: http://minio.lake.svc.cluster.local:9000}
   logs: {enabled: true, accessKeyId: minioadmin, secretAccessKey: minioadmin-dev-only}
 localDags: {enabled: true}
+portalReader: {enabled: true, password: portal-dev-only}
 airflow:
   dags:
     gitSync: {enabled: false}

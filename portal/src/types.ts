@@ -104,7 +104,9 @@ export interface Table {
   schedule?: string;
   /** Where it is in the lake. */
   path?: string;
-  madeBy?: { pipeline: string; engine: string; file: string };
+  madeBy?: { pipeline: string; engine: string; file: string; task?: string };
+  /** From Airflow: the step that makes this table, in the last run. */
+  step?: Step;
   sql?: string;
   /** False: nobody has written down what it means yet. */
   described?: boolean;
@@ -150,6 +152,36 @@ export interface Monitoring {
   grafana?: string;
 }
 
+/** From Airflow. Times are ISO; null when it has not happened. */
+export interface Run {
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  started: string | null;
+  ended: string | null;
+}
+export interface Step extends Omit<Run, 'state'> {
+  name: string;
+  /** `blocked`: a step before it failed. `retry`: it failed, and waits to try again. */
+  state: Run['state'] | 'blocked' | 'retry' | 'skipped';
+  tries: number;
+  allowed: number;
+}
+export interface Pipeline {
+  id: string;
+  paused: boolean;
+  /** The last run; null when it has never run. */
+  run: Run | null;
+  /** How the run before ended, when the last one has not ended. */
+  before?: Run['state'];
+  /** The steps that failed, and those that wait to try again. */
+  failed?: string[];
+  retrying?: string[];
+  next?: string;
+  /** When a run should have started. */
+  late?: string;
+  /** Why the portal does not know its runs. */
+  unknown?: string;
+}
+
 export interface Term {
   term: string;
   meaning: string;
@@ -181,6 +213,8 @@ export interface Catalog {
   problems: string[];
   /** From Prometheus. */
   monitoring?: Monitoring;
+  /** From Airflow. */
+  pipelines?: Pipeline[];
 }
 
 export interface DataApi {

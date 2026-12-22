@@ -50,6 +50,8 @@ make -C portal format
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
   shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
+- A run of Airflow says what Airflow did, not how old the data is: `connections/airflow.py` never sets `age`. A step
+  is shown only when Airflow names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
@@ -82,6 +84,8 @@ make -C portal format
 
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
+- `madeBy.task` (`pipelines.py`) is the step of the pipeline that writes the table. The newest run is the one with the
+  latest `execution_date`, as in the alarms of the observability chart, so that Home does not say two things.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
 - CI takes the Node version in `.nvmrc` from the runner; the Makefile finds it.

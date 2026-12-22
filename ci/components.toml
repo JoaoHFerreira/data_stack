@@ -176,8 +176,8 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
-# The chart `trino` holds links to these files.
-paths = ["analytics/tables/**", "analytics/jobs/**"]
+# The charts `trino` and `airflow` hold links to these files.
+paths = ["analytics/tables/**", "analytics/jobs/**", "airflow/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
@@ -280,6 +280,8 @@ images = []
 # Its tests read these files: a change must not leave the portal without a table.
 paths = [
     "airflow/dags/domains/**",
+    # The user with which it reads Airflow: the integration test runs this file.
+    "airflow/jobs/**",
     "analytics/tables/**",
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
