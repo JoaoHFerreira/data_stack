@@ -94,6 +94,7 @@ Prerequisites: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12, `make`; Ru
 JDK for the Rust and Spark components; kind/helm/kubectl (pinned by `make -C k8s tools`).
 
 ```bash
+scripts/dev-services.sh setup     # once, on Ubuntu 24.04: install the databases (elsewhere: ci/scripts/test-services.sh up)
 scripts/dev-services.sh up        # PostgreSQL (logical WAL) :5432, MySQL (binlog, GTID) :3306, Docker
 make components                   # list the components (from ci/components.toml)
 make lint test-unit               # every component (keeps going, prints the failures); lint also runs lint-root (Kaggle CLI)
