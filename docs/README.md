@@ -16,6 +16,7 @@ that every link in this index and in the others works.
 | What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
+| Which gold tables exist, and what is in each column? | [analytics/README.md](../analytics/README.md) |
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (a proposal) |
@@ -62,6 +63,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
+| Table definitions | How is a gold table described, and what checks the description? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
 
