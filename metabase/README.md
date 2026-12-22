@@ -42,6 +42,9 @@ docker compose -f metabase/docker-compose.yml exec -T postgres pg_restore -U met
 docker compose -f metabase/docker-compose.yml up -d
 ```
 
+The file once used `v0.66.0.x`, which was a beta build (`v0.66.0.9-beta`). A database it created
+upgrades the same way.
+
 Do not rely on Metabase's `migrate down`: from v0.66 to v0.56 it reports success, and the older
 version then fails to open questions saved before the upgrade.
 

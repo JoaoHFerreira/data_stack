@@ -52,6 +52,11 @@ def test_the_tag_is_a_fixed_release():
     assert FIXED_TAG.fullmatch(tag), f"{tag} is not a fixed open source release tag such as v0.1.2.3"
 
 
+@pytest.mark.parametrize("tag", ["v0.66.0.x", "v0.66.x", "latest", "v0.66.0.9-beta", "v1.66.1.1"])
+def test_moving_beta_and_enterprise_tags_are_refused(tag):
+    assert not FIXED_TAG.fullmatch(tag)
+
+
 @pytest.mark.parametrize(
     "changed",
     [COMPOSE, CHART / "values.yaml", CHART / "Chart.yaml"],
