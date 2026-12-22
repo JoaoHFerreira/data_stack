@@ -61,7 +61,8 @@ The tables are the ones of the deployed applier's job files, so a table added th
 5. **The applier did not restart.** It continues where it stopped, so a crash would not show in the data.
 6. **The demo.** The two parts of the [demo](../../docs/demo.md) that need CDC run at the end: a change to an
    order is followed to silver, and the observability chart is installed. Prometheus must have the metrics of the
-   applier, the connectors and the replication slot, and Grafana both dashboards.
+   applier, the connectors and the replication slot, and Grafana the CDC
+   dashboard (the one of the pipelines is only installed together with Airflow).
 
 "Equal" means the same primary keys, each once, and the same value in every column of the source. Values are
 compared after the type changes that the applier documents: UUID and JSON as text, times in UTC.
