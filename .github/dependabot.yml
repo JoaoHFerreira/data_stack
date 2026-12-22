@@ -27,6 +27,7 @@ updates:
       - "/e2e"
       - "/e2e/cdc"
       - "/e2e/observability"
+      - "/lineage"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:
@@ -41,6 +42,13 @@ updates:
     cooldown: {default-days: 7}
     groups:
       rust-minor: {update-types: [minor, patch]}
+
+  - package-ecosystem: npm
+    directories: ["/portal"]
+    schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 7}
+    groups:
+      npm-minor: {update-types: [minor, patch]}
 
   - package-ecosystem: docker
     directories: ["/processors/*/*", "/cdc/**", "/oltp_simulator"]

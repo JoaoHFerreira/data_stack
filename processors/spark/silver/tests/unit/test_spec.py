@@ -93,6 +93,11 @@ def test_full_job_parses():
         ({"quality": {"results": {"path": "/r", "run_id": " "}}}, "must not be empty"),
         ({"quality": {"results": {"path": "/lake/silver/a/r"}}}, "different"),
         ({"quality": {"results": {"path": "/q/r"}, "quarantine": {"path": "/q"}}}, "different"),
+        ({"run_log": {}}, "run_log.path is required"),
+        ({"run_log": {"path": "/r", "mode": "append"}}, "unknown key"),
+        ({"run_log": {"path": "/lake/silver/a/runs"}}, "different"),
+        ({"run_log": {"path": "/lake/silver"}}, "different"),
+        ({"run_log": {"path": "s3://lake/runs"}}, "same storage"),
         ({"target": {"path": "/lake/silver/a", "mode": "merge"}}, "merge"),
         ({"target": {"path": "/lake/silver/a", "mode": "overwrite_partitions"}}, "partition_by"),
         ({"target": {"path": "/lake/bronze/a/x"}}, "different"),
@@ -114,6 +119,11 @@ def test_invalid(extra, message):
 def test_s3_location():
     job = parse(source={"path": "s3://lake/bronze/a/"}, target={"path": "s3://lake/silver/a"})
     assert job.source.location.path == "lake/bronze/a" and job.source.location.is_s3()
+
+
+def test_run_log_block():
+    assert parse(run_log={"path": "/lake/runs/"}).run_log.uri == "/lake/runs"
+    assert parse(run_log=None).run_log is None
 
 
 def test_results_block():

@@ -1,4 +1,4 @@
-"""What every lake storage implements. Paths are relative to ``target.path``, '/'-separated."""
+"""What every lake storage implements. Paths are '/'-separated and relative to its location."""
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ class Storage(ABC):
     @abstractmethod
     def move_many(self, moves: Sequence[tuple[str, str]]) -> None:
         """Move files ``src -> dst`` inside the target (local: rename; S3: copy + delete)."""
+
+    @abstractmethod
+    def write_text(self, rel: str, text: str) -> None:
+        """Write one small UTF-8 file, creating its directory when needed."""
 
     @abstractmethod
     def delete(self, rels: Sequence[str]) -> None:

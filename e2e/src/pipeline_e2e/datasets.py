@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,20 @@ def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
         if tables != {dataset.name for dataset in DATASETS}:
             return f"run {run_id} has results of {sorted(tables)}, expected one per silver job"
     return None
+
+
+def records_problem(layer: str, records: Iterable[Mapping[str, Any]]) -> str | None:
+    """Why the run records (`_runs/<layer>`) are not one good run per table, or None.
+
+    An engine that cannot write its record only warns, so the DAG run does not show it."""
+    good = [record["job"] for record in records if _is_complete(record["result"])]
+    recorded = {job["target"]["path"].rsplit("/", 1)[-1] for job in good}
+    missing = sorted({dataset.name for dataset in DATASETS} - recorded)
+    return f"no record of a good {layer} run of {missing}" if missing else None
+
+
+def _is_complete(result: Mapping[str, Any]) -> bool:
+    return result["status"] == "ok" and bool(result["columns"])
 
 
 def key_differences(expected: Iterable[Hashable], actual: Iterable[Hashable]) -> str | None:

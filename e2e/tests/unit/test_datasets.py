@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from pipeline_e2e.datasets import DATASETS, key_differences, results_problem
+from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
 
@@ -148,3 +148,21 @@ def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_report
     assert "expected one per silver job" in results_problem(stored_results()[1:])
     assert "status" in results_problem(stored_results(status="failed"))
     assert "expected one per silver job" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))
+
+
+def run_records(**result):
+    return [
+        {
+            "job": {"target": {"path": f"s3://lake/silver/commerce/{d.name}"}},
+            "result": {"status": "ok", "columns": [{"name": d.key}], **result},
+        }
+        for d in DATASETS
+    ]
+
+
+def test_run_records_need_a_good_run_of_every_table():
+    failed_attempt = run_records(status="failed")[:1]
+    assert records_problem("silver", [*failed_attempt, *run_records()]) is None
+    assert DATASETS[0].name in records_problem("silver", [*failed_attempt, *run_records()[1:]])
+    assert "no record" in records_problem("silver", run_records(columns=[]))
+    assert "no record" in records_problem("silver", [])

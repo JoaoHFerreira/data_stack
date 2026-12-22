@@ -77,6 +77,7 @@ services after a restart.
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); never run against the simulator's schema (O16); JSON only; one applier per table |
 | Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
 | End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
+| Data portal | `portal/` | 🟡 | user interface with sample data: catalog, pipelines, gold tables, lineage, data API, requests | not connected to anything: no backend, no sign-in, no pull requests |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 

@@ -89,7 +89,9 @@ The last stdout line is the result:
  "rows_deduplicated":0,"rows_rejected":0,"rows_quarantined":0,"rows_out":4,
  "quality":[{"rule":"cast_failed:customer_id","action":"fail","violations":0}],
  "rows_total":4,"source":"/lake/bronze/crm/customers","target":"/lake/silver/crm/customers",
- "files":["part-00000-6c1d….parquet"],"quarantine":null,
+ "files":["part-00000-6c1d….parquet"],"quarantine":null,"run_id":"6c1d…",
+ "columns":[{"name":"customer_id","type":"bigint","source":"customer_id"}, …],
+ "processed_at":"2026-12-20T21:00:00.123456Z",
  "started_at":"2026-12-20T21:00:00Z","finished_at":"2026-12-20T21:00:00Z"}
 ```
 
@@ -246,7 +248,7 @@ failures are data problems.
 | Env (optional) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (MinIO / CI only), `AWS_REGION` / `AWS_DEFAULT_REGION`, `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` (injected by IRSA), `AWS_EC2_METADATA_DISABLED=true` off-cloud, `RUST_LOG`, `LOG_FORMAT=json` |
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | none required; optional ConfigMap for job files. Local-disk lakes need the lake mounted |
-| Filesystem | writes only to the target, quarantine and results locations; `readOnlyRootFilesystem: true` works (no temp files outside the lake) |
+| Filesystem | writes only to the target, quarantine, results and run log locations; `readOnlyRootFilesystem: true` works (no temp files outside the lake) |
 | S3 settings from env | job `s3` keys win; unset endpoint/region come from `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`. `allow_http` falls back to `AWS_ALLOW_HTTP` (true/false, empty = false; anything else is an invalid job) |
 
 Sizing. Memory is roughly: the compressed bronze files of the run (held while reading)
@@ -270,6 +272,7 @@ S3 permissions (IAM policy of the pod's role):
 | silver `<bucket>/<silver prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` | read existing rows (merge), write new files (multipart above 16 MiB), delete replaced files |
 | quarantine `<bucket>/<quarantine prefix>/*` | `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` (+ `s3:GetObject` not needed) | write rejected rows; `mode: overwrite` deletes the previous ones |
 | results `<bucket>/<results prefix>/*` | `s3:PutObject` | one file per run; without the permission the job fails |
+| run log `<bucket>/<run_log prefix>/*` | `s3:PutObject` | one file per run; without the permission the job warns and succeeds |
 
 Kubernetes notes: a service account annotated for IRSA (`eks.amazonaws.com/role-arn`),
 no static keys; requests = limits for memory; `activeDeadlineSeconds` /

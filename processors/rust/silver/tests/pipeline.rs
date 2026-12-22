@@ -3,9 +3,10 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use arrow::array::{BooleanArray, Decimal128Array, Float64Array, Int64Array};
+use arrow::array::{BooleanArray, Decimal128Array, Float64Array, Int64Array, UInt8Array};
 use arrow::datatypes::{DataType, TimeUnit};
 use common::*;
 use serde_json::{Value, json};
@@ -988,6 +989,7 @@ fn default_widens_like_coalesce_and_result_line_shape() {
             "engine",
             "layer",
             "mode",
+            "run_id",
             "rows_in",
             "rows_filtered",
             "rows_deduplicated",
@@ -1000,6 +1002,8 @@ fn default_widens_like_coalesce_and_result_line_shape() {
             "target",
             "files",
             "quarantine",
+            "processed_at",
+            "columns",
             "started_at",
             "finished_at"
         ]
@@ -1141,4 +1145,130 @@ fn results_that_cannot_be_stored() {
     assert!(error.starts_with("quality gate failed: 1 rejected row(s)"));
     assert!(error.contains("its result could not be stored"));
     assert_eq!(result["quality"].as_array().unwrap().len(), 2);
+}
+
+// -------------------------------------------------------- the run and its columns
+
+#[test]
+fn result_names_the_run_and_its_columns() {
+    let l = lake();
+    bronze(
+        &l.src,
+        vec![
+            col("NumPedido", strs(&[Some("1"), Some("2")])),
+            col("raw", UInt8Array::from(vec![1, 2])),
+            col("Junk", strs(&[Some("x"), Some("x")])),
+        ],
+        "region=N/part-00000-a.parquet",
+        Lineage::Default,
+    );
+    let transform = json!({"exclude": ["Junk"], "rename": {"NumPedido": "id"},
+        "cast": {"id": "decimal(9,2)"}});
+    let (code, result) = run(&job(
+        &l.src,
+        &l.dst,
+        json!({"transform": transform, "audit": {"record_hash": true},
+            "target": {"partition_by": ["region"]}}),
+    ));
+    assert_eq!(code, 0, "{result}");
+    let columns: Vec<String> = result["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let text = |key: &str| c[key].as_str().unwrap_or("-").to_string();
+            format!("{} {} {}", text("name"), text("type"), text("source"))
+        })
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            "id decimal(9,2) NumPedido",
+            "raw utinyint raw",
+            "region string region",
+            "_ingested_at timestamp _ingested_at",
+            "_source string _source",
+            "_silver_processed_at timestamp -",
+            "_record_hash string -",
+        ]
+    );
+    let run_id = result["run_id"].as_str().unwrap();
+    assert_eq!(
+        result["files"],
+        json!([format!("region=N/part-00000-{run_id}.parquet")])
+    );
+    let stamp = result["processed_at"].as_str().unwrap();
+    assert_eq!((stamp.len(), &stamp[26..]), (27, "Z"));
+
+    let (_, result) = run(&job(
+        &l.src,
+        &l.dst,
+        json!({"audit": {"processed_at": false}}),
+    ));
+    assert_eq!(result["processed_at"], Value::Null);
+    let error = job(&l.src, &l.dst, json!({"transform": {"select": ["nope"]}}));
+    let (_, result) = run(&error);
+    assert_eq!(result["status"], "error");
+    assert_eq!(result["run_id"].as_str().unwrap().len(), 36);
+    assert!(result.get("columns").is_none());
+}
+
+fn records(dir: &std::path::Path) -> BTreeMap<String, Value> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return BTreeMap::new();
+    };
+    entries
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let id = path.file_stem().unwrap().to_str().unwrap().to_string();
+            (id, serde_json::from_str(&text).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn run_log_keeps_a_record_of_each_good_or_failed_run() {
+    let l = lake();
+    write_results_bronze(&l);
+    let dir = l.dst.with_file_name("runs");
+    let logged = |quality: Value| -> Value {
+        let mut job = results_job(&l, &Value::Null, quality);
+        job["run_log"] = json!({"path": dir.display().to_string()});
+        job["target"]["partition_by"] = json!(["code"]);
+        job
+    };
+    let given = logged(json!({}));
+    let (code, mut good) = run(&given);
+    assert_eq!(code, 0, "{good}");
+    // a partition folder holds a value of a row
+    good.as_object_mut().unwrap().remove("files");
+    good["quarantine"].as_object_mut().unwrap().remove("files");
+    let gated = logged(json!({"max_rejected_rows": 0}));
+    let (code, failed) = run(&gated);
+    assert_eq!((code, &failed["status"]), (1, &json!("failed")));
+    let id = |line: &Value| line["run_id"].as_str().unwrap().to_string();
+    let expected = BTreeMap::from([
+        (id(&good), json!({"job": given, "result": good})),
+        (id(&failed), json!({"job": gated, "result": failed})),
+    ]);
+    assert_eq!(records(&dir), expected);
+
+    // the text of any other error can quote a row
+    let mut error = given.clone();
+    error["transform"] = json!({"select": ["nope"]});
+    assert_eq!(run(&error).1["status"], "error");
+    assert_eq!(records(&dir), expected);
+}
+
+#[test]
+fn run_log_that_cannot_be_written_is_only_a_warning() {
+    let l = lake();
+    write_results_bronze(&l);
+    let path = l.dst.with_file_name("runs");
+    std::fs::write(&path, "in the way").unwrap();
+    let mut logged = results_job(&l, &Value::Null, json!({}));
+    logged["run_log"] = json!({"path": path.display().to_string()});
+    let (code, result) = run(&logged);
+    assert_eq!((code, &result["status"]), (0, &json!("ok")));
 }

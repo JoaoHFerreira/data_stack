@@ -1,0 +1,132 @@
+import {
+  createContext,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { Tables } from './lib/engine';
+import { APIS, REQUESTS, TABLES } from './samples/catalog';
+import { type DataApi, type PortalRequest, type Role, STAGES, type Table } from './types';
+
+const PREFIX = 'data-portal-1-';
+
+/** State that survives a reload, in this browser only. Works without storage too. */
+export function useStored<T>(name: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(PREFIX + name);
+      return saved === null ? initial : (JSON.parse(saved) as T);
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFIX + name, JSON.stringify(value));
+    } catch {
+      // Storage is full or switched off: the page goes on without it.
+    }
+  }, [name, value]);
+  return [value, setValue];
+}
+
+export function forgetEverything() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) localStorage.removeItem(key);
+  } catch {
+    // Nothing was stored.
+  }
+  location.hash = 'home';
+  location.reload();
+}
+
+/** The page is the part after #. Plain names only, so that a link can be shared. */
+export function useRoute(): string {
+  return useSyncExternalStore(
+    (changed) => {
+      addEventListener('hashchange', changed);
+      return () => removeEventListener('hashchange', changed);
+    },
+    () => location.hash.slice(1) || 'home',
+  );
+}
+export const go = (route: string) => {
+  location.hash = route;
+};
+
+interface Portal {
+  tables: Tables;
+  apis: DataApi[];
+  requests: PortalRequest[];
+  role: Role;
+  setRole: (role: Role) => void;
+  send: (request: Omit<PortalRequest, 'id' | 'sent' | 'stage'>) => void;
+  /** Preview only: nobody reviews requests yet, so the person can play the reviewer. */
+  advance: (id: string) => void;
+  cancel: (id: string) => void;
+  canRead: (table: Table) => boolean;
+}
+
+const Context = createContext<Portal | null>(null);
+export function usePortal(): Portal {
+  const portal = useContext(Context);
+  if (!portal) throw new Error('usePortal needs PortalProvider');
+  return portal;
+}
+
+export function PortalProvider({ children }: { children: ReactNode }) {
+  const [requests, setRequests] = useStored<PortalRequest[]>('requests', REQUESTS);
+  const [role, setRole] = useStored<Role>('role', 'business');
+
+  const send = useCallback<Portal['send']>(
+    (request) => {
+      const now = new Date();
+      setRequests((all) => [
+        { ...request, id: `r${now.getTime()}`, sent: now.toISOString(), stage: 'Sent' },
+        ...all,
+      ]);
+      go('requests');
+    },
+    [setRequests],
+  );
+  const advance = useCallback(
+    (id: string) =>
+      setRequests((all) =>
+        all.map((request) => {
+          const next = STAGES[STAGES.indexOf(request.stage) + 1];
+          return request.id === id && next ? { ...request, stage: next } : request;
+        }),
+      ),
+    [setRequests],
+  );
+  const cancel = useCallback(
+    (id: string) => setRequests((all) => all.filter((request) => request.id !== id)),
+    [setRequests],
+  );
+
+  const portal = useMemo<Portal>(() => {
+    const tables = new Map(TABLES.map((table) => [table.id, table]));
+    const apis = [...APIS];
+    for (const { tables: made = [], api, stage } of requests) {
+      const ready = stage === 'Ready';
+      for (const table of made) tables.set(table.id, { ...table, requested: !ready, age: ready ? 0 : null });
+      if (api) apis.push({ ...api, requested: !ready });
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const given = new Set(
+      requests
+        .filter(({ kind, stage, until }) => kind === 'access' && stage === 'Ready' && (until ?? '') >= today)
+        .map((request) => request.table),
+    );
+    const canRead = (table: Table) => !table.restricted || given.has(table.id);
+    return { tables, apis, requests, role, setRole, send, advance, cancel, canRead };
+  }, [requests, role, setRole, send, advance, cancel]);
+
+  return <Context.Provider value={portal}>{children}</Context.Provider>;
+}

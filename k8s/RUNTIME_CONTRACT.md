@@ -55,8 +55,8 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
-| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `ListBucket` |
+| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
@@ -113,7 +113,8 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_S3_URL_STYLE` | `path` | `vhost` | DuckDB `s3_url_style`; Spark `fs.s3a.path.style.access=true` when `path` |
 
 Keys with an empty value are **omitted** (an empty `AWS_ENDPOINT_URL` breaks some SDKs).
-Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. A layer may live in
+Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<layer>/...` holds the run
+records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 
@@ -185,11 +186,12 @@ installed with `credentials.create=false`.
 Reference: `<registry>/<image>:<tag>`, or `<image>:<tag>` when the registry is empty
 (kind + `kind load docker-image`). Image names are fixed per component
 (`docs/component-contract.md`): `duckdb-bronze`, `duckdb-silver`, `spark-bronze`,
-`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`,
-`oltp-simulator`. In AWS the registry is the ECR prefix
+`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`
+(outside Kubernetes), `cdc-connect-strimzi` (Kafka Connect in Kubernetes), `oltp-simulator`. In AWS the registry is the ECR prefix
 `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>`, one ECR repository per image name.
 Every chart takes `global.imageRegistry` (same value as `DAG_FACTORY_IMAGE_REGISTRY`) and
-`image.tag`; pipelines name images without a registry (`duckdb-bronze:1.0.0`).
+`image.tag` (`connect.image.tag` in the `kafka` chart); pipelines name images without a registry (`duckdb-bronze:1.0.0`).
+CI publishes exactly these names: a test in `ci/` compares this list, `ci/components.toml`, the charts and Terraform.
 
 ## 9. Labels and annotations
 

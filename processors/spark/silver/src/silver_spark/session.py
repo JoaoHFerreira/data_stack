@@ -43,6 +43,8 @@ def locations(job: Job) -> list[tuple[str, Location, S3Options]]:
         out.append(("quality.quarantine", job.quality.quarantine.location, job.target.s3))
     if job.quality.results is not None:
         out.append(("quality.results", job.quality.results.location, job.target.s3))
+    if job.run_log is not None:
+        out.append(("run_log", job.run_log, job.target.s3))
     return out
 
 

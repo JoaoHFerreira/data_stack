@@ -159,11 +159,14 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
 ├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
+├── analytics/                definitions of the gold tables: columns, types, meaning, owner
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
 │                             the alerts in e2e/observability; the demo in e2e/demo
+├── lineage/                  where a column or a row comes from (command line tool)
+├── portal/                   self-service data portal: user interface with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
@@ -179,6 +182,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
+| Gold table definitions | [analytics/README.md](analytics/README.md): the columns, their types and their meaning | [AGENTS.md](analytics/AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |
@@ -195,6 +199,8 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
 | End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) · [alerts](e2e/observability/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) · [alerts](e2e/observability/AGENTS.md) |
+| Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
+| Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
 | DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |

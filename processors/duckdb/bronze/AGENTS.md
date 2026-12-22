@@ -29,6 +29,7 @@ processors/duckdb/bronze/
 │   ├── projection.py          # per-column casts so types follow the spec, metadata columns
 │   ├── sources/{base,postgres,mysql}.py  # ATTACH / *_query scans per database
 │   ├── storage/{base,local,s3}.py        # list / move / delete for local paths and S3 (boto3)
+│   ├── run_log.py             # the record of a run (run_log.path)
 │   ├── writer.py              # ParquetWriter: COPY ... TO (FORMAT parquet) into staging, file splitting, final names
 │   └── redact.py              # strips passwords from log lines and errors
 └── tests/
@@ -67,7 +68,10 @@ make smoke              # extensions load inside the image
 6. Passwords never reach logs or error messages (`redact.py`); they come only from the
    env var named in `password_env`.
 7. Unit tests never touch a network service. Anything that does goes in `tests/integration`.
-8. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). Unit tests clear these variables.
+8. The run record holds no value of a row, because records are kept: no `files` (hive folders)
+   and no record for a failed run (database errors quote rows). It is written last, and its
+   failure is only a warning.
+9. S3 endpoint/region/plain-http: job `s3` keys win, unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (S3 paths only, resolved at parse time; spec "S3 settings from the environment"). Unit tests clear these variables.
 
 ## How to
 

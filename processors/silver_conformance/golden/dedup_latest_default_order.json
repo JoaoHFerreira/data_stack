@@ -16,7 +16,17 @@
     "rows_out": 5,
     "quality": [],
     "rows_total": 5,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "k: bigint, from k",
+     "v: string, from v",
+     "upd: timestamp, from upd",
+     "amt: double, from amt",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

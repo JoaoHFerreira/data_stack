@@ -60,7 +60,18 @@
     "quarantine": {
      "path": "@quarantine",
      "has_files": true
-    }
+    },
+    "columns": [
+     "order_id: bigint, from NumPedido",
+     "customer: string, from Cliente",
+     "amount: decimal(12,2), from VlrTotal",
+     "ordered_at: timestamp, from DtPedido",
+     "is_paid: boolean, from Pago",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   },
   {
@@ -121,7 +132,18 @@
     "quarantine": {
      "path": "@quarantine",
      "has_files": false
-    }
+    },
+    "columns": [
+     "order_id: bigint, from NumPedido",
+     "customer: string, from Cliente",
+     "amount: decimal(12,2), from VlrTotal",
+     "ordered_at: timestamp, from DtPedido",
+     "is_paid: boolean, from Pago",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

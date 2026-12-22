@@ -29,11 +29,13 @@ asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions"
 | `processors/duckdb/gold/` | gold: several silver tables + one SQL query → one small Parquet table ([GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md)) |
 | `processors/silver_conformance/` | runs the same silver jobs on the three engines against golden files |
 | `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
+| `lineage/` | command line tool: where a column or a row of the batch pipelines comes from |
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |
 | `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `e2e/cdc/` | end-to-end test of CDC on kind: changes both databases and compares silver with them |
+| `portal/` | self-service data portal: user interface with sample data (React, TypeScript) |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `tests/dag_factory/` | tests of the Airflow DAG factory |
 

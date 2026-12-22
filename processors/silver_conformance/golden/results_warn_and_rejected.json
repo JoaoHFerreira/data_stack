@@ -60,7 +60,18 @@
     "quarantine": {
      "path": "@quarantine",
      "has_files": true
-    }
+    },
+    "columns": [
+     "id: bigint, from id",
+     "x: double, from x",
+     "day: date, from day",
+     "email: string, from email",
+     "grp: string, from grp",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   },
   {
@@ -178,7 +189,18 @@
     "quarantine": {
      "path": "@quarantine",
      "has_files": true
-    }
+    },
+    "columns": [
+     "id: bigint, from id",
+     "x: double, from x",
+     "day: date, from day",
+     "email: string, from email",
+     "grp: string, from grp",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

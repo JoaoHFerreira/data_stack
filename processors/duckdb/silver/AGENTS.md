@@ -33,6 +33,7 @@ processors/duckdb/silver/
 │   ├── pipeline.py            # Pipeline: StageQuery -> eval -> dedup -> unique -> gates -> write/merge
 │   ├── storage.py             # pyarrow.fs: list (skip _/.), union schema, dataset, writers, delete
 │   ├── results.py             # ENGINE-NEUTRAL: the file quality.results keeps of a run (name, schema, rows)
+│   ├── run_log.py             # ENGINE-NEUTRAL: the file run_log keeps of a run (job + result line)
 │   └── writer.py              # DatasetWriter + FileOptions: file naming, partition dirs, commit (safe overwrite)
 └── tests/
     ├── helpers.py             # bronze() writer, run() in-process CLI, read()/rows()
@@ -47,7 +48,7 @@ processors/duckdb/silver/
         └── test_docker.py     # image end-to-end (skipped unless SILVER_IMAGE exists)
 ```
 
-`spec.py`, `silver_types.py`, `naming.py`, `plan.py` and `results.py` are written to be engine-neutral:
+`spec.py`, `silver_types.py`, `naming.py`, `plan.py`, `results.py` and `run_log.py` are written to be engine-neutral:
 the Spark silver engine (Python) copies them unchanged (they are not shared as a
 package so each image builds from its own folder). Keep them free of DuckDB imports.
 

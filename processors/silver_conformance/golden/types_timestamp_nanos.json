@@ -16,7 +16,16 @@
     "rows_out": 5,
     "quality": [],
     "rows_total": 5,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: int, from id",
+     "tsn: timestamp, from tsn",
+     "tsn_naive: timestamp, from tsn_naive",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

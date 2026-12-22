@@ -29,7 +29,7 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 
 ## Notes
 
-KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The `cdc-connect` image (apache/kafka base) does not work with Strimzi: use `cdc-connect-strimzi` (`make -C cdc image-strimzi`; local and aws) or `connect.build`. Strimzi images live on quay.io.
+KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The `cdc-connect` image (apache/kafka base) does not work with Strimzi: use `cdc-connect-strimzi` (`make -C cdc image-strimzi`; local and aws) or `connect.build`. CI publishes it with our other images; `global.imageRegistry` and `connect.image.tag` choose it, and Terraform sets both. Strimzi images live on quay.io.
 
 `connect.metrics.enabled` serves the state and the lag of the connectors on port 9404, for the
 [observability chart](../observability/README.md).

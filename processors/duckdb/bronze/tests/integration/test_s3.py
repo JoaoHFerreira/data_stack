@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -121,3 +122,13 @@ def test_local_and_s3_files_are_identical(run_cli: RunCli, pg_job: Any, s3: S3, 
     assert local.code == remote.code == 0
     local_table = pq.read_table(tmp_path / "l" / local.result["files"][0])
     assert read_s3(s3, prefix).equals(local_table)
+
+
+def test_run_record_on_s3(run_cli: RunCli, pg_job: Any, s3: S3) -> None:
+    job = s3_job(pg_job, s3, "bronze/sales/logged") | {"run_log": {"path": s3.path("_runs/logged")}}
+    run = run_cli(job)
+    assert run.code == 0, run.stderr
+    key = f"_runs/logged/{run.result['run_id']}.json"
+    assert s3.keys("_runs/logged/") == [key]
+    stored = s3.client.get_object(Bucket=s3.bucket, Key=key)["Body"].read()
+    assert json.loads(stored)["job"] == job

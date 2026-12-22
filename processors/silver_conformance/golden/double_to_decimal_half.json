@@ -22,7 +22,15 @@
      }
     ],
     "rows_total": 5,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: int, from id",
+     "f: decimal(5,2), from f",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

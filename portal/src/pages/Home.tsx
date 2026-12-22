@@ -1,0 +1,144 @@
+import { type FormEvent, useState } from 'react';
+import { health, troubleBefore } from '../lib/lineage';
+import { go, usePortal } from '../state';
+import type { Role, Table } from '../types';
+import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
+import { HealthMark } from '../ui/parts';
+
+const TASKS = {
+  data: ['Find data', 'Look for a number or a table, and see what it means'],
+  'create-gold': ['Combine tables', 'Build a table that answers your question'],
+  'create-pipeline': ['Bring data in', 'From a company system or a file, with a pipeline'],
+  'create-api': ['Give data to an app', 'Choose the fields, get an address to call'],
+  lineage: ['See where data comes from', 'Follow a table or one column, step by step'],
+  'create-table': ['Ask for missing data', 'Tell us what you need, we find out where it is'],
+} as const;
+type Task = keyof typeof TASKS;
+const ORDER: Record<Role, Task[]> = {
+  business: ['data', 'create-gold', 'create-table', 'lineage', 'create-pipeline', 'create-api'],
+  analyst: ['create-gold', 'data', 'create-pipeline', 'lineage', 'create-api', 'create-table'],
+  scientist: ['data', 'create-pipeline', 'create-gold', 'lineage', 'create-api', 'create-table'],
+};
+
+export function Home() {
+  const { tables, apis, role, requests } = usePortal();
+  const [text, setText] = useState('');
+  const all = [...tables.values()];
+  const trouble = all.filter(
+    (table) => ['late', 'broken'].includes(health(table)) && table.layer !== 'bronze',
+  );
+  const open = requests.filter((request) => request.stage !== 'Ready');
+  const search = (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      sessionStorage.setItem('data-portal-search', text);
+    } catch {
+      // The list opens without the words.
+    }
+    go('data');
+  };
+  const effect = (table: Table) =>
+    all.filter(
+      (other) => other.layer === 'gold' && troubleBefore(other.id, tables).some(({ id }) => id === table.id),
+    );
+  return (
+    <div className="page">
+      <form className="ask" onSubmit={search}>
+        <h1>What do you want to know?</h1>
+        <div>
+          <input
+            id="home-search"
+            aria-label="Search the data"
+            placeholder="sales, late deliveries, customers…"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <button type="submit" className="main">
+            Search
+          </button>
+        </div>
+      </form>
+
+      <nav className="tasks" aria-label="What you can do">
+        {ORDER[role].map((task) => (
+          <a key={task} href={`#${task}`}>
+            <strong>{TASKS[task][0]}</strong>
+            <span>{TASKS[task][1]}</span>
+          </a>
+        ))}
+      </nav>
+
+      <section>
+        <h2>From our systems to an answer</h2>
+        <div className="flow">
+          {LAYER_ORDER.map((layer) => {
+            const items = all.filter((table) => table.layer === layer);
+            return (
+              <div key={layer} className={layer}>
+                <h3>{LAYERS[layer].name}</h3>
+                <p>{LAYERS[layer].meaning}</p>
+                <ul>
+                  {items.map((table) => (
+                    <li key={table.id}>
+                      <a href={`#table-${table.id}`}>{table.title}</a>
+                      {table.requested && ' (being built)'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+          <div className="api">
+            <h3>Used by apps</h3>
+            <p>API: other programs read it</p>
+            <ul>
+              {apis.map((api) => (
+                <li key={api.id}>
+                  <a href={`#lineage-${api.id}`}>{api.audience}</a>
+                  {api.requested && ' (being built)'}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <div className="pair">
+        <section>
+          <h2>Late or broken now</h2>
+          {trouble.length === 0 && <p>Everything is up to date.</p>}
+          <ul className="rows">
+            {trouble.map((table) => (
+              <li key={table.id}>
+                <a href={`#table-${table.id}`}>{table.title}</a>
+                <HealthMark table={table} />
+                <small>
+                  Loaded {ageText(table.age ?? 0)}.{' '}
+                  {effect(table).length > 0
+                    ? `Can change ${effect(table)
+                        .map(({ title }) => title)
+                        .join(', ')}.`
+                    : 'No ready-to-use table depends on it.'}{' '}
+                  {table.owner} takes care of it.
+                </small>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>Your requests</h2>
+          {open.length === 0 && <p>You are not waiting for anything.</p>}
+          <ul className="rows">
+            {open.slice(0, 4).map((request) => (
+              <li key={request.id}>
+                <a href="#requests">{request.title}</a>
+                <span>{request.stage}</span>
+              </li>
+            ))}
+          </ul>
+          {open.length > 4 && <a href="#requests">See all {count(open.length, 'request')}</a>}
+        </section>
+      </div>
+    </div>
+  );
+}

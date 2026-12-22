@@ -52,7 +52,8 @@ connect:
       postgres: {sha512sum: ""}  # optional pin (sha512 of the -plugin.tar.gz on Maven Central)
       mysql: {sha512sum: ""}
   # ... or use a prebuilt Strimzi-based image (build.enabled=false): make -C cdc image-strimzi
-  image: ""
+  # The tag is ours, not the Kafka version: without one the chart does not render.
+  image: {registry: "", repository: cdc-connect-strimzi, tag: ""}
   # Prometheus endpoint of the Connect pods (port 9404) with the state of the connectors and how far
   # they are behind their database. The observability chart reads it.
   metrics: {enabled: false}

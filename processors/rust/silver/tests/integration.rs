@@ -139,11 +139,38 @@ async fn assert_one_result(prefix: &str) {
     assert_eq!(strings(&results[0].1, "violations"), [s("0"), s("0")]);
 }
 
+/// `run_log`: one record per run, the last one with the line that was printed.
+async fn assert_a_record_of_the_run(prefix: &str, result: &Value) {
+    let s = store();
+    let folder = Path::from(format!("{prefix}/_runs/silver/orders"));
+    let records: Vec<_> = s.list(Some(&folder)).try_collect().await.unwrap();
+    assert_eq!(records.len(), 2);
+    let run_id = result["run_id"].as_str().unwrap();
+    let key = Path::from(format!("{folder}/{run_id}.json"));
+    let text = s.get(&key).await.unwrap().bytes().await.unwrap();
+    let record: Value = serde_json::from_slice(&text).unwrap();
+    assert_eq!(record["result"]["columns"], result["columns"]);
+}
+
+/// Every location that a job can write to, on S3.
+fn orders_job(p: &str) -> Value {
+    let b = bucket();
+    json!({
+        "version": 1,
+        "source": {"path": format!("s3://{b}/{p}/bronze/orders"), "s3": s3_options()},
+        "transform": {"snake_case": true, "cast": {"order_id": "bigint", "amount": "decimal(10,2)"}},
+        "deduplicate": {"keys": ["order_id"]},
+        "quality": {"on_cast_error": "quarantine", "quarantine": {"path": format!("s3://{b}/{p}/quarantine/orders")},
+                    "results": {"path": format!("s3://{b}/{p}/quality/silver"), "run_id": "day-1"}},
+        "run_log": {"path": format!("s3://{b}/{p}/_runs/silver/orders")},
+        "target": {"path": format!("s3://{b}/{p}/silver/orders"), "mode": "merge", "s3": s3_options()},
+    })
+}
+
 #[tokio::test]
 #[ignore = "needs S3: make test-integration"]
 async fn s3_overwrite_merge_quarantine() {
     let p = prefix("merge");
-    let b = bucket();
     put_bronze(
         &format!("{p}/bronze/orders/part-00000-a.parquet"),
         vec![
@@ -153,15 +180,7 @@ async fn s3_overwrite_merge_quarantine() {
         T0,
     )
     .await;
-    let job = json!({
-        "version": 1,
-        "source": {"path": format!("s3://{b}/{p}/bronze/orders"), "s3": s3_options()},
-        "transform": {"snake_case": true, "cast": {"order_id": "bigint", "amount": "decimal(10,2)"}},
-        "deduplicate": {"keys": ["order_id"]},
-        "quality": {"on_cast_error": "quarantine", "quarantine": {"path": format!("s3://{b}/{p}/quarantine/orders")},
-                    "results": {"path": format!("s3://{b}/{p}/quality/silver"), "run_id": "day-1"}},
-        "target": {"path": format!("s3://{b}/{p}/silver/orders"), "mode": "merge", "s3": s3_options()},
-    });
+    let job = orders_job(&p);
     let (code, result, stderr) = run_cli(&job);
     assert_eq!(code, 0, "{result} {stderr}");
     assert_eq!(result["rows_out"], 2);
@@ -203,6 +222,7 @@ async fn s3_overwrite_merge_quarantine() {
         [s("cast_failed:order_id")]
     );
     assert_one_result(&p).await;
+    assert_a_record_of_the_run(&p, &result).await;
 }
 
 #[tokio::test]

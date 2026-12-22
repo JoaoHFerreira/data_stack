@@ -29,11 +29,13 @@ test-unit:  ## parsing, dedup/ordering, merge planning, Delta semantics on a tem
 
 # Kafka + Connect are started from infra/docker-compose.yml when not reachable (and stopped
 # afterwards); Postgres/MySQL from TEST_PG_* / TEST_MYSQL_*; S3 from TEST_S3_ENDPOINT or moto.
-test-integration: image
+# The two images it runs; cdc-connect-strimzi is tested in a cluster, by e2e/cdc.
+test-integration: image-connect image-applier
 	CDC_APPLIER_IMAGE=$(APPLIER_IMAGE) IMAGE_PREFIX=$(PREFIX) IMAGE_TAG=$(IMAGE_TAG) \
 	  $(UV) pytest $(PYTEST_ARGS) -s tests/integration
 
-image: image-connect image-applier  ## cdc-connect (Kafka Connect + Debezium) and cdc-applier; build context: this folder
+# Strimzi last: its base is on quay.io, which some networks block, and the others are built by then.
+image: image-connect image-applier image-strimzi  ## every image CI publishes; build context: this folder
 
 image-connect:
 	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile -t $(CONNECT_IMAGE) .
@@ -41,8 +43,7 @@ image-connect:
 image-applier:
 	docker build $(DOCKER_BUILD_ARGS) -f applier/Dockerfile -t $(APPLIER_IMAGE) .
 
-# Not part of `image`: its base is on quay.io, which some networks block.
-image-strimzi:  ## cdc-connect-strimzi: the Connect image that the kafka chart runs
+image-strimzi:  ## cdc-connect-strimzi: the Connect image that the kafka chart runs; also called by e2e/cdc
 	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile --target strimzi -t $(STRIMZI_IMAGE) .
 
 infra-up:  ## local Kafka + Connect (docker compose ... --profile ui adds Kafka UI on :18080)

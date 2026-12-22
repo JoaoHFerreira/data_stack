@@ -123,8 +123,8 @@ description = "Gold tables (silver Parquet -> one small aggregate) on DuckDB"
 toolchains = ["python"]
 services = ["s3"]
 images = ["duckdb-gold"]
-# The unit tests run the SQL of the gold tables, which is part of the pipelines.
-paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**"]
+# The unit tests run the gold jobs of the pipeline and compare the files with the table definitions.
+paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**", "airflow/dags/domains/commerce/lake_daily.yaml", "analytics/tables/**"]
 version_file = "pyproject.toml"
 
 [components.silver-conformance]
@@ -157,7 +157,8 @@ description = "Debezium + Kafka Connect image, connector configs and the cdc-app
 toolchains = ["python"]
 # The e2e tests start their own Kafka; PostgreSQL and MySQL are the shared test services.
 services = ["postgres", "mysql", "s3"]
-images = ["cdc-connect", "cdc-applier"]
+# cdc-connect: docker compose and the integration tests; cdc-connect-strimzi: Kubernetes (kafka chart).
+images = ["cdc-connect", "cdc-applier", "cdc-connect-strimzi"]
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 60
 
@@ -179,6 +180,21 @@ images = []
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
 
+[components.lineage]
+path = "lineage"
+description = "Lineage of the batch pipelines: where a column or a row comes from"
+toolchains = ["python"]
+services = []
+images = []
+# Its unit tests compare the keys it knows with the specs and read the real pipeline.
+paths = [
+  "processors/BRONZE_JOB_SPEC.md",
+  "processors/SILVER_JOB_SPEC.md",
+  "airflow/dags/domains/**",
+]
+# Its integration tests run these engines and compare the answers with what they wrote.
+depends_on = ["duckdb-bronze", "duckdb-silver"]
+
 [components.e2e]
 path = "e2e"
 description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver -> gold, started by Airflow"
@@ -199,7 +215,7 @@ depends_on = [
   "rust-silver",
 ]
 # Components of their own, below.
-paths = ["!e2e/cdc/**", "!e2e/observability/**"]
+paths = ["!e2e/cdc/**", "!e2e/observability/**", "analytics/tables/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 
@@ -243,10 +259,25 @@ images = []
 # Its kind test installs the charts, so a chart change can break it.
 depends_on = ["k8s"]
 
+[components.portal]
+path = "portal"
+description = "Self-service data portal: the user interface, with sample data"
+toolchains = []
+services = []
+images = []
+
 [components.ci]
 path = "ci"
 description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, shellcheck) and script tests"
 toolchains = ["python"]
 services = []
 images = []
-paths = [".github/**", ".pre-commit-config.yaml"]
+paths = [
+  ".github/**",
+  ".pre-commit-config.yaml",
+  # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
+  "k8s/charts/*/values*.yaml",
+  "k8s/charts/*/templates/**",
+  "terraform/modules/platform/main.tf",
+  "terraform/modules/registry/variables.tf",
+]

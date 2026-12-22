@@ -17,9 +17,12 @@
 //! | [`partition`] | hive-style `partition_by` |
 //! | [`writer`] | Parquet files, rollover, row groups, memory budget |
 //! | [`storage`] | local / S3 via object_store, staging and commit |
+//! | [`columns`] | column names and types of the result line |
+//! | [`run_log`] | the record of a run (`run_log.path`) |
 //! | [`pipeline`] | one run end to end |
 
 pub mod cli;
+pub mod columns;
 pub mod decimal;
 pub mod error;
 pub mod job;
@@ -27,6 +30,7 @@ pub mod metadata;
 pub mod partition;
 pub mod pipeline;
 pub mod plan;
+pub mod run_log;
 pub mod sources;
 pub mod storage;
 pub mod writer;

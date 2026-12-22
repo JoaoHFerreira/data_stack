@@ -188,7 +188,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `kafka.replicas`, `kafka.storage`, `kafka.config` | 3, 20Gi, RF 3 / min ISR 2 | |
 | `external.enabled` / `bootstrapServers` | false | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
 | `connect.build.enabled` / `output.image` | true (local, aws: false) | Strimzi build of the Debezium plugins from Maven Central |
-| `connect.image` | `""` | prebuilt Strimzi-based image (local, aws): `make -C cdc image-strimzi` |
+| `connect.image.{registry,repository,tag}` | none, `cdc-connect-strimzi`, none | the image when `connect.build` is off (local, aws): from `global.imageRegistry` like our other images. The tag is required; Terraform sets the deployed one |
 | `connect.secretEnv` | `CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` | Secret refs exposed as env (`${env:...}`) |
 | `connectors.items[]` | the two cdc instances | `instance` (file under `cdc/connectors/instances`), `vars`, `config` overrides |
 | `topics[]` | `[]` | extra KafkaTopics |

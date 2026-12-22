@@ -57,9 +57,13 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
    [docs/business-rules.md](../docs/business-rules.md) and shares nothing with the SQL of the
    pipeline, so that a mistake in the SQL cannot confirm itself. A missing or unexpected row and a
    difference of one cent both fail.
-4. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+4. **The columns.** Names, order and types of every gold file are those of its
+   [definition](../analytics/README.md).
+5. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
-5. **The demo.** Every step for the batch pipeline runs. A second `demo start` starts no other DAG run, and
+6. **The run records.** Each bronze and silver job left a record of its run, which
+   [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.
+7. **The demo.** Every step for the batch pipeline runs. A second `demo start` starts no other DAG run, and
    `demo down` leaves no cluster. The unit tests run the same scripts with stand-ins for Docker, kind, Helm
    and kubectl, for what a cluster test cannot show: a missing tool, a failure in the middle, a cluster
    with the same name that belongs to somebody else.

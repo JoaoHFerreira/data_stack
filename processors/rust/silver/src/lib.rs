@@ -5,12 +5,14 @@
 pub mod error;
 pub mod cast;
 pub mod cli;
+pub mod columns;
 pub mod job;
 pub mod naming;
 pub mod pipeline;
 pub mod plan;
 pub mod reader;
 pub mod results;
+pub mod run_log;
 pub mod sql;
 pub mod storage;
 pub mod types;
