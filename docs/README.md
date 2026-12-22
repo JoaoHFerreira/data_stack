@@ -19,6 +19,7 @@ that every link in this index and in the others works.
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
+| How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 
 ## Work on a component
 
