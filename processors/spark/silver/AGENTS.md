@@ -67,7 +67,7 @@ make lint             VENV=$S/ss-venv     # ruff check + format --check + mypy +
 make test-unit        VENV=$S/ss-venv     # < 1 s
 make test-integration VENV=$S/ss-venv JARS_DIR=$S/ss-jars   # ~2 min; starts and stops moto on 9104 unless TEST_S3_ENDPOINT
 make image BUILD_CA=/root/.ccr/ca-bundle.crt DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"
-make test-image       VENV=$S/ss-venv     # needs the image and moto (started by the fixture)
+make test-image       VENV=$S/ss-venv     # needs the image (else it fails) and S3; CI's image job
 make smoke
 ```
 

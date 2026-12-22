@@ -79,7 +79,7 @@ make lint                 # ruff check + ruff format --check + mypy --strict (sr
 make test-unit            # < 1 s, no services
 make test-integration     # needs Postgres/MySQL (TEST_PG_*, TEST_MYSQL_*); starts moto on 9101 unless TEST_S3_ENDPOINT
 make image                # spark-bronze:dev; IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA
-make test-image           # the image against the same services (build it first)
+make test-image           # the image against the same services (build it first; CI's image job)
 make clean
 ```
 

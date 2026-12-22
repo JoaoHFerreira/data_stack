@@ -21,7 +21,7 @@ The parts have their own `AGENTS.md`: [infra](infra/AGENTS.md) (local Kafka and 
 cdc/
 ├── AGENTS.md / README.md / CDC_SPEC.md
 ├── .flake8                     # complexity plugins (docs/code-style.md)
-├── Makefile                    # lint, test-unit, test-integration, image, clean (+ infra-up/down, plugin-checksums)
+├── Makefile                    # lint, test-unit, test-integration, image, test-image (nothing to do), clean (+ infra-up/down, plugin-checksums)
 ├── .dockerignore               # build context is cdc/ for every image: a whitelist
 ├── docs/{design,runbook}.md
 ├── infra/                      # local Kafka (KRaft) + Connect + optional Kafka UI; the cdc-connect image

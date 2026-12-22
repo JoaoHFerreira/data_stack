@@ -31,7 +31,7 @@ ci/
 │   ├── ci_success.py          # aggregates toJSON(needs) into the single required check
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
-│   ├── build-images.sh        # make image + discovery of the built images + declared-image check
+│   ├── build-images.sh        # make image + discovery of the built images + declared-image check; outputs registry and tag
 │   ├── last-published.sh      # commit of the last successful CD run: CD builds what changed since then
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
@@ -111,6 +111,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - Dependabot blocks hosts it does not know and says only "no update" in a run that may be green. `ci` runs for
   every `Chart.yaml`, so that `test_dependabot.py` refuses a chart repository missing from `registries`.
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
+- The `image` job runs `make test-image` after the build, with the registry and tag that `build-images.sh` outputs:
+  only that job has the images. A component with `images` needs the target (tested).
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator

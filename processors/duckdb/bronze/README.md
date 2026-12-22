@@ -266,7 +266,7 @@ make lint               # ruff check, ruff format --check, mypy, flake8 complexi
 make test-unit          # no database, no S3, no Docker
 make test-integration   # Postgres + MySQL from TEST_PG_* / TEST_MYSQL_*, S3 from TEST_S3_ENDPOINT or a local moto
 make image              # duckdb-bronze:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
-make smoke              # the image's extensions load
+make test-image         # the built image's extensions load (make smoke); fails without the image
 ```
 
 Integration test defaults follow [docs/component-contract.md](../../../docs/component-contract.md):

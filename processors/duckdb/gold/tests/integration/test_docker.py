@@ -15,11 +15,15 @@ pytestmark = [pytest.mark.integration, pytest.mark.docker]
 IMAGE = os.environ.get("GOLD_IMAGE", "duckdb-gold:dev")
 
 
-def _image_available():
-    if not shutil.which("docker"):
-        return False
-    inspect = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False)
-    return inspect.returncode == 0
+@pytest.fixture(scope="module", autouse=True)
+def image_available():
+    """Skip without the image; with REQUIRE_IMAGE (``make test-image``, as in CI) fail instead."""
+    if shutil.which("docker"):
+        inspect = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False)
+        if inspect.returncode == 0:
+            return
+    missing = pytest.fail if os.environ.get("REQUIRE_IMAGE") else pytest.skip
+    missing(f"image {IMAGE} not found: run `make image` first")
 
 
 def _run_image(folder, spec):
@@ -31,7 +35,6 @@ def _run_image(folder, spec):
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_end_to_end(tmp_path):
     silver(tmp_path / "silver" / "sales", {"shop": ["a", "a", "b"], "units": [1, 2, 5]})
     for path in [tmp_path, *tmp_path.rglob("*")]:
