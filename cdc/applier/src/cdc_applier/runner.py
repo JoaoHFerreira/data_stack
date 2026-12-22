@@ -28,6 +28,7 @@ from cdc_applier.batch import prepare
 from cdc_applier.changelog import ChangeLogWriter
 from cdc_applier.config import Job, TableConfig, secret_from_env
 from cdc_applier.events import DERIVED_SUFFIX, ChangeEvent, EventParser, KafkaRecord
+from cdc_applier.metrics import Progress
 from cdc_applier.sink import ApplyResult, DeltaSink
 from cdc_applier.storage import delta_storage_options, normalize
 
@@ -144,6 +145,8 @@ class Applier:
         self.batches = 0
         self.tables = {t.topic: TableState(job, t) for t in job.tables}
         self.partitions: dict[tuple[str, int], int] = {}  # (topic, partition) -> next offset to read
+        self.applied_offsets: dict[tuple[str, int], int] = {}  # as partitions, but only what is applied
+        self.progress = Progress({t.topic: t.name for t in job.tables})
         self.drain_targets: dict[tuple[str, int], int] = {}
         self.missing_topics: list[str] = []
         self.consumer: Consumer | None = None
@@ -223,6 +226,8 @@ class Applier:
         start, reason = self._start_offset(tp, table_offset, group_offset, high)
         begin = low if start == OFFSET_BEGINNING else (high if start == OFFSET_END else start)
         self.partitions[(tp.topic, tp.partition)] = begin
+        self.applied_offsets[(tp.topic, tp.partition)] = begin
+        self.progress.set_backlog(tp.topic, tp.partition, max(0, high - begin))
         if self.once:
             self.drain_targets[(tp.topic, tp.partition)] = high
         log.info(
@@ -285,6 +290,7 @@ class Applier:
             if self._is_ready(batch):
                 self._flush(batch.messages)
                 batch = PendingBatch()
+            self._update_backlog()
             if not self.once:
                 self._refresh_assignment_when_due()
                 self._scheduled_maintenance()
@@ -306,6 +312,15 @@ class Applier:
         self.partitions[(str(message.topic()), int(message.partition() or 0))] = (
             int(message.offset() or 0) + 1
         )
+        self.progress.received(str(message.topic()), int(message.timestamp()[1]))
+
+    def _update_backlog(self) -> None:
+        """Compare what is applied with the topic ends the fetches already reported (no request)."""
+        assert self.consumer is not None
+        for (topic, partition), applied in self.applied_offsets.items():
+            _, high = self.consumer.get_watermark_offsets(TopicPartition(topic, partition), cached=True)
+            if high >= 0:  # negative until the first fetch answers
+                self.progress.set_backlog(topic, partition, max(0, high - applied))
 
     def _on_consume_error(self, message: Any, error: KafkaError) -> None:
         if error.code() == KafkaError._PARTITION_EOF:
@@ -347,6 +362,8 @@ class Applier:
             offsets=[TopicPartition(t, p, o + 1) for (t, p), o in commit_offsets.items()], asynchronous=False
         )
         self.batches += 1
+        self.applied_offsets.update({key: offset + 1 for key, offset in commit_offsets.items()})
+        self.progress.flushed({topic: len(records) for topic, records in by_topic.items()})
         log.info(
             "batch %d: %d messages in %.0f ms; %s",
             self.batches,

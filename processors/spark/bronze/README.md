@@ -3,7 +3,7 @@
 `spark-bronze` copies one PostgreSQL or MySQL table (or the result of a query) into the
 lake as Parquet: the **bronze** layer of the medallion architecture, raw data with its
 source types kept as closely as Parquet allows. It implements the
-[bronze job spec v1](../../BRONZE_JOB_SPEC.md) with **PySpark 4.1.4 in local mode** inside
+[bronze job spec v1](../../BRONZE_JOB_SPEC.md) with **PySpark 4.3.0 in local mode** inside
 one container: the same job file, CLI and result as the DuckDB and Rust bronze processors.
 Pick Spark for large tables, where parallel JDBC reads (several connections at once) pay off.
 
@@ -238,7 +238,7 @@ One writer per target at a time: concurrent runs on the same path are not suppor
 
 ## S3 and MinIO
 
-`s3://bucket/prefix` is read through Hadoop's S3A connector (`hadoop-aws` 3.4.2 + AWS SDK
+`s3://bucket/prefix` is read through Hadoop's S3A connector (`hadoop-aws` 3.5.0 + AWS SDK
 v2 bundle 2.61.4, baked into the image).
 
 - **Credentials**: the AWS SDK default chain — `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
@@ -307,7 +307,7 @@ The task fails when the container exits non-zero (1 or 2); the result line is in
 
 | Item | Value |
 |------|-------|
-| Image | `<registry>/spark-bronze:<tag>` (2.6 GB on disk, 1.1 GB compressed: Python 3.12 slim, Temurin JRE 21, PySpark 4.1.4, JDBC drivers, hadoop-aws + AWS SDK bundle) |
+| Image | `<registry>/spark-bronze:<tag>` (2.6 GB on disk, 1.1 GB compressed: Python 3.12 slim, Temurin JRE 21, PySpark 4.3.0, JDBC drivers, hadoop-aws + AWS SDK bundle) |
 | Runs as | a one-off Kubernetes pod per extraction (started by Airflow); a batch job, exits when done |
 | User | non-root, uid 10001 (`fsGroup` / writable volume needed for local-disk targets) |
 | Ports | none exposed (Spark binds only to 127.0.0.1; the UI is disabled) |

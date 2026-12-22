@@ -2,7 +2,7 @@
 #
 #   make lint              ruff + flake8 (complexity plugins) + mypy + shellcheck
 #   make test-unit         the lake checks, and that they still match the pipeline and the CI registry
-#   make test-integration  kind cluster: databases -> bronze -> silver, started by Airflow (Docker, ~10 GB RAM)
+#   make test-integration  kind cluster: databases -> bronze -> silver -> gold, started by Airflow (Docker, ~10 GB RAM)
 UV     := uv run --quiet --frozen --all-groups
 FLAKE8 := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 

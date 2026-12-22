@@ -1,3 +1,7 @@
+import sqlite3
+
+import pytest
+
 from pipeline_e2e.datasets import DATASETS, key_differences, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
@@ -47,7 +51,66 @@ def test_every_missing_dataset_is_reported():
 
 def test_silver_is_compared_with_the_rows_its_rules_keep():
     found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
-    assert found == {("products", "silver"), ("warehouses", "silver")}
+    assert found == {(d.name, "silver") for d in DATASETS if d.kept_in_silver == "TRUE"}
+    assert ("products", "silver") in found and ("orders", "silver") not in found
+
+
+NOON, LATER = "2026-12-01 12:00:00.000001", "2026-12-01 12:00:00.000002"
+EVENTS = [  # event_id, shipment_id, event_type, event_time
+    (1, 7, "in_transit", NOON),
+    (2, 7, "in_transit", NOON),  # the same event again: only event_id is new
+    (3, 7, "in_transit", LATER),  # a second scan on the way
+    (4, 7, "exception", NOON),
+    (5, 8, "in_transit", NOON),
+    (6, 7, "in_transit", NOON),  # and a third time
+    (7, 9, "in_transit", None),  # goes to the quarantine
+]
+KEPT_EVENTS = (1, 3, 4, 5)
+
+
+class EventSource:
+    """Runs the SQL of the check on real rows; the other tables are left out."""
+
+    def __init__(self):
+        self.database = sqlite3.connect(":memory:")
+        self.database.execute(
+            "CREATE TABLE shipment_events "
+            "(event_id INTEGER, shipment_id INTEGER, event_type TEXT, event_time TEXT)"
+        )
+        self.database.executemany("INSERT INTO shipment_events VALUES (?, ?, ?, ?)", EVENTS)
+
+    def keys(self, dataset, condition):
+        if dataset.name != "shipment_events":
+            return [1]
+        query = f"SELECT {dataset.key} FROM {dataset.table} WHERE {condition}"
+        return [key for (key,) in self.database.execute(query)]
+
+
+def event_problem(silver):
+    lake = FakeLake(bronze=[event[0] for event in EVENTS], silver=silver)
+    results = compare_layers(EventSource(), lake)
+    found = {r.layer: r.problem for r in results if r.dataset == "shipment_events"}
+    assert found["bronze"] is None  # bronze keeps the repeats
+    return found["silver"]
+
+
+def test_silver_must_hold_each_shipment_event_once():
+    assert event_problem(KEPT_EVENTS) is None
+
+
+@pytest.mark.parametrize("event_id", KEPT_EVENTS)
+def test_a_missing_shipment_event_is_reported(event_id):
+    problem = event_problem([key for key in KEPT_EVENTS if key != event_id])
+    assert f"1 missing [{event_id}], 0 unexpected" in problem
+
+
+@pytest.mark.parametrize("event_id", [2, 6, 7])
+def test_a_repeated_or_rejected_shipment_event_in_silver_is_reported(event_id):
+    assert f"0 missing [], 1 unexpected or repeated [{event_id}]" in event_problem([*KEPT_EVENTS, event_id])
+
+
+def test_keeping_the_repeat_instead_of_the_first_event_is_reported():
+    assert "1 missing [1], 1 unexpected or repeated [2]" in event_problem((2, 3, 4, 5))
 
 
 def stored_results(**changes):

@@ -1,5 +1,5 @@
-# Runtime dependencies of the image (pinned). pyspark bundles Spark 4.1.4 with Hadoop 3.4.2;
+# Runtime dependencies of the image (pinned). pyspark bundles Spark 4.3.0 with Hadoop 3.5.0;
 # jars.lock must stay in line with it (hadoop-aws version).
-pyspark==4.1.4
+pyspark==4.3.0
 py4j==0.10.9.9
 PyYAML==6.0.5

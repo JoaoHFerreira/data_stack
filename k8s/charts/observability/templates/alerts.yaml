@@ -1,0 +1,81 @@
+{{- /*
+One rule = one row of RUNBOOK.md. An alert whose metrics are gone looks healthy, so every source
+also has a rule that fires when nothing arrives. avg_over_time(...[alerts.window]) instead of `for` where the
+state can flap: a pod in a crash loop answers now and then, and would reset a `for` each time.
+absent() of a function has no labels, so those rules name their object themselves: without the name,
+Alertmanager would take the alerts of two appliers for one.
+*/ -}}
+{{- define "observability.alert" -}}
+- alert: {{ .name }}
+  expr: |
+    {{- .expr | trim | nindent 4 }}
+  {{- with .for }}
+  for: {{ . }}
+  {{- end }}
+  labels:
+    severity: {{ .severity }}
+    {{- with .labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    summary: {{ .summary | quote }}
+    runbook_url: {{ printf "%s#%s" .ctx.Values.runbookUrl (lower .name) | quote }}
+{{- end }}
+{{- $p := .Values.pipelines }}
+{{- $c := .Values.cdc }}
+{{- $a := .Values.alerts }}
+{{- if or $p.enabled $c.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: data-stack-alerts
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "alerts") | nindent 4 }}
+spec:
+  groups:
+    {{- if $p.enabled }}
+    - name: pipelines
+      rules:
+        {{- include "observability.alert" (dict "ctx" . "name" "PipelineFailed" "severity" "critical"
+              "expr" "airflow_dag_last_run_failed == 1"
+              "summary" "The last run of pipeline {{ $labels.dag_id }} failed.") | nindent 8 }}
+        {{- include "observability.alert" (dict "ctx" . "name" "PipelineLate" "severity" "warning"
+              "expr" (printf "airflow_dag_overdue_seconds > %d" (int64 $p.lateAfterSeconds))
+              "summary" "Pipeline {{ $labels.dag_id }} is {{ $value | humanizeDuration }} late.") | nindent 8 }}
+        {{- include "observability.alert" (dict "ctx" . "name" "PipelineDataMissing" "severity" "warning"
+              "expr" (printf "absent(avg_over_time(up{job=\"airflow-exporter\"}[%s]) >= 0.5)" $a.window) "for" $a.for
+              "summary" "The state of the pipelines is unknown: the Airflow database cannot be read.") | nindent 8 }}
+    {{- end }}
+    {{- if $c.enabled }}
+    - name: cdc
+      rules:
+        {{- include "observability.alert" (dict "ctx" . "name" "CdcApplierBehind" "severity" "warning"
+              "expr" (printf "max by (applier, table) (cdc_applier_lag_seconds) > %d" (int64 $c.behindAfterSeconds)) "for" $a.for
+              "summary" "Changes of table {{ $labels.table }} have waited {{ $value | humanizeDuration }} to reach the lake (applier {{ $labels.applier }}).") | nindent 8 }}
+        {{- range $job := $c.applierJobs }}
+        {{- include "observability.alert" (dict "ctx" $ "name" "CdcApplierDown" "severity" "critical" "labels" (dict "applier" $job)
+              "expr" (printf "absent(avg_over_time(up{job=\"cdc-applier\", applier=%q}[%s]) >= 0.5)" $job $a.window) "for" $a.for
+              "summary" (printf "The applier %s is not running: its tables in the lake stand still." $job)) | nindent 8 }}
+        {{- end }}
+        {{- range $connector := $c.connectors }}
+        {{- include "observability.alert" (dict "ctx" $ "name" "CdcConnectorDown" "severity" "critical" "labels" (dict "connector" $connector)
+              "expr" (printf "absent(avg_over_time(kafka_connect_connector_task_running{connector=%q}[%s]) >= 0.5)" $connector $a.window) "for" $a.for
+              "summary" (printf "The connector %s is not running: no change leaves its database." $connector)) | nindent 8 }}
+        {{- end }}
+        {{- /* The task of a MySQL connector stays "running" while its database is gone. During the first copy
+              of the tables a healthy connector is not connected yet: that is not an alert. */}}
+        {{- include "observability.alert" (dict "ctx" . "name" "CdcConnectorDown" "severity" "critical"
+              "expr" (printf "max by (server) (avg_over_time(debezium_connected[%s])) < 0.5\nunless on (server) max by (server) (debezium_snapshot_running) == 1" $a.window) "for" $a.for
+              "summary" "The connector of {{ $labels.server }} has lost its database: no change leaves it.") | nindent 8 }}
+        {{- /* The lag keeps its last value while the database is quiet, so it only counts with fresh events. */}}
+        {{- include "observability.alert" (dict "ctx" . "name" "CdcConnectorBehind" "severity" "warning"
+              "expr" (printf "max by (server) (debezium_seconds_behind_source) > %d\nand on (server) max by (server) (debezium_seconds_since_last_event) < 120" (int64 $c.behindAfterSeconds)) "for" $a.for
+              "summary" "The connector of {{ $labels.server }} reads changes that are {{ $value | humanizeDuration }} old.") | nindent 8 }}
+        {{- $grown := printf "(postgres_replication_slot_retained_bytes - postgres_replication_slot_retained_bytes offset 1h > %d and resets(postgres_replication_slot_retained_bytes[1h]) == 0)" (int64 $c.slot.maxGrowthBytesPerHour) }}
+        {{- include "observability.alert" (dict "ctx" . "name" "ReplicationSlotGrowing" "severity" "critical"
+              "expr" (printf "postgres_replication_slot_retained_bytes > %d\nor\npostgres_replication_slot_retained_bytes and %s" (int64 $c.slot.maxRetainedBytes) $grown)
+              "summary" "The source database keeps {{ $value | humanize1024 }}B of log for slot {{ $labels.slot_name }}; it can fill its disk.") | nindent 8 }}
+        {{- include "observability.alert" (dict "ctx" . "name" "ReplicationSlotDataMissing" "severity" "warning"
+              "expr" (printf "absent(avg_over_time(up{job=\"replication-slot-exporter\"}[%s]) >= 0.5)" $a.window) "for" $a.for
+              "summary" "The size of the replication slot is unknown: the commerce database cannot be read.") | nindent 8 }}
+    {{- end }}
+{{- end }}

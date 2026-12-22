@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: observability-dashboards
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 4 }}
+data:
+  {{- range $name := list "pipelines" "cdc" }}
+  {{- if (index $.Values $name).enabled }}
+  {{ $name }}.json: {{ $.Files.Get (printf "files/dashboards/%s.json" $name) | toJson }}
+  {{- end }}
+  {{- end }}

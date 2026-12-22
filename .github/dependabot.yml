@@ -19,12 +19,14 @@ updates:
       - "/oltp_simulator"
       - "/processors/duckdb/bronze"
       - "/processors/duckdb/silver"
+      - "/processors/duckdb/gold"
       - "/processors/spark/bronze"
       - "/processors/spark/silver"
       - "/processors/silver_conformance"
       - "/cdc"
       - "/e2e"
       - "/e2e/cdc"
+      - "/e2e/observability"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:

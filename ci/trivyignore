@@ -1,3 +1,3 @@
 # Trivy exceptions (one CVE per line). Every entry needs a reason and an expiry:
 #   CVE-2026-12345 exp:2027-03-01  # reason, link to issue
-CVE-2026-75595 exp:2027-03-31  # netty-handler 4.2.7 bundled in pyspark 4.1.4 jars: SNI routing bypass in SniHandler, which local-mode Spark never runs (no TLS server). Remove when pyspark ships netty >= 4.2.17.
+CVE-2026-75595 exp:2027-03-31  # netty-handler 4.2.13 bundled in pyspark 4.3.0 jars: SNI routing bypass in SniHandler, which local-mode Spark never runs (no TLS server). Remove when pyspark ships netty >= 4.2.17.

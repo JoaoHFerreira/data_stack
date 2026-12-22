@@ -1,26 +1,31 @@
-# DAG commerce__lake_daily: snapshot tables of the OLTP simulator into bronze, then curate
-# them into silver. One table per engine choice, to show the three engines side by side:
+# DAG commerce__lake_daily: snapshot tables of the OLTP simulator into bronze, curate
+# them into silver, then build the gold tables. One table per engine choice, to show the three engines side by side:
 #
 #   table                        bronze engine  why                      silver engine
 #   sales.products (PG)          duckdb         small, cold              duckdb
 #   operations.warehouses (MySQL) duckdb        tiny                     duckdb
 #   sales.orders (PG)            spark          large, parallel JDBC     spark
 #   operations.shipment_events   rust           biggest, low memory      rust
+#   sales.categories, .refunds   duckdb         small                    duckdb
+#   sales.order_items (PG)       rust           large, low memory        rust
+#   operations.shipments (MySQL) rust           large, low memory        rust
+#
+# Gold (duckdb-gold) starts as soon as the silver tables it reads are written.
 #
 # Hot tables also flow continuously through CDC (cdc/, DAG commerce__cdc_apply) into
 # s3://<lake>/silver/sales|operations/...; this batch path writes to .../commerce/... so the
 # two never share a dataset.
 #
-# Job specs: processors/BRONZE_JOB_SPEC.md and processors/SILVER_JOB_SPEC.md, passed with
+# Job specs: processors/{BRONZE,SILVER,GOLD}_JOB_SPEC.md, passed with
 # --job-json so the lake URIs come from Airflow Variables (k8s/RUNTIME_CONTRACT.md §7)
 # and the same file works on kind and EKS. Everything else comes from the cluster
 # (pipeline-runtime + oltp-simulator charts): service accounts bronze-runner /
-# silver-runner, ConfigMap lake-config, Secret lake-s3-credentials (local only), Secrets
+# silver-runner / gold-runner, ConfigMap lake-config, Secret lake-s3-credentials (local only), Secrets
 # db-commerce-bronze-reader / db-operations-bronze-reader.
 #
 # Needs, in the cluster: the images (make image in each processor, then
 #   kind load docker-image <engine>-<layer>:dev --name <cluster>), and the Airflow
-# Variables lake_bronze_uri / lake_silver_uri (set by the airflow chart). Optional
+# Variables lake_bronze_uri / lake_silver_uri / lake_gold_uri (set by the airflow chart). Optional
 # Variable data_stack_image_tag (default dev) picks the image tag.
 #
 # Rows rejected by a quality rule are not discarded: silver leaves them out of the table and
@@ -36,9 +41,9 @@
 #
 # The jobs have no s3 block: every engine takes the endpoint and region from lake-config
 # (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
-description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver
+description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver, then gold
 schedule: "17 2 * * *"
-tags: [bronze, silver, batch]
+tags: [bronze, silver, gold, batch]
 
 tasks:
   # ------------------------------------------------------------------ bronze
@@ -215,6 +220,8 @@ tasks:
                     "mode": "overwrite", "compression": "zstd"},
          "engine_options": {"spark": {"shuffle_partitions": 8}}}
 
+  # A carrier can send the same event twice, and the source stores the second one with a new event_id.
+  # The key is therefore what happened, to which shipment and when; the first one received stays.
   - task_id: silver_shipment_events
     operator: kubernetes_pod
     upstream: bronze_shipment_events
@@ -233,9 +240,12 @@ tasks:
          "transform": {"exclude": ["carrier_payload"], "trim": ["location", "description"],
                        "empty_to_null": true,
                        "cast": {"event_id": "bigint", "shipment_id": "bigint", "event_time": "timestamp"}},
-         "deduplicate": {"keys": ["event_id"]},
+         "deduplicate": {"keys": ["shipment_id", "event_type", "event_time"],
+                         "order_by": ["event_id"], "keep": "earliest"},
          "quality": {"rules": [
-             {"type": "not_null", "columns": ["event_id", "shipment_id", "event_time"], "action": "quarantine"}],
+             {"type": "not_null", "columns": ["event_id", "shipment_id", "event_type", "event_time"],
+              "action": "quarantine"},
+             {"type": "unique", "columns": ["event_id"], "action": "fail"}],
              "max_rejected_ratio": 0.01,
              "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/shipment_events",
                             "mode": "overwrite"},
@@ -247,3 +257,287 @@ tasks:
   - task_id: silver_done
     operator: empty
     upstream: [silver_products, silver_warehouses, silver_orders, silver_shipment_events]
+
+  # ------------------------------------------------- bronze and silver: inputs of gold
+  # Only what a gold table reads (processors/README.md, "What is in each layer"). Two tables are read
+  # with a list of columns, so that personal data no gold table needs never reaches the lake: the
+  # notes of a refund; the recipient, address, tracking code and contents of a shipment. A column
+  # added to the source later stays out until somebody adds it here.
+  - task_id: bronze_categories
+    operator: kubernetes_pod
+    image: "duckdb-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: bronze-runner
+    labels: *bronze_labels
+    env_from: *lake_env
+    secrets: *commerce_password
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"type": "postgres", "host": "commerce-postgres.sources.svc.cluster.local",
+                    "port": 5432, "database": "commerce", "user": "bronze_reader",
+                    "password_env": "SOURCE_DB_PASSWORD", "table": "sales.categories"},
+         "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/categories",
+                    "mode": "overwrite"}}
+
+  - task_id: bronze_order_items
+    operator: kubernetes_pod
+    image: "rust-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: bronze-runner
+    labels: *bronze_labels
+    env_from: *lake_env
+    secrets: *commerce_password
+    resources: &rust_bronze
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"type": "postgres", "host": "commerce-postgres.sources.svc.cluster.local",
+                    "port": 5432, "database": "commerce", "user": "bronze_reader",
+                    "password_env": "SOURCE_DB_PASSWORD", "table": "sales.order_items"},
+         "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/order_items",
+                    "mode": "overwrite", "compression": "zstd"}}
+
+  - task_id: bronze_refunds
+    operator: kubernetes_pod
+    image: "duckdb-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: bronze-runner
+    labels: *bronze_labels
+    env_from: *lake_env
+    secrets: *commerce_password
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"type": "postgres", "host": "commerce-postgres.sources.svc.cluster.local",
+                    "port": 5432, "database": "commerce", "user": "bronze_reader",
+                    "password_env": "SOURCE_DB_PASSWORD",
+                    "query": "SELECT refund_id, order_id, payment_id, amount, reason, status, requested_at, processed_at, created_at, updated_at FROM sales.refunds"},
+         "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/refunds",
+                    "mode": "overwrite"}}
+
+  - task_id: bronze_shipments
+    operator: kubernetes_pod
+    image: "rust-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: bronze-runner
+    labels: *bronze_labels
+    env_from: *lake_env
+    secrets: *operations_password
+    resources: *rust_bronze
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"type": "mysql", "host": "operations-mysql.sources.svc.cluster.local",
+                    "port": 3306, "database": "operations", "user": "bronze_reader",
+                    "password_env": "SOURCE_DB_PASSWORD",
+                    "query": "SELECT shipment_id, shipment_number, order_id, warehouse_id, carrier, service_level, status, destination_country, package_count, weight_kg, shipping_cost, currency, estimated_delivery_on, shipped_at, delivered_at, created_at, updated_at FROM shipments"},
+         "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipments",
+                    "mode": "overwrite", "compression": "zstd"}}
+
+  - task_id: silver_categories
+    operator: kubernetes_pod
+    upstream: bronze_categories
+    downstream: silver_done
+    image: "duckdb-silver:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: silver-runner
+    labels: *silver_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/categories"},
+         "transform": {"trim": ["name", "slug"], "empty_to_null": true,
+                       "cast": {"category_id": "int", "parent_category_id": "int"}},
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["category_id", "name"], "action": "fail"},
+             {"type": "unique", "columns": ["category_id"], "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
+         "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/categories",
+                    "mode": "overwrite"}}
+
+  - task_id: silver_order_items
+    operator: kubernetes_pod
+    upstream: bronze_order_items
+    downstream: silver_done
+    image: "rust-silver:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: silver-runner
+    labels: *silver_labels
+    env_from: *lake_env
+    resources: &rust_silver
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1Gi}
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/order_items"},
+         "transform": {"cast": {"order_item_id": "bigint", "order_id": "bigint", "product_id": "bigint",
+                                "line_number": "int", "quantity": "int", "unit_price": "decimal(12,2)",
+                                "discount_amount": "decimal(12,2)", "line_total": "decimal(12,2)"}},
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["order_item_id", "order_id", "product_id", "quantity",
+                                              "unit_price", "discount_amount"], "action": "quarantine"},
+             {"type": "unique", "columns": ["order_item_id"], "action": "fail"}],
+             "max_rejected_ratio": 0.01,
+             "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/order_items",
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
+         "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items",
+                    "mode": "overwrite", "compression": "zstd"}}
+
+  - task_id: silver_refunds
+    operator: kubernetes_pod
+    upstream: bronze_refunds
+    downstream: silver_done
+    image: "duckdb-silver:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: silver-runner
+    labels: *silver_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/refunds"},
+         "transform": {"cast": {"refund_id": "bigint", "order_id": "bigint", "payment_id": "bigint",
+                                "amount": "decimal(12,2)", "requested_at": "timestamp",
+                                "processed_at": "timestamp"}},
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["refund_id", "order_id", "amount", "status"], "action": "quarantine"},
+             {"type": "expression", "name": "processed_has_date",
+              "expression": "status <> 'processed' OR processed_at IS NOT NULL", "action": "quarantine"},
+             {"type": "unique", "columns": ["refund_id"], "action": "fail"}],
+             "max_rejected_ratio": 0.01,
+             "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/refunds",
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
+         "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/refunds",
+                    "mode": "overwrite"}}
+
+  - task_id: silver_shipments
+    operator: kubernetes_pod
+    upstream: bronze_shipments
+    downstream: silver_done
+    image: "rust-silver:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: silver-runner
+    labels: *silver_labels
+    env_from: *lake_env
+    resources: *rust_silver
+    arguments:
+      - --job-json
+      - >-
+        {"version": 1,
+         "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipments"},
+         "transform": {"uppercase": ["destination_country", "currency"],
+                       "cast": {"shipment_id": "bigint", "order_id": "bigint", "warehouse_id": "bigint",
+                                "estimated_delivery_on": "date", "shipped_at": "timestamp",
+                                "delivered_at": "timestamp"}},
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["shipment_id", "warehouse_id", "carrier"], "action": "quarantine"},
+             {"type": "expression", "name": "delivered_after_shipped",
+              "expression": "delivered_at >= shipped_at", "action": "warn"},
+             {"type": "unique", "columns": ["shipment_id"], "action": "fail"}],
+             "max_rejected_ratio": 0.01,
+             "quarantine": {"path": "{{ var.value.get('lake_quarantine_uri', 's3://lake/quarantine') }}/commerce/shipments",
+                            "mode": "overwrite"},
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
+                         "run_id": "{{ run_id }}"}},
+         "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments",
+                    "mode": "overwrite", "compression": "zstd"}}
+
+  # ------------------------------------------------------------------ gold
+  # One job per table: processors/GOLD_JOB_SPEC.md. The query is a file, so that it can be read and
+  # tested as SQL; Airflow puts it in the job. What the measures mean: docs/business-rules.md.
+  - task_id: gold_daily_sales
+    operator: kubernetes_pod
+    upstream: [silver_orders, silver_order_items, silver_refunds]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: &gold_labels
+      data-stack.io/layer: gold
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: lake_daily
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/daily_sales.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "orders": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders"},
+             "order_items": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items"},
+             "refunds": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/refunds"}},
+         "query": {{ query | tojson }},
+         "keys": ["day", "currency", "channel", "country"],
+         "quality": {"rules": [
+             {"type": "accepted_values", "column": "currency", "values": ["BRL", "USD"], "action": "warn"},
+             {"type": "expression", "name": "discount_within_gross",
+              "expression": "discount_amount BETWEEN 0 AND gross_amount", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/daily_sales"}}
+
+  - task_id: gold_product_sales
+    operator: kubernetes_pod
+    upstream: [silver_orders, silver_order_items, silver_products, silver_categories]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: *gold_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/product_sales.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "orders": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders"},
+             "order_items": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/order_items"},
+             "products": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/products"},
+             "categories": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/categories"}},
+         "query": {{ query | tojson }},
+         "keys": ["day", "currency", "product_id"],
+         "quality": {"rules": [
+             {"type": "range", "column": "units", "min": 1, "action": "fail"},
+             {"type": "not_null", "columns": ["sku", "category"], "action": "warn"},
+             {"type": "expression", "name": "discount_within_gross",
+              "expression": "item_discount_amount BETWEEN 0 AND item_gross_amount", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/product_sales"}}
+
+  - task_id: gold_delivery_performance
+    operator: kubernetes_pod
+    upstream: [silver_shipments, silver_warehouses]
+    image: "duckdb-gold:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: gold-runner
+    labels: *gold_labels
+    env_from: *lake_env
+    resources: *small
+    arguments:
+      - --job-json
+      - >-
+        {% set query %}{% include 'domains/commerce/gold/delivery_performance.sql' %}{% endset %}
+        {"version": 1,
+         "inputs": {
+             "shipments": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments"},
+             "warehouses": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/warehouses"}},
+         "query": {{ query | tojson }},
+         "keys": ["month", "warehouse_id", "carrier"],
+         "quality": {"rules": [
+             {"type": "not_null", "columns": ["warehouse_code"], "action": "warn"},
+             {"type": "range", "column": "days_to_deliver_avg", "min": 0, "action": "warn"},
+             {"type": "expression", "name": "delivered_within_shipments",
+              "expression": "on_time + late <= delivered AND delivered <= shipments", "action": "fail"}]},
+         "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/delivery_performance"}}
+
+  - task_id: gold_done
+    operator: empty
+    upstream: [gold_daily_sales, gold_product_sales, gold_delivery_performance]

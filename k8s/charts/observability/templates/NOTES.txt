@@ -1,0 +1,11 @@
+Grafana:      kubectl -n {{ .Release.Namespace }} port-forward svc/grafana 3001:80  -> http://localhost:3001 (admin; password in Secret "grafana")
+Alertmanager: kubectl -n {{ .Release.Namespace }} port-forward svc/observability-alertmanager 9093
+Prometheus:   kubectl -n {{ .Release.Namespace }} port-forward svc/observability-prometheus 9090
+Watching:     {{ if .Values.pipelines.enabled }}pipelines {{ end }}{{ if .Values.cdc.enabled }}cdc{{ end }}
+{{- $am := index .Values "kube-prometheus-stack" "alertmanager" }}
+{{- if not $am.alertmanagerSpec.useExistingSecret }}
+Nobody is notified: alerts are visible in the pages above only. README.md, "Send the alerts somewhere".
+{{- end }}
+{{- if .Values.cdc.enabled }}
+CDC needs connect.metrics.enabled=true in the kafka release and metrics.enabled=true in the cdc-applier release.
+{{- end }}

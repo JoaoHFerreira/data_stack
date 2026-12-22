@@ -1,0 +1,49 @@
+# Prometheus JMX exporter of the Kafka Connect pods: only what the alerts and the CDC dashboard of the
+# observability chart read. Patterns match "domain<properties><>attribute: value".
+lowercaseOutputName: true
+includeObjectNames:
+  - "debezium.*:type=connector-metrics,context=streaming,*"
+  - "debezium.*:type=connector-metrics,context=snapshot,*"
+  - "kafka.connect:type=connector-task-metrics,*"
+rules:
+  # The state of a connector says RUNNING even when its only task has failed: use the task.
+  - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,>]+), task=([^,>]+)><>status: running'
+    name: kafka_connect_connector_task_running
+    help: 1 while the task runs, 0 when it failed or is paused. Missing when the connector is stopped.
+    value: 1
+    labels: {connector: "$1", task: "$2"}
+    type: GAUGE
+  - pattern: 'kafka\.connect<type=connector-task-metrics, connector=([^,>]+), task=([^,>]+)><>status: .+'
+    name: kafka_connect_connector_task_running
+    help: 1 while the task runs, 0 when it failed or is paused. Missing when the connector is stopped.
+    value: 0
+    labels: {connector: "$1", task: "$2"}
+    type: GAUGE
+  # A MySQL connector keeps running while its database is gone; only this one tells.
+  - pattern: 'debezium\.[^<]+<type=connector-metrics, context=streaming, server=([^,>]+)><>Connected: .+'
+    name: debezium_connected
+    help: 1 while the connector streams from its database.
+    labels: {server: "$1"}
+    type: GAUGE
+  - pattern: 'debezium\.[^<]+<type=connector-metrics, context=snapshot, server=([^,>]+)><>SnapshotRunning: .+'
+    name: debezium_snapshot_running
+    help: 1 while the connector copies the tables before it starts to stream.
+    labels: {server: "$1"}
+    type: GAUGE
+  - pattern: 'debezium\.[^<]+<type=connector-metrics, context=streaming, server=([^,>]+)><>MilliSecondsBehindSource: .+'
+    name: debezium_seconds_behind_source
+    help: How old the last change was when the connector read it. Keeps its value while the database is quiet.
+    valueFactor: 0.001
+    labels: {server: "$1"}
+    type: GAUGE
+  - pattern: 'debezium\.[^<]+<type=connector-metrics, context=streaming, server=([^,>]+)><>MilliSecondsSinceLastEvent: .+'
+    name: debezium_seconds_since_last_event
+    help: Seconds since the connector read its last change.
+    valueFactor: 0.001
+    labels: {server: "$1"}
+    type: GAUGE
+  - pattern: 'debezium\.[^<]+<type=connector-metrics, context=streaming, server=([^,>]+)><>TotalNumberOfEventsSeen: .+'
+    name: debezium_events_seen_total
+    help: Changes read since the connector started.
+    labels: {server: "$1"}
+    type: COUNTER

@@ -1,0 +1,60 @@
+# Reads the Airflow metadata database. The connection comes from SQLEXPORTER_TARGET_DSN.
+# No target name on purpose: with one, sql_exporter answers 200 while the database is down.
+global: {scrape_timeout: 10s, max_connections: 1, max_idle_connections: 1}
+target:
+  data_source_name: "from-environment"
+  collectors: [airflow]
+collectors:
+  - collector_name: airflow
+    metrics:
+      - metric_name: airflow_dag_last_run_failed
+        type: gauge
+        help: 1 when the newest finished run of the DAG failed, else 0. Missing until a run has finished.
+        key_labels: [dag_id]
+        values: [failed]
+        query_ref: last_runs
+      - metric_name: airflow_dag_last_run_duration_seconds
+        type: gauge
+        help: How long the newest finished run took.
+        key_labels: [dag_id]
+        values: [duration_seconds]
+        query_ref: last_runs
+      - metric_name: airflow_dag_last_success_timestamp_seconds
+        type: gauge
+        help: Unix time at which the last successful run ended. Missing until a run has succeeded.
+        key_labels: [dag_id]
+        values: [last_success]
+        query_ref: last_successes
+      - metric_name: airflow_dag_overdue_seconds
+        type: gauge
+        help: Seconds since the next run was due, or since the oldest unfinished run was queued. 0 when on time.
+        key_labels: [dag_id]
+        values: [overdue_seconds]
+        query_ref: overdue
+    # Every query leaves paused DAGs out. A DAG whose file disappeared or no longer parses stays in the
+    # table, not paused: it is included on purpose, so it shows up as late.
+    queries:
+      - query_name: last_runs
+        query: |
+          SELECT DISTINCT ON (dag_id) dag_id,
+            (r.state = 'failed')::int::float8 AS failed,
+            greatest(0, coalesce(extract(epoch FROM r.end_date - r.start_date), 0))::float8 AS duration_seconds
+          FROM dag_run r JOIN dag d USING (dag_id)
+          WHERE r.state IN ('success', 'failed') AND NOT d.is_paused
+          ORDER BY dag_id, r.execution_date DESC
+      - query_name: last_successes
+        query: |
+          SELECT dag_id, extract(epoch FROM max(r.end_date))::float8 AS last_success
+          FROM dag_run r JOIN dag d USING (dag_id)
+          WHERE r.state = 'success' AND r.end_date IS NOT NULL AND NOT d.is_paused
+          GROUP BY dag_id
+      - query_name: overdue
+        query: |
+          WITH unfinished AS (
+            SELECT dag_id, min(coalesce(queued_at, start_date)) AS since
+            FROM dag_run WHERE state IN ('queued', 'running') GROUP BY dag_id
+          )
+          SELECT d.dag_id,
+            greatest(0, coalesce(extract(epoch FROM now() - least(d.next_dagrun_create_after, u.since)), 0))::float8 AS overdue_seconds
+          FROM dag d LEFT JOIN unfinished u USING (dag_id)
+          WHERE NOT d.is_paused
