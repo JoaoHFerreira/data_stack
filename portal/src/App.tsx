@@ -11,6 +11,7 @@ import { Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
 import { forgetEverything, SampleWorld, usePortal, useRoute, useSample } from './state';
 import type { Role } from './types';
+import { CombineNotice } from './ui/CombineNotice';
 
 /** Longest name first: `create-gold-silver-orders` is the gold page, started with a table. */
 const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
@@ -90,7 +91,8 @@ export function App() {
           <>
             <p className="sample" role="note">
               <strong>Sample.</strong> This page is not connected yet. The data is invented, and nobody
-              receives what you send. <a href="#data">Go to the real tables</a>
+              receives what you send. <a href="#data">Go to the real tables</a>.
+              {name === 'create-gold' && <CombineNotice />}
             </p>
             <SampleWorld>{page(rest)}</SampleWorld>
           </>

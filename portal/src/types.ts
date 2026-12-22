@@ -114,8 +114,21 @@ export interface Table {
   rowDeciders?: { column: Ref; why: string }[];
   /** Why there may be more of them. */
   rowsUnknown?: string[];
+  /** From Trino: what may be asked about this gold table. */
+  ask?: Ask;
+  /** Why it cannot be asked. */
+  noAsk?: string;
   /** From Prometheus. Absent: it has no part in watching this table. */
   watch?: Watch;
+}
+
+export interface Ask {
+  /** Columns that may be added up: its SQL proves it. */
+  numbers: string[];
+  /** Columns to split and filter by. */
+  splits: string[];
+  /** Numbers in a currency: never added up over two of them. */
+  money: string[];
 }
 
 export interface Watch {

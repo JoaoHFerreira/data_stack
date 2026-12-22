@@ -50,6 +50,9 @@ make -C portal format
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
   shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
+- Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
+  catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
+  offer a number that it does not prove, and do not write such a list by hand. Silver is not asked: the owner decides.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
@@ -80,6 +83,9 @@ make -C portal format
   chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
   `k8s/scripts/install-tools.sh`.
 
+- No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
+- `integration/test_trino.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
+  are in `write_gold.py`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.

@@ -43,4 +43,6 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   there is nothing to lose. A query that starts in between fails.
 - The definitions are checked against the files by reading every column, not by comparing types: what matters is
   whether Trino can read them.
+- `tests/integration/test_portal_user.py` is here because this folder starts Trino with the files of the chart: it proves the
+  rights and the limits of the user `portal`. The portal tests its own part in `portal/server/integration/test_trino.py`.
 - The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`.

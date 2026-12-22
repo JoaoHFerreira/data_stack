@@ -3,6 +3,7 @@ import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from
 import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
+import { AskTable } from '../ui/AskTable';
 import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
 import { NoTool } from '../ui/NoTool';
 import { ComesFrom, RowDeciders } from '../ui/Origin';
@@ -298,6 +299,8 @@ export function TablePage({ id }: { id: string }) {
         </section>
       )}
 
+      {catalog && table.layer === 'gold' && <AskTable key={id} table={table} />}
+
       <section>
         <h2>Columns</h2>
         {table.columns.length === 0 && <p>The list of columns is not connected yet.</p>}
@@ -383,16 +386,16 @@ export function TablePage({ id }: { id: string }) {
         <details open={role !== 'business'} key={role}>
           <summary>
             {table.sql && 'The SQL that makes it'}
-            {!table.sql && !has('trino') && 'How it is made'}
+            {!table.sql && catalog && 'How it is made'}
             {!table.sql &&
-              has('trino') &&
+              !catalog &&
               (role === 'scientist' ? 'Read it in Python or SQL' : 'Read it with SQL')}
           </summary>
-          {(table.sql || has('trino')) && <Code>{sqlFor(table, tables)}</Code>}
-          {role === 'scientist' && !table.sql && has('trino') && (
+          {(table.sql || !catalog) && <Code>{sqlFor(table, tables)}</Code>}
+          {role === 'scientist' && !table.sql && !catalog && (
             <Code>{`import pandas as pd\n\n# lake: your connection to the query engine\n${table.name} = pd.read_sql("SELECT * FROM ${name}", lake)`}</Code>
           )}
-          {!table.sql && has('trino') && (
+          {!table.sql && !catalog && (
             <p className="quiet">
               This works once the query engine of the platform is connected ({LAYERS[table.layer].meaning}).
             </p>

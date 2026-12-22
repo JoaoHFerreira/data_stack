@@ -15,9 +15,11 @@ tests:
     documentSelector: {path: kind, value: Deployment}
     asserts:
       - equal: {path: 'spec.template.spec.containers[0].volumeMounts[0]', value: {name: config, mountPath: /etc/trino, readOnly: true}}
-      - lengthEqual: {path: 'spec.template.spec.volumes[0].configMap.items', count: 7}
+      - lengthEqual: {path: 'spec.template.spec.volumes[0].configMap.items', count: 11}
       - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: lake.properties, path: catalog/lake.properties}}
       - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: access-control.properties, path: access-control.properties}}
+      - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: resource-groups.properties, path: resource-groups.properties}}
+      - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: session-property-config.properties, path: session-property-config.properties}}
   - it: only the job may change the catalog, and nobody may change rows
     template: templates/trino.yaml
     documentSelector: {path: kind, value: ConfigMap}
@@ -26,6 +28,16 @@ tests:
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "catalog-register", "catalog": "lake", "allow": "all"'}
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"allow": "read-only"'}
       - notMatchRegex: {path: 'data["access-control.json"]', pattern: 'INSERT|DELETE|UPDATE'}
+  - it: the portal reads gold and nothing else, and cannot raise its own limits
+    template: templates/trino.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "allow": "read-only"\},\s+\{"user": "portal", "allow": "none"\}'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "schema": "gold_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "\(\?!portal\$\)\.\*"'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"system_session_properties": \[\s+\{"user": "portal", "allow": false\}'}
+      - matchRegex: {path: 'data["resource-groups.json"]', pattern: '"name": "portal".*"hardConcurrencyLimit": 3, "maxQueued": 10'}
+      - matchRegex: {path: 'data["session-property-config.json"]', pattern: '"query_max_run_time": "30s"'}
+      - matchRegex: {path: 'data["session-property-config.json"]', pattern: '"query_max_scan_physical_bytes": "100MB"'}
   - it: no key in the configuration; the lake settings and keys are those of the namespace
     template: templates/trino.yaml
     documentSelector: {path: kind, value: ConfigMap}
