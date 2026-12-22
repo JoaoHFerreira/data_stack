@@ -51,7 +51,7 @@ def client(repository, bucket) -> TestClient:
 
 def tables(repository, bucket) -> dict:
     content = client(repository, bucket).get("/api/catalog").json()
-    assert content["away"] == {}
+    assert not {"lake", "quality"} & set(content["away"])
     return {table["id"]: table for table in content["tables"]}
 
 

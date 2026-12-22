@@ -284,3 +284,70 @@ describe('the server', () => {
     expect(screen.queryByText('Daily sales')).toBeNull();
   });
 });
+
+describe('with Prometheus', () => {
+  const alert = {
+    id: 'CdcApplierDown/applier=shop',
+    name: 'CdcApplierDown',
+    severity: 'critical',
+    since: '2026-05-01T10:00:00Z',
+    means: 'The program that writes live tables is not running.',
+    todo: 'Tell the data team.',
+    summary: 'The applier shop is not running.',
+    steps: ['Look at its log.'],
+    runbook: 'https://example.org/run#cdcapplierdown',
+    tables: ['silver-live-orders'],
+  };
+  const watched: Catalog = {
+    ...CATALOG,
+    connected: ['files', 'prometheus'],
+    monitoring: { alerts: [alert], unknown: [], grafana: 'http://localhost:3001' },
+    tables: CATALOG.tables.map((item) =>
+      item.id === 'silver-live-orders'
+        ? {
+            ...item,
+            madeBy: { pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
+            watch: { unknown: [], delaySeconds: 720, waiting: 3 },
+          }
+        : item.id === 'gold-shop-sales'
+          ? { ...item, watch: { unknown: ['Prometheus has no data about the runs of shop__daily.'] } }
+          : item,
+    ),
+  };
+
+  it('says what is broken, since when, what to do, and how far live tables are behind', async () => {
+    await open('home', watched);
+    expect(text()).toContain('Urgent: The program that writes live tables is not running.');
+    expect(text()).toContain('Since 1 May, 10:00 UTC. Tell the data team.');
+    expect(text()).toContain('Changes have waited 12 minutes to reach this table');
+    expect(screen.getByRole('link', { name: 'Open the dashboards in Grafana' })).toBeTruthy();
+  });
+
+  it('keeps an alarm at the table it names', async () => {
+    await open('table-silver-live-orders', watched);
+    expect(text()).toContain('Urgent: The program');
+    cleanup();
+    await open('table-gold-shop-sales', watched);
+    expect(text()).not.toContain('Urgent');
+    expect(text()).toContain('Unknown: Prometheus has no data about the runs of shop__daily.');
+    expect(text()).not.toContain('No alarm names this table');
+  });
+
+  it('never calls a missing metric good', async () => {
+    const blind = {
+      ...watched,
+      monitoring: { alerts: [], unknown: ['No delay is known for: shop: orders.'] },
+    };
+    await open('home', blind);
+    expect(text()).toContain('No alarm fires, but not everything can be seen.');
+    expect(text()).toContain('No delay is known for: shop: orders.');
+    expect(screen.queryByRole('link', { name: 'Open the dashboards in Grafana' })).toBeNull();
+  });
+
+  it('says that Prometheus is away, and shows the rest', async () => {
+    await open('home', { ...CATALOG, away: { prometheus: 'Prometheus does not answer.' } });
+    expect(text()).toContain('Cannot be read now. Prometheus does not answer.');
+    expect(text()).not.toContain('No alarm fires');
+    expect(screen.getByRole('link', { name: 'Real sales' })).toBeTruthy();
+  });
+});

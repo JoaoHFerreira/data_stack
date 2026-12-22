@@ -5,6 +5,7 @@ import type { Role, Table } from '../types';
 import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
 import { NoTool } from '../ui/NoTool';
 import { HealthMark } from '../ui/parts';
+import { PlatformAlerts } from './Monitoring';
 
 const TASKS = {
   data: ['Find data', 'Look for a number or a table, and see what it means'],
@@ -121,6 +122,8 @@ export function Home() {
           </div>
         </div>
       </section>
+
+      <PlatformAlerts />
 
       <div className="pair">
         <section>

@@ -19,6 +19,7 @@ import {
   TextField,
 } from '../ui/parts';
 import { CheckDays, checkText } from '../ui/Quality';
+import { TableAlerts } from './Monitoring';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -209,6 +210,7 @@ export function TablePage({ id }: { id: string }) {
           .
         </p>
       )}
+      <TableAlerts table={table} />
       {!allowed && usable && <AskAccess table={table} />}
 
       <dl className="facts">

@@ -88,6 +88,13 @@ make -C portal format
 
 ## Gotchas
 
+- Prometheus (`connections/prometheus.py`): the alert names, metrics and labels are those of
+  `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
+  said with what is unknown next to it. An alert is put at a table only when its labels name it.
+- `integration/test_prometheus.py` renders the rules of the chart with a Helm container, without the upstream
+  chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
+  `k8s/scripts/install-tools.sh`.
+
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.

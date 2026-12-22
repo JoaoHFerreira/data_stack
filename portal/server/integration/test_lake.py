@@ -209,7 +209,9 @@ def portal(lake, tmp_path_factory):
 
 def tables(portal) -> dict:
     content = portal.get("/api/catalog").json()
-    assert (content["connected"], content["away"]) == (["files", "lake", "quality"], {})
+    # Only the lake and quality: other connections are always there, or not set here.
+    assert {"lake", "quality"} <= set(content["connected"])
+    assert not {"lake", "quality"} & set(content["away"])
     return {table["id"]: table for table in content["tables"]}
 
 
@@ -296,10 +298,10 @@ def test_a_lake_that_is_away(tmp_path):
     root = repository(tmp_path)
     found = connections(settings("127.0.0.1:1"), root)
     content = add_connections({"tables": []}, found)
-    assert content["connected"] == ["files"]
-    assert content["away"] == {"lake": "The lake does not answer.", "quality": "The lake does not answer."}
+    assert not {"lake", "quality"} & set(content["connected"])
+    assert content["away"]["lake"] == content["away"]["quality"] == "The lake does not answer."
     with pytest.raises(AwayError):
-        found[0].read([])
+        next(tool for tool in found if tool.name == "lake").read([])
     client = TestClient(create_app(root, root / "page", ["localhost"], found), base_url="http://localhost")
     answer = client.get("/api/lake/rows/silver-shop-orders")
     assert (answer.status_code, answer.json()) == (503, {"error": "The lake does not answer."})

@@ -130,6 +130,40 @@ export interface Table {
   rowDeciders?: { column: Ref; why: string }[];
   /** Why there may be more of them. */
   rowsUnknown?: string[];
+  /** From Prometheus. Absent: it has no part in watching this table. */
+  watch?: Watch;
+}
+
+export interface Watch {
+  /** What Prometheus cannot tell about this table now. */
+  unknown: string[];
+  /** A live table: how long a change has waited to reach it. */
+  delaySeconds?: number;
+  /** A live table: changes that are not written to it yet. */
+  waiting?: number;
+}
+
+/** An alert that fires, in words. k8s/charts/observability has the rules. */
+export interface Alert {
+  id: string;
+  name: string;
+  severity: string;
+  since: string;
+  means: string;
+  todo: string;
+  summary: string;
+  /** How it is repaired, from the runbook. */
+  steps: string[];
+  runbook: string;
+  /** The tables that the alert names for certain. */
+  tables: string[];
+}
+
+export interface Monitoring {
+  alerts: Alert[];
+  /** What cannot be told now, so that no alert about it means nothing. */
+  unknown: string[];
+  grafana?: string;
 }
 
 export interface Term {
@@ -161,6 +195,8 @@ export interface Catalog {
   terms: Term[];
   /** Files that could not be read. */
   problems: string[];
+  /** From Prometheus. */
+  monitoring?: Monitoring;
 }
 
 export interface DataApi {
