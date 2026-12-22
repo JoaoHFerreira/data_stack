@@ -23,6 +23,9 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
 5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
    question or proposing something: it may be asked, or decided, already.
 
+Claude Code users: `/gap-analysis` ([skill](.claude/skills/gap-analysis/SKILL.md)) finds and ranks
+what is missing, with a model tier for each gap, and can run gaps in parallel when the owner asks.
+
 ## Rules
 
 - **Component contract.** Every component folder has a `Makefile` with `lint`,
