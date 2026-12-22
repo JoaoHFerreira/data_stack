@@ -20,7 +20,7 @@ processors/spark/bronze/
 ├── Makefile                   lint / test-unit / test-integration / image / test-image / clean (+ venv, jars)
 ├── pyproject.toml             package metadata, ruff, mypy, pytest config
 ├── .flake8                    complexity plugins only (CCR001, ECE001); ruff does the rest
-├── requirements.txt           pinned runtime deps (pyspark 4.1.4, py4j, PyYAML) used by the image
+├── requirements.txt           pinned runtime deps (pyspark 4.3.0, py4j, PyYAML) used by the image
 ├── requirements-dev.txt       pinned lint/test deps
 ├── jars.lock                  JDBC drivers + hadoop-aws + AWS SDK bundle, with sha256
 ├── scripts/fetch_jars.py      downloads/verifies jars.lock; on 429/5xx tries Google's mirror, then waits and retries (stdlib only; used by Dockerfile and `make jars`;
@@ -134,9 +134,13 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
   `SparkOptions`, parse/validate it in `parse_spark_options`, use it in `reader.py` /
   `session.py` / `writer.py`, add a unit test (valid + invalid), document it in the
   README table. Never read an option that is not validated.
-- **Upgrade Spark**: bump `pyspark` in requirements*.txt and pyproject, set `hadoop-aws` to
-  the bundled Hadoop version and the AWS SDK bundle to the version in that Hadoop's
-  `hadoop-project` pom, refresh hashes, run all suites.
+- **Upgrade Spark** (together with `../silver`, same pins): bump `pyspark` in requirements.txt and
+  pyproject; in `jars.lock` set `hadoop-aws` to the bundled Hadoop version, and take the AWS SDK
+  bundle (that version or a later 2.x) and `analyticsaccelerator-s3` from that Hadoop's
+  `hadoop-project` pom; refresh hashes; read the Spark and PySpark migration guides; run all
+  suites and `processors/silver_conformance` with `ENGINES=spark`; check the netty line in
+  `ci/trivyignore`. Dependabot only moves `pyspark`, so its pull request fails the
+  `hadoop-aws` unit test until the jars follow.
 - **Change a type rule**: `override_for` in the dialect + unit test + integration assertion + README table.
 
 ## Gotchas

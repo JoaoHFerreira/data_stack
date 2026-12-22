@@ -23,6 +23,7 @@ that every link in this index and in the others works.
 | Where does a column or a row come from, and how should lineage be built? | [detailed-todo/lineage.md](detailed-todo/lineage.md) (the design, with its steps), and the tool: [README](../lineage/README.md), [AGENTS](../lineage/AGENTS.md) |
 | What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis, nothing built) |
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
+| In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 | How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 

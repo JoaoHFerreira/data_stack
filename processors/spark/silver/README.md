@@ -201,7 +201,7 @@ target:
   s3: {endpoint_url: "http://minio:9000", allow_http: true}   # also used for the quarantine
 ```
 
-`s3://` paths are read and written with Hadoop S3A (`hadoop-aws` 3.4.2 + AWS SDK v2 bundle
+`s3://` paths are read and written with Hadoop S3A (`hadoop-aws` 3.5.0 + AWS SDK v2 bundle
 2.61.4, pinned by sha256 in [`jars.lock`](jars.lock) and baked into the image). Settings
 are **per bucket** (`fs.s3a.bucket.<bucket>.*`), so source and target may use different
 endpoints or regions; one bucket used with two different `s3` blocks is refused (exit 1).
@@ -245,7 +245,7 @@ tasks whose failures are data problems.
 
 | Item | Value |
 |------|-------|
-| Image | `<registry>/spark-silver:<tag>` (about 2.6 GB: Python 3.12 slim bookworm, Temurin JRE 21, PySpark 4.1.4, hadoop-aws jars); nothing is downloaded at run time |
+| Image | `<registry>/spark-silver:<tag>` (about 2.6 GB: Python 3.12 slim bookworm, Temurin JRE 21, PySpark 4.3.0, hadoop-aws jars); nothing is downloaded at run time |
 | Runs as | a one-off Kubernetes pod per job (started by Airflow); exits when done |
 | User | non-root, uid 10001, home `/home/silver` |
 | Ports | none exposed. The driver binds `127.0.0.1` only (ephemeral ports inside the pod); outbound HTTPS to S3 only |
