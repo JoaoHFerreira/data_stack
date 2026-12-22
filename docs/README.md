@@ -57,6 +57,7 @@ invariants and gotchas. The rules every component follows are in
 | CDC connectors | How are Debezium connectors rendered and applied with `cdcctl`? | [README](../cdc/connectors/README.md), [AGENTS](../cdc/connectors/AGENTS.md) |
 | CDC infra | How do I start Kafka and Kafka Connect locally? | [README](../cdc/infra/README.md), [AGENTS](../cdc/infra/AGENTS.md) |
 | CDC test | What proves that CDC works in a cluster, and how do I install CDC on kind? | [README](../e2e/cdc/README.md), [AGENTS](../e2e/cdc/AGENTS.md) |
+| Alerts test | What proves that an alert arrives when something breaks? | [README](../e2e/observability/README.md), [AGENTS](../e2e/observability/AGENTS.md) |
 | CDC (agents) | What is the rule set for the whole `cdc/` folder? | [cdc/AGENTS.md](../cdc/AGENTS.md) |
 | Airflow | How are pipelines written as YAML, and what is the reference? | [README](../airflow/README.md) |
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
