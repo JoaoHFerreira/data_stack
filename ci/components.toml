@@ -157,7 +157,8 @@ description = "Debezium + Kafka Connect image, connector configs and the cdc-app
 toolchains = ["python"]
 # The e2e tests start their own Kafka; PostgreSQL and MySQL are the shared test services.
 services = ["postgres", "mysql", "s3"]
-images = ["cdc-connect", "cdc-applier"]
+# cdc-connect: docker compose and the integration tests; cdc-connect-strimzi: Kubernetes (kafka chart).
+images = ["cdc-connect", "cdc-applier", "cdc-connect-strimzi"]
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 60
 
@@ -249,4 +250,12 @@ description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, she
 toolchains = ["python"]
 services = []
 images = []
-paths = [".github/**", ".pre-commit-config.yaml"]
+paths = [
+  ".github/**",
+  ".pre-commit-config.yaml",
+  # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
+  "k8s/charts/*/values*.yaml",
+  "k8s/charts/*/templates/**",
+  "terraform/modules/platform/main.tf",
+  "terraform/modules/registry/variables.tf",
+]

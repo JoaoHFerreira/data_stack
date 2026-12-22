@@ -9,7 +9,7 @@ Human docs: [README.md](README.md). Contract: [../CDC_SPEC.md](../CDC_SPEC.md). 
 make lint                     # ruff (config applier/pyproject.toml) + flake8 + mypy
 make test-unit                # applier/tests/unit + connectors/tests; no services
 uv run --project applier --all-groups pytest applier/tests/unit/test_sink.py -q
-make image                    # cdc-applier:<tag> (and cdc-connect)
+make image-applier            # cdc-applier:<tag>
 make test-integration         # tests/integration (real Debezium/Kafka/PG/MySQL/moto + this image)
 ```
 
