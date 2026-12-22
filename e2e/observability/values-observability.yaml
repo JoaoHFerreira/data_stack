@@ -1,0 +1,8 @@
+# On top of values-local.yaml of the observability chart: shorter waiting, so that the test does not
+# take half an hour. The rules stay the same; `observability-e2e same-rules` checks it.
+alerts: {for: 1m, window: 2m}
+sqlExporter: {scrapeInterval: 15s}
+cdc: {scrapeInterval: 15s}
+kube-prometheus-stack:
+  prometheus:
+    prometheusSpec: {evaluationInterval: 15s}

@@ -23,6 +23,7 @@ exporters, alerts and dashboards. Human docs: [README.md](README.md); per alert:
 make -C k8s deps && HELM_PLUGINS=k8s/.bin/helm-plugins k8s/.bin/helm unittest --strict k8s/charts/observability
 k8s/scripts/test-alerts.sh     # only the alert rules
 make -C k8s lint
+make -C e2e/observability test-integration   # on kind: real targets, dashboards and alerts
 ```
 
 ## Invariants
@@ -35,6 +36,8 @@ make -C k8s lint
   `test-alerts.sh` compares them. A job or connector that is missing here has no "down" alert.
 - Metric names are a contract with `cdc/applier` (`metrics.py`) and `charts/kafka/files/connect-metrics.yml`.
   Use a name only after seeing it in the real output of the component.
+- `alerts.for` and `alerts.window` hold every waiting time of 5 and 10 minutes. The rules must stay the same for
+  other values: [e2e/observability](../../../e2e/observability/AGENTS.md) shortens them and checks that.
 - No receiver and no address in values: they go into a Secret.
 
 ## Gotchas
@@ -47,5 +50,7 @@ make -C k8s lint
 - The state of a *connector* says RUNNING while its task has failed; the rules use the task.
 - With `target.name` in its configuration sql_exporter answers 200 while the database is down. Leave it out:
   without it the answer is 500, and the `...DataMissing` alerts work.
+- The operator drops a monitor whose scrape timeout is longer than its interval, with no more than an event. The
+  schema refuses a `sqlExporter.scrapeInterval` under the 15 seconds of the timeout.
 - Helm does not upgrade the CRDs: see "Upgrades" in [k8s/README.md](../../README.md#upgrades).
 - The `promtool` in `scripts/install-tools.sh` has the version of the Prometheus this chart installs.
