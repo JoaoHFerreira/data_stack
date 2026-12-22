@@ -54,7 +54,10 @@ class Connection(Protocol):
 
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
-KNOWN: tuple[Connect, ...] = ()
+# A module imports the classes above, so it is imported below them.
+from portal_server.connections import prometheus  # noqa: E402
+
+KNOWN: tuple[Connect, ...] = (prometheus.connect,)
 
 
 def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:

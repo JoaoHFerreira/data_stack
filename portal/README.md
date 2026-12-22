@@ -38,6 +38,31 @@ password. What the page cannot know yet, it says: rows, freshness and the result
 connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
+### Prometheus
+
+Home shows the alerts that fire, in plain words: what it means for the data, since when, what a person can do,
+and the steps of the [runbook](../k8s/charts/observability/RUNBOOK.md). Below them, how far each live table is
+behind. A table shows an alert only when the labels of the alert name it (its pipeline, or the applier, table
+or connector of a live table); every other alert is on Home only. What Prometheus has no rule or no data for is
+written as unknown: no alert about it says nothing. Alerts that are silenced in Alertmanager still show, because
+Prometheus does not know about silences.
+
+| Setting | |
+|---|---|
+| `PORTAL_PROMETHEUS_URL` | address of Prometheus. Without it: not connected |
+| `PORTAL_PROMETHEUS_GRAFANA_URL` | optional: address of Grafana for the person's browser. Then the page links to it |
+
+Rights: the portal only sends `GET` to `/api/v1/rules` and `/api/v1/query`. Prometheus has no users, so whoever
+reaches it can read it; the [chart](../k8s/charts/observability/README.md) does not switch on the admin API, so
+nothing can be deleted through it.
+
+On a laptop with the platform on kind and the observability chart installed:
+
+```bash
+kubectl -n observability port-forward svc/observability-prometheus 9090 &
+PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
+```
+
 ## The screens
 
 | Screen | What a person does there |
