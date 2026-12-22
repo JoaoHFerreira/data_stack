@@ -502,6 +502,7 @@ oltp-sim [--config FILE] [--log-level LEVEL] <command>
 schema apply [--target all|postgres|mysql] [--no-create-database]
     Create databases (if missing), schemas, enums, tables, indexes, triggers; set REPLICA
     IDENTITY; create/refresh publication dbz_commerce; GRANT SELECT to existing CDC/reader roles.
+    The publication also gets Debezium's tables when they exist (see "Debezium" below).
 schema drop  [--target ...] [--database]       Drop all objects, or the whole databases.
 seed [--scale X] [--seed N] [--reset | --if-empty] [--apply-schema] [--json]
     Refuses non-empty databases unless --reset (TRUNCATE ... RESTART IDENTITY) or --if-empty (skip).
@@ -525,7 +526,7 @@ are errors. `${VAR}` / `${VAR:-default}` are expanded from the environment.
 | `postgres.host/port/database/user` | `${OLTP_PG_HOST:-localhost}` / `${OLTP_PG_PORT:-15432}` / `commerce` / `oltp` | connection |
 | `postgres.password_env` | `OLTP_PG_PASSWORD` | **name** of the env var holding the password |
 | `postgres.admin_database` | `postgres` | used to `CREATE DATABASE` |
-| `postgres.cdc.publication` | `dbz_commerce` | publication for all 9 tables (`null` = none) |
+| `postgres.cdc.publication` | `dbz_commerce` | publication for all 9 tables, plus Debezium's tables when they exist (`null` = none) |
 | `postgres.cdc.replica_identity` | `full` | `full` (complete before-images, like MySQL FULL) or `default` (PK only) |
 | `postgres.cdc.grant_select_to` | `[debezium, bronze_reader]` | roles granted USAGE+SELECT when they exist |
 | `mysql.host/port/database/user` | `${OLTP_MYSQL_HOST:-127.0.0.1}` / `${OLTP_MYSQL_PORT:-13306}` / `operations` / `oltp` | connection |
@@ -590,6 +591,20 @@ milliseconds under concurrency, so overlap the watermark a little (or use CDC).
 | `wal_level=logical`, `max_wal_senders=10`, `max_replication_slots=10`, `max_slot_wal_keep_size=2GB` | `server-id=1`, `log-bin`, `binlog_format=ROW`, `binlog_row_image=FULL`, `gtid_mode=ON`, `enforce_gtid_consistency=ON`, `binlog_expire_logs_seconds=604800`, `default-time-zone=+00:00` |
 | publication `dbz_commerce` (all 9 tables), `REPLICA IDENTITY FULL` on every table | `local_infile=1` (seed only) |
 
+Debezium reads its own two tables through the publication as well: `public.debezium_signal`
+(reloading a table) and `public.debezium_heartbeat` (keeps the slot advancing). The simulator
+does not create them; in Kubernetes the bootstrap Job of the `oltp-simulator` chart does.
+`schema apply` sets the publication's table list and includes each of the two that exists and
+that its role owns:
+
+- **Created before `apply`** (the order of the Kubernetes hooks): included.
+- **Created after `apply`**: not published until `apply` runs again (`schema apply`, or
+  `seed --apply-schema`, which the seed Job runs on every install and upgrade). Signal rows
+  inserted before that are never delivered. A running connector needs no restart.
+- **Owned by another role**: left out with a warning (PostgreSQL lets only the owner publish a
+  table). Make the `apply` role their owner. An entry added by hand is removed by the next
+  `apply`.
+
 PostgreSQL connector (key settings):
 
 ```json
@@ -633,7 +648,7 @@ Targets follow [`docs/component-contract.md`](../docs/component-contract.md):
 |---|---|---|
 | `make lint` | `ruff format --check`, `ruff check`, `flake8` (complexity, via `uv tool run`), `mypy` | nothing external |
 | `make test-unit` | **~3 s, no database**: config validation, DDL rendering, generator determinism and shapes, cross-db key consistency of generated data (the same invariant checks, in memory), messiness bounds, rate limiter, mix picker, pools, CLI | nothing external (no DB, no Docker, no network) |
-| `make test-integration` | **~30 s** on live servers: schema apply/drop idempotency, seed determinism, `--reset/--if-empty`, cross-db consistency, `updated_at` triggers, LOAD DATA fallback, workload c/u/d mix, invariants after workload, workload determinism, rate limiting, SIGTERM shutdown | PostgreSQL 16 + MySQL 8.0 from `TEST_PG_*` / `TEST_MYSQL_*` (defaults `localhost:5432 test/test`, `127.0.0.1:3306 test/test`); creates and drops its own `oltp_it_*` databases |
+| `make test-integration` | **~30 s** on live servers: schema apply/drop idempotency, seed determinism, `--reset/--if-empty`, cross-db consistency, `updated_at` triggers, LOAD DATA fallback, workload c/u/d mix, invariants after workload, workload determinism, rate limiting, SIGTERM shutdown | PostgreSQL 16 + MySQL 8.0 from `TEST_PG_*` / `TEST_MYSQL_*` (defaults `localhost:5432 test/test`, `127.0.0.1:3306 test/test`); creates and drops its own `oltp_it_*` databases, roles and replication slot (needs `wal_level=logical` and a superuser) |
 | `make image` | `docker build` → `${IMAGE_REGISTRY}/oltp-simulator:${IMAGE_TAG}` (default `oltp-simulator:dev`); extra flags via `DOCKER_BUILD_ARGS` | Docker |
 | `make clean` | remove caches and build outputs | |
 
