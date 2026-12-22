@@ -1,2 +1,3 @@
 javaOpts: "-Xmx768m"
-resources: {requests: {cpu: 100m, memory: 768Mi}, limits: {cpu: "1", memory: 1280Mi}}
+# The server takes about 1.3Gi with this heap: a lower limit gets it OOM-killed while starting.
+resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "1", memory: 2Gi}}

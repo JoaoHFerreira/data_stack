@@ -9,7 +9,12 @@ the chart: [k8s/charts/metabase/AGENTS.md](../k8s/charts/metabase/AGENTS.md).
 docker compose -f metabase/docker-compose.yml config --quiet
 ```
 
-This folder is not a component: it has no Makefile and CI does not start it.
+This folder is not a component: it has no Makefile and CI does not start it. A change here runs the
+`ci` component, whose `tests/test_metabase_version.py` compares the image with the chart's:
+
+```bash
+make -C ci test-unit
+```
 
 ## Invariants
 
@@ -26,4 +31,5 @@ This folder is not a component: it has no Makefile and CI does not start it.
 ## Also check
 
 The chart's image version ([values.yaml](../k8s/charts/metabase/values.yaml),
-[Chart.yaml](../k8s/charts/metabase/Chart.yaml)) when you change the version here.
+[Chart.yaml](../k8s/charts/metabase/Chart.yaml)) when you change the version here, and the
+[upgrade note](README.md#upgrade): the older version cannot read the migrated database.

@@ -46,6 +46,7 @@ ci/
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
+    ├── test_metabase_version.py  # Compose file and chart run one fixed Metabase tag
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
     └── test_test_services_docker.py  # real Docker (make test-integration only)
@@ -103,6 +104,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `silver-conformance` builds the engines of other folders. `rust_workspace` names the Cargo workspace, passed to its
   `test-integration` job only: rust-cache keys on job name + lockfile, so its lint job would save an empty cache
   under the key of `rust-silver / lint`.
+- `ci` also runs for `metabase/**` and `k8s/charts/metabase/**`, so a pull request that changes the Metabase
+  version in one place fails.
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.

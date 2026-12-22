@@ -219,4 +219,5 @@ description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, she
 toolchains = ["python"]
 services = []
 images = []
-paths = [".github/**", ".pre-commit-config.yaml"]
+# The Metabase files: tests/test_metabase_version.py compares them.
+paths = [".github/**", ".pre-commit-config.yaml", "metabase/**", "k8s/charts/metabase/**"]

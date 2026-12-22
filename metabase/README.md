@@ -20,6 +20,31 @@ docker compose -f metabase/docker-compose.yml down      # keeps the data
 docker compose -f metabase/docker-compose.yml down -v   # also deletes questions, dashboards, users
 ```
 
+## Upgrade
+
+A newer Metabase migrates its application database when it starts, so `up -d` after the image tag
+changed is the upgrade. Back up first: **the older version cannot run on the migrated database**,
+and the only way back is this backup. From the repository root, before you update the file:
+
+```bash
+docker compose -f metabase/docker-compose.yml stop metabase
+docker compose -f metabase/docker-compose.yml exec -T postgres pg_dump -U metabase -Fc metabase > metabase.dump
+```
+
+Then update and run `up -d`. To go back, restore the previous image tag in the file and replace
+the database with the backup:
+
+```bash
+docker compose -f metabase/docker-compose.yml stop metabase
+docker compose -f metabase/docker-compose.yml exec -T postgres dropdb -U metabase --maintenance-db=postgres metabase
+docker compose -f metabase/docker-compose.yml exec -T postgres createdb -U metabase --maintenance-db=postgres metabase
+docker compose -f metabase/docker-compose.yml exec -T postgres pg_restore -U metabase -d metabase --exit-on-error < metabase.dump
+docker compose -f metabase/docker-compose.yml up -d
+```
+
+Do not rely on Metabase's `migrate down`: from v0.66 to v0.56 it reports success, and the older
+version then fails to open questions saved before the upgrade.
+
 The application database is also published on port 5433. No data source is set up: add the
 databases to query in Metabase's admin pages. Inside the container, `localhost` is the container
 itself, not your machine.
