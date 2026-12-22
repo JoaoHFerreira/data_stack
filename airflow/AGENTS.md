@@ -100,6 +100,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 
 ## How to
 
+- **Rejected rows** (`commerce__lake_daily`): no rule uses `drop`. A silver job that rejects
+  rows uses `quarantine`, with path `lake_quarantine_uri` + `/commerce/<table>` and mode
+  `overwrite` (the job rereads the whole bronze snapshot, so `append` would repeat rows);
+  `test_example_pipelines.py` checks this. Where they are and how to read them: README.md,
+  "Rejected rows".
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
