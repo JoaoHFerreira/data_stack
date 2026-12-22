@@ -24,6 +24,9 @@ make -C k8s lint
 - Every pod: non-root, RuntimeDefault seccomp, no privilege escalation, capabilities dropped,
   resources set; use the `ds.*` helpers of `../common`.
 - A new values switch needs a unit test for both branches, local and aws.
+- The Metabase version is pinned in three places that change together: `image.tag` in `values.yaml`,
+  `appVersion` in `Chart.yaml` and the image of `metabase/docker-compose.yml`. Dependabot proposes each
+  one separately; merge them as one change.
 
 ## Gotchas
 
