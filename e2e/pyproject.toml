@@ -1,7 +1,7 @@
 [project]
 name = "pipeline-e2e"
 version = "1.0.0"
-description = "End-to-end test: a real pipeline from the databases to silver, started by Airflow on kind."
+description = "End-to-end test: a real pipeline from the databases to gold, started by Airflow on kind."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [

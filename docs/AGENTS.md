@@ -11,6 +11,7 @@ Index of every document of the repository: [README.md](README.md).
 | [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence and the proposed fix | a fix removes its section in the same pull request; it never holds status |
 | [ROADMAP.md](ROADMAP.md) | lists future topics, not designs | a chapter is discussed with the owner first; its decisions are written there |
 | [architecture.md](architecture.md) | **explains** how the parts fit, the decisions and the glossary | when a decision or a part changes |
+| [business-rules.md](business-rules.md) | **defines** what the numbers in gold tables and dashboards mean; the only place for these definitions | the owner decides a rule; in the same pull request as the SQL and its tests |
 | [component-contract.md](component-contract.md) | the `make` targets every component has | when a target is added or its meaning changes |
 | [code-style.md](code-style.md) | the Python rules that `make lint` enforces | with the lint configuration |
 | [README.md](README.md) | the index: which document answers which question | when a document is added, moved or removed |

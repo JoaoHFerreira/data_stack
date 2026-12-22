@@ -17,7 +17,7 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
-   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
+   (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `processors/GOLD_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
 4. Check `git status` and the open pull requests: another agent may be working in a folder at
    the same time. Do not touch folders that belong to another task in progress.
 5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
@@ -35,6 +35,8 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   [ci/components.toml](ci/components.toml) (`make -C ci test-unit` checks it).
 - **Specs are contracts.** A job spec change updates the spec and every engine that
   implements it in the same change; engines never add keys outside `engine_options`.
+- **Business rules are the owner's.** A gold table or a dashboard follows
+  [docs/business-rules.md](docs/business-rules.md); changing a rule there needs the owner.
 - **Runtime names are contracts.** Namespaces, service accounts, `lake-config`, `db-*`
   ConfigMaps/Secrets, image names: change them only together with the charts, Terraform
   and pipelines (see RUNTIME_CONTRACT.md).

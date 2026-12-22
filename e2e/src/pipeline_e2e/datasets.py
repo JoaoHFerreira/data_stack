@@ -39,6 +39,30 @@ DATASETS = (
         "event_id",
         kept_in_silver="event_id IS NOT NULL AND shipment_id IS NOT NULL AND event_time IS NOT NULL",
     ),
+    Dataset("categories", "commerce", "sales.categories", "category_id"),
+    Dataset(
+        "order_items",
+        "commerce",
+        "sales.order_items",
+        "order_item_id",
+        kept_in_silver="order_item_id IS NOT NULL AND order_id IS NOT NULL AND product_id IS NOT NULL "
+        "AND quantity IS NOT NULL AND unit_price IS NOT NULL AND discount_amount IS NOT NULL",
+    ),
+    Dataset(
+        "refunds",
+        "commerce",
+        "sales.refunds",
+        "refund_id",
+        kept_in_silver="refund_id IS NOT NULL AND order_id IS NOT NULL AND amount IS NOT NULL "
+        "AND status IS NOT NULL AND (status <> 'processed' OR processed_at IS NOT NULL)",
+    ),
+    Dataset(
+        "shipments",
+        "operations",
+        "shipments",
+        "shipment_id",
+        kept_in_silver="shipment_id IS NOT NULL AND warehouse_id IS NOT NULL AND carrier IS NOT NULL",
+    ),
 )
 
 
