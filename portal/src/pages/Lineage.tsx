@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { splitRef } from '../lib/engine';
-import { columnsIn, traceColumn } from '../lib/lineage';
+import { chainBefore, columnsIn, mayUse, traceColumn, traceTable, whyUnknown } from '../lib/lineage';
 import { go, usePortal } from '../state';
 import { LAYER_ORDER, LAYERS } from '../ui/format';
 import { Graph } from '../ui/Graph';
+import { NoTool } from '../ui/NoTool';
+import { ColumnAnswer, RowDeciders } from '../ui/Origin';
 import { Tick } from '../ui/parts';
 
 export function Lineage({ id }: { id: string }) {
-  const { tables: known, apis, has } = usePortal();
+  const { tables: known, apis, has, catalog } = usePortal();
   // A table that nobody brought in has no line to any other: only shown when somebody asks for it.
   const tables = new Map([...known].filter(([key, item]) => !item.notBroughtIn || key === id));
   const [onlyRelated, setOnlyRelated] = useState(false);
@@ -24,6 +26,19 @@ export function Lineage({ id }: { id: string }) {
   const origins = trace
     ? [...trace.before].map(splitRef).filter(([from]) => tables.get(from)?.layer === 'source')
     : [];
+  const real = catalog !== null;
+  const ref = selected && column ? `${selected}.${column}` : null;
+  // Tables that may be part of the way, without us knowing: the picture does not dim them.
+  const maybe = new Set(
+    real && ref
+      ? [
+          ...chainBefore(ref, tables)
+            .filter((step) => whyUnknown(step.table, step.column))
+            .flatMap((step) => [step.table.id, ...traceTable(step.table.id, tables, apis).before]),
+          ...mayUse(id, tables).map((other) => other.id),
+        ]
+      : [],
+  );
   return (
     <div className="page">
       <header className="head">
@@ -84,7 +99,9 @@ export function Lineage({ id }: { id: string }) {
         )}
         {table && <a href={`#table-${id}`}>Open {table.title}</a>}
       </div>
-      {trace && (
+      {!has('lineage') && <NoTool part="lineage">following one column.</NoTool>}
+      {trace && ref && real && <ColumnAnswer column={ref} tables={tables} />}
+      {trace && !real && (
         <p className="notice" role="status">
           {origins.length > 0
             ? `Starts in ${origins.map(([from, name]) => `${tables.get(from)?.title} (${name}), ${tables.get(from)?.system}`).join(' and ')}. `
@@ -99,7 +116,15 @@ export function Lineage({ id }: { id: string }) {
             : 'Nothing uses it after this.'}
         </p>
       )}
-      <Graph tables={tables} apis={apis} selected={selected} column={column} onlyRelated={onlyRelated} />
+      {table && real && has('lineage') && <RowDeciders table={table} tables={tables} />}
+      <Graph
+        tables={tables}
+        apis={apis}
+        selected={selected}
+        column={column}
+        onlyRelated={onlyRelated}
+        maybe={maybe}
+      />
     </div>
   );
 }

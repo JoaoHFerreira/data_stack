@@ -25,9 +25,10 @@ export function AwayDatabases() {
 export function SourceColumnsNote({ table }: { table: Table }) {
   const { has, catalog } = usePortal();
   if (!catalog) return null;
-  if (!has('sources')) return <NoTool part="sources">the columns of this table.</NoTool>;
-  if (table.columns.length > 0) {
-    const guessed = table.columns.some((column) => column.soundsPersonal);
+  if (!has('sources')) return <NoTool part="sources">the full list of columns of this table.</NoTool>;
+  // Without a type, only a pipeline mentions the column.
+  if (table.columns.some((column) => column.stored)) {
+    const guessed = table.columns.some((column) => column.soundsPersonal && !column.personal);
     return (
       <p className="quiet">
         The portal reads the names and types from the database, and no rows.
@@ -37,7 +38,7 @@ export function SourceColumnsNote({ table }: { table: Table }) {
   }
   const away = catalog.databases?.find(({ system }) => system === table.system)?.away;
   return away ? (
-    <p className="notice warn">Cannot be read now. {away} Missing here: the columns of this table.</p>
+    <p className="notice warn">Cannot be read now. {away} Missing here: the full list of columns.</p>
   ) : (
     <p className="notice warn">The database does not show this table. It may have a new name, or be gone.</p>
   );
@@ -50,7 +51,8 @@ interface ChooseProps {
 }
 /** The tables of the source databases: first the ones that nobody brought in. */
 export function ChooseTable({ sources, chosen, onChoose }: ChooseProps) {
-  const { tables } = usePortal();
+  const { tables, has, catalog } = usePortal();
+  const complete = has('sources') && !catalog?.databases?.some((database) => database.away);
   const [text, setText] = useState('');
   const found = findSources(sources, text);
   const here = found.flatMap((source) => {
@@ -99,9 +101,8 @@ export function ChooseTable({ sources, chosen, onChoose }: ChooseProps) {
             })}
         </fieldset>
       ))}
-      {sources.length > 0 && missing.length === 0 && (
-        <p>{text ? `No other table found for “${text}”.` : 'Every table that we can see is here already.'}</p>
-      )}
+      {text && missing.length === 0 && <p>No other table found for “{text}”.</p>}
+      {!text && complete && missing.length === 0 && <p>Every table that we can see is here already.</p>}
       {here.length > 0 && (
         <div className="options">
           <details open={text !== ''}>

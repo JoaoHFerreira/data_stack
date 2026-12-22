@@ -131,7 +131,7 @@ describe('bring data in, with the source databases', () => {
     expect(preview).toContain('email varchar(40) Personal, masked');
     expect(preview).not.toContain('nick');
     await next();
-    expect(screen.getByRole('checkbox', { name: 'Each person id appears once' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /^Each person id appears once/ })).toBeTruthy();
     expect(text()).not.toMatch(/All rows pass|set aside now|\d rows/);
     await next();
     await user.selectOptions(screen.getByLabelText('Who owns it?'), 'Sales team');
@@ -141,8 +141,9 @@ describe('bring data in, with the source databases', () => {
     expect(text()).not.toContain('set aside today');
     await user.click(screen.getByRole('button', { name: 'Add to the sample requests' }));
     expect(screen.getByRole('note').textContent).toContain('Sample.');
-    expect(text()).toContain('Pipeline for People');
-    expect(text(), 'the real table is not mixed into the sample').not.toContain('Open the table');
+    const request = screen.getByText('Pipeline for People').closest('details') as HTMLElement;
+    expect(request.textContent).toContain('2 columns, 2 rules');
+    expect(within(request).queryByRole('link'), 'the real table is not mixed into the sample').toBeNull();
   });
 
   it('asks again when an answer changes', async () => {
@@ -207,6 +208,26 @@ describe('a source table', () => {
   it('says when its database does not have it any more', async () => {
     await open('table-source-stock-items');
     expect(text()).toContain('The database does not show this table.');
+  });
+
+  it('has all its columns, also when lineage names each of them', async () => {
+    const seen = (more: Partial<Column>) => ({
+      ...CATALOG,
+      tables: CATALOG.tables.map((item) =>
+        item.name === 'sales.orders'
+          ? { ...item, columns: [column('order_id', { seenByLineage: true, ...more })] }
+          : item,
+      ),
+    });
+    await open('table-source-shop-sales-orders', seen({}));
+    expect(text()).not.toContain('Only the columns that other tables use are listed');
+    cleanup();
+    await open('table-source-shop-sales-orders', {
+      ...seen({ stored: undefined }),
+      databases: [{ system: SHOP, away: 'The database shop does not answer.' }, { system: STOCK }],
+    });
+    expect(text()).toContain('Only the columns that other tables use are listed');
+    expect(text()).toContain('The database shop does not answer. Missing here: the full list');
   });
 
   it('is in Data, but not in the picture of the platform, while nobody brought it in', async () => {

@@ -16,17 +16,16 @@ import pytest
 
 from conftest import docker
 from portal_server.catalog import read_catalog
-from portal_server.connections import add_connections, connections
+from portal_server.connections import add_connections
+from portal_server.connections.known import connections
 from portal_server.pipelines import read_yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 SIMULATOR = ROOT / "oltp_simulator"
 OWNER, PASSWORD = "oltp", "test"
 READER = "catalog_reader"
-ADDRESS = {
-    "postgres": f"postgres://{READER}@{{}}/commerce",
-    "mysql": f"mysql://{READER}@{{}}/operations",
-}
+DATABASES = {"postgres": "commerce", "mysql": "operations"}
+ADDRESS = {kind: f"{kind}://{READER}@{{}}/{name}" for kind, name in DATABASES.items()}
 REFUSED = {"postgres": "permission denied", "mysql": "command denied"}
 
 
@@ -175,30 +174,48 @@ def test_names_types_keys_and_comments_are_those_of_the_database(catalog):
     assert "key" not in columns["shipments.order_id"]
 
 
-def test_what_the_platform_marks_as_personal_also_sounds_personal_in_the_source(catalog):
-    proposed = {
+def test_the_columns_have_the_order_of_the_database_also_with_lineage(catalog, databases):
+    assert "lineage" in catalog["connected"]
+    question = (
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = 'sales' AND table_name = 'orders' ORDER BY ordinal_position"
+    )
+    expected = [name for (name,) in ask("postgres", databases["postgres"], OWNER, question)]
+    columns = sources(catalog)["sales.orders"]["columns"]
+    assert any(column.get("seenByLineage") for column in columns)
+    assert [column["name"] for column in columns] == expected
+
+
+def _columns_with(tables: dict[str, dict], mark: str) -> set[tuple[str, str]]:
+    return {
         (name.rsplit(".", 1)[-1], column["name"])
-        for name, table in sources(catalog).items()
+        for name, table in tables.items()
         for column in table["columns"]
-        if column.get("soundsPersonal")
+        if column.get(mark)
     }
-    marked = {
-        (path.stem, column["name"])
-        for path in (ROOT / "analytics/tables/silver").rglob("*.yaml")
-        for column in read_yaml(path, path.name)["columns"]
-        if column.get("personal")
-    }
+
+
+def test_what_the_platform_marks_as_personal_also_sounds_personal_in_the_source(catalog):
+    proposed = _columns_with(sources(catalog), "soundsPersonal")
+    definitions = (ROOT / "analytics/tables/silver").rglob("*.yaml")
+    marked = _columns_with({path.stem: read_yaml(path, path.name) for path in definitions}, "personal")
     assert marked
     assert marked - proposed == set()
 
 
 # ------------------------------------------------------------------ rights
-def _sql_of_the_readme() -> dict[str, str]:
-    """The SQL that the administrator of a real database runs."""
-    text = (ROOT / "portal/README.md").read_text().split("### Source databases", 1)[1].split("\n### ", 1)[0]
+def _sql_of_the_readme(user: str) -> dict[str, list[str]]:
+    """The statements that the administrator of a real database runs."""
+    readme = (ROOT / "portal/README.md").read_text()
+    text = readme.partition("### Source databases")[2].partition("\n### ")[0]
     blocks = re.findall(r"^```sql\n(.*?)^```", text, flags=re.M | re.S)
     assert len(blocks) == 2, "one for PostgreSQL, one for MySQL"
-    return dict(zip(("postgres", "mysql"), blocks, strict=True))
+    found = {}
+    for (kind, database), sql in zip(DATABASES.items(), blocks, strict=True):
+        for word, value in ((READER, user), ("<password>", PASSWORD), ("<database>", database)):
+            sql = sql.replace(word, value)  # noqa: PLW2901 - one replacement after the other
+        found[kind] = [part.strip() for part in sql.split(";") if part.strip()]
+    return found
 
 
 @pytest.fixture(scope="module", params=["simulator", "readme"])
@@ -206,14 +223,10 @@ def user(request, databases) -> str:
     """The user that the simulator creates, and the one that the README tells an administrator to create."""
     if request.param == "simulator":
         return READER
-    name = "readme_reader"
-    for kind, sql in _sql_of_the_readme().items():
-        lines = [line.split("--")[0] for line in sql.replace(READER, name).splitlines()]
-        text = "\n".join(lines).replace("<password>", PASSWORD).replace("<database>", "commerce")
-        text = text.replace("`commerce`", "`operations`") if kind == "mysql" else text
-        statements = [part.strip() for part in text.split(";") if part.strip()]
-        ask(kind, databases[kind], OWNER if kind == "postgres" else "root", *statements)
-    return name
+    administrator = {"postgres": OWNER, "mysql": "root"}
+    for kind, statements in _sql_of_the_readme("readme_reader").items():
+        ask(kind, databases[kind], administrator[kind], *statements)
+    return "readme_reader"
 
 
 @pytest.mark.parametrize("kind", ["postgres", "mysql"])
@@ -243,11 +256,10 @@ def test_nothing_can_be_created(databases, user, kind):
 
 
 def test_the_user_of_the_readme_sees_the_same_tables(databases, user, catalog):
-    settings = {
-        "PORTAL_SOURCES": ",".join(ADDRESS[k].format(a).replace(READER, user) for k, a in databases.items()),
-        "PORTAL_SOURCES_PASSWORD": PASSWORD,
-    }
-    assert sources(add_connections(read_catalog(ROOT), connections(settings, ROOT))) == sources(catalog)
+    addresses = ",".join(ADDRESS[kind].format(address) for kind, address in databases.items())
+    settings = {"PORTAL_SOURCES": addresses.replace(READER, user), "PORTAL_SOURCES_PASSWORD": PASSWORD}
+    result = add_connections(read_catalog(ROOT), connections(settings, ROOT))
+    assert sources(result) == sources(catalog)
 
 
 # ------------------------------------------------------------------ away

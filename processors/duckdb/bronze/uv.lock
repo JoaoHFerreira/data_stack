@@ -414,7 +414,7 @@ extensions = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.40,<2" },
-    { name = "duckdb", specifier = "==2.0.0" },
+    { name = "duckdb", specifier = ">=2.0.0" },
     { name = "pyyaml", specifier = ">=6.0.2,<7" },
 ]
 
@@ -422,8 +422,8 @@ requires-dist = [
 dev = [
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.40" },
     { name = "duckdb-extension-httpfs", specifier = "==2.0.0" },
-    { name = "duckdb-extension-mysql-scanner", specifier = "==2.0.0" },
-    { name = "duckdb-extension-postgres-scanner", specifier = "==2.0.0" },
+    { name = "duckdb-extension-mysql-scanner", specifier = ">=2.0.0" },
+    { name = "duckdb-extension-postgres-scanner", specifier = ">=2.0.0" },
     { name = "moto", extras = ["server"], specifier = ">=5.1" },
     { name = "mypy", specifier = ">=1.18" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
@@ -435,8 +435,8 @@ dev = [
 ]
 extensions = [
     { name = "duckdb-extension-httpfs", specifier = "==2.0.0" },
-    { name = "duckdb-extension-mysql-scanner", specifier = "==2.0.0" },
-    { name = "duckdb-extension-postgres-scanner", specifier = "==2.0.0" },
+    { name = "duckdb-extension-mysql-scanner", specifier = ">=2.0.0" },
+    { name = "duckdb-extension-postgres-scanner", specifier = ">=2.0.0" },
 ]
 
 [[package]]

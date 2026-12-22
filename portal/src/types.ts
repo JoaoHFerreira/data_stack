@@ -25,6 +25,15 @@ export interface Column {
   masked?: boolean;
   /** The columns it is made from, one step back. */
   from: Ref[];
+  // The rest only comes from the lineage connection.
+  /** What was done to the values on the way from `from`, in plain words. */
+  how?: string;
+  /** Why nobody can tell what it is made from. */
+  unknown?: string;
+  /** The job adds it: it comes from no column. */
+  generated?: boolean;
+  /** Only lineage knows this column: the table may have more. */
+  seenByLineage?: boolean;
 }
 
 export interface Check {
@@ -103,6 +112,12 @@ export interface Table {
   described?: boolean;
   /** A table of a source database that no pipeline reads. */
   notBroughtIn?: boolean;
+  /** Why lineage has no answer for this table. */
+  lineage?: string;
+  /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */
+  rowDeciders?: { column: Ref; why: string }[];
+  /** Why there may be more of them. */
+  rowsUnknown?: string[];
 }
 
 export interface Term {

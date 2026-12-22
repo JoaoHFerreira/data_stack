@@ -19,7 +19,7 @@ from pathlib import Path
 import uvicorn
 
 from portal_server.app import create_app
-from portal_server.connections import connections
+from portal_server.connections.known import connections
 
 HERE = Path(__file__).resolve()
 DEPTH = 4  # portal/server/src/portal_server

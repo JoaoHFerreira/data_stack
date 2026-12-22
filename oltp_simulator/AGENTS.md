@@ -21,7 +21,7 @@ bronze ingestion, CDC (Debezium) and silver components read from these databases
 oltp_simulator/
 ├── AGENTS.md                     this file
 ├── README.md                     user docs: ERDs, catalogue, data-quality issues, CLI, deployment requirements
-├── Makefile                      component-contract targets: lint, test-unit, test-integration, image, clean (+ sync, format, test)
+├── Makefile                      component-contract targets: lint, test-unit, test-integration, image, test-image (nothing to do), clean (+ sync, format, test)
 ├── pyproject.toml                package metadata, deps, `oltp-sim` script, pytest/ruff/mypy config
 ├── .flake8                       flake8 cognitive (CCR001 ≤ 12) and expression (ECE001 ≤ 7) complexity
 ├── uv.lock                       pinned dependency versions (Faker version affects generated data)

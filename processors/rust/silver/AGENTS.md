@@ -21,7 +21,8 @@ export CARGO_TARGET_DIR=/tmp/somewhere   # keep build output out of the repo
 make lint test-unit                          # lint = fmt --check + clippy -D warnings (pedantic via Cargo.toml)
 TEST_VENV=/path/venv make test-integration   # or TEST_S3_ENDPOINT=http://host:port
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<ca.crt>"
-make smoke clean
+make test-image               # smoke of the built image; fails without one; CI's image job
+make clean
 ```
 
 ## Code style

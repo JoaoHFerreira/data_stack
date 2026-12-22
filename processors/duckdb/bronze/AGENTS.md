@@ -15,9 +15,9 @@ inside Airflow.
 processors/duckdb/bronze/
 ├── AGENTS.md / README.md
 ├── Dockerfile                 # multi-stage; uv from PyPI; extensions baked in; non-root
-├── Makefile                   # lint, test-unit, test-integration, image, smoke, clean
+├── Makefile                   # lint, test-unit, test-integration, image, test-image, smoke, clean
 ├── .flake8                    # complexity plugins only (CCR001, ECE001); ruff does the rest
-├── pyproject.toml / uv.lock   # duckdb pinned exactly + duckdb-extension-* wheels (group "extensions")
+├── pyproject.toml / uv.lock   # httpfs pinned exactly (it sets the DuckDB version) + the other wheels
 ├── src/duckdb_bronze/
 │   ├── cli.py                 # BronzeCommand: argparse, exit codes 0/1/2, logging to stderr with redaction, JSON result line
 │   ├── config.py              # strict job parsing (unknown keys, duplicate keys) -> frozen dataclasses
@@ -45,7 +45,7 @@ make lint               # ruff check + ruff format --check + mypy (strict on src
 make test-unit
 make test-integration   # needs TEST_PG_* / TEST_MYSQL_* (defaults: localhost, test/test)
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
-make smoke              # extensions load inside the image
+make test-image         # smoke of the built image (its extensions load); fails without one; CI's image job
 ```
 
 ## Invariants: do not break
@@ -64,7 +64,10 @@ make smoke              # extensions load inside the image
    only after the new ones are in place.
 4. No downloads at run time: extensions come from the image (`autoinstall` / `autoload`
    off, signatures checked).
-5. `duckdb` and the three `duckdb-extension-*` pins move together (same version).
+5. `duckdb` and the three `duckdb-extension-*` wheels are one version (`tests/unit/test_extension_versions.py`).
+   The only exact pin is `duckdb-extension-httpfs`, whose wheel requires its own DuckDB version; the other
+   three are `>=` and follow in `uv.lock`. Never drop their lower bounds: old extension wheels name no DuckDB
+   version, so uv would pick them.
 6. Passwords never reach logs or error messages (`redact.py`); they come only from the
    env var named in `password_env`.
 7. Unit tests never touch a network service. Anything that does goes in `tests/integration`.
@@ -82,7 +85,10 @@ make smoke              # extensions load inside the image
 - **Add an engine option**: field on `DuckDBOptions` + parsing in `config.py`
   (validated, with a hint), use it in `engine.py` / `writer.py`, a unit test, a row in the
   README options table.
-- **Bump DuckDB**: change all four pins, `uv lock`, `make test-unit test-integration image smoke`.
+- **Bump DuckDB**: change the `duckdb-extension-httpfs` pin, `uv lock --upgrade-package
+  duckdb-extension-httpfs`, `make test-unit test-integration image test-image`. Dependabot does the same: its entry
+  for this folder watches httpfs and ignores the other three. A new DuckDB can be out for weeks without its
+  extensions on PyPI; bronze then stays behind silver and gold until they are published.
 
 ## Gotchas
 

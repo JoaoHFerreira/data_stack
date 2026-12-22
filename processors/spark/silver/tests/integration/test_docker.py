@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 
 import pytest
@@ -17,16 +16,16 @@ pytestmark = [pytest.mark.integration, pytest.mark.docker]
 IMAGE = os.environ.get("SPARK_SILVER_IMAGE", "spark-silver:dev")
 
 
-def _image_available():
-    if not shutil.which("docker"):
-        return False
-    return (
+@pytest.fixture(scope="module", autouse=True)
+def image_available():
+    """Only ``make test-image`` selects these tests, so a missing image is a failure."""
+    if (
         subprocess.run(["docker", "image", "inspect", IMAGE], check=False, capture_output=True).returncode
-        == 0
-    )
+        != 0
+    ):
+        pytest.fail(f"image {IMAGE} not found: run `make image` first")
 
 
-@pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_end_to_end(tmp_path):
     lake = tmp_path / "lake"
     bronze(
@@ -75,7 +74,6 @@ def test_image_end_to_end(tmp_path):
     assert [r["qty"] for r in rows(lake / "silver" / "orders", ["order_id"])] == [3, 4]
 
 
-@pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_s3_end_to_end(bucket, s3_endpoint, aws_env):
     """The image against S3 with credentials from the environment only (as with MinIO / CI)."""
     name, client = bucket

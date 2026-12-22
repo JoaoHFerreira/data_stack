@@ -58,14 +58,16 @@ interface Props {
   /** Name of a column of the selected table. */
   column: string | null;
   onlyRelated: boolean;
+  /** Tables that may be part of the way of the column: nobody can tell. */
+  maybe?: Set<string>;
 }
 
-export function Graph({ tables, apis, selected, column, onlyRelated }: Props) {
+export function Graph({ tables, apis, selected, column, onlyRelated, maybe = new Set() }: Props) {
   const trace = selected ? traceTable(selected, tables, apis) : null;
   const inColumn = selected && column ? traceColumn(`${selected}.${column}`, tables, apis) : null;
   const refs = inColumn ? new Set([...inColumn.before, ...inColumn.after, `${selected}.${column}`]) : null;
   const related = refs
-    ? new Set([...refs].map((ref) => splitRef(ref)[0]))
+    ? new Set([...[...refs].map((ref) => splitRef(ref)[0]), ...maybe])
     : trace && selected
       ? new Set([selected, ...trace.before, ...trace.after])
       : null;

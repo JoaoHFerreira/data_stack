@@ -56,5 +56,5 @@ and the configuration locked: it can read the declared inputs and nothing else.
 make lint
 make test-unit          # job validation, checks, replacement of the table, and the SQL of the gold tables
 make test-integration   # S3 (moto, or TEST_S3_ENDPOINT) and the image if it exists
-make test-docker        # builds the image, then runs it
+make test-image         # the built image (run make image first); fails without it, as in CI
 ```

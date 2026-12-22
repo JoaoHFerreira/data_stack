@@ -21,7 +21,7 @@ export TEST_MYSQL_PORT     ?= 3306
 export TEST_MYSQL_USER     ?= test
 export TEST_MYSQL_PASSWORD ?= test
 
-.PHONY: help sync lint format test-unit test-integration test image clean
+.PHONY: help sync lint format test-unit test-integration test image test-image clean
 
 help:
 	@echo "targets: sync lint format test-unit test-integration test image clean"
@@ -50,6 +50,9 @@ test: test-unit test-integration
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE_REF) .
 	@echo "built $(IMAGE_REF)"
+
+test-image:
+	@echo "nothing to do: the image has no test of its own (the kind tests of k8s/ and e2e/ run it)"
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov dist build
