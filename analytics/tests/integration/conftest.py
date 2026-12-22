@@ -103,11 +103,14 @@ def _values(chart: str, file: str = "values.yaml") -> dict[str, Any]:
 
 @pytest.fixture(scope="session")
 def trino_url(s3_endpoint, bucket, tmp_path_factory):
-    """The chart's pod: its image, files and memory. Only the port differs, 8080 is often taken."""
+    """The chart's pod: its image, files and memory. Only its port and its own address differ."""
     folder = tmp_path_factory.mktemp("trino") / "etc"
     shutil.copytree(CHARTS / "trino/files/etc", folder)
     config = folder / "config.properties"
     config.write_text(config.read_text().replace("8080", str(TRINO_PORT)))
+    # Else Trino picks an address by itself, maybe that of a Docker network which is about to go.
+    node = folder / "node.properties"
+    node.write_text(f"{node.read_text()}node.internal-address=127.0.0.1\n")
     for path in [*folder.parents][:3] + [folder, *folder.rglob("*")]:
         path.chmod(0o755)
     values = _values("trino")
