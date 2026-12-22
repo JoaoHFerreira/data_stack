@@ -342,7 +342,10 @@ def test_the_batch_test_checks_the_lake_before_and_after_the_broken_row(machine)
     ("registered", "problem"),
     [
         ('{"unreadable": {"gold_commerce.daily_sales": "type"}}', "cannot read a gold file"),
-        ('{"tables": {"gold_commerce.daily_sales": "replaced"}, "unreadable": {}}', "registering twice changed"),
+        (
+            '{"tables": {"gold_commerce.daily_sales": "replaced"}, "unreadable": {}}',
+            "registering twice changed the tables",
+        ),
     ],
 )
 def test_the_batch_test_fails_when_the_tables_are_not_right_in_trino(machine, registered, problem):
