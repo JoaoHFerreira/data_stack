@@ -24,16 +24,27 @@ cd processors/silver_conformance
 export UV_PROJECT_ENVIRONMENT=/tmp/conf-venv        # optional: venv outside the repo
 make lint                                          # ruff + flake8 (docs/code-style.md) + mypy
 make test-unit                                     # the comparator itself, no engine
-# Point at the engines (defaults below), then:
-make test-integration                              # all engines
-make test-integration ENGINES=duckdb,rust          # a subset
+make engines                                       # build the engines in their folders (or point at others, below)
+make test-integration                              # every engine that is installed
+make test-integration ENGINES=duckdb,rust          # these engines; a missing one fails
 make report ENGINES=spark CASES="mode_merge orders_merge"   # plain OK/FAIL table with the differences
 CONFORMANCE_RUNNER=docker make test-integration    # the images duckdb-silver:dev, spark-silver:dev, rust-silver:dev
 ```
 
-A missing engine (no CLI, no image, no Docker daemon) is **skipped** with the reason, e.g.
-`SKIPPED engine spark skipped: spark engine not found (set SPARK_SILVER_CMD or make venv in
-processors/spark/silver (needs a JRE 17+))`.
+A missing engine (no CLI, no image, no Docker daemon):
+
+| Run | Result |
+|-----|--------|
+| local, `ENGINES` not set | its cases are **skipped** with the reason |
+| `ENGINES` names it (or `silver-conformance run --engines`) | its cases **fail** |
+| CI (the variable `CI` is set, as GitHub does) | its cases **fail**, for all engines when `ENGINES` is not set |
+
+A green local run can therefore have skipped an engine: read the summary line.
+
+With `CI` set, `make test-integration` runs `make engines` first. That builds what the table below
+looks for: the virtual environments of DuckDB and Spark, and a debug build of Rust. `make engines`
+does not replace a Rust release build that is already there, and the suite prefers that one: remove
+it, or set `RUST_SILVER_CMD`, to test a new debug build.
 
 ### Where the engines come from
 
@@ -107,6 +118,6 @@ git diff golden/                  # review every changed value against the spec
 
 ## Deployment requirements
 
-None: this folder is only run in development and CI. CI needs Python 3.12 + uv, and either
-the three engines' images (`CONFORMANCE_RUNNER=docker`) or their CLIs (a JRE 17+ for
-Spark). No network, S3 or database: every case runs on a temporary local lake.
+None: this folder is only run in development and CI. CI needs Python 3.12 + uv, a JDK 17+ and
+Rust, and the package registries to build the engines. The cases themselves use no network, S3 or
+database: each runs on a temporary local lake.
