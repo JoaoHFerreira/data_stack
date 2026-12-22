@@ -182,7 +182,7 @@ creates (`data-stack-<env>-gha-terraform-plan`, `-gha-terraform-apply`, `-gha-ec
 | **Environment** | Protection | Why |
 |-----------------|------------|-----|
 | `aws-dev` | none (optionally: deployment branches = `main`) | the apply role trusts `environment:aws-dev` only |
-| `aws-prod` | **required reviewers**, deployment branches = `main`, prevent self-review | the apply role trusts `environment:aws-prod`; reviewers read the plan in the plan job's summary first |
+| `aws-prod` | **required reviewers**, deployment branches = `main` | the apply role trusts `environment:aws-prod`; reviewers read the plan in the plan job's summary first. Self-review is not prevented: with one maintainer the deploy starts from that maintainer's push, so prevention would leave nobody to approve it. Turn it on with a second maintainer |
 
 Also: *Settings → Actions → General*: workflow permissions "Read repository contents";
 allow GitHub Actions to create PRs: off. *Packages*: GHCR packages inherit repository
