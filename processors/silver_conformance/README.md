@@ -66,7 +66,7 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
 
 ## Cases
 
-`make report` / `silver-conformance list` prints them. 34 cases, 47 job runs per engine:
+`make report` / `silver-conformance list` prints them:
 
 | area | cases |
 |------|-------|
@@ -77,11 +77,12 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
 | modes | `mode_overwrite`, `mode_overwrite_partitions`, `mode_append`, `mode_error_if_exists`, `mode_merge`, `mode_merge_partitioned`, `orders_merge` (the spec's full example), each run twice on the same lake; `empty_input`, `empty_input_partitioned` |
 | naming / cleaning | `snake_case_cleaning` (snake_case + rename, every trim character, `null_values`, `empty_to_null` list, lower/upper) |
 | stored results | `results_warn_and_rejected` (three jobs, one directory: a new run adds a result, a retry replaces its own), `results_gate_failed` (kept although no data is written), `results_nothing_to_keep` (no rules; status `error`), `results_not_writable` (the job fails and the lake stays as it was) |
+| run and origin | `columns_and_their_origin` (`rename`, `snake_case`, `exclude`, a hive partition and the generated columns: name, type and bronze name of each), `run_log` (a good run, one stopped by a gate, one with an error: which leave a record), `run_log_not_writable` (a warning; the run is still `ok`) |
 | failures | `gate_rule_fail`, `gate_cast_fail`, `gate_max_rejected_rows`, `gate_max_rejected_ratio` (exit 1, `failed`, nothing written), `error_invalid_job` (exit 2), `error_sql`, `error_missing_column` |
 
 ## What is normalised (not compared)
 
-- `started_at`, `finished_at`, `engine`, `source`, `target`, `files` of the result line; for
+- `started_at`, `finished_at`, `engine`, `source`, `target`, `files`, `run_id`, `processed_at` of the result line; for
   `quarantine` only the path (as a placeholder) and whether files were written.
 - Error messages: only the status; for `failed` the text before the first `:`
   (`quality gate failed`).
@@ -90,6 +91,11 @@ Duration on a laptop-class machine: DuckDB ~10 s, Rust ~10 s (debug build), Spar
 - In stored results: `started_at` (`p0`, `p1`, ...), `engine` (only checked to be the engine that ran),
   the lake's folder in `target`, a `run_id` the engine made up, and `error` as above.
 - File names (except of stored results) and how rows are split into files; Parquet physical encodings.
+
+What identifies the run is not in the golden files, but `identity.py` checks it against the lake of that
+run, on each engine: `run_id` is the UUID of the file names, `processed_at` is a value of
+`_silver_processed_at`, `columns` has the names and types of the files, and a run record holds the job
+and the result line. A mismatch appears in the document as `wrong_identity` and fails the case.
 
 ## Known differences: allowances and expected failures
 

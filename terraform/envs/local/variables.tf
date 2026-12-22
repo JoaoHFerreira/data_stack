@@ -17,7 +17,7 @@ variable "mount_repository" {
 }
 
 variable "releases" {
-  description = "Releases to install. Default: the light set (runtime, MinIO, OLTP sources). kafka/cdc_applier/airflow/metabase/observability need images and more RAM."
+  description = "Releases to install. Default: the light set (runtime, MinIO, OLTP sources). kafka/cdc_applier/airflow/trino/metabase/observability need images and more RAM."
   type        = any
   default = {
     minio          = true
@@ -25,6 +25,7 @@ variable "releases" {
     kafka          = false
     cdc_applier    = false
     airflow        = false
+    trino          = false
     metabase       = false
     observability  = false
   }

@@ -10,6 +10,7 @@
 - [docs/README.md](docs/README.md): the index of every document, grouped by what you want to do
 - [AGENTS.md](AGENTS.md): rules for AI agents that apply everywhere in the repository
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, decisions and glossary
+- [docs/demo.md](docs/demo.md): the whole platform on a laptop with one command, and how to present it
 - [docs/business-rules.md](docs/business-rules.md): what the numbers in the gold tables mean
 - [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and decisions
 - [docs/QUESTIONS.md](docs/QUESTIONS.md): questions that wait for the owner

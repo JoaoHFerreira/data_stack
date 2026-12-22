@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+case "$*" in
+  *api/v1/query*) echo '{"status":"success","data":{"result":[{"metric":{"job":"x"},"value":[1,"1"]}]}}' ;;
+  *api/search*) echo '[{"id":2,"uid":"b","title":"CDC","type":"dash-db","folderTitle":"Data stack"},{"id":3,"title":"Pipelines","type":"dash-db"}]' ;;
+esac

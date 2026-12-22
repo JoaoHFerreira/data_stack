@@ -122,6 +122,8 @@ class Job:
     source: SourceConfig
     target: TargetConfig
     duckdb: DuckDBOptions = field(default_factory=DuckDBOptions)
+    run_log: Location | None = None  # folder of the run records; uses target.s3
+    document: Mapping[str, Any] = field(default_factory=dict, repr=False)  # the job as it was given
     other_engines: tuple[str, ...] = ()  # engine_options entries this engine ignores
 
 
@@ -313,11 +315,20 @@ def parse_job(data: object) -> Job:
     source = _parse_source(source_section) if source_section else None
     target = _parse_target(target_section) if target_section else None
     duck, others = _parse_engine_options(top.section("engine_options"), target)
+    run_log = _parse_run_log(top.section("run_log"), target)
     top.finish()
 
-    if problems or source is None or target is None:
+    if problems or source is None or target is None or not isinstance(data, Mapping):
         raise JobValidationError(problems or ["job: incomplete"])
-    return Job(version=1, source=source, target=target, duckdb=duck, other_engines=others)
+    return Job(
+        version=1,
+        source=source,
+        target=target,
+        duckdb=duck,
+        run_log=run_log,
+        document=data,
+        other_engines=others,
+    )
 
 
 def _parse_source(sec: _Section) -> SourceConfig | None:
@@ -406,6 +417,29 @@ def _parse_target(sec: _Section) -> TargetConfig | None:
         add_metadata_columns=True if add_metadata is None else add_metadata,
         s3=s3,
     )
+
+
+def _parse_run_log(sec: _Section | None, target: TargetConfig | None) -> Location | None:
+    if sec is None:
+        return None
+    path = sec.string("path", required=True)
+    sec.finish()
+    location = _parse_location(path, sec) if path is not None else None
+    if location is None or target is None:
+        return None
+    if type(location) is not type(target.location):
+        sec.problem("path", "must be on the same storage as target.path (both s3:// or both local)")
+    elif _inside(location, target.location):
+        sec.problem("path", "must be outside target.path, where overwrite would delete it")
+    return location
+
+
+def _inside(location: Location, folder: Location) -> bool:
+    if isinstance(location, LocalLocation) and isinstance(folder, LocalLocation):
+        return location.path.is_relative_to(folder.path)
+    if isinstance(location, S3Location) and isinstance(folder, S3Location):
+        return f"{location.uri}/".startswith(f"{folder.uri}/")
+    return False
 
 
 def _parse_location(path: str, sec: _Section) -> Location | None:

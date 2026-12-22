@@ -154,6 +154,10 @@ pub struct TargetPlan {
 pub struct Plan {
     pub source: SourcePlan,
     pub target: TargetPlan,
+    /// Folder of the run records (`run_log.path`), on the same storage as the target.
+    pub run_log: Option<Location>,
+    /// The job as it was given, for the run record.
+    pub document: serde_json::Value,
 }
 
 /// Validate a job, reading the password from the environment.
@@ -176,7 +180,44 @@ pub fn build_with_env(job: Job, env: impl Fn(&str) -> Option<String>) -> Result<
 
     let source = build_source(&job.source, &opts, &env)?;
     let target = build_target(&job.target, &opts)?;
-    Ok(Plan { source, target })
+    let run_log = job
+        .run_log
+        .map(|spec| build_run_log(&spec.path, &target.location))
+        .transpose()?;
+    Ok(Plan {
+        source,
+        target,
+        run_log,
+        document: job.document,
+    })
+}
+
+fn build_run_log(path: &str, target: &Location) -> Result<Location> {
+    let location = parse_location(path, "run_log.path")?;
+    let inside = match (&location, target) {
+        (Location::Local(folder), Location::Local(target)) => folder.starts_with(target),
+        (
+            Location::S3 { bucket, prefix },
+            Location::S3 {
+                bucket: target_bucket,
+                prefix: target_prefix,
+            },
+        ) => {
+            bucket == target_bucket
+                && format!("{prefix}/").starts_with(&format!("{target_prefix}/"))
+        }
+        _ => {
+            return Err(Error::invalid(
+                "run_log.path: must be on the same storage as target.path (both s3:// or both local)",
+            ));
+        }
+    };
+    if inside {
+        return Err(Error::invalid(
+            "run_log.path: must be outside target.path, where overwrite would delete it",
+        ));
+    }
+    Ok(location)
 }
 
 fn build_source(
@@ -356,7 +397,7 @@ fn resolve_unconstrained_numeric_scale(opts: &RustOptions) -> Result<Option<i8>>
 }
 
 fn build_target(spec: &crate::job::TargetSpec, opts: &RustOptions) -> Result<TargetPlan> {
-    let location = parse_location(&spec.path)?;
+    let location = parse_location(&spec.path, "target.path")?;
     let is_s3 = matches!(location, Location::S3 { .. });
     let compression = resolve_compression(spec.compression.unwrap_or_default(), opts)?;
     let partition_by = spec.partition_by.clone().unwrap_or_default();
@@ -525,42 +566,42 @@ pub fn parse_table(table: &str) -> Result<Relation> {
     })
 }
 
-/// A local path, a `file://` URI or `s3://bucket/prefix`.
-pub fn parse_location(path: &str) -> Result<Location> {
+/// A local path, a `file://` URI or `s3://bucket/prefix`; `key` names it in errors.
+pub fn parse_location(path: &str, key: &str) -> Result<Location> {
     let path = path.trim();
     if path.is_empty() {
-        return Err(Error::invalid("target.path: must not be empty"));
+        return Err(Error::invalid(format!("{key}: must not be empty")));
     }
     if let Some(rest) = path.strip_prefix("s3://") {
-        return parse_s3_location(path, rest);
+        return parse_s3_location(path, rest, key);
     }
-    let local = resolve_local_path(path)?;
+    let local = resolve_local_path(path, key)?;
     let normalized = normalize(&local);
     if normalized.parent().is_none() {
         return Err(Error::invalid(format!(
-            "target.path: {path:?} is a filesystem root; refusing to manage a dataset there"
+            "{key}: {path:?} is a filesystem root; refusing to manage a dataset there"
         )));
     }
     Ok(Location::Local(normalized))
 }
 
 /// `rest` is `path` without its `s3://` scheme.
-fn parse_s3_location(path: &str, rest: &str) -> Result<Location> {
+fn parse_s3_location(path: &str, rest: &str, key: &str) -> Result<Location> {
     let (bucket, prefix) = rest.split_once('/').unwrap_or((rest, ""));
     if bucket.is_empty() || bucket.contains(char::is_whitespace) {
         return Err(Error::invalid(format!(
-            "target.path: {path:?} has no valid bucket (expected s3://bucket/prefix)"
+            "{key}: {path:?} has no valid bucket (expected s3://bucket/prefix)"
         )));
     }
     let prefix = prefix.trim_matches('/');
     if prefix.is_empty() {
         return Err(Error::invalid(format!(
-            "target.path: {path:?} must include a prefix below the bucket (s3://bucket/prefix); writing to a bucket root is refused"
+            "{key}: {path:?} must include a prefix below the bucket (s3://bucket/prefix); writing to a bucket root is refused"
         )));
     }
     object_store::path::Path::parse(prefix).map_err(|err| {
         Error::invalid(format!(
-            "target.path: {path:?} is not a valid object prefix ({err})"
+            "{key}: {path:?} is not a valid object prefix ({err})"
         ))
     })?;
     Ok(Location::S3 {
@@ -570,22 +611,20 @@ fn parse_s3_location(path: &str, rest: &str) -> Result<Location> {
 }
 
 /// A `file:` URI or a plain path, made absolute against the current directory.
-fn resolve_local_path(path: &str) -> Result<PathBuf> {
+fn resolve_local_path(path: &str, key: &str) -> Result<PathBuf> {
     if path.starts_with("file:") {
         let url = url::Url::parse(path).map_err(|err| {
-            Error::invalid(format!(
-                "target.path: {path:?} is not a valid file URI ({err})"
-            ))
+            Error::invalid(format!("{key}: {path:?} is not a valid file URI ({err})"))
         })?;
         return url.to_file_path().map_err(|()| {
             Error::invalid(format!(
-                "target.path: {path:?} must be an absolute file URI such as file:///data/lake/x"
+                "{key}: {path:?} must be an absolute file URI such as file:///data/lake/x"
             ))
         });
     }
     if let Some((scheme, _)) = path.split_once("://") {
         return Err(Error::invalid(format!(
-            "target.path: scheme {scheme}:// is not supported (use a local path, file:// or s3://)"
+            "{key}: scheme {scheme}:// is not supported (use a local path, file:// or s3://)"
         )));
     }
     let relative_or_absolute = PathBuf::from(path);
@@ -594,7 +633,7 @@ fn resolve_local_path(path: &str) -> Result<PathBuf> {
     }
     std::env::current_dir()
         .map(|cwd| cwd.join(relative_or_absolute))
-        .map_err(|err| Error::invalid(format!("target.path: cannot resolve {path:?} ({err})")))
+        .map_err(|err| Error::invalid(format!("{key}: cannot resolve {path:?} ({err})")))
 }
 
 /// Lexically normalize `.` and `..` (the path may not exist yet).
@@ -672,6 +711,41 @@ mod tests {
         assert_eq!(p.target.location, Location::Local("/data/out".into()));
         assert_eq!(p.source.uri(), "postgres://db:5432/app/public.orders");
         assert_eq!(p.source.postgres_protocol, PostgresProtocol::Copy);
+    }
+
+    #[test]
+    fn run_log_is_a_folder_like_the_target() {
+        let target = "{path: 's3://lake/bronze/orders'}";
+        let run_log = |path: &str| {
+            plan(
+                ", table: t",
+                target,
+                &format!("run_log: {{path: '{path}'}}\n"),
+            )
+        };
+        assert!(plan(", table: t", target, "").unwrap().run_log.is_none());
+        assert_eq!(
+            run_log("s3://logs/_runs/orders/").unwrap().run_log,
+            Some(Location::S3 {
+                bucket: "logs".into(),
+                prefix: "_runs/orders".into()
+            })
+        );
+        assert!(run_log("s3://lake/bronze/orders_runs").is_ok());
+        for (path, message) in [
+            ("", "run_log.path: must not be empty"),
+            ("s3://lake", "run_log.path"),
+            ("/data/_runs", "must be on the same storage"),
+            ("s3://lake/bronze/orders", "must be outside target.path"),
+            (
+                "s3://lake/bronze/orders/_runs",
+                "must be outside target.path",
+            ),
+        ] {
+            let e = run_log(path).unwrap_err();
+            assert_eq!(e.exit_code(), 2);
+            assert!(e.to_string().contains(message), "{path}: {e}");
+        }
     }
 
     #[test]
@@ -754,22 +828,22 @@ mod tests {
     #[test]
     fn locations() {
         assert_eq!(
-            parse_location("s3://lake/bronze/sales/orders/").unwrap(),
+            parse_location("s3://lake/bronze/sales/orders/", "target.path").unwrap(),
             Location::S3 {
                 bucket: "lake".into(),
                 prefix: "bronze/sales/orders".into()
             }
         );
         assert_eq!(
-            parse_location("file:///data/lake/x").unwrap(),
+            parse_location("file:///data/lake/x", "target.path").unwrap(),
             Location::Local("/data/lake/x".into())
         );
         assert_eq!(
-            parse_location("/data/./lake/../x").unwrap(),
+            parse_location("/data/./lake/../x", "target.path").unwrap(),
             Location::Local("/data/x".into())
         );
         assert!(
-            matches!(parse_location("relative/dir").unwrap(), Location::Local(p) if p.is_absolute())
+            matches!(parse_location("relative/dir", "target.path").unwrap(), Location::Local(p) if p.is_absolute())
         );
         for bad in [
             "",
@@ -782,7 +856,7 @@ mod tests {
             "file://host/x",
             "s3://b/a//c",
         ] {
-            let e = parse_location(bad);
+            let e = parse_location(bad, "target.path");
             assert!(e.is_err(), "{bad} should be rejected");
         }
     }

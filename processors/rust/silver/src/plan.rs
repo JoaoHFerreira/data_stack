@@ -175,6 +175,15 @@ impl Plan {
         names
     }
 
+    /// The bronze column an output column comes from; `None` for the ones the job adds.
+    pub fn source_of(&self, name: &str) -> Option<&str> {
+        if let Some(column) = self.column(name) {
+            return Some(&column.source);
+        }
+        let lineage = self.lineage.iter().find(|(n, _)| n == name);
+        lineage.map(|(n, _)| n.as_str())
+    }
+
     /// Output category of a flow column.
     pub fn category_of(&self, name: &str) -> Option<Category> {
         if let Some(c) = self.column(name) {

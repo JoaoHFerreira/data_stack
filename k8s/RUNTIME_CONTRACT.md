@@ -27,7 +27,7 @@ into them). Terraform must install `pipeline-runtime` first.
 | `cdc` | Strimzi operator, Kafka (KRaft), Kafka Connect + Debezium, cdc-applier | yes | yes | `baseline` / `restricted` |
 | `sources` | OLTP databases (Postgres `commerce`, MySQL `operations`) and the simulator | yes (StatefulSets) | yes (ExternalName → RDS; simulator jobs only) | `baseline` / `restricted` |
 | `lake` | MinIO (the S3 lake) | yes | **no** (S3) | `baseline` / `restricted` |
-| `bi` | Metabase (+ its application DB locally) | yes | yes | `baseline` / `restricted` |
+| `bi` | Metabase (+ its application DB locally); Trino when it is installed (local only) | yes | yes | `baseline` / `restricted` |
 | `observability` | Prometheus, Alertmanager, Grafana (chart `observability`); its two database exporters run in `airflow` and `cdc`, next to the Secrets they read | yes | yes | `baseline` / `restricted` |
 
 `baseline` is enforced (not `restricted`): the DAG factory now gives every
@@ -55,13 +55,15 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
-| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `ListBucket` |
+| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
 | `bi` | `metabase` | rt | Metabase | none (optional: `GetObject` on `gold/*` for Athena/S3 drivers) |
+| `bi` | `trino` | chart (local only) | Trino: SQL on gold | — |
+| `bi` | `catalog-register` | chart (local only) | the Job that registers the tables in Trino | — |
 | `lake` | `minio` | chart (local only) | MinIO | — |
 | `airflow` | `airflow-scheduler`, `airflow-worker`, `airflow-triggerer`, `airflow-webserver` (Airflow 2) / `airflow-api-server` (Airflow 3), `airflow-dag-processor` | airflow chart (names pinned in values) | Airflow | one role `<name_prefix>-airflow`: S3 `Get/PutObject` on `airflow-logs/*` of the logs bucket (default: the lake bucket), `ListBucket` |
 
@@ -113,7 +115,11 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_S3_URL_STYLE` | `path` | `vhost` | DuckDB `s3_url_style`; Spark `fs.s3a.path.style.access=true` when `path` |
 
 Keys with an empty value are **omitted** (an empty `AWS_ENDPOINT_URL` breaks some SDKs).
-Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. A layer may live in
+Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<layer>/...` holds the run
+records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. The prefix `_catalog`
+holds Trino's list of tables (local only): Trino writes it, nothing else reads it, and it is made again from Git.
+**A table name in SQL** is `<layer>_<domain>.<table>` for the folder `<layer>/<domain>/<table>`: `gold/commerce/daily_sales`
+is `gold_commerce.daily_sales`. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 
@@ -225,6 +231,7 @@ latter.
 | `db-*` ConfigMaps + Services | `oltp-simulator` chart | `oltp-simulator` chart (`external` hosts from Terraform) |
 | `db-*` Secrets | `oltp-simulator` chart | Terraform |
 | Databases | `oltp-simulator` StatefulSets | Terraform (RDS) |
+| Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables/gold` | — |
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
@@ -280,7 +287,7 @@ the job's `target.s3` omits them.
 
 1. Install order (each a `helm_release` with `chart = "${path.module}/../../k8s/charts/<chart>"`):
    `pipeline-runtime` → `minio` (local) → `oltp-simulator` → `kafka` → `cdc-applier` →
-   `airflow` → `metabase` → `observability`. Run `make -C k8s deps` (or `helm dependency build`)
+   `airflow` → `trino` (local, optional) → `metabase` → `observability`. Run `make -C k8s deps` (or `helm dependency build`)
    before `airflow`, `kafka` and `observability`, which have upstream dependencies.
 2. Values files: `values-local.yaml` (kind) or `values-aws.yaml`, plus Terraform-computed
    values (`yamlencode`): role ARNs, bucket, region, ECR registry, RDS hosts, MSK brokers.

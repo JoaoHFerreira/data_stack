@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,10 @@ class Dataset:
             f"{self.key} IN (SELECT MIN({self.key}) FROM {self.table} "
             f"WHERE {self.kept_in_silver} GROUP BY {', '.join(self.same_when_equal)})"
         )
+
+    @property
+    def rejects_rows(self) -> bool:
+        return self.kept_in_silver != "TRUE"
 
 
 DATASETS = (
@@ -82,16 +87,33 @@ DATASETS = (
 
 
 def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
-    """Why the stored quality results (`quality/silver`) are not those of one good DAG run, or None."""
+    """Why the stored quality results (`quality/silver`) are not those of good DAG runs, or None."""
     results = list(rows)
-    tables = {row["target"].rsplit("/", 1)[-1] for row in results}
-    if tables != {dataset.name for dataset in DATASETS}:
-        return f"results of {sorted(tables)}, expected one result per silver job"
     if {row["status"] for row in results} != {"ok"}:
-        return "a job is stored with another status than ok"
-    run_ids = {row["run_id"] for row in results}
-    # One DAG run, so one id, written by Airflow: a job without it stores a uuid of its own.
-    return None if len(run_ids) == 1 else f"expected the id of the DAG run, found {sorted(run_ids)}"
+        return "a job is stored with another status than ok, or there are no results"
+    tables_by_run: dict[str, set[str]] = {}
+    for row in results:
+        tables_by_run.setdefault(row["run_id"], set()).add(row["target"].rsplit("/", 1)[-1])
+    # Every job of a DAG run stores its id: a job without it stores a uuid of its own, which would
+    # look like a run with one table.
+    for run_id, tables in tables_by_run.items():
+        if tables != {dataset.name for dataset in DATASETS}:
+            return f"run {run_id} has results of {sorted(tables)}, expected one per silver job"
+    return None
+
+
+def records_problem(layer: str, records: Iterable[Mapping[str, Any]]) -> str | None:
+    """Why the run records (`_runs/<layer>`) are not one good run per table, or None.
+
+    An engine that cannot write its record only warns, so the DAG run does not show it."""
+    good = [record["job"] for record in records if _is_complete(record["result"])]
+    recorded = {job["target"]["path"].rsplit("/", 1)[-1] for job in good}
+    missing = sorted({dataset.name for dataset in DATASETS} - recorded)
+    return f"no record of a good {layer} run of {missing}" if missing else None
+
+
+def _is_complete(result: Mapping[str, Any]) -> bool:
+    return result["status"] == "ok" and bool(result["columns"])
 
 
 def key_differences(expected: Iterable[Hashable], actual: Iterable[Hashable]) -> str | None:

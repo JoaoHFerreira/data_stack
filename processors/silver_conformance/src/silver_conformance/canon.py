@@ -264,16 +264,27 @@ def row_key(r: Row) -> list[tuple[str, int, str]]:
     return [(k, 0 if v is None else 1, v or "") for k, v in sorted(r.items())]
 
 
+def _column_text(column: dict[str, Any]) -> Any:
+    """One line of a golden file for one output column; anything unexpected stays as it is."""
+    if set(column) != {"name", "type", "source"}:
+        return column
+    source = "added by the job" if column["source"] is None else f"from {column['source']}"
+    return f"{column['name']}: {column['type']}, {source}"
+
+
 def normalise_result(res: dict[str, Any], paths: dict[str, str]) -> dict[str, Any]:
-    """Result line without what legitimately differs between engines and runs: timestamps,
-    engine name, file names (count per engine differs, spec: Engine differences), local paths,
-    and the wording of error messages (only the status and, for gates, the rule names remain)."""
+    """Result line without what legitimately differs between engines and runs: timestamps, the run
+    (``identity.py`` checks it), engine name, file names (count per engine differs, spec: Engine
+    differences), local paths, and the wording of error messages (only the status and, for gates, the
+    rule names remain)."""
     r = dict(res)
-    for k in ("started_at", "finished_at", "engine", "files", "source", "target"):
+    for k in ("started_at", "finished_at", "run_id", "processed_at", "engine", "files", "source", "target"):
         r.pop(k, None)
     q = r.get("quarantine")
     if isinstance(q, dict):
         r["quarantine"] = {"path": _placeholder(q.get("path", ""), paths), "has_files": bool(q.get("files"))}
+    if isinstance(r.get("columns"), list):
+        r["columns"] = [_column_text(column) for column in r["columns"]]
     if "error" in r:
         err = str(r.pop("error"))
         if r.get("status") == "failed":

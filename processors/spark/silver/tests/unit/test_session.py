@@ -51,6 +51,7 @@ def test_s3_per_bucket():
         source="s3://raw/bronze/a",
         target="s3://lake/silver/a",
         quality={"quarantine": {"path": "s3://lake/quarantine/a"}, "results": {"path": "s3://quality/a"}},
+        run_log={"path": "s3://runs/a"},
     )
     raw = job.raw
     job = parse_job(
@@ -72,6 +73,7 @@ def test_s3_per_bucket():
     assert conf["spark.hadoop.fs.s3a.bucket.raw.connection.ssl.enabled"] == "false"
     assert conf["spark.hadoop.fs.s3a.bucket.lake.endpoint.region"] == "eu-west-1"
     assert conf["spark.hadoop.fs.s3a.bucket.quality.endpoint.region"] == "eu-west-1"  # as the target
+    assert conf["spark.hadoop.fs.s3a.bucket.runs.endpoint.region"] == "eu-west-1"
     assert "spark.hadoop.fs.s3a.bucket.lake.endpoint" not in conf
     assert "spark.hadoop.fs.file.impl" not in conf  # S3A buffers through the checksummed local FS
     assert not any("secret" in k.lower() or "access.key" in k.lower() for k in conf)

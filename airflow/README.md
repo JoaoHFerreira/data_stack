@@ -35,6 +35,7 @@ flowchart LR
 - [Gold tables](#gold-tables)
 - [Rejected rows](#rejected-rows)
 - [Quality results](#quality-results)
+- [Where a column or a row comes from](#where-a-column-or-a-row-comes-from)
 - [Pipeline reference](#pipeline-reference)
 - [Operator types](#operator-types)
 - [Validation and errors](#validation-and-errors)
@@ -221,6 +222,41 @@ ORDER BY last_7_days - coalesce(before, 0) DESC;
 ```
 
 The row counts belong to the run and repeat on each of its rows: do not add them up over rules.
+
+## Where a column or a row comes from
+
+`commerce__lake_daily` can be followed from silver back to the source, by column and by row, with
+the command line tool in [lineage/](../lineage/README.md). It reads the pipeline file, the lake and
+the run records: each bronze and silver task keeps its job and its result line, which names the run
+and its columns, in `s3://<lake>/_runs/<layer>/commerce/<table>/<DAG run>/<run id>.json`. `<DAG run>`
+is Airflow's `ts_nodash`, in UTC.
+
+With MinIO forwarded and its two keys at hand, as [above](#rejected-rows):
+
+```bash
+export AWS_ENDPOINT_URL_S3=http://127.0.0.1:9000 AWS_REGION=us-east-1
+export AWS_ACCESS_KEY_ID='<access key>' AWS_SECRET_ACCESS_KEY='<secret key>'
+export DUCKDB_SILVER_CMD="uv run --project ../processors/duckdb/silver duckdb-silver"
+aws s3 cp --recursive s3://lake/_runs /tmp/runs
+
+cd lineage
+uv run stack-lineage row silver.commerce.orders order_id=42 --engine duckdb \
+  --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml --record /tmp/runs
+```
+
+```text
+s3://lake/silver/commerce/orders
+  not in silver: in the quarantine
+    range:grand_total (quarantine)
+    quarantine: s3://lake/quarantine/commerce/orders: row 0 of part-00000-ea04...parquet, processed at 2026-12-22T02:17:05.435728Z, run record /tmp/runs/silver/commerce/orders/20261221T021700/ea04...json
+    bronze: s3://lake/bronze/commerce/orders: row 41 of part-00000-5c7c...parquet, ingested at 2026-12-22T02:17:04.895528Z, run record /tmp/runs/bronze/commerce/orders/20261221T021700/5c7c...json
+    source: postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.sales.orders  order_id = 42  (not read: it may have changed or gone since)
+```
+
+The tool runs the silver job again on a copy of the bronze rows, so it needs a silver engine on
+your machine. `orders` is written by Spark; DuckDB is lighter, and the tool says `unknown` if its
+answer does not match the table. Only the last run can be explained, because each run replaces the
+tables. For a column, use `columns silver.commerce.orders currency` with the same options.
 
 ## Pipeline reference
 

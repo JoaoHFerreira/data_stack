@@ -25,10 +25,22 @@ Logs go to stderr. On success the **last line of stdout** is a single JSON objec
 ```json
 {"status": "ok", "engine": "duckdb", "layer": "bronze", "rows": 891,
  "target": "s3://lake/bronze/commerce/orders", "files": ["part-00000-<uuid>.parquet"],
- "started_at": "2025-08-30T22:17:32Z", "finished_at": "2025-08-30T22:17:35Z"}
+ "started_at": "2025-08-30T22:17:32Z", "finished_at": "2025-08-30T22:17:35Z",
+ "run_id": "<uuid>", "ingested_at": "2025-08-30T22:17:32.123456Z",
+ "columns": [{"name": "order_id", "type": "bigint"}, {"name": "_source", "type": "string"}]}
 ```
 
-`files` are paths relative to `target.path`.
+| Key | Meaning |
+|---|---|
+| `files` | paths relative to `target.path` |
+| `run_id` | the uuid in the file names of this run |
+| `ingested_at` | the exact `_ingested_at` of this run, `YYYY-MM-DDTHH:MM:SS.ffffffZ`; `null` without metadata columns |
+| `columns` | every output column in order, partition columns included, with the type the engine wrote |
+
+Type names: `tinyint`, `smallint`, `int`, `bigint`, `utinyint`, `usmallint`, `uint`, `ubigint`,
+`float`, `double`, `decimal(p,s)`, `boolean`, `string`, `binary`, `date`, `timestamp` (with or
+without time zone) and `other`. A partition column is not inside the files, so a reader may give it
+another type than the one listed.
 
 ## Job file
 
@@ -57,6 +69,9 @@ target:
     endpoint_url: http://minio:9000   # optional: MinIO, LocalStack, moto
     region: us-east-1           # optional, default us-east-1
     allow_http: false           # optional, default false; true for a plain-http endpoint
+
+run_log:                        # optional: keep a record of each run ("Run log")
+  path: s3://lake/_runs/bronze/sales/orders/20250830T221700   # required; uses target.s3
 
 engine_options:                 # optional: tuning that only one engine understands
   spark:                        # each engine reads its own entry and ignores the others
@@ -92,6 +107,30 @@ back to the standard AWS variables, and a key set in the job always wins:
 Empty variables count as unset. An endpoint taken from the environment is validated like
 a job value (a plain-http one needs `allow_http` or `AWS_ALLOW_HTTP=true`, exit 2).
 Local targets ignore these variables. Credentials still come from the standard AWS chain.
+
+## Run log
+
+The result line is lost with the task log. With `run_log`, a successful run also writes
+`<run_log.path>/<run_id>.json`:
+
+```json
+{"job": {"version": 1, "...": "..."}, "result": {"status": "ok", "run_id": "<uuid>", "...": "..."}}
+```
+
+- `job` is the job as it was given. It holds no password, because the job file never does.
+- `result` is the result line without `files`: the folder of a hive partition holds a value of a
+  row, and records are kept longer than data. For the same reason a failed run writes no record: the
+  error text of a database can quote a row.
+- It is written after the target is in place. If only this write fails, the engine logs a warning
+  and the run still succeeds.
+- `run_log.path` follows the rules of `target.path`, is on the same kind of storage (S3 or local),
+  and is outside `target.path`, where `overwrite` would delete it. Otherwise: exit 2.
+- Each run has its own file and nothing deletes them. A pipeline puts Airflow's `{{ ts_nodash }}` in
+  the path to say which DAG run a record belongs to.
+- An image built before this block existed refuses it as an unknown key (exit 2): deploy the images
+  first, then use it in a pipeline.
+
+What the records are for: [lineage/](../lineage/README.md).
 
 ## Semantics
 

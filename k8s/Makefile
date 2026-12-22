@@ -9,7 +9,7 @@ SHELL := /bin/bash
 BIN := $(CURDIR)/.bin
 export PATH := $(BIN):$(PATH)
 export HELM_PLUGINS := $(BIN)/helm-plugins
-CHARTS := pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job observability
+CHARTS := pipeline-runtime minio oltp-simulator kafka cdc-applier airflow trino metabase processor-job observability
 CHART ?= pipeline-runtime
 VALUES ?= local
 

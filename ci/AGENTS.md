@@ -111,7 +111,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
-  or `e2e/scripts/kind-lib.sh` change runs both, and `e2e-observability`.
+  change runs both and `e2e-observability`, and so does one to `e2e/scripts/kind-lib.sh`. A change to the demo
+  (`e2e/demo/`) runs `e2e` and `e2e-cdc`, because each runs a part of it.
 - `e2e-observability` also has its own component: a red one means monitoring, not CDC or batch. It needs one pipeline, so
   it names that file and not `airflow`.
 - `ci` also runs when chart values, chart templates or Terraform's image lists change: `test_image_names.py` reads them.

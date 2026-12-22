@@ -103,9 +103,9 @@ a missing engine fails it. The Airflow component's `test-unit` covers Python 3.1
 `airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
 official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
-`e2e / test-integration` runs the DAG `commerce__lake_daily` on kind and checks its data
-([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
-Delta silver ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability / test-integration`
+`e2e / test-integration` runs the commands of the [demo](../docs/demo.md) on kind and checks the data
+of `commerce__lake_daily` ([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
+Delta silver, and the observability chart ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability / test-integration`
 installs the observability chart next to both, breaks something and waits for the alerts
 ([e2e/observability/README.md](../e2e/observability/README.md)). `terraform`, `k8s` and the three `e2e` components install their own pinned tools (`make tools`).
 

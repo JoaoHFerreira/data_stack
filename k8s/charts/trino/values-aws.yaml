@@ -1,0 +1,3 @@
+# Trino is not used on AWS: docs/detailed-todo/query-engine.md proposes Athena there. This file exists
+# for symmetry: installing the chart with it renders nothing.
+enabled: false

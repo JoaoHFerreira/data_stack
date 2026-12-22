@@ -24,10 +24,12 @@ updates:
       - "/processors/spark/silver"
       - "/processors/silver_conformance"
       - "/cdc"
+      - "/analytics"
       - "/e2e"
       - "/e2e/cdc"
       - "/e2e/observability"
       - "/portal/server"
+      - "/lineage"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:

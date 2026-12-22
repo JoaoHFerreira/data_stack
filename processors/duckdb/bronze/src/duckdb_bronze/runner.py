@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import botocore.exceptions
 import duckdb
 
-from duckdb_bronze import ENGINE, LAYER, projection, redact, writer
+from duckdb_bronze import ENGINE, LAYER, projection, redact, run_log, writer
 from duckdb_bronze.config import Job
 from duckdb_bronze.engine import connect
 from duckdb_bronze.errors import BronzeError, JobRuntimeError
@@ -40,6 +40,9 @@ class RunResult:
     files: list[str]
     started_at: datetime
     finished_at: datetime
+    run_id: str
+    ingested_at: datetime | None  # None without the metadata columns
+    columns: list[projection.Column]
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -51,6 +54,9 @@ class RunResult:
             "files": self.files,
             "started_at": _iso(self.started_at),
             "finished_at": _iso(self.finished_at),
+            "run_id": self.run_id,
+            "ingested_at": self.ingested_at and self.ingested_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "columns": [{"name": column.name, "type": column.result_type} for column in self.columns],
         }
 
 
@@ -71,7 +77,9 @@ def resolve_password(job: Job) -> str | None:
 
 def run(job: Job) -> RunResult:
     """Execute ``job``. Raises :class:`BronzeError` subclasses on failure."""
-    return BronzeRun(job).execute()
+    result = BronzeRun(job).execute()
+    run_log.write(job, result)
+    return result
 
 
 class BronzeRun:
@@ -81,6 +89,8 @@ class BronzeRun:
         self._job = job
         self._started = datetime.now(UTC)
         self._run_id = str(uuid.uuid4())
+        self._ingested_at = self._started if job.target.add_metadata_columns else None
+        self._columns: list[projection.Column] = []
 
     def execute(self) -> RunResult:
         password = resolve_password(self._job)
@@ -91,7 +101,16 @@ class BronzeRun:
             raise
         except _RUNTIME_ERRORS as exc:
             raise JobRuntimeError(redact.redact(f"{type(exc).__name__}: {exc}")) from exc
-        return RunResult(rows, self._job.target.path, files, self._started, datetime.now(UTC))
+        return RunResult(
+            rows=rows,
+            target=self._job.target.path,
+            files=files,
+            started_at=self._started,
+            finished_at=datetime.now(UTC),
+            run_id=self._run_id,
+            ingested_at=self._ingested_at,
+            columns=self._columns,
+        )
 
     def _log_ignored_settings(self) -> None:
         if self._job.other_engines:
@@ -114,7 +133,7 @@ class BronzeRun:
     def _extract(self, con: duckdb.DuckDBPyConnection, password: str | None) -> tuple[int, list[str]]:
         job = self._job
         source = get_source(job.source, job.duckdb, password)
-        storage = open_storage(job.target)
+        storage = open_storage(job.target.location, job.target.s3)
 
         log.info("connecting to %s", job.source.uri)
         source.attach(con)
@@ -139,12 +158,13 @@ class BronzeRun:
         select_sql = projection.build_select(
             relation,
             columns,
-            ingested_at=self._started if target.add_metadata_columns else None,
+            ingested_at=self._ingested_at,
             source_uri=self._job.source.uri,
             partition_by=target.partition_by,
         )
         log.info("source has %d column(s); writing %s (mode %s)", len(columns), target.path, target.mode)
         log.debug("select: %s", select_sql)
+        self._columns = projection.describe(con, select_sql)
         return select_sql
 
     def _write_and_publish(

@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from pipeline_e2e.datasets import DATASETS, key_differences, results_problem
+from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
 
@@ -11,12 +11,15 @@ class FakeSource:
         self.dropped = dropped
 
     def keys(self, dataset, condition):
-        return [1, 2, 3] if condition == "TRUE" else [key for key in (1, 2, 3) if key not in self.dropped]
+        if condition == "TRUE":
+            return [1, 2, 3]
+        rejected = condition.startswith("NOT (")
+        return [key for key in (1, 2, 3) if (key in self.dropped) == rejected]
 
 
 class FakeLake:
-    def __init__(self, bronze=(3, 2, 1), silver=(1, 2, 3)):
-        self.layers = {"bronze": bronze, "silver": silver}
+    def __init__(self, bronze=(3, 2, 1), silver=(1, 2, 3), quarantine=None):
+        self.layers = {"bronze": bronze, "silver": silver, "quarantine": quarantine}
 
     def keys(self, layer, dataset):
         if self.layers[layer] is None:
@@ -50,9 +53,21 @@ def test_every_missing_dataset_is_reported():
 
 
 def test_silver_is_compared_with_the_rows_its_rules_keep():
-    found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
+    found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2), quarantine=(3,)))
     assert found == {(d.name, "silver") for d in DATASETS if d.kept_in_silver == "TRUE"}
     assert ("products", "silver") in found and ("orders", "silver") not in found
+
+
+REJECTING = {(d.name, "quarantine") for d in DATASETS if d.rejects_rows}
+
+
+def test_a_rejected_row_must_be_in_the_quarantine():
+    found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
+    assert found >= REJECTING and ("orders", "quarantine") in REJECTING
+
+
+def test_a_row_in_the_quarantine_that_no_rule_rejects_is_reported():
+    assert problems(FakeSource(), FakeLake(quarantine=(3,))) == REJECTING
 
 
 NOON, LATER = "2026-12-01 12:00:00.000001", "2026-12-01 12:00:00.000002"
@@ -122,12 +137,32 @@ def stored_results(**changes):
     return rows
 
 
-def test_quality_results_of_one_good_run_have_no_problem():
+def test_quality_results_of_good_runs_have_no_problem():
     assert results_problem([*stored_results(), *stored_results()]) is None  # a row per rule
+    second = [{**row, "run_id": "by_hand__2"} for row in stored_results()]
+    assert results_problem([*stored_results(), *second]) is None
 
 
 def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_reported():
-    assert "expected one result per silver job" in results_problem([])
-    assert "expected one result per silver job" in results_problem(stored_results()[1:])
+    assert "no results" in results_problem([])
+    assert "expected one per silver job" in results_problem(stored_results()[1:])
     assert "status" in results_problem(stored_results(status="failed"))
-    assert "scheduled__1" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))
+    assert "expected one per silver job" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))
+
+
+def run_records(**result):
+    return [
+        {
+            "job": {"target": {"path": f"s3://lake/silver/commerce/{d.name}"}},
+            "result": {"status": "ok", "columns": [{"name": d.key}], **result},
+        }
+        for d in DATASETS
+    ]
+
+
+def test_run_records_need_a_good_run_of_every_table():
+    failed_attempt = run_records(status="failed")[:1]
+    assert records_problem("silver", [*failed_attempt, *run_records()]) is None
+    assert DATASETS[0].name in records_problem("silver", [*failed_attempt, *run_records()[1:]])
+    assert "no record" in records_problem("silver", run_records(columns=[]))
+    assert "no record" in records_problem("silver", [])

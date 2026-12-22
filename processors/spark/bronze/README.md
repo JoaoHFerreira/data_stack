@@ -75,7 +75,9 @@ Logs go to stderr; stdout carries one line, the result:
 {"status": "ok", "engine": "spark", "layer": "bronze", "rows": 1000, "target": "/lake/bronze/sales/orders",
  "files": ["part-00000-0b6c2c1e-5f5e-4f43-9e43-3d1a4c3f6f0a.parquet"],
  "started_at": "2026-12-20T10:33:15Z", "finished_at": "2026-12-20T10:33:23Z",
- "run_id": "0b6c2c1e-5f5e-4f43-9e43-3d1a4c3f6f0a"}
+ "run_id": "0b6c2c1e-5f5e-4f43-9e43-3d1a4c3f6f0a", "ingested_at": "2026-12-20T10:33:15.204417Z",
+ "columns": [{"name": "id", "type": "bigint"}, {"name": "status", "type": "string"},
+             {"name": "_ingested_at", "type": "timestamp"}, {"name": "_source", "type": "string"}]}
 ```
 
 Without Docker (for development): `make venv jars`, then

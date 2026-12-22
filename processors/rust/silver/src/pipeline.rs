@@ -16,12 +16,13 @@ use arrow::compute::SortOptions;
 use arrow::compute::{cast as arrow_cast, concat_batches, filter_record_batch, take_record_batch};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::row::{RowConverter, SortField};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Map, Value as Json, json};
 use sha2::{Digest, Sha256};
 use tracing::info;
 
 use crate::cast::{canonical, cast_column, clean, compare, fill_default, passthrough, row_values};
+use crate::columns;
 use crate::error::{Error, Result};
 use crate::job::{Job, Mode, PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Rule, RuleKind};
 use crate::plan::{self, Category, Plan, RuleLiterals, timestamp_type};
@@ -655,6 +656,7 @@ impl Pipeline {
         let job = self.job.clone();
         let target = &job.target;
         let output = self.output_batch(plan, &rows.batch)?;
+        let described = columns::describe(&output.schema(), plan);
         let categories: Vec<Category> = target
             .partition_by
             .iter()
@@ -706,7 +708,15 @@ impl Pipeline {
         }
 
         let quarantined = quarantine_out.as_ref().map(|(_, q_result, _)| q_result);
-        Ok(self.final_report(&result, rows_total, quarantined))
+        let mut report = self.final_report(&result, rows_total, quarantined);
+        report.insert("processed_at".into(), json!(self.processed_at()));
+        report.insert("columns".into(), described);
+        Ok(report)
+    }
+
+    fn processed_at(&self) -> Option<String> {
+        let stamp = self.started_at.to_rfc3339_opts(SecondsFormat::Micros, true);
+        self.job.audit.processed_at.then_some(stamp)
     }
 
     fn final_report(

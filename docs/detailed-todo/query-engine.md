@@ -1,6 +1,6 @@
 # Query engine on the lake, and Metabase on gold
 
-**Status: step 1 of the [steps](#steps) is built, the rest is a proposal.** It covers open point O6 and
+**Status: steps 1 and 2 of the [steps](#steps) are built, the rest is a proposal.** It covers open point O6 and
 [roadmap chapter 4](../ROADMAP.md#chapter-4-usable-data). The gold tables themselves are being built
 separately; this is about reading them.
 
@@ -169,7 +169,7 @@ One pull request each. Each is useful even if the next never comes.
 - [x] **1. Table definitions** ([analytics/](../../analytics/README.md)). One file per gold table, with names, types and meaning, and a check
   that the files written by the gold job match. *Useful alone:* gold is documented, and a changed type
   stops the pull request. *CI:* unit tests; the check runs in the `e2e` test after the gold jobs.
-- [ ] **2. Trino on kind.** A chart, off by default, and the register step. Trino is read-only: it could
+- [x] **2. Trino on kind** ([k8s/charts/trino](../../k8s/charts/trino/README.md)). A chart, off by default, and the register step. Trino is read-only: it could
   write to Delta, Athena cannot. *Useful alone:* SQL on the lake on a laptop. *CI:* chart tests, and `e2e`
   registers gold and compares a total from Trino with the source database.
 - [ ] **3. Metabase on gold, on kind.** A job adds the connection through Metabase's API. *Useful alone:* the first

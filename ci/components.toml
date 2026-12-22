@@ -176,9 +176,35 @@ description = "Helm charts: helm lint, helm-unittest, kubeconform, kind smoke te
 toolchains = ["helm"]
 services = []
 images = []
+# The chart `trino` holds links to these files.
+paths = ["analytics/tables/**", "analytics/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
+
+[components.analytics]
+path = "analytics"
+description = "Table definitions of gold, and the job that registers them in Trino"
+toolchains = ["python", "docker"]
+services = ["s3"]
+images = []
+# The integration tests run Trino with the files of the chart.
+paths = ["k8s/charts/trino/**"]
+
+[components.lineage]
+path = "lineage"
+description = "Lineage of the batch pipelines: where a column or a row comes from"
+toolchains = ["python"]
+services = []
+images = []
+# Its unit tests compare the keys it knows with the specs and read the real pipeline.
+paths = [
+  "processors/BRONZE_JOB_SPEC.md",
+  "processors/SILVER_JOB_SPEC.md",
+  "airflow/dags/domains/**",
+]
+# Its integration tests run these engines and compare the answers with what they wrote.
+depends_on = ["duckdb-bronze", "duckdb-silver"]
 
 [components.e2e]
 path = "e2e"
@@ -189,6 +215,7 @@ images = []
 # Everything the pipeline goes through; `k8s` stands for the charts.
 depends_on = [
   "airflow",
+  "analytics",
   "k8s",
   "oltp-simulator",
   "duckdb-bronze",
@@ -199,8 +226,8 @@ depends_on = [
   "rust-bronze",
   "rust-silver",
 ]
-# Components of their own, below.
-paths = ["!e2e/cdc/**", "!e2e/observability/**", "analytics/tables/**"]
+# Components of their own, below. `analytics` brings the table definitions.
+paths = ["!e2e/cdc/**", "!e2e/observability/**"]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 
@@ -212,8 +239,8 @@ services = []
 images = []
 # `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
 depends_on = ["cdc", "k8s", "oltp-simulator"]
-# The functions it shares with `e2e`.
-paths = ["e2e/scripts/kind-lib.sh"]
+# The functions it shares with `e2e`, and the steps of the demo that need CDC.
+paths = ["e2e/scripts/*-lib.sh", "e2e/demo/**"]
 integration_timeout_minutes = 45
 
 [components.e2e-observability]

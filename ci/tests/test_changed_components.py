@@ -185,6 +185,7 @@ def test_summary_mentions_every_component(root):
         ("e2e/observability/values-observability.yaml", {"e2e-observability"}),
         ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc", "e2e-observability"}),
         ("cdc/applier/src/cdc_applier/sink.py", {"cdc", "e2e-cdc", "e2e-observability"}),
+        ("e2e/demo/demo.sh", {"e2e", "e2e-cdc"}),
     ],
 )
 def test_batch_cdc_and_observability_run_their_own_end_to_end_test(file, expected):
