@@ -24,6 +24,7 @@ ci/
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
 │   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component, Mermaid pitfalls
+│   ├── check_ignored.py       # no tracked file is ignored by .gitignore (git ls-files -ci); the ci.yml `hygiene` job
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
@@ -43,6 +44,7 @@ ci/
     ├── test_registry.py       # globbing, validation, every Makefile registered + contract targets
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
+    ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
     └── test_test_services_docker.py  # real Docker (make test-integration only)

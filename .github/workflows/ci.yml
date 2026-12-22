@@ -63,6 +63,19 @@ jobs:
       - name: check docs
         run: python3 ci/scripts/check_docs.py
 
+  hygiene: # always: a file that .gitignore ignores must not be committed (a local .env, a .terraform link)
+    name: hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: no tracked file is ignored
+        run: python3 ci/scripts/check_ignored.py
+
   component:
     name: ${{ matrix.name }}
     needs: changes
@@ -129,7 +142,7 @@ jobs:
 
   ci-success:
     name: ci-success
-    needs: [changes, docs, component, airflow, root-python, terraform-plan]
+    needs: [changes, docs, hygiene, component, airflow, root-python, terraform-plan]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

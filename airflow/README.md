@@ -43,8 +43,9 @@ flowchart LR
 
 ```bash
 cd airflow
+cp .env.example .env          # optional: the first 'up' creates .env with the same values
 docker compose up -d          # Airflow 2.11.0, CeleryExecutor, Postgres, Redis
-open http://localhost:8080    # user / password default to airflow / airflow (see .env)
+open http://localhost:8080    # user / password default to airflow / airflow (see .env.example)
 ```
 
 Pods run in the cluster of `~/.kube/config` (mounted read-only into the containers);

@@ -1,1 +1,0 @@
-{"Modules":[{"Key":"","Source":"","Dir":"."},{"Key":"cluster_autoscaler_role","Source":"../irsa_role","Dir":"../irsa_role"},{"Key":"ebs_csi_role","Source":"../irsa_role","Dir":"../irsa_role"},{"Key":"vpc_cni_role","Source":"../irsa_role","Dir":"../irsa_role"}]}
