@@ -65,6 +65,8 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
 6. **The run records.** Each bronze and silver job left a record of its run, which
    [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.
+   The task `check_columns` read those records, and its report says that every bronze and silver column
+   is [described](../analytics/README.md#columns-that-nobody-described).
 7. **The demo.** Every step for the batch pipeline runs. A second `demo start` starts no other DAG run, and
    `demo down` leaves no cluster. The unit tests run the same scripts with stand-ins for Docker, kind, Helm
    and kubectl, for what a cluster test cannot show: a missing tool, a failure in the middle, a cluster

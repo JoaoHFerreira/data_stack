@@ -6,7 +6,8 @@ For AI coding agents. Human docs: [README.md](README.md).
 
 ```bash
 make -C analytics lint test-unit            # the job without Trino
-make -C analytics test-integration          # the job against Trino in Docker, with k8s/charts/trino/files/etc
+make -C analytics test-integration          # the job against Trino in Docker, with k8s/charts/trino/files/etc; the column check
+cd analytics && uv run pytest tests/integration/test_check_columns.py   # only the column check: no Docker, seconds
 make -C processors/duckdb/gold test-unit    # the definitions against what the gold jobs write
 make -C portal test-unit                    # the definitions against the pipelines: tables, keys, personal columns
 make -C e2e test-unit                       # the comparison that the end-to-end test does in the lake
@@ -22,12 +23,21 @@ make -C e2e test-unit                       # the comparison that the end-to-end
    description at the comma without an error.
 5. A column about a person has `personal: true`. If in doubt, mark it: the owner of the data removes a mark.
    Gold tables have no such column.
-6. `jobs/` uses the standard library only: the chart runs these files from a ConfigMap in a plain Python image. The
+6. `jobs/` runs from ConfigMaps. `register_tables.py` uses the standard library only: its image is a plain Python.
+   `check_columns.py` may use what `duckdb-silver` has (pyarrow, yaml), because it runs in that image. The
    charts hold links to them, never copies (`tests/unit/test_chart_files.py`).
 7. The registration only creates and drops tables, which are metadata. It never writes or deletes a file of the lake.
 8. It makes Trino equal to Git, also by dropping. Do not add a table by hand: the next deployment removes it.
 
+9. The column check reports and does not decide. A finding keeps exit code 0; only `--stop` changes that, and it is off
+   until the owner decides. Without a record of a good run the answer is `unknown`, never "no new columns".
+10. The report's format is a contract with its readers ([README.md](README.md#the-report)): add keys, do not change them.
+
 ## How to
+
+- **Act on a new column**: describe it, or leave it out of the job; the table in
+  [README.md](README.md#columns-that-nobody-described) says which. If you mark a column `personal` whose name has no
+  word of `PERSONAL_WORDS`, a unit test asks you to add the word.
 
 - **Add or change a silver table**: with the job, in the same pull request. `make -C portal test-unit` says which
   table has no definition; the end-to-end test in CI compares the columns with the real files.
@@ -43,4 +53,12 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   there is nothing to lose. A query that starts in between fails.
 - The definitions are checked against the files by reading every column, not by comparing types: what matters is
   whether Trino can read them.
+- The column check reads run records, not files: they hold what each run wrote, also when the next one replaced it, and
+  no engine had to change. `columns[].source` of the silver record says which bronze column a silver one comes from, so
+  the rules of `rename` and `snake_case` are not repeated here.
+- It is a step of the pipeline, not a command of `lineage/`, because a new column goes unnoticed as long as somebody has
+  to remember to look. `lineage/` has no image, and the check needs little of it: the two share the format of the record.
+- It reads the Delta log itself (the last `metaData` entry), because `duckdb-silver` has no Delta library. The
+  integration test lets the sink of `cdc-applier` write the table, with and without a checkpoint. CI does not start it for
+  a change in `cdc/`, because that would start the cluster test too: run it after an update of `deltalake`.
 - The integration test uses the host's network, so that Trino reaches the S3 of the machine on `127.0.0.1`.

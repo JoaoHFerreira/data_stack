@@ -4,7 +4,8 @@ version = "1.0.0"
 description = "What people read from gold: table definitions, and the job that registers them in Trino."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
-# The jobs run from a ConfigMap in a plain Python image: standard library only.
+# The jobs run from a ConfigMap: in a plain Python image (standard library only), or in the image of
+# duckdb-silver (check_columns.py), whose pyarrow and yaml are in the dev group.
 dependencies = []
 
 [dependency-groups]
@@ -25,7 +26,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["jobs", "tests"]
-markers = ["integration: needs Docker, and S3 (moto is started if TEST_S3_ENDPOINT is unset)"]
+markers = ["integration: needs Docker or an engine, and S3 (moto is started if TEST_S3_ENDPOINT is unset)"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]
@@ -52,3 +53,7 @@ max-nested-blocks = 3
 [tool.mypy]
 python_version = "3.12"
 files = ["jobs"]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true

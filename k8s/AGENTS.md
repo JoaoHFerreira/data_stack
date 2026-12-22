@@ -89,7 +89,7 @@ helm unittest --strict k8s/charts/kafka      # one chart
 5. Nothing large vendored: chart dependencies come from `make deps` (gitignored).
 6. `charts/kafka/files/connectors` is a copy of `cdc/connectors`; edit cdc, then
    `make sync-connectors` (lint fails on drift).
-7. `charts/trino/files` holds links to `analytics/tables` and `analytics/jobs`, not copies: Helm reads through them
+7. `charts/trino/files` and `charts/pipeline-runtime/files` hold links to `analytics/tables` and `analytics/jobs`, not copies: Helm reads through them
    (and says so with a `found symbolic link` line). A link replaced by a file would go stale without an error.
 8. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
 

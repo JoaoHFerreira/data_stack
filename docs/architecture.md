@@ -52,6 +52,8 @@ tables that change all the time. These decisions shape everything else:
    2 (invalid job), which is how Airflow knows what happened. A silver job also keeps what each
    quality rule found in `s3://<lake>/quality/silver`
    ([how to query it](../airflow/README.md#quality-results)).
+6. When silver is done, `check_columns` compares the columns that the jobs wrote with the
+   [table definitions](../analytics/README.md) and reports those that nobody described. It stops nothing.
 
 **CDC path**, continuously ([cdc/README.md](../cdc/README.md)):
 

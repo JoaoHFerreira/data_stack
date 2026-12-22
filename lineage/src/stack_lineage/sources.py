@@ -123,7 +123,8 @@ class PipelineReader:
         return [self._read_task(dag_id, task) for task in tasks if self._runs_a_job(task)]
 
     def _runs_a_job(self, task: Any) -> bool:
-        return self._processor(task) is not None
+        """A task with a command of its own only borrows the image of a processor."""
+        return self._processor(task) is not None and not task.get("cmds")
 
     def _processor(self, task: Any) -> re.Match[str] | None:
         """The tag is a template: only the part before it names the processor."""

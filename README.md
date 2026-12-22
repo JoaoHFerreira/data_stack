@@ -160,7 +160,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
 ├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
-├── analytics/                definitions of the gold tables, and the job that registers them in Trino
+├── analytics/                table definitions, their registration in Trino, and the check for columns that nobody described
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)

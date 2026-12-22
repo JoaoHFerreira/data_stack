@@ -70,7 +70,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
-| Table definitions | How is a silver or gold table described, what checks the description, and how does Trino get it? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
+| Table definitions | How is a silver or gold table described, what checks the description, how does Trino get it, and which columns has nobody described? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | End-to-end test | What proves that the batch pipeline works in a cluster? | [README](../e2e/README.md), [AGENTS](../e2e/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
