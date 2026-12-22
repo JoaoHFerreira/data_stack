@@ -2,7 +2,7 @@
 # make test-integration: run the pipeline commerce__lake_daily for real and check its data.
 # On a new kind cluster it builds and loads the images of the pipeline, installs
 # pipeline-runtime, minio, oltp-simulator (seeded, no workload) and airflow, unpauses the DAG,
-# waits for the run Airflow schedules, and compares bronze and silver with the source tables.
+# waits for the run Airflow schedules, and compares bronze, silver and gold with the source tables.
 # On failure it prints task states, events and logs. KEEP_CLUSTER=1 keeps the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

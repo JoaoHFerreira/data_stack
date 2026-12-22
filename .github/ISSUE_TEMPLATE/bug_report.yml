@@ -6,7 +6,7 @@ body:
     id: component
     attributes:
       label: Component
-      options: [airflow, cdc, oltp-simulator, duckdb-bronze, duckdb-silver, spark-bronze, spark-silver, rust-bronze, rust-silver, silver-conformance, k8s, terraform, ci, other]
+      options: [airflow, cdc, oltp-simulator, duckdb-bronze, duckdb-silver, duckdb-gold, spark-bronze, spark-silver, rust-bronze, rust-silver, silver-conformance, k8s, terraform, ci, other]
     validations: {required: true}
   - type: textarea
     id: what

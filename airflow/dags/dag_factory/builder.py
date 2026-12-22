@@ -14,12 +14,16 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+DAGS_DIR = Path(__file__).parents[1]
+
 
 def build_dag(spec: PipelineSpec) -> DAG:
     """Create the DAG, one operator per task, then wire the dependencies."""
     from airflow import DAG
 
-    dag = DAG(dag_id=spec.dag_id, **spec.dag_args)
+    # A template can include a file by its path from dags/: {% include 'domains/.../query.sql' %}.
+    dag_args = {"template_searchpath": str(DAGS_DIR), **spec.dag_args}
+    dag = DAG(dag_id=spec.dag_id, **dag_args)
     operators = {
         task.task_id: OperatorFactory.create(task.operator, task.task_id, dag, task.arguments)
         for task in spec.tasks
