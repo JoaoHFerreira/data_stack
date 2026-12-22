@@ -1,0 +1,43 @@
+# AGENTS.md — docs/
+
+Rules for the documents in this folder. Everywhere else: [AGENTS.md](../AGENTS.md) at the root.
+Index of every document of the repository: [README.md](README.md).
+
+## Which document does what
+
+| Document | Role | Changed when |
+|----------|------|--------------|
+| [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, owner questions, decisions, build history | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
+| [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence and the proposed fix | a fix removes its section in the same pull request; it never holds status |
+| [ROADMAP.md](ROADMAP.md) | lists future topics, not designs | a chapter is discussed with the owner first; its decisions are written there |
+| [architecture.md](architecture.md) | **explains** how the parts fit, the decisions and the glossary | when a decision or a part changes |
+| [component-contract.md](component-contract.md) | the `make` targets every component has | when a target is added or its meaning changes |
+| [code-style.md](code-style.md) | the Python rules that `make lint` enforces | with the lint configuration |
+| [README.md](README.md) | the index: which document answers which question | when a document is added, moved or removed |
+
+Status is written once, in CHECKLIST.md. GAPS.md and ROADMAP.md point to it and do not repeat
+it. A pull request that closes an open point updates its CHECKLIST row; it does not extend the
+build history, which is a record.
+
+## Rules for every document here
+
+- **Describe what exists.** Mark what is not built as such. No numbers that go stale (test
+  counts, dates of runs), no notes about one session, no model names.
+- **Link, do not copy.** Point to the file that holds a rule, such as the root AGENTS.md or a
+  component's AGENTS.md, instead of repeating it.
+- **Every document is reachable.** Each Markdown file in Git must be reached by links from the
+  root README.md or AGENTS.md. Add a new document to [README.md](README.md) in the same change.
+- **Diagrams.** A Mermaid label with parentheses needs quotes; `<name>` is written `&lt;name&gt;`
+  in flowchart labels and as `NAME` in sequence text, which cannot contain `;`. Look at a changed
+  diagram on GitHub.
+- **Links and anchors** are relative and must resolve; a renamed heading breaks its anchor.
+
+## How to check
+
+```bash
+make check-docs                    # links, anchors, make commands, Mermaid, reachability from the root docs
+make -C ci lint test-unit          # the checker's own tests (ci/tests/test_check_docs.py)
+```
+
+`make check-docs` runs on every pull request. A new document needs a link from
+[README.md](README.md) or from another reachable document; otherwise the check reports it.

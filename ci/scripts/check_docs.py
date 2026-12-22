@@ -5,9 +5,9 @@ Usage:
     check_docs.py [--root .]
 
 Checks: relative links and their #anchors, `make -C <folder> <target>` commands, a README.md
-and AGENTS.md for every registered component and every folder of DOC_FOLDERS, both linked from the root
-README, and a few
-Mermaid mistakes that GitHub refuses to render. Prints one line per problem.
+and AGENTS.md for every registered component and every folder of DOC_FOLDERS, both linked from
+the root README, every Markdown file reachable by links from the root README.md or AGENTS.md, and
+a few Mermaid mistakes that GitHub refuses to render. Prints one line per problem.
 
 Exit codes: 0 ok, 1 problems found.
 """
@@ -35,6 +35,9 @@ LOST_PLACEHOLDER = re.compile(r"<(?!br\b|-)[a-z][\w-]*>")
 DOCS = ("README.md", "AGENTS.md")
 # Folders that are not components but need both pages too (checked when the folder exists).
 DOC_FOLDERS = ("metabase", "processors", "scripts", "terraform/envs", "tests")
+ROOT_DOCS = DOCS
+# Markdown that is read by a tool, not followed by links: GitHub loads it by its name.
+UNREACHABLE_OK = frozenset({".github/pull_request_template.md"})
 
 
 def slug(heading: str) -> str:
@@ -89,17 +92,37 @@ class DocsChecker:
             yield from self._make_commands(name, text)
             yield from self._diagrams(name, text)
         yield from self._folder_docs()
+        yield from self._unreachable()
 
     def _links(self, name: str, text: str) -> Iterator[str]:
-        for link in LINK.findall(FENCED.sub("", text)):
-            if re.match(r"[a-z]+:", link):
-                continue
+        for link in self._local_links(text):
             target, _, anchor = link.partition("#")
             path = self._relative(name, target)
             if path not in self.files and path not in self.folders:
                 yield f"{name}: broken link {link}"
             elif anchor and path in self.texts and anchor not in anchors(self.texts[path]):
                 yield f"{name}: no heading for {link}"
+
+    @staticmethod
+    def _local_links(text: str) -> Iterator[str]:
+        for link in LINK.findall(FENCED.sub("", text)):
+            if not re.match(r"[a-z]+:", link):
+                yield link
+
+    def _unreachable(self) -> Iterator[str]:
+        reached: set[str] = set()
+        todo = [name for name in ROOT_DOCS if name in self.texts]
+        while todo:
+            name = todo.pop()
+            if name in reached:
+                continue
+            reached.add(name)
+            for link in self._local_links(self.texts[name]):
+                path = self._relative(name, link.partition("#")[0])
+                if path in self.texts:
+                    todo.append(path)
+        for name in sorted(set(self.texts) - reached - UNREACHABLE_OK):
+            yield f"{name}: not reachable from README.md or AGENTS.md"
 
     def _relative(self, name: str, target: str) -> str:
         if not target:
