@@ -1,6 +1,7 @@
 # What is missing for a self-service data platform
 
-**Status: an analysis, nothing here is built or decided.** Written on 22 December 2026, from the
+**Status: an analysis.** One part is started: the user interface of a [portal](../../portal/README.md),
+with sample data, which also says which points below have a screen. Written on 22 December 2026, from the
 code on `main` and the work in progress on that day. It adds to [GAPS.md](../GAPS.md), which lists
 what is missing in the stack itself, and to the [roadmap](../ROADMAP.md).
 
@@ -209,9 +210,10 @@ preview environments (D3).
 
 ## What not to build now
 
-- **Our own portal.** A page with links and a good catalog is enough. A portal such as Backstage is a
-  product of its own to maintain; look at it when several teams use the platform.
-- **Our own catalog, sign-in or connectors.** Good open source exists. Our part is to fill it from Git.
+- **Our own sign-in or connectors.** Good open source exists. Our part is to fill it from Git.
+- This list also advised against our own portal and catalog. **The owner decided otherwise on
+  22 December 2026:** the [portal](../../portal/README.md) starts with its user interface, apart from
+  the existing stack. The reason for the advice stays true: it is a product of its own to maintain.
 - **Real-time dashboards and machine learning tools.** Nobody has asked, and they need the steps above.
 - **Separation between customers "just in case".** It makes every component harder. Decide it with
   question 1 below, not by accident.
