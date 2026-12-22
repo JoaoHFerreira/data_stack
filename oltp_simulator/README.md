@@ -559,6 +559,7 @@ are errors. `${VAR}` / `${VAR:-default}` are expanded from the environment.
 | From the compose network | `postgres:5432` | `mysql:3306` |
 | Application user (owner) | `oltp` / `$OLTP_PG_PASSWORD` (superuser in compose) | `oltp` / `$OLTP_MYSQL_PASSWORD` (ALL on `operations`) |
 | Read-only (bronze) | `bronze_reader` / `$OLTP_READER_PASSWORD` | `bronze_reader` / `$OLTP_READER_PASSWORD` |
+| Names only (data portal) | `catalog_reader` / `$OLTP_CATALOG_READER_PASSWORD`: every table and column, no row | `catalog_reader` / `$OLTP_CATALOG_READER_PASSWORD`, the same |
 | CDC | `debezium` / `$OLTP_DEBEZIUM_PASSWORD` (LOGIN REPLICATION + SELECT) | `debezium` (SELECT, RELOAD, SHOW DATABASES, LOCK TABLES, REPLICATION SLAVE/CLIENT) |
 
 Other containers reach the databases through the host ports (or by joining the
@@ -705,6 +706,7 @@ For the Helm charts (`k8s/`) and Terraform (`terraform/`, RDS) owners.
 | `oltp` (simulator) | owner of database `commerce` (CREATE on it), or `rds_superuser`; creates schemas `crm`/`sales`, the function `public.oltp_set_updated_at`, the publication (table owner may create `FOR TABLE`) | `ALL` on `operations.*` (CREATE DATABASE only if the DB does not exist) |
 | `debezium` | `LOGIN REPLICATION` (`rds_replication` on RDS) + `CONNECT`; `USAGE`/`SELECT` granted by `schema apply` | `SELECT, RELOAD, SHOW DATABASES, LOCK TABLES, REPLICATION SLAVE, REPLICATION CLIENT ON *.*` |
 | `bronze_reader` | `CONNECT`; `USAGE`/`SELECT` granted by `schema apply` | `SELECT, SHOW VIEW ON operations.*` |
+| `catalog_reader` | `CONNECT` only: `pg_catalog` shows every user the names of tables and columns. Never in `grant_select_to` | `REFERENCES ON operations.*`: shows the columns in `information_schema`; `SELECT` is refused |
 
 The simulator creates no users: in compose the init scripts in `docker/*/initdb/` do; in the
 cloud, Terraform should. Role names in `postgres.cdc.grant_select_to` are granted only if they exist.

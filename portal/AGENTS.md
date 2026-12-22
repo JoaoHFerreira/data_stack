@@ -55,6 +55,21 @@ make -C portal format
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
 - No secret in the portal, ever: it is a public file.
 
+## The lake
+
+- `connections/lake.py`: a table with `madeBy.engine` `cdc`, or with a `_delta_log`, is Delta. Never read its
+  folder as Parquet: old files stay there and give wrong rows with no error.
+- The catalog reads listings, footers and Delta logs only. Rows come from `/api/lake/rows/<table id>`: only
+  columns that a definition names as not personal, never `_record_hash`, at most `MAX_ROWS` rows and
+  `MAX_STORED_BYTES`.
+- `age` is the newest data file (Parquet) or the last commit that changed rows (Delta; `OPTIMIZE` and `VACUUM`
+  are not loads). `changesOnly` tables are never late. Unknown age: no health mark (`health` is `unknown`).
+- Integration tests need Docker and `uv`: they run `processors/duckdb/silver` to write the files, and use the
+  policy file of the minio chart.
+
+- `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
+  names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
+
 ## How to extend
 
 - **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).
@@ -84,4 +99,10 @@ make -C portal format
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
+- Source databases (`connections/sources.py`): `information_schema` of PostgreSQL shows only tables that the user has a
+  right on, `pg_catalog` shows all; in MySQL only `REFERENCES` shows columns without giving rows. A table that no pipeline
+  reads is in `sourceTables`, not in `tables`, and has `notBroughtIn`: Home and Lineage leave it out. `soundsPersonal`
+  is a proposal; only a person sets `personal`. The integration test runs the SQL of the README: keep both the same.
+- "Bring data in" is partly real with that connection: it is not inside `SampleWorld`, and says itself what is real. Its
+  requests still go to the sample, without tables. The CSV way is the same in both.
 - CI takes the Node version in `.nvmrc` from the runner; the Makefile finds it.

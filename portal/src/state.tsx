@@ -180,7 +180,9 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
             has: (part) => catalog.connected.includes(part),
             away: (part) => catalog.away[part],
             terms: catalog.terms,
-            tables: new Map(catalog.tables.map((table) => [table.id, table])),
+            tables: new Map(
+              [...catalog.tables, ...(catalog.sourceTables ?? [])].map((table) => [table.id, table]),
+            ),
             apis: [],
             requests: [],
             canRead: () => true,

@@ -55,12 +55,13 @@ export function traceColumn(ref: Ref, tables: Tables, apis: DataApi[]): Trace {
 export const columnsIn = (refs: Iterable<Ref>, table: string) =>
   [...refs].filter((ref) => splitRef(ref)[0] === table).map((ref) => splitRef(ref)[1]);
 
-export type Health = 'good' | 'late' | 'broken' | 'building';
+export type Health = 'good' | 'late' | 'broken' | 'building' | 'unknown';
 const LIMIT = { 'Every hour': 2, 'Every day': 26, 'Every week': 170, Once: Infinity };
 
 export function health(table: Table): Health {
-  if (table.age === null) return 'building';
   if (table.checks.some((check) => (check.failed ?? 0) > 0)) return 'broken';
+  if (table.age === null) return table.requested ? 'building' : 'unknown';
+  if (table.changesOnly) return 'unknown';
   return table.layer !== 'source' && table.age > LIMIT[table.refresh] ? 'late' : 'good';
 }
 
