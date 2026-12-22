@@ -395,7 +395,7 @@ make lint               # ruff check, ruff format --check, mypy, flake8 complexi
 make test-unit          # every step, cast and rule on small local data; no S3, no Docker, no network
 make test-integration   # S3 (TEST_S3_ENDPOINT, else moto on port 9104), the CLI as a process, and the image end-to-end if built
 make image              # duckdb-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
-make test-docker        # build the image, then run the image end-to-end test
+make test-image         # the built image end-to-end; fails if it is not built (CI runs it in the image job)
 make smoke              # the image starts (--version)
 make clean
 ```

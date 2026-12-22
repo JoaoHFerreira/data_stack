@@ -11,7 +11,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
-│   ├── _component.yml    # reusable: lint, test-unit, test-integration, image of one component
+│   ├── _component.yml    # reusable: lint, test-unit, test-integration, image (+ test-image) of one component
 │   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.11.0 / Python 3.12
 │   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
 │   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke

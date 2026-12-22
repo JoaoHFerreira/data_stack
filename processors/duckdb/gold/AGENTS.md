@@ -20,7 +20,7 @@ tests/commerce.py # hand-made silver rows, to run the queries and jobs of the co
 
 ```bash
 make lint test-unit test-integration
-make test-docker      # builds duckdb-gold:dev first
+make image test-image # the built image end to end (CI's image job); test-image fails without an image
 ```
 
 ## Invariants

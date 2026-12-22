@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -24,8 +23,6 @@ pytestmark = pytest.mark.docker
 
 @pytest.fixture(scope="module", autouse=True)
 def image_available() -> None:
-    if shutil.which("docker") is None:
-        pytest.skip("docker is not installed")
     if (
         subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False).returncode
         != 0

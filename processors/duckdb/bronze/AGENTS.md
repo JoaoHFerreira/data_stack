@@ -15,7 +15,7 @@ inside Airflow.
 processors/duckdb/bronze/
 ├── AGENTS.md / README.md
 ├── Dockerfile                 # multi-stage; uv from PyPI; extensions baked in; non-root
-├── Makefile                   # lint, test-unit, test-integration, image, smoke, clean
+├── Makefile                   # lint, test-unit, test-integration, image, test-image, smoke, clean
 ├── .flake8                    # complexity plugins only (CCR001, ECE001); ruff does the rest
 ├── pyproject.toml / uv.lock   # httpfs pinned exactly (it sets the DuckDB version) + the other wheels
 ├── src/duckdb_bronze/
@@ -45,7 +45,7 @@ make lint               # ruff check + ruff format --check + mypy (strict on src
 make test-unit
 make test-integration   # needs TEST_PG_* / TEST_MYSQL_* (defaults: localhost, test/test)
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
-make smoke              # extensions load inside the image
+make test-image         # smoke of the built image (its extensions load); fails without one; CI's image job
 ```
 
 ## Invariants: do not break
@@ -86,7 +86,7 @@ make smoke              # extensions load inside the image
   (validated, with a hint), use it in `engine.py` / `writer.py`, a unit test, a row in the
   README options table.
 - **Bump DuckDB**: change the `duckdb-extension-httpfs` pin, `uv lock --upgrade-package
-  duckdb-extension-httpfs`, `make test-unit test-integration image smoke`. Dependabot does the same: its entry
+  duckdb-extension-httpfs`, `make test-unit test-integration image test-image`. Dependabot does the same: its entry
   for this folder watches httpfs and ignores the other three. A new DuckDB can be out for weeks without its
   extensions on PyPI; bronze then stays behind silver and gold until they are published.
 

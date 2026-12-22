@@ -15,16 +15,17 @@ pytestmark = [pytest.mark.integration, pytest.mark.docker]
 IMAGE = os.environ.get("SILVER_IMAGE", "duckdb-silver:dev")
 
 
-def _image_available():
-    if not shutil.which("docker"):
-        return False
-    return (
-        subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False).returncode
-        == 0
-    )
+@pytest.fixture(scope="module", autouse=True)
+def image_available():
+    """Skip without the image; with REQUIRE_IMAGE (``make test-image``, as in CI) fail instead."""
+    if shutil.which("docker"):
+        inspect = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False)
+        if inspect.returncode == 0:
+            return
+    missing = pytest.fail if os.environ.get("REQUIRE_IMAGE") else pytest.skip
+    missing(f"image {IMAGE} not found: run `make image` first")
 
 
-@pytest.mark.skipif(not _image_available(), reason=f"image {IMAGE} not built (make image)")
 def test_image_end_to_end(tmp_path):
     lake = tmp_path / "lake"
     bronze(

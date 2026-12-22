@@ -2,7 +2,7 @@
 
 GitHub Actions builds, tests, publishes and deploys every component of the stack the same
 way, through the [component contract](../docs/component-contract.md): CI only ever runs
-`make -C <component> lint | test-unit | test-integration | image`. This folder holds the
+`make -C <component> lint | test-unit | test-integration | image | test-image`. This folder holds the
 logic (registry, scripts, services, tests); [`.github/`](../.github) holds the workflows
 and composite actions that call it.
 
@@ -20,7 +20,7 @@ Contents: [Pipelines](#pipelines) Â· [Jobs per component](#jobs-per-component) Â
 flowchart LR
     PR[pull_request / merge_group / push] --> CH["changes<br/>changed_components.py<br/>(ci/components.toml)"]
     CH -->|matrix of affected components| C["component (x N)<br/>_component.yml"]
-    C --> L[lint] & U[test-unit] & I["test-integration<br/>+ test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy"]
+    C --> L[lint] & U[test-unit] & I["test-integration<br/>+ test-services.sh"] & IM["image<br/>buildx + GHA cache + Trivy<br/>+ test-image"]
     CH -->|airflow affected| AF["airflow<br/>Airflow 2.11.0 / Py 3.12"]
     PR --> DC[docs<br/>check_docs.py, always]
     PR --> HY[hygiene<br/>check_ignored.py, always]
@@ -86,7 +86,7 @@ images and extra trigger paths. Each affected component gets four jobs:
 | `<name> / lint` | `make lint` | after `setup-component` installs the declared toolchains |
 | `<name> / test-unit` | `make test-unit` | no services |
 | `<name> / test-integration` | `make test-integration` | services from `ci/scripts/test-services.sh`; logs on failure; timeout per component |
-| `<name> / image` | `make image` via `build-images.sh` | only if `images` is set; buildx + GHA cache, `--load`, Trivy |
+| `<name> / image` | `make image` via `build-images.sh`, then `make test-image` | only if `images` is set; buildx + GHA cache, `--load`, Trivy; the services of `test-integration`, on the images just built |
 
 Integration services (identical locally, in CI and under `act`; see
 `ci/services/compose.yaml`): **postgres:16** with `wal_level=logical`,
@@ -212,7 +212,8 @@ The release fails if the commit is not on `main` or the version file disagrees.
 
 ## Adding a component
 
-1. Follow the contract: a `Makefile` with the five targets, README.md, AGENTS.md.
+1. Follow the contract: a `Makefile` with the five targets (and `test-image` if it has images), README.md,
+   AGENTS.md.
 2. Add a `[components.<name>]` entry to `ci/components.toml` (path, toolchains, services,
    images, extra paths, `depends_on`).
 3. `make -C ci test-unit`: the registry tests fail if a folder with a contract Makefile is

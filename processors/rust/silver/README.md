@@ -288,7 +288,7 @@ make test-unit          # cargo test: no S3, no Docker, no network (unit + pipel
 make test-integration   # S3: TEST_S3_ENDPOINT, else moto on a free port (venv under $CARGO_TARGET_DIR/test-venv)
 make image              # docker build; behind a TLS proxy:
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/path/ca.crt"
-make smoke              # the image answers --version and exits 2 on an invalid job
+make test-image         # make smoke (--version, exit 2 on an invalid job); fails without the image
 make clean
 ```
 

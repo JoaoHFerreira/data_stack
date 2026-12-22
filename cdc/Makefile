@@ -13,7 +13,7 @@ PYTEST_ARGS       ?= -q -p no:cacheprovider
 COMPOSE           := docker compose -f infra/docker-compose.yml
 FLAKE8            := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
-.PHONY: lint test-unit test-integration image image-connect image-applier image-strimzi infra-up infra-down plugin-checksums clean
+.PHONY: lint test-unit test-integration image test-image image-connect image-applier image-strimzi infra-up infra-down plugin-checksums clean
 
 lint:  ## ruff + mypy + shell/JSON syntax; nothing external
 	$(UV) ruff check $(RUFF) $(PY_PATHS)
@@ -36,6 +36,9 @@ test-integration: image-connect image-applier
 
 # Strimzi last: its base is on quay.io, which some networks block, and the others are built by then.
 image: image-connect image-applier image-strimzi  ## every image CI publishes; build context: this folder
+
+test-image:
+	@echo "nothing to do: test-integration builds and runs the images"
 
 image-connect:
 	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile -t $(CONNECT_IMAGE) .

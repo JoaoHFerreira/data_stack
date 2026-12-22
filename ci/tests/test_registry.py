@@ -106,6 +106,14 @@ def test_registered_components_follow_the_contract():
     assert not gaps, gaps
 
 
+def test_components_with_images_can_test_them():
+    """The `image` job of CI calls `make test-image` for every component that declares images."""
+    target = re.compile(r"^test-image\s*:", re.M)
+    with_images = [comp.path for comp in load().enabled() if comp.images]
+    missing = [path for path in with_images if not target.search((ROOT / path / "Makefile").read_text())]
+    assert not missing, f"no 'test-image' target: {missing}"
+
+
 def test_unregistered_makefiles_are_reported():
     """A folder that follows the contract but is not in the registry would never run in CI."""
     registered = {c.path for c in load().components.values()}

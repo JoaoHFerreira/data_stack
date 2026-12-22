@@ -445,7 +445,7 @@ make test-unit          # cargo test: no database / S3 / Docker / network
 make test-integration   # 6 suites against Postgres + MySQL + S3 (starts moto on :9103 if TEST_S3_ENDPOINT is unset)
 make image              # docker build -> rust-bronze:dev
 make smoke              # the image runs and rejects an invalid job with exit 2
-make test-e2e           # the image against the databases (local dir + S3), verified with pyarrow
+make test-image         # smoke, then the image against the databases (local dir + S3), verified with pyarrow
 make clean
 ```
 
