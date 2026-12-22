@@ -302,6 +302,7 @@ paths = [
   "k8s/charts/metabase/**",
   # tests/test_dependabot.py: every chart repository is declared for Dependabot.
   "k8s/charts/*/Chart.yaml",
+  "k8s/scripts/deps.lock",
   # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
   "k8s/charts/*/values*.yaml",
   "k8s/charts/*/templates/**",

@@ -92,3 +92,16 @@ def test_a_new_chart_dependency_runs_this_test(chart):
     detector = ChangeDetector(load_registry(), ROOT)
     changed = chart.relative_to(ROOT).as_posix()
     assert "ci" in detector.detect([changed]).components
+
+
+def test_every_chart_dependency_has_its_checksum():
+    """Dependabot raises Chart.yaml only. Without its line here, `make deps` checks no checksum of ours."""
+    lock = (ROOT / "k8s" / "scripts" / "deps.lock").read_text().splitlines()
+    locked = {tuple(line.split()[:2]) for line in lock if line and not line.startswith("#")}
+    wanted = {
+        (dependency["name"], dependency["version"])
+        for chart in CHART_FILES
+        for dependency in yaml.safe_load(chart.read_text()).get("dependencies", [])
+        if not dependency["repository"].startswith("file://")
+    }
+    assert wanted == locked, "k8s/README.md, Upgrades, says how to change k8s/scripts/deps.lock"

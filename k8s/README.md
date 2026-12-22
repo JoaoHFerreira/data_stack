@@ -306,7 +306,8 @@ Dependabot proposes newer versions of the chart dependencies (`Chart.yaml`), but
 the values files, and it does not edit `scripts/deps.lock`. So:
 
 1. In each pull request of a chart dependency, change `scripts/deps.lock` too. Without its line
-   `make deps` falls back to the chart repository, with no checksum of ours.
+   `make deps` falls back to the chart repository, with no checksum of ours. `make -C ci test-unit`
+   fails until both match.
 2. From time to time, list the images and compare each tag with the registry:
    `grep -rnE "([Ii]mage): \{" charts/*/values.yaml`. Keep the majors of PostgreSQL and MySQL
    (component contract). Metabase has its own steps ([chart](charts/metabase/AGENTS.md)), Trino is below.
