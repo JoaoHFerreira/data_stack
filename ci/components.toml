@@ -295,6 +295,8 @@ images = []
 paths = [
   ".github/**",
   ".pre-commit-config.yaml",
+  # scripts/: checkpoint.sh, dev-services.sh; shellcheck in `make -C ci lint`, tests/test_checkpoint.py.
+  "scripts/**",
   # tests/test_metabase_version.py compares the Metabase files.
   "metabase/**",
   "k8s/charts/metabase/**",
