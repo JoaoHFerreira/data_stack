@@ -27,6 +27,63 @@ proposed fix. It explains; it does not track. Status lives in
 
 These four are small. O8 and O9 come first because the other fixes rely on CI to prove them.
 
+## Order of work
+
+What can start now, and what has to wait. Work in the same step does not depend on each other and
+can run in parallel.
+
+| Step | Work | Needs first | Why it waits |
+|---|---|---|---|
+| **1** | O10 local files, O11 Kaggle CLI, O13 Hadoop test, O14 folder docs, O16 CDC reload | nothing | |
+| **1** | Merge PR #26, O9 protect `main`, O15 license | an answer from the owner | see [the questions](#questions-for-the-owner) and CHECKLIST.md |
+| **2** | O8 conformance in CI | PR #26 | both change how CI prepares a component |
+| **2** | O12 dependency updates | PR #26 | both change `.github/dependabot.yml` |
+| **2** | O17, first part: quarantine | PR #26 | its test proves that the pipeline still works |
+| **2** | O19 index | O14 | it links to those pages |
+| **2** | CDC tested in a cluster | PR #26, O16 | it extends that test, and must include reloading a table |
+| **3** | O17, second part: keep the results | O17, first part | |
+| **3** | Spark 4.3 upgrade | O8, O13 | these two show whether the upgrade is safe |
+| **3** | Observability | a discussion of roadmap chapter 2; the CDC cluster test for the CDC alerts | alerts need something running to be tested on |
+| **3** | O18 demo | the CDC cluster test, the owner's answer | it reuses its Kafka setup |
+| **4** | Column-level lineage | O8, a discussion of chapter 3 | it changes both job specs, so the engines must be compared |
+
+Three things follow their own path:
+
+| Work | Needs first |
+|---|---|
+| O1 AWS deployment | an AWS account. Then: O5 (only if MSK is used), the restore test, and Athena |
+| O6 gold and query engine | the choice between Athena and ClickHouse; Athena also needs O1. Then: Metabase on the lake |
+| O7 Netty exception | a pyspark release with the fixed Netty; Spark 4.3 does not have it |
+
+```mermaid
+flowchart LR
+  P26[PR #26] --> O8[O8 conformance]
+  P26 --> O12[O12 updates]
+  P26 --> Q1[O17 quarantine]
+  P26 --> CDC[CDC cluster test]
+  O16[O16 CDC reload] --> CDC
+  O14[O14 folder docs] --> O19[O19 index]
+  Q1 --> Q2[O17 keep results]
+  O8 --> SP[Spark 4.3]
+  O13[O13 Hadoop test] --> SP
+  O8 --> LIN[column lineage]
+  CDC --> OBS[observability]
+  CDC --> DEMO[O18 demo]
+```
+
+[AGENTS.md](../AGENTS.md#rules) allows two tasks at a time. These pairs touch different folders:
+
+| Order | First task | Second task |
+|---|---|---|
+| 1 | O16 CDC reload | O10 local files |
+| 2 | O8 conformance | O11 Kaggle CLI |
+| 3 | O17 quarantine | O13 Hadoop test |
+| 4 | CDC cluster test | O14 folder docs |
+| 5 | O12 dependency updates | O19 index |
+
+PR #26 should be merged before the second pair. Every fix also edits this page and CHECKLIST.md,
+so the pull request merged second has to be updated from `main` first.
+
 ## Fix now
 
 ### O8: the conformance suite tests nothing in CI
