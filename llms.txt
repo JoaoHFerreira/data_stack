@@ -14,6 +14,7 @@
 - [docs/business-rules.md](docs/business-rules.md): what the numbers in the gold tables mean
 - [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and decisions
 - [docs/QUESTIONS.md](docs/QUESTIONS.md): questions that wait for the owner
+- [docs/self-service-plan.md](docs/self-service-plan.md): proposals to make the platform easier to use, one card per task
 
 ## Contracts
 

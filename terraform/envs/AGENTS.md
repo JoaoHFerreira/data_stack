@@ -23,8 +23,11 @@ Registry blocked: see [../AGENTS.md](../AGENTS.md#commands) for the provider mir
 
 1. A change to a `.tf` file of `aws-dev` goes into `aws-prod` in the same change. Settings that
    differ belong in `terraform.tfvars`.
-2. A new setting inside `stack` needs its `lookup()` line in both `main.tf` files; without it the
-   value is silently ignored.
+2. A new setting inside `stack` needs a module variable, its `lookup()` line in both `main.tf` files,
+   its name in [stack_keys.json](../modules/aws_stack/stack_keys.json) and a value in the run
+   `every_stack_key_is_accepted` of both env tests. `var.stack` refuses a key that is not in the
+   list, and the env tests fail if the list and the `lookup()` lines differ. Keep the check on the
+   keys: an `object` type drops unknown attributes without an error.
 3. The backend key stays `<env>/terraform.tfstate`: the CI roles can only write below `<env>/`.
 4. `bootstrap` creates the roles CI runs with. Changing role names or trust affects
    [.github/workflows](../../.github/workflows) and needs a manual apply by an administrator.
@@ -33,8 +36,8 @@ Registry blocked: see [../AGENTS.md](../AGENTS.md#commands) for the provider mir
 
 ## Gotchas
 
-- The env tests of `aws-dev` and `aws-prod` check little more than the cluster name. A dangerous
-  `terraform.tfvars` change passes `test-unit`: review the values themselves.
+- The env tests of `aws-dev` and `aws-prod` check the cluster name and the keys of `stack`, not the
+  values. A dangerous `terraform.tfvars` change passes `test-unit`: review the values themselves.
 - With `deletion_protection = true`, database changes wait for the maintenance window
   (`apply_immediately` is off).
 - `local` points its Helm provider at the cluster it creates and, unless `kubeconfig_path` is
