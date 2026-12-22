@@ -11,6 +11,11 @@ downloaded again.
     python3 scripts/fetch_jars.py --lock jars.lock --dest /opt/spark-bronze/jars
     python3 scripts/fetch_jars.py --lock jars.lock --print-sha256   # to update the lock file
 
+Maven Central limits how often one address may download, and CI runners share addresses. When it
+refuses, Google's mirror of Maven Central is tried. The mirror needs no trust: every jar must match
+the sha256 of the lock file. It is not used with ``--print-sha256``, which writes those checksums,
+nor with another ``--repository``.
+
 The download honours HTTPS_PROXY and SSL_CERT_FILE like any urllib client.
 """
 
@@ -33,6 +38,7 @@ _COORDINATE_PARTS = len(("group", "artifact", "version"))
 _FIELDS_WITH_HASH = len(("coordinates", "sha256"))
 
 DEFAULT_REPOSITORY = "https://repo1.maven.org/maven2"
+MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
 CHUNK = 1 << 20
 MAX_ATTEMPTS = 5
 FIRST_DELAY_SECONDS = 5
@@ -102,13 +108,30 @@ def retry_delay(error: OSError, attempt: int) -> int:
     return min(delay, MAX_DELAY_SECONDS)
 
 
-def download_with_retries(url: str, destination: Path) -> None:
-    """Maven Central rate-limits shared CI addresses (HTTP 429), so transient errors are retried."""
+def try_mirror(url: str | None, destination: Path) -> bool:
+    """True if the mirror gave a file. False if it failed, or if there is no mirror."""
+    if url is None:
+        return False
+    print(f"mirror  {url}", file=sys.stderr)
+    try:
+        download(url, destination)
+    except OSError as error:
+        print(f"mirror  failed ({error})", file=sys.stderr)
+        return False
+    return True
+
+
+def download_with_retries(url: str, destination: Path, mirror_url: str | None = None) -> None:
+    """Retries transient errors such as HTTP 429; before each wait, tries the mirror if there is one."""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             download(url, destination)
         except OSError as error:
-            if attempt == MAX_ATTEMPTS or not is_transient(error):
+            if not is_transient(error):
+                raise
+            if try_mirror(mirror_url, destination):
+                return
+            if attempt == MAX_ATTEMPTS:
                 raise
             delay = retry_delay(error, attempt)
             print(f"retry   {url} in {delay}s ({error})", file=sys.stderr)
@@ -123,8 +146,12 @@ def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
         print(f"ok      {artifact.file_name}", file=sys.stderr)
         return target
     print(f"fetch   {artifact.url(repository)}", file=sys.stderr)
-    download_with_retries(artifact.url(repository), target)
+    mirror_url = artifact.url(MIRROR) if artifact.sha256 and repository == DEFAULT_REPOSITORY else None
+    download_with_retries(artifact.url(repository), target, mirror_url)
     actual = sha256_of(target)
+    # Maven Central can also refuse with a page served in place of the file
+    if artifact.sha256 != actual and try_mirror(mirror_url, target):
+        actual = sha256_of(target)
     if artifact.sha256 and actual != artifact.sha256:
         target.unlink()
         raise SystemExit(

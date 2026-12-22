@@ -6,7 +6,7 @@ Human docs: [README.md](README.md). Parent: [../AGENTS.md](../AGENTS.md).
 
 - `docker-compose.yml`: project `cdc`, every service `network_mode: host`. Kafka 19092/19093,
   Connect 18083, UI 18080 (profile `ui`), applier (profile `applier`). Volume `kafka-data`.
-- `connect/Dockerfile`: `apache/kafka` + Debezium plugins (`connect/fetch-plugin.sh`, SHA-256 pinned, with retries). Context = `cdc/`.
+- `connect/Dockerfile`: `apache/kafka` + Debezium plugins (`connect/fetch-plugin.sh`, SHA-256 pinned, with retries and a mirror of Maven Central). Context = `cdc/`.
   Its stage `strimzi` is the image `cdc-connect-strimzi` (`make image-strimzi`, base on quay.io); the default stage stays last.
 - `connect/entrypoint.sh`: `CONNECT_*` env → worker properties, then `connect-distributed.sh`.
 - `connect/log4j2.yaml`: stdout only.
