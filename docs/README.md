@@ -19,7 +19,8 @@ that every link in this index and in the others works.
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (a proposal) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
-| What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis, nothing built) |
+| What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis) |
+| How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (user interface with sample data), [AGENTS](../portal/AGENTS.md) |
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 
