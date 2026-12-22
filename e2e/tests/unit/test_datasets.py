@@ -1,4 +1,4 @@
-from pipeline_e2e.datasets import DATASETS, key_differences
+from pipeline_e2e.datasets import DATASETS, key_differences, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
 
@@ -48,3 +48,23 @@ def test_every_missing_dataset_is_reported():
 def test_silver_is_compared_with_the_rows_its_rules_keep():
     found = problems(FakeSource(dropped=(3,)), FakeLake(silver=(1, 2)))
     assert found == {("products", "silver"), ("warehouses", "silver")}
+
+
+def stored_results(**changes):
+    rows = [
+        {"run_id": "scheduled__1", "target": f"s3://lake/silver/commerce/{d.name}", "status": "ok"}
+        for d in DATASETS
+    ]
+    rows[0].update(changes)
+    return rows
+
+
+def test_quality_results_of_one_good_run_have_no_problem():
+    assert results_problem([*stored_results(), *stored_results()]) is None  # a row per rule
+
+
+def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_reported():
+    assert "expected one result per silver job" in results_problem([])
+    assert "expected one result per silver job" in results_problem(stored_results()[1:])
+    assert "status" in results_problem(stored_results(status="failed"))
+    assert "scheduled__1" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))

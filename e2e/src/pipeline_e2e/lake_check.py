@@ -1,4 +1,4 @@
-"""Compare bronze and silver with the source tables, key by key."""
+"""Compare bronze and silver with the source tables, key by key, and check the quality results."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pyarrow.dataset as ds
 import pymysql
 from pyarrow.fs import S3FileSystem
 
-from pipeline_e2e.datasets import DATASETS, Dataset, key_differences
+from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, results_problem
 
 
 class KeySource(Protocol):
@@ -68,6 +68,11 @@ class Lake:
         table = ds.dataset(path, filesystem=self._files, format="parquet").to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
 
+    def quality_results(self) -> list[dict[str, str]]:
+        path = f"{self._bucket}/quality/silver"
+        table = ds.dataset(path, filesystem=self._files, format="parquet")
+        return table.to_table(columns=["run_id", "target", "status"]).to_pylist()
+
 
 @dataclass(frozen=True)
 class LayerResult:
@@ -96,9 +101,18 @@ def _compare_layer(
     )
 
 
+def _check_results(lake: Lake) -> LayerResult:
+    try:
+        rows = lake.quality_results()
+    except FileNotFoundError as error:
+        return LayerResult("silver", "quality", 0, f"no quality results in the lake: {error}")
+    return LayerResult("silver", "quality", len(rows), results_problem(rows))
+
+
 def check_lake() -> bool:
     """Print one line per dataset and layer; True when all of them are complete."""
-    results = list(compare_layers(SourceDatabases(os.environ), Lake(os.environ)))
+    lake = Lake(os.environ)
+    results = [*compare_layers(SourceDatabases(os.environ), lake), _check_results(lake)]
     for result in results:
         print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.rows} rows'}")
     return not any(result.problem for result in results)

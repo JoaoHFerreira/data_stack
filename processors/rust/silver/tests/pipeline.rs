@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use arrow::array::{BooleanArray, Decimal128Array, Float64Array, Int64Array};
 use arrow::datatypes::{DataType, TimeUnit};
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const T1: i64 = T0 + HOUR;
@@ -1006,4 +1006,139 @@ fn default_widens_like_coalesce_and_result_line_shape() {
     );
     assert_eq!(result["engine"], "rust");
     assert_eq!(result["quarantine"], serde_json::Value::Null);
+}
+
+// ------------------------------------------------------------- quality.results
+
+/// 4 rows: one NULL id (quarantined), two codes outside `[A-Z]+` (warn).
+fn write_results_bronze(l: &Lake) {
+    bronze(
+        &l.src,
+        vec![
+            col(
+                "id",
+                Int64Array::from(vec![Some(1), Some(2), None, Some(4)]),
+            ),
+            col("code", strs(&[Some("A"), Some("b"), Some("C"), Some("d")])),
+        ],
+        "part-00000-a.parquet",
+        Lineage::Default,
+    );
+}
+
+fn results_job(l: &Lake, results: &Value, quality: Value) -> Value {
+    let mut block = json!({
+        "rules": [
+            {"type": "not_null", "columns": ["id"], "action": "quarantine"},
+            {"type": "regex", "column": "code", "pattern": "^[A-Z]+$", "action": "warn"}],
+        "quarantine": {"path": l.qdir.display().to_string()},
+        "results": results});
+    let Value::Object(extra) = quality else {
+        panic!("quality must be an object");
+    };
+    block.as_object_mut().unwrap().extend(extra);
+    job(&l.src, &l.dst, json!({"quality": block}))
+}
+
+fn results_dir(l: &Lake) -> std::path::PathBuf {
+    l.dst.with_file_name("results")
+}
+
+#[test]
+fn results_keep_a_row_per_rule_and_a_retry_replaces_them() {
+    let l = lake();
+    write_results_bronze(&l);
+    let dir = results_dir(&l);
+    let results = |run_id: &str| json!({"path": dir.display().to_string(), "run_id": run_id});
+
+    let (code, result) = run(&results_job(&l, &results("day-1"), json!({})));
+    assert_eq!(code, 0, "{result}");
+    let stored = rows(&dir, &["rule"]);
+    assert_eq!(column(&stored, "rule"), [s("not_null:id"), s("regex:code")]);
+    assert_eq!(column(&stored, "action"), [s("quarantine"), s("warn")]);
+    assert_eq!(column(&stored, "violations"), [s("1"), s("2")]);
+    for (key, value) in [
+        ("run_id", "day-1"),
+        ("engine", "rust"),
+        ("status", "ok"),
+        ("rows_in", "4"),
+        ("rows_rejected", "1"),
+        ("rows_quarantined", "1"),
+        ("rows_out", "3"),
+        ("target", l.dst.to_str().unwrap()),
+    ] {
+        assert_eq!(column(&stored, key), [s(value), s(value)], "{key}");
+    }
+    assert_eq!(column(&stored, "error"), [None, None]);
+    // the file name of the spec: SHA-256 of target U+001F run_id, first 32 digits
+    let mut name = String::from("result-");
+    for byte in &Sha256::digest(format!("{}\u{1f}day-1", l.dst.display()))[..16] {
+        write!(name, "{byte:02x}").unwrap();
+    }
+    assert!(dir.join(format!("{name}.parquet")).is_file());
+
+    // the first attempt of day-2 fails its gate, the retry passes: one result for the run
+    let failing = results_job(&l, &results("day-2"), json!({"max_rejected_rows": 0}));
+    let (code, result) = run(&failing);
+    assert_eq!((code, &result["status"]), (1, &json!("failed")));
+    let day_2 = |rows: &[Row]| -> Vec<Row> {
+        rows.iter()
+            .filter(|r| get(r, "run_id") == s("day-2"))
+            .cloned()
+            .collect()
+    };
+    let failed = day_2(&rows(&dir, &["rule"]));
+    assert_eq!(column(&failed, "status"), [s("failed"), s("failed")]);
+    assert_eq!(
+        get(&failed[0], "error"),
+        result["error"].as_str().and_then(s)
+    );
+    assert_eq!(run(&results_job(&l, &results("day-2"), json!({}))).0, 0);
+    let all = rows(&dir, &["rule"]);
+    assert_eq!(all.len(), 4);
+    assert_eq!(column(&day_2(&all), "status"), [s("ok"), s("ok")]);
+    assert_eq!(parquet_files(&dir).len(), 2);
+}
+
+#[test]
+fn results_without_run_id_or_without_rules() {
+    let l = lake();
+    write_results_bronze(&l);
+    let dir = results_dir(&l);
+    let results = json!({"path": dir.display().to_string()});
+    // every process is its own run
+    for _ in 0..2 {
+        assert_eq!(run(&results_job(&l, &results, json!({}))).0, 0);
+    }
+    assert_eq!(parquet_files(&dir).len(), 2);
+    // an error (not a gate) and a job that checks nothing store nothing
+    let error = json!({"rules": [{"type": "not_null", "columns": ["nope"]}]});
+    assert_eq!(run(&results_job(&l, &results, error)).0, 1);
+    let nothing = job(&l.src, &l.dst, json!({"quality": {"results": results}}));
+    assert_eq!(run(&nothing).0, 0);
+    assert_eq!(parquet_files(&dir).len(), 2);
+}
+
+#[test]
+fn results_that_cannot_be_stored() {
+    let l = lake();
+    write_results_bronze(&l);
+    assert_eq!(run(&results_job(&l, &Value::Null, json!({}))).0, 0);
+    let (silver, quarantine) = (parquet_files(&l.dst), parquet_files(&l.qdir));
+
+    // the results directory is a file: the job fails and leaves the lake as it was
+    std::fs::write(results_dir(&l), "in the way").unwrap();
+    let results = json!({"path": results_dir(&l).display().to_string()});
+    let (code, result) = run(&results_job(&l, &results, json!({})));
+    assert_eq!((code, &result["status"]), (1, &json!("error")), "{result}");
+    assert_eq!(parquet_files(&l.dst), silver);
+    assert_eq!(parquet_files(&l.qdir), quarantine);
+
+    // a failed gate stays a failed gate, and says that its result is lost
+    let (code, result) = run(&results_job(&l, &results, json!({"max_rejected_rows": 0})));
+    assert_eq!((code, &result["status"]), (1, &json!("failed")));
+    let error = result["error"].as_str().unwrap();
+    assert!(error.starts_with("quality gate failed: 1 rejected row(s)"));
+    assert!(error.contains("its result could not be stored"));
+    assert_eq!(result["quality"].as_array().unwrap().len(), 2);
 }

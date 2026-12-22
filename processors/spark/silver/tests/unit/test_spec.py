@@ -87,6 +87,12 @@ def test_full_job_parses():
             "duplicate",
         ),
         ({"quality": {"max_rejected_ratio": 2}}, "between"),
+        ({"quality": {"results": {"run_id": "r"}}}, "quality.results.path is required"),
+        ({"quality": {"results": {"path": "/r", "mode": "append"}}}, "unknown key"),
+        ({"quality": {"results": {"path": "/r", "run_id": 7}}}, "run_id must be a string"),
+        ({"quality": {"results": {"path": "/r", "run_id": " "}}}, "must not be empty"),
+        ({"quality": {"results": {"path": "/lake/silver/a/r"}}}, "different"),
+        ({"quality": {"results": {"path": "/q/r"}, "quarantine": {"path": "/q"}}}, "different"),
         ({"target": {"path": "/lake/silver/a", "mode": "merge"}}, "merge"),
         ({"target": {"path": "/lake/silver/a", "mode": "overwrite_partitions"}}, "partition_by"),
         ({"target": {"path": "/lake/bronze/a/x"}}, "different"),
@@ -108,3 +114,10 @@ def test_invalid(extra, message):
 def test_s3_location():
     job = parse(source={"path": "s3://lake/bronze/a/"}, target={"path": "s3://lake/silver/a"})
     assert job.source.location.path == "lake/bronze/a" and job.source.location.is_s3()
+
+
+def test_results_block():
+    results = parse(quality={"results": {"path": "/lake/results/", "run_id": "r1"}}).quality.results
+    assert (results.location.uri, results.run_id) == ("/lake/results", "r1")
+    assert parse(quality={"results": {"path": "/lake/results"}}).quality.results.run_id is None
+    assert parse(quality={"results": None}).quality.results is None

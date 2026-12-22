@@ -45,6 +45,9 @@ simulator's workload is off, so the sources do not change between the jobs and t
 empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
 see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
 
+3. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+   id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
+
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.
 

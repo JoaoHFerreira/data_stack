@@ -128,6 +128,17 @@ fn sorted_pairs(batch: &RecordBatch, key: &str, value: &str) -> Vec<(String, Str
     pairs
 }
 
+/// The two runs share their `run_id`: the last one replaced the result of the first.
+async fn assert_one_result(prefix: &str) {
+    let results = read_s3(&format!("{prefix}/quality/silver")).await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        strings(&results[0].1, "rule"),
+        [s("cast_failed:order_id"), s("cast_failed:amount")]
+    );
+    assert_eq!(strings(&results[0].1, "violations"), [s("0"), s("0")]);
+}
+
 #[tokio::test]
 #[ignore = "needs S3: make test-integration"]
 async fn s3_overwrite_merge_quarantine() {
@@ -147,7 +158,8 @@ async fn s3_overwrite_merge_quarantine() {
         "source": {"path": format!("s3://{b}/{p}/bronze/orders"), "s3": s3_options()},
         "transform": {"snake_case": true, "cast": {"order_id": "bigint", "amount": "decimal(10,2)"}},
         "deduplicate": {"keys": ["order_id"]},
-        "quality": {"on_cast_error": "quarantine", "quarantine": {"path": format!("s3://{b}/{p}/quarantine/orders")}},
+        "quality": {"on_cast_error": "quarantine", "quarantine": {"path": format!("s3://{b}/{p}/quarantine/orders")},
+                    "results": {"path": format!("s3://{b}/{p}/quality/silver"), "run_id": "day-1"}},
         "target": {"path": format!("s3://{b}/{p}/silver/orders"), "mode": "merge", "s3": s3_options()},
     });
     let (code, result, stderr) = run_cli(&job);
@@ -190,6 +202,7 @@ async fn s3_overwrite_merge_quarantine() {
         strings(&quarantine[0].1, "_rejection_reason"),
         [s("cast_failed:order_id")]
     );
+    assert_one_result(&p).await;
 }
 
 #[tokio::test]

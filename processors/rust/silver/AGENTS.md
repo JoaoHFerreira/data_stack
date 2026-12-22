@@ -9,6 +9,7 @@ all three engines together.
 - `src/job.rs`: strict job parsing (exit 2). `src/plan.rs`: schema checks (exit 1, before any data is read).
 - `src/types.rs`, `src/cast.rs`: grammars, casts, canonical text. `src/sql.rs`: DataFusion expressions only.
 - `src/reader.rs`, `src/writer.rs`, `src/storage.rs`: I/O for local disk and S3.
+- `src/results.rs`: the file `quality.results` keeps of a run (name, schema, rows).
 - `src/pipeline.rs`: step order, dedup/merge/unique, report. `src/cli.rs`: result line and exit codes.
 - `tests/pipeline.rs` ports `test_pipeline.py`; the `src/cast.rs` tests port `test_casts.py`.
 - `tests/integration.rs` (#[ignore]) is run by `tests/run_integration.sh` against moto.
@@ -51,7 +52,8 @@ Other exceptions are local `#[expect(..., reason = "...")]`. Structure after the
 - An uncast int/float column with a default widens to Int64/Float64.
 - Cast failures bypass filters. Rejection reasons are joined in rule order.
 - Ordering: latest = DESC NULLS LAST, earliest = ASC NULLS FIRST, ties broken by the remaining output columns; in merge the incoming row wins.
-- Nothing is written when a gate fails. On error the run deletes the files it wrote.
+- No data is written when a gate fails; only its results are stored. On error the run deletes the
+  files it wrote and stores no results. Results are stored before the replaced files are deleted.
 - S3: `AmazonS3Builder::from_env()` then job values; region via `resolved_region`. `allow_http` omitted in the job → `AWS_ALLOW_HTTP` (`env_allow_http` in job.rs), as the spec says.
 
 ## Extending

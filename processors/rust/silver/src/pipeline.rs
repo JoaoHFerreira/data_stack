@@ -26,6 +26,7 @@ use crate::error::{Error, Result};
 use crate::job::{Job, Mode, PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Rule, RuleKind};
 use crate::plan::{self, Category, Plan, RuleLiterals, timestamp_type};
 use crate::reader::{Dataset, list_data_files};
+use crate::results::RunResult;
 use crate::sql::Predicate;
 use crate::storage::Storage;
 use crate::writer::{DatasetWriter, WriteResult, check_error_if_exists, commit, existing_files};
@@ -57,10 +58,10 @@ pub struct Counts {
     pub rows_out: usize,
 }
 
-struct Entry {
-    rule: String,
-    action: String,
-    violations: usize,
+pub struct Entry {
+    pub rule: String,
+    pub action: String,
+    pub violations: usize,
 }
 
 /// Rows with a per-row reason text (cast failures and violated rules, `"; "`-joined).
@@ -273,7 +274,9 @@ impl Pipeline {
         let (output_rows, unique_quarantine) = self.unique(&kept)?;
 
         // --------------------------------------------------------- step 10: gates
-        self.gates()?;
+        if let Err(gate) = self.gates() {
+            return Err(self.store_failed_result(gate).await);
+        }
 
         // --------------------------------------------------------- step 11: write
         quarantined.push(unique_quarantine);
@@ -559,6 +562,47 @@ impl Pipeline {
         Ok(())
     }
 
+    // ------------------------------------------------------------- results
+
+    /// Keep what every rule found (`quality.results`); `error` is the gate's message.
+    async fn store_result(&self, error: Option<&str>) -> Result<()> {
+        let Some(results) = &self.job.quality.results else {
+            return Ok(());
+        };
+        if self.quality.is_empty() {
+            return Ok(());
+        }
+        let target = &self.job.target;
+        let run = RunResult {
+            run_id: results.run_id.as_deref().unwrap_or(&self.run_id),
+            started_at: self.started_at,
+            target: &target.location.uri(),
+            error,
+            counts: &self.counts,
+            quality: &self.quality,
+        };
+        let name = run.file_name();
+        let storage = Storage::open(&results.location, &target.s3)?;
+        storage
+            .put(&name, run.parquet(&target.compression)?)
+            .await?;
+        info!(
+            rules = self.quality.len(),
+            "stored the quality result in {}/{name}",
+            storage.uri()
+        );
+        Ok(())
+    }
+
+    /// The job has failed already: a result that cannot be stored only adds to its message.
+    async fn store_failed_result(&self, gate: Error) -> Error {
+        let message = gate.to_string();
+        match self.store_result(Some(&message)).await {
+            Ok(()) => gate,
+            Err(err) => self.gate(format!("{message}; its result could not be stored: {err}")),
+        }
+    }
+
     // ------------------------------------------------------------- step 11
 
     /// Output columns: business, lineage (if kept), `_silver_processed_at`, `_record_hash`.
@@ -644,6 +688,15 @@ impl Pipeline {
             },
         };
 
+        // Before anything is replaced, so that a run whose result is lost changes nothing.
+        if let Err(err) = self.store_result(None).await {
+            let _ = storage.delete(&result.files).await;
+            if let Some((q_storage, q_result, _)) = &quarantine_out {
+                let _ = q_storage.delete(&q_result.files).await;
+            }
+            return Err(err);
+        }
+
         commit(&storage, target.mode, &old, &result).await?;
         if let (Some(q), Some((q_storage, q_result, q_old))) =
             (&job.quality.quarantine, &quarantine_out)
@@ -652,21 +705,32 @@ impl Pipeline {
             commit(q_storage, Mode::Overwrite, q_old, q_result).await?;
         }
 
+        let quarantined = quarantine_out.as_ref().map(|(_, q_result, _)| q_result);
+        Ok(self.final_report(&result, rows_total, quarantined))
+    }
+
+    fn final_report(
+        &self,
+        result: &WriteResult,
+        rows_total: Option<usize>,
+        quarantined: Option<&WriteResult>,
+    ) -> Map<String, Json> {
+        let job = &self.job;
         let mut report = self.report();
         report.insert("rows_total".into(), json!(rows_total));
         report.insert("source".into(), json!(job.source.location.uri()));
-        report.insert("target".into(), json!(target.location.uri()));
+        report.insert("target".into(), json!(job.target.location.uri()));
         report.insert("files".into(), json!(result.files));
         report.insert(
             "quarantine".into(),
-            match (&job.quality.quarantine, &quarantine_out) {
-                (Some(q), Some((_, q_result, _))) => {
+            match (&job.quality.quarantine, quarantined) {
+                (Some(q), Some(q_result)) => {
                     json!({"path": q.location.uri(), "files": q_result.files})
                 }
                 _ => Json::Null,
             },
         );
-        Ok(report)
+        report
     }
 
     /// The data files of this run (staged, not committed) and `rows_total` for the report.

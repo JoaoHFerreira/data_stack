@@ -71,7 +71,7 @@ variable "workloads" {
 
   default = {
     bronze-runner = { namespace = "data-pipelines", write = ["raw", "bronze"] }
-    silver-runner = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine"] }
+    silver-runner = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine", "quality"] }
     gold-runner   = { namespace = "data-pipelines", read = ["silver"], write = ["gold"] }
     # The applier also archives raw change events under bronze/cdc (cdc-applier job specs).
     cdc-applier = { namespace = "cdc", write = ["silver", "_cdc", "bronze/cdc"] }

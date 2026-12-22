@@ -40,7 +40,9 @@ tables that change all the time. Three decisions shape everything else:
    `s3://<lake>/quarantine/commerce/orders` instead
    ([how to read them](../airflow/README.md#rejected-rows)).
 4. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
-   2 (invalid job), which is how Airflow knows what happened.
+   2 (invalid job), which is how Airflow knows what happened. A silver job also keeps what each
+   quality rule found in `s3://<lake>/quality/silver`
+   ([how to query it](../airflow/README.md#quality-results)).
 
 **CDC path**, continuously ([cdc/README.md](../cdc/README.md)):
 
