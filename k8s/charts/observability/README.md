@@ -49,7 +49,8 @@ made in the browser is not kept.
 
 Values: [values.yaml](values.yaml) (documented defaults), [values-local.yaml](values-local.yaml)
 (kind: history is lost with the pod), [values-aws.yaml](values-aws.yaml) (EKS: history and silences on EBS
-volumes), [values.schema.json](values.schema.json) (unknown top-level keys are rejected).
+volumes), [values.schema.json](values.schema.json) (unknown top-level keys are rejected). How long the alerts wait
+is in `alerts.for` and `alerts.window`.
 
 ## Send the alerts somewhere
 
@@ -114,5 +115,6 @@ make -C k8s lint          # helm lint --strict + kubeconform for the three value
 make -C k8s template CHART=observability VALUES=local
 ```
 
-[tests/alerts.promtool.yaml](tests/alerts.promtool.yaml) plays a bad and a good case for every alert. Whether the
-whole stack works in a cluster is not tested yet.
+[tests/alerts.promtool.yaml](tests/alerts.promtool.yaml) plays a bad and a good case for every alert.
+[e2e/observability](../../../e2e/observability/README.md) installs the chart on kind next to Airflow and CDC, breaks
+a pipeline, an applier and a connector, and waits until their alerts arrive and end.

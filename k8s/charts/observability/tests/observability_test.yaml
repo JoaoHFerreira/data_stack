@@ -98,6 +98,28 @@ tests:
     asserts:
       - matchRegex: {path: 'spec.groups[0].rules[1].expr', pattern: "airflow_dag_overdue_seconds > 60"}
       - matchRegex: {path: 'spec.groups[0].rules[1].annotations.runbook_url', pattern: "RUNBOOK.md#pipelinelate$"}
+  - it: how long the alerts wait are values, and the rules stay the same
+    template: templates/alerts.yaml
+    set: {alerts: {for: 1m, window: 2m}}
+    asserts:
+      - matchRegex: {path: 'spec.groups[0].rules[2].expr', pattern: '^absent\(avg_over_time\(up{job="airflow-exporter"}\[2m\]\) >= 0\.5\)\n$'}
+      - equal: {path: 'spec.groups[0].rules[2].for', value: 1m}
+      - matchRegex: {path: 'spec.groups[1].rules[1].expr', pattern: '^absent\(avg_over_time\(up{job="cdc-applier", applier="operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}
+      - equal: {path: 'spec.groups[1].rules[1].for', value: 1m}
+      - matchRegex: {path: 'spec.groups[1].rules[3].expr', pattern: '^absent\(avg_over_time\(kafka_connect_connector_task_running{connector="cdc-operations-operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}
+      - matchRegex: {path: 'spec.groups[1].rules[5].expr', pattern: 'avg_over_time\(debezium_connected\[2m\]\)'}
+      - matchRegex: {path: 'spec.groups[1].rules[8].expr', pattern: '^absent\(avg_over_time\(up{job="replication-slot-exporter"}\[2m\]\) >= 0\.5\)\n$'}
+  - it: a wait that is not a duration is refused
+    template: templates/alerts.yaml
+    set: {alerts.for: "5"}
+    asserts:
+      - failedTemplate: {}
+  - it: an interval below the scrape timeout is refused
+    # The Prometheus operator would drop both database monitors, with no more than an event.
+    template: templates/monitors.yaml
+    set: {sqlExporter.scrapeInterval: 10s}
+    asserts:
+      - failedTemplate: {}
   - it: a typo in a value is refused
     template: templates/alerts.yaml
     set: {pipelines.lateAfterSecond: 60}

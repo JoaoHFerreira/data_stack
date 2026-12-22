@@ -40,6 +40,7 @@ charts' connector configuration and job files. That is how to develop it in the 
 4. Every captured table has an insert, an update and a delete in `changes.py` (a unit test checks it).
 5. Passwords are read from the cluster's Secrets, never written in the script.
 6. `install-cdc.sh` stays usable on its own: it creates no cluster and no source database.
+   [e2e/observability](../observability/AGENTS.md) uses it too.
 
 ## How to
 

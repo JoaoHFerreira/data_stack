@@ -60,7 +60,8 @@ the logs of the task pods, which include the logs of the processor pods.
 
 ## Limits
 
-One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
+One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md), and so have the
+alerts, [observability/](observability/README.md). Metabase and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).
 
