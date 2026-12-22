@@ -39,6 +39,7 @@ _S3 = _keys("endpoint_url", "region", "allow_http")
 BRONZE_KEYS = _keys(
     "version",
     "engine_options",
+    run_log=_keys("path"),
     source=_keys("type", "host", "port", "database", "user", "password_env", "table", "query", "fetch_size"),
     target=_keys("path", "mode", "compression", "partition_by", "add_metadata_columns", s3=_S3),
 )
@@ -168,6 +169,7 @@ class SilverJob:
     raw: Mapping[str, Any]
     source: Dataset
     target: Dataset
+    target_mode: str
     quarantine: Dataset | None
     where: str | None
     select: tuple[str, ...] | None
@@ -197,6 +199,7 @@ class SilverJob:
             raw=raw,
             source=lake_dataset(_text(source, "path")),
             target=lake_dataset(_text(target, "path")),
+            target_mode=target.get("mode") or "overwrite",
             quarantine=lake_dataset(_text(quarantine, "path")) if quarantine else None,
             where=source.get("where"),
             select=_optional_names(transform, "select"),
@@ -219,6 +222,11 @@ class SilverJob:
     @property
     def name(self) -> str:
         return job_name("silver", self.target)
+
+    @property
+    def target_holds_one_run(self) -> bool:
+        """The other modes keep rows of earlier runs."""
+        return self.target_mode in ("overwrite", "error_if_exists")
 
     def silver_name(self, bronze_name: str) -> str:
         if bronze_name in self.rename:

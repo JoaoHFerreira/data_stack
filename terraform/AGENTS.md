@@ -94,7 +94,8 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 1. Contract names (namespaces, service accounts, Secret names and namespaces, ConfigMap keys,
    release names, image names) come from `../k8s/RUNTIME_CONTRACT.md`; change them there and in
    the charts in the same change.
-2. Least privilege per layer (iam_workloads tests): bronze-runner writes raw/bronze only;
+2. Least privilege per layer (iam_workloads tests): bronze-runner writes raw/bronze only and appends run
+   records to _runs/bronze;
    silver-runner reads bronze, writes silver/quarantine; cdc-applier writes silver/_cdc/bronze/cdc;
    airflow appends airflow-logs; no `Resource "*"` or `s3:*` in workload policies.
 3. No secret values in state: RDS `manage_master_user_password`, `secret_string_wo` from

@@ -16,11 +16,11 @@ use object_store::buffered::BufWriter;
 use object_store::local::LocalFileSystem;
 use object_store::path::Path;
 use object_store::prefix::PrefixStore;
-use object_store::{ObjectStore, ObjectStoreExt};
+use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
 use tracing::{debug, info, warn};
 
 use crate::job::WriteMode;
-use crate::plan::{Location, TargetPlan};
+use crate::plan::{Location, S3Plan, TargetPlan};
 
 /// Buffer size for local files (written as one multipart upload of large chunks).
 const LOCAL_BUFFER: usize = 8 * 1024 * 1024;
@@ -47,17 +47,21 @@ pub struct StagedFile {
 
 impl Storage {
     pub fn open(target: &TargetPlan) -> anyhow::Result<Self> {
-        let (store, part_size): (Arc<dyn ObjectStore>, usize) = match &target.location {
+        Self::at(&target.location, &target.s3)
+    }
+
+    /// A folder that is not the dataset itself, such as `run_log.path`.
+    pub fn at(location: &Location, s3: &S3Plan) -> anyhow::Result<Self> {
+        let (store, part_size): (Arc<dyn ObjectStore>, usize) = match location {
             Location::Local(dir) => {
                 std::fs::create_dir_all(dir)
-                    .with_context(|| format!("creating the target directory {}", dir.display()))?;
+                    .with_context(|| format!("creating the directory {}", dir.display()))?;
                 let fs = LocalFileSystem::new_with_prefix(dir)
-                    .with_context(|| format!("opening the target directory {}", dir.display()))?
+                    .with_context(|| format!("opening the directory {}", dir.display()))?
                     .with_automatic_cleanup(true);
                 (Arc::new(fs), LOCAL_BUFFER)
             }
             Location::S3 { bucket, prefix } => {
-                let s3 = &target.s3;
                 // Environment first (AWS_* variables, web identity / IRSA, container and
                 // instance credentials), then the job's explicit settings win.
                 let mut builder = AmazonS3Builder::from_env()
@@ -83,9 +87,9 @@ impl Storage {
         };
         Ok(Storage {
             store,
-            location: target.location.clone(),
+            location: location.clone(),
             part_size,
-            concurrency: target.s3.concurrency,
+            concurrency: s3.concurrency,
         })
     }
 
@@ -123,6 +127,15 @@ impl Storage {
     pub fn parquet_sink(&self, path: &Path) -> BufWriter {
         BufWriter::with_capacity(self.store.clone(), path.clone(), self.part_size)
             .with_max_concurrency(self.concurrency)
+    }
+
+    /// Write one small file.
+    pub async fn put_text(&self, name: &str, text: String) -> anyhow::Result<()> {
+        self.store
+            .put(&Path::parse(name)?, PutPayload::from(text))
+            .await
+            .with_context(|| format!("writing {name} to {}", self.describe()))?;
+        Ok(())
     }
 
     /// Delete every object below `prefix` (best effort cleanup of a staging prefix).
@@ -245,7 +258,6 @@ mod tests {
     use super::*;
     use crate::job::from_yaml;
     use crate::plan::build_with_env;
-    use object_store::PutPayload;
 
     fn local_target(dir: &std::path::Path, mode: &str) -> TargetPlan {
         let text = format!(

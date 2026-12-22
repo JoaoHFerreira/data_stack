@@ -33,6 +33,8 @@ processors/rust/bronze/
 │   ├── partition.rs            # hive partitioning: value rendering, escaping, batch splitting
 │   ├── writer.rs               # AsyncArrowWriter files: rollover, LRU partition files, memory budget, empty file
 │   ├── storage.rs              # object_store local/S3, list/delete, staging -> commit protocol
+│   ├── columns.rs              # column names and types of the result line
+│   ├── run_log.rs              # the record of a run (run_log.path)
 │   ├── pipeline.rs             # one run: preflight, write phase (SIGTERM-aware), commit, Summary
 │   └── sources/
 │       ├── mod.rs              # SourceStream (task + bounded channel), schema, batching, quoting
@@ -87,7 +89,7 @@ Comments only for decisions, spec rules and workarounds.
 
 1. The spec is the contract: `--job`/`--job-json`, exit codes 0/1/2, nothing but the
    result JSON on stdout (last line, exact keys `status, engine, layer, rows, target,
-   files, started_at, finished_at`), file names `part-NNNNN-<uuid>.parquet`, metadata
+   files, started_at, finished_at, run_id, ingested_at, columns`), file names `part-NNNNN-<uuid>.parquet`, metadata
    columns, the three modes. Changes go into `BRONZE_JOB_SPEC.md` first, then into all
    three engines.
 2. Every validation error is `Error::InvalidJob` and happens in `plan.rs` before any I/O.
@@ -103,7 +105,13 @@ Comments only for decisions, spec rules and workarounds.
 7. Types: integers keep width/sign, decimals stay decimal, timestamptz/MySQL TIMESTAMP are
    `timestamp[us, UTC]`. Any mapping change must update the README tables and the tests.
 8. `cargo test` must never need a service: integration tests are `#[ignore]`.
-9. S3 settings: `AmazonS3Builder::from_env()` first, then the job's `target.s3` keys override (spec "S3 settings from the environment"); keep that order.
+9. The run record holds no value of a row, because records are kept: no `files` (hive folders)
+   and no record for a failed run (database errors quote rows). It is written last, and its failure
+   is only a warning.
+10. S3 settings: `AmazonS3Builder::from_env()` first, then the job's `target.s3` keys override (spec "S3 settings from the environment"); keep that order.
+
+`pipeline::run_from` takes the source as a future, so the unit tests run a whole job from memory
+(`SourceStream::in_memory`).
 
 ## How to extend
 

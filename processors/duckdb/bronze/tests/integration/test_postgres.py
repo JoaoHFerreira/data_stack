@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from tests.conftest import RunCli, assert_part_names, local_files, read_dataset
+from tests.conftest import RunCli, assert_part_names, local_files, read_dataset, written_columns
 from tests.integration.conftest import PG
 
 SCHEMA = """
@@ -98,6 +98,7 @@ def test_table_types_values_and_metadata(
         "_ingested_at": pa.timestamp("us", tz="UTC"),
         "_source": pa.string(),
     }
+    assert run.result["columns"] == written_columns(table.schema)
     rows = {row["id"]: row for row in table.to_pylist()}
     first = rows[1]
     assert first["amount"] == Decimal("1234.56")
@@ -128,6 +129,7 @@ def test_query_mode(run_cli: RunCli, pg_job: Any, pg_database: str, tmp_path: Pa
     table = read_dataset(tmp_path / "q")
     assert table.column("id").to_pylist() == [1, 2]
     assert table.schema.field("amount").type == pa.decimal128(12, 2)
+    assert run.result["columns"] == written_columns(table.schema)
     source = f"postgres://{PG.host}:{PG.port}/{pg_database}/query"
     assert set(table.column("_source").to_pylist()) == {source}
 

@@ -61,7 +61,10 @@ The last line of stdout is the result:
 {"status": "ok", "engine": "duckdb", "layer": "bronze", "rows": 1000,
  "target": "/lake/bronze/sales/orders",
  "files": ["part-00000-528def99-d69b-4066-84f3-24689adbb713.parquet"],
- "started_at": "2026-12-20T15:29:42Z", "finished_at": "2026-12-20T15:29:42Z"}
+ "started_at": "2026-12-20T15:29:42Z", "finished_at": "2026-12-20T15:29:42Z",
+ "run_id": "528def99-d69b-4066-84f3-24689adbb713", "ingested_at": "2026-12-20T15:29:42.118203Z",
+ "columns": [{"name": "id", "type": "bigint"}, {"name": "status", "type": "string"},
+             {"name": "_ingested_at", "type": "timestamp"}, {"name": "_source", "type": "string"}]}
 ```
 
 Without Docker: `uv sync --all-groups`, then `uv run duckdb-bronze-extensions install

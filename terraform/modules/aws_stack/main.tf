@@ -96,7 +96,7 @@ module "iam_workloads" {
   # With MSK (IAM auth), Kafka clients need kafka-cluster permissions too.
   workloads = merge(
     {
-      bronze-runner  = { namespace = "data-pipelines", write = ["raw", "bronze"] }
+      bronze-runner  = { namespace = "data-pipelines", write = ["raw", "bronze"], write_no_delete = ["_runs/bronze"] }
       silver-runner  = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine"] }
       gold-runner    = { namespace = "data-pipelines", read = ["silver"], write = ["gold"] }
       cdc-applier    = { namespace = "cdc", write = ["silver", "_cdc", "bronze/cdc"], extra_policy_json = module.kafka.client_policy_json }

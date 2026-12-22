@@ -53,7 +53,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
-| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `ListBucket` on the lake bucket |
+| `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
 | `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*` and `quarantine/*`; `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
@@ -110,7 +110,8 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_S3_URL_STYLE` | `path` | `vhost` | DuckDB `s3_url_style`; Spark `fs.s3a.path.style.access=true` when `path` |
 
 Keys with an empty value are **omitted** (an empty `AWS_ENDPOINT_URL` breaks some SDKs).
-Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. A layer may live in
+Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<layer>/...` holds the run
+records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 

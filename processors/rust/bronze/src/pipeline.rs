@@ -11,17 +11,20 @@
 use std::time::Instant;
 
 use anyhow::{Context, anyhow};
+use arrow_schema::SchemaRef;
 use chrono::{DateTime, SecondsFormat, Utc};
 use object_store::path::Path;
 use parquet::file::metadata::KeyValue;
 use serde::Serialize;
 use tracing::{info, warn};
 
-use crate::error::{Error, Result};
+use crate::columns::{self, Column};
+use crate::error::Result;
 use crate::job::WriteMode;
 use crate::metadata::MetadataColumns;
-use crate::plan::{Plan, Relation};
-use crate::sources;
+use crate::plan::{Plan, Relation, TargetPlan};
+use crate::run_log;
+use crate::sources::{self, SourceStream};
 use crate::storage::{StagedFile, Storage};
 use crate::writer::{DatasetWriter, writer_properties};
 
@@ -36,13 +39,31 @@ pub struct Summary {
     pub files: Vec<String>,
     pub started_at: String,
     pub finished_at: String,
+    /// The uuid in the file names.
+    pub run_id: String,
+    /// The exact `_ingested_at` of the run; `None` without the metadata columns.
+    pub ingested_at: Option<String>,
+    pub columns: Vec<Column>,
 }
 
 pub fn timestamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+/// `_ingested_at` as it is stored: microseconds.
+fn exact_timestamp(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Micros, true)
+}
+
 pub async fn run(plan: Plan) -> Result<Summary> {
+    run_from(&plan, sources::open(&plan.source)).await
+}
+
+/// [`run`] with the source given as a future, which starts after the target was checked.
+async fn run_from(
+    plan: &Plan,
+    source: impl Future<Output = anyhow::Result<SourceStream>>,
+) -> Result<Summary> {
     let started = Utc::now();
     let run_id = uuid::Uuid::new_v4().to_string();
     let target = &plan.target;
@@ -54,53 +75,72 @@ pub async fn run(plan: Plan) -> Result<Summary> {
         "starting bronze extraction"
     );
 
-    let storage = Storage::open(target).map_err(Error::Runtime)?;
-    // One LIST: checks access to the target before the source is read.
-    let has_objects = storage.has_objects().await.map_err(Error::Runtime)?;
-    if has_objects && target.mode == WriteMode::ErrorIfExists {
-        return Err(anyhow!(
-            "{} already holds files (mode: error_if_exists)",
-            storage.describe()
-        )
-        .into());
-    }
-
+    let storage = checked_storage(target).await?;
     let staging = Path::parse(format!("_staging-{run_id}")).map_err(anyhow::Error::from)?;
     let written = tokio::select! {
-        result = write_phase(&plan, &storage, &staging, &run_id, started) => result,
+        result = write_phase(plan, source, &storage, &staging, &run_id, started) => result,
         signal = shutdown_signal() => Err(anyhow!("interrupted by {signal}")),
     };
-    let (rows, files) = match written {
+    let written = match written {
         Ok(done) => done,
         Err(err) => {
             discard_staging(&storage, &staging).await;
             return Err(err.into());
         }
     };
-    if let Err(err) = storage.commit(&staging, &files, target.mode).await {
+    if let Err(err) = storage.commit(&staging, &written.files, target.mode).await {
         discard_staging(&storage, &staging).await;
         return Err(err.into());
     }
 
+    let summary = summary(target, run_id, started, written);
+    run_log::write(plan, &summary).await;
+    Ok(summary)
+}
+
+/// Opens the target. One LIST checks access to it before the source is read.
+async fn checked_storage(target: &TargetPlan) -> anyhow::Result<Storage> {
+    let storage = Storage::open(target)?;
+    if storage.has_objects().await? && target.mode == WriteMode::ErrorIfExists {
+        return Err(anyhow!(
+            "{} already holds files (mode: error_if_exists)",
+            storage.describe()
+        ));
+    }
+    Ok(storage)
+}
+
+fn summary(
+    target: &TargetPlan,
+    run_id: String,
+    started: DateTime<Utc>,
+    written: Written,
+) -> Summary {
     let finished = Utc::now();
+    let bytes = written.files.iter().map(|f| f.bytes).sum::<u64>();
     let seconds = (finished - started).num_milliseconds() as f64 / 1000.0;
     info!(
-        rows,
-        files = files.len(),
-        bytes = files.iter().map(|f| f.bytes).sum::<u64>(),
+        rows = written.rows,
+        files = written.files.len(),
+        bytes,
         seconds,
         "done"
     );
-    Ok(Summary {
+    Summary {
         status: "ok",
         engine: "rust",
         layer: "bronze",
-        rows,
+        rows: written.rows,
         target: target.raw_path.clone(),
-        files: files.into_iter().map(|f| f.relative).collect(),
+        files: written.files.into_iter().map(|f| f.relative).collect(),
         started_at: timestamp(started),
         finished_at: timestamp(finished),
-    })
+        run_id,
+        ingested_at: target
+            .add_metadata_columns
+            .then(|| exact_timestamp(started)),
+        columns: columns::of(&written.schema),
+    }
 }
 
 /// Best effort: a failed run must still report its own error, not the cleanup's.
@@ -110,14 +150,23 @@ async fn discard_staging(storage: &Storage, staging: &Path) {
     }
 }
 
+/// What the write phase leaves in the staging prefix.
+struct Written {
+    rows: u64,
+    files: Vec<StagedFile>,
+    /// Every output column, partition columns included.
+    schema: SchemaRef,
+}
+
 async fn write_phase(
     plan: &Plan,
+    source: impl Future<Output = anyhow::Result<SourceStream>>,
     storage: &Storage,
     staging: &Path,
     run_id: &str,
     started: DateTime<Utc>,
-) -> anyhow::Result<(u64, Vec<StagedFile>)> {
-    let mut source = sources::open(&plan.source).await?;
+) -> anyhow::Result<Written> {
+    let mut source = source.await?;
     for column in &source.columns {
         info!(column = %column.name, source_type = %column.source_type, arrow_type = %column.data_type, "column");
     }
@@ -142,7 +191,7 @@ async fn write_phase(
         storage,
         staging.clone(),
         run_id.to_string(),
-        schema,
+        schema.clone(),
         &plan.target,
         props,
     )?;
@@ -156,7 +205,11 @@ async fn write_phase(
         .finish()
         .await
         .context("finishing the Parquet files")?;
-    Ok((rows, files))
+    Ok(Written {
+        rows,
+        files,
+        schema,
+    })
 }
 
 /// Footer metadata that ties every file to its run and source.
@@ -253,6 +306,13 @@ async fn shutdown_signal() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::job::from_yaml;
+    use crate::plan::build_with_env;
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::TimestampMicrosecondType;
+    use arrow_array::{ArrayRef, Decimal128Array, Int64Array, RecordBatch, StringArray};
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    use std::sync::Arc;
 
     #[test]
     fn summary_serializes_like_the_spec() {
@@ -265,10 +325,16 @@ mod tests {
             files: vec!["part-00000-u.parquet".into()],
             started_at: "2025-08-30T22:17:32Z".into(),
             finished_at: "2025-08-30T22:17:35Z".into(),
+            run_id: "u".into(),
+            ingested_at: Some("2025-08-30T22:17:32.123456Z".into()),
+            columns: vec![Column {
+                name: "id".into(),
+                kind: "bigint".into(),
+            }],
         };
         assert_eq!(
             serde_json::to_string(&summary).unwrap(),
-            r#"{"status":"ok","engine":"rust","layer":"bronze","rows":3,"target":"s3://lake/bronze/x","files":["part-00000-u.parquet"],"started_at":"2025-08-30T22:17:32Z","finished_at":"2025-08-30T22:17:35Z"}"#
+            r#"{"status":"ok","engine":"rust","layer":"bronze","rows":3,"target":"s3://lake/bronze/x","files":["part-00000-u.parquet"],"started_at":"2025-08-30T22:17:32Z","finished_at":"2025-08-30T22:17:35Z","run_id":"u","ingested_at":"2025-08-30T22:17:32.123456Z","columns":[{"name":"id","type":"bigint"}]}"#
         );
     }
 
@@ -276,5 +342,92 @@ mod tests {
     fn timestamps_are_utc_seconds() {
         let at = DateTime::from_timestamp(1_756_592_252, 123_456_789).unwrap();
         assert_eq!(timestamp(at), "2025-08-30T22:17:32Z");
+        assert_eq!(exact_timestamp(at), "2025-08-30T22:17:32.123456Z");
+    }
+
+    /// A run into `folder` whose source holds one row.
+    async fn run_one_row(folder: &std::path::Path, target: &str) -> (Plan, Summary) {
+        let lake = folder.display();
+        let text = format!(
+            "version: 1\nsource: {{type: postgres, host: h, database: d, user: u, query: SELECT 1}}\n\
+             target: {{path: '{lake}/t', {target}}}\nrun_log: {{path: '{lake}/_runs/t'}}\n"
+        );
+        let plan = build_with_env(from_yaml(&text).unwrap(), |_| None).unwrap();
+        let id: ArrayRef = Arc::new(Int64Array::from(vec![1]));
+        let email: ArrayRef = Arc::new(StringArray::from(vec!["ana@x.com"]));
+        let amount = Decimal128Array::from(vec![1234])
+            .with_precision_and_scale(12, 2)
+            .unwrap();
+        let batch = RecordBatch::try_from_iter([
+            ("id", id),
+            ("email", email),
+            ("amount", Arc::new(amount) as ArrayRef),
+        ])
+        .unwrap();
+        let summary = run_from(&plan, async { Ok(SourceStream::in_memory(batch)) })
+            .await
+            .unwrap();
+        (plan, summary)
+    }
+
+    fn read(path: &std::path::Path) -> RecordBatch {
+        let file = std::fs::File::open(path).unwrap();
+        let mut reader = ParquetRecordBatchReaderBuilder::try_new(file)
+            .unwrap()
+            .build()
+            .unwrap();
+        reader.next().unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_summary_describes_the_file_that_was_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let (_, summary) = run_one_row(folder.path(), "mode: overwrite").await;
+        assert_eq!(
+            summary.files,
+            [format!("part-00000-{}.parquet", summary.run_id)]
+        );
+        let batch = read(&folder.path().join("t").join(&summary.files[0]));
+        assert_eq!(summary.columns, columns::of(&batch.schema()));
+        let kinds: Vec<&str> = summary.columns.iter().map(|c| c.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["bigint", "string", "decimal(12,2)", "timestamp", "string"]
+        );
+        let stamp = batch
+            .column_by_name("_ingested_at")
+            .unwrap()
+            .as_primitive::<TimestampMicrosecondType>()
+            .value(0);
+        let stored = exact_timestamp(DateTime::from_timestamp_micros(stamp).unwrap());
+        assert_eq!(summary.ingested_at, Some(stored));
+    }
+
+    #[tokio::test]
+    async fn the_record_holds_the_job_and_the_result_but_no_row_value() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = "partition_by: [email], add_metadata_columns: false";
+        let (plan, summary) = run_one_row(folder.path(), target).await;
+        assert!(summary.files[0].starts_with("email=ana"));
+        assert!(summary.columns.iter().any(|c| c.name == "email"));
+        assert_eq!(summary.ingested_at, None);
+        let record = folder
+            .path()
+            .join(format!("_runs/t/{}.json", summary.run_id));
+        let text = std::fs::read_to_string(record).unwrap();
+        assert!(!text.contains("ana"), "{text}");
+        let record: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(record["job"], plan.document);
+        let mut line = serde_json::to_value(&summary).unwrap();
+        line.as_object_mut().unwrap().remove("files");
+        assert_eq!(record["result"], line);
+    }
+
+    #[tokio::test]
+    async fn a_record_that_cannot_be_written_does_not_fail_the_run() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("_runs"), "a file, not a folder").unwrap();
+        let (_, summary) = run_one_row(folder.path(), "mode: overwrite").await;
+        assert!(folder.path().join("t").join(&summary.files[0]).exists());
     }
 }

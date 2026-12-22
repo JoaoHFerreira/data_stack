@@ -96,7 +96,7 @@ docker run --rm --network host -e SOURCE_DB_PASSWORD=test \
 Last stdout line:
 
 ```json
-{"status":"ok","engine":"rust","layer":"bronze","rows":100000,"target":"/lake/bronze/app/orders","files":["part-00000-4a4e53f4-7e54-455c-a573-af3accfd31af.parquet"],"started_at":"2026-12-20T15:43:34Z","finished_at":"2026-12-20T15:43:35Z"}
+{"status":"ok","engine":"rust","layer":"bronze","rows":100000,"target":"/lake/bronze/app/orders","files":["part-00000-4a4e53f4-7e54-455c-a573-af3accfd31af.parquet"],"started_at":"2026-12-20T15:43:34Z","finished_at":"2026-12-20T15:43:35Z","run_id":"4a4e53f4-7e54-455c-a573-af3accfd31af","ingested_at":"2026-12-20T15:43:34.871092Z","columns":[{"name":"id","type":"bigint"},{"name":"status","type":"string"},{"name":"_ingested_at","type":"timestamp"},{"name":"_source","type":"string"}]}
 ```
 
 Without Docker: `cargo run --release -- --job examples/local_minio.yaml`.
@@ -120,6 +120,7 @@ The full schema is in the [spec](../../BRONZE_JOB_SPEC.md). Summary:
 | `target.partition_by` | | `[]` | hive `col=value/` directories |
 | `target.add_metadata_columns` | | `true` | `_ingested_at` (timestamp[us, UTC], run start) and `_source` |
 | `target.s3.endpoint_url`, `region`, `allow_http` | | env / us-east-1 / false | only for `s3://` |
+| `run_log.path` | | none | folder of the run records, one file per run ("Run log" in the spec) |
 | `engine_options.rust` | | | see below; `spark`, `duckdb`, … entries are ignored |
 
 Unknown keys anywhere (including inside `engine_options.rust`) are an error with the key

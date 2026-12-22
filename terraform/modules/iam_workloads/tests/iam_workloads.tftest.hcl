@@ -11,7 +11,7 @@ variables {
   oidc_issuer       = "oidc.eks.us-east-1.amazonaws.com/id/ABC123"
   lake_bucket_arn   = "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d"
   lake_kms_key_arn  = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"
-  lake_prefixes     = ["raw", "bronze", "silver", "gold", "quarantine", "_cdc", "airflow-logs"]
+  lake_prefixes     = ["raw", "bronze", "silver", "gold", "quarantine", "_cdc", "_runs", "airflow-logs"]
 }
 
 run "roles_follow_the_runtime_contract" {
@@ -53,6 +53,11 @@ run "bronze_runner_writes_only_raw_and_bronze" {
       "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/raw/*", "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/bronze/*",
     ])
     error_message = "bronze-runner may write raw/ and bronze/ only"
+  }
+
+  assert {
+    condition     = one([for s in jsondecode(output.policies["bronze-runner"]).Statement : s.Resource if s.Sid == "AppendObjects"]) == ["arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/_runs/bronze/*"]
+    error_message = "bronze-runner may add run records under _runs/bronze/, and not delete them"
   }
 
   assert {
