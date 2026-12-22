@@ -226,10 +226,18 @@ depends_on = ["k8s"]
 
 [components.portal]
 path = "portal"
-description = "Self-service data portal: the user interface, with sample data"
-toolchains = []
+description = "Self-service data portal: the pages, and the server that reads the real tables from this repository"
+toolchains = ["python"]
 services = []
 images = []
+# Its tests read these files: a change must not leave the portal without a table.
+paths = [
+    "airflow/dags/domains/**",
+    "analytics/tables/**",
+    "cdc/connectors/instances/**",
+    "docs/business-rules.md",
+    "k8s/charts/cdc-applier/values.yaml",
+]
 
 [components.ci]
 path = "ci"

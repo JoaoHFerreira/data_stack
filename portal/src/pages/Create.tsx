@@ -63,14 +63,14 @@ const PLACES = [
 ] as const;
 
 export function RequestTable() {
-  const { tables, send } = usePortal();
+  const { tables, send, terms } = usePortal();
   const [what, setWhat] = useState('');
   const [where, setWhere] = useState<(typeof PLACES)[number]>(PLACES[0]);
   const [system, setSystem] = useState('');
   const [why, setWhy] = useState('');
   const [team, setTeam] = useState('');
   const [tried, setTried] = useState(false);
-  const known = what.trim().length > 2 ? searchTables([...tables.values()], what).slice(0, 4) : [];
+  const known = what.trim().length > 2 ? searchTables([...tables.values()], what, terms).slice(0, 4) : [];
   const problem = !what.trim()
     ? 'Say what data you need.'
     : !why.trim()

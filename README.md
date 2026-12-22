@@ -153,7 +153,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, and CDC in e2e/cdc
-├── portal/                   self-service data portal: user interface with sample data
+├── portal/                   self-service data portal: the real tables, and forms with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh

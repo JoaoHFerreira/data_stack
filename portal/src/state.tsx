@@ -11,8 +11,17 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Tables } from './lib/engine';
-import { APIS, REQUESTS, TABLES } from './samples/catalog';
-import { type DataApi, type PortalRequest, type Role, STAGES, type Table } from './types';
+import { APIS, REQUESTS, TABLES, TERMS } from './samples/catalog';
+import {
+  type Catalog,
+  type DataApi,
+  type Part,
+  type PortalRequest,
+  type Role,
+  STAGES,
+  type Table,
+  type Term,
+} from './types';
 
 const PREFIX = 'data-portal-1-';
 
@@ -61,6 +70,11 @@ export const go = (route: string) => {
 };
 
 interface Portal {
+  /** The real catalog of the platform. Null: everything on the page is a sample. */
+  catalog: Catalog | null;
+  /** Whether this part of the page has something to show. A sample has everything. */
+  has: (part: Part) => boolean;
+  terms: Term[];
   tables: Tables;
   apis: DataApi[];
   requests: PortalRequest[];
@@ -74,13 +88,26 @@ interface Portal {
 }
 
 const Context = createContext<Portal | null>(null);
+const SampleContext = createContext<Portal | null>(null);
 export function usePortal(): Portal {
   const portal = useContext(Context);
   if (!portal) throw new Error('usePortal needs PortalProvider');
   return portal;
 }
 
-export function PortalProvider({ children }: { children: ReactNode }) {
+export function useSample(): Portal {
+  const sample = useContext(SampleContext);
+  if (!sample) throw new Error('useSample needs PortalProvider');
+  return sample;
+}
+
+/** For the pages that are not connected yet: inside, everything is a sample. */
+export const SampleWorld = ({ children }: { children: ReactNode }) => (
+  <Context.Provider value={useSample()}>{children}</Context.Provider>
+);
+
+/** With a catalog the pages show the real tables, and nothing of the sample gets between them. */
+export function PortalProvider({ children, catalog }: { children: ReactNode; catalog?: Catalog }) {
   const [requests, setRequests] = useStored<PortalRequest[]>('requests', REQUESTS);
   const [role, setRole] = useStored<Role>('role', 'business');
 
@@ -110,7 +137,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     [setRequests],
   );
 
-  const portal = useMemo<Portal>(() => {
+  const sample = useMemo<Portal>(() => {
     const tables = new Map(TABLES.map((table) => [table.id, table]));
     const apis = [...APIS];
     for (const { tables: made = [], api, stage } of requests) {
@@ -125,8 +152,42 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         .map((request) => request.table),
     );
     const canRead = (table: Table) => !table.restricted || given.has(table.id);
-    return { tables, apis, requests, role, setRole, send, advance, cancel, canRead };
+    const has = () => true;
+    return {
+      catalog: null,
+      has,
+      terms: TERMS,
+      tables,
+      apis,
+      requests,
+      role,
+      setRole,
+      send,
+      advance,
+      cancel,
+      canRead,
+    };
   }, [requests, role, setRole, send, advance, cancel]);
+  const real = useMemo<Portal | null>(
+    () =>
+      catalog
+        ? {
+            ...sample,
+            catalog,
+            has: (part) => catalog.connected.includes(part),
+            terms: catalog.terms,
+            tables: new Map(catalog.tables.map((table) => [table.id, table])),
+            apis: [],
+            requests: [],
+            canRead: () => true,
+          }
+        : null,
+    [catalog, sample],
+  );
 
-  return <Context.Provider value={portal}>{children}</Context.Provider>;
+  return (
+    <SampleContext.Provider value={sample}>
+      <Context.Provider value={real ?? sample}>{children}</Context.Provider>
+    </SampleContext.Provider>
+  );
 }

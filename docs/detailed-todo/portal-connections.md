@@ -14,7 +14,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 1 | **The files of this repository**: pipelines, job rules, gold SQL, [business rules](../business-rules.md) | Data and One table: which tables exist, how they are made, their rules, schedule and owner. Help: the business terms (B1, B2, B6) | nothing. It also adds the small server that all other connections use, and one small file per table for what is written nowhere today: meaning, owner, personal columns | M | ⬜ |
+| 1 | **The files of this repository**: pipelines, job rules, gold SQL, [business rules](../business-rules.md) | Data and One table: which tables exist, how they are made, their rules, schedule and owner. Help: the business terms (B1, B2, B6) | nothing. It also adds the small server that all other connections use, and one small file per table for what is written nowhere today: meaning, owner, personal columns | M | ✅ |
 | 2 | **The lake** (MinIO, S3) | One table: columns and types, number of rows, how fresh it is, a look at the rows (B2, B5) | 1. A key that can only read: MinIO has one pair of keys for everything today | S | ⬜ |
 | 3 | **Quality results** | One table: the checks of the last 14 days, and how many rows were rejected (B4) | 2. They are files in the same lake | S | ⬜ |
 | 4 | **Metabase** | One table: a link to the dashboards that use it (E2) | dashboards on gold (O6) | S | ⬜ |

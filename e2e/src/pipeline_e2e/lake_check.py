@@ -1,7 +1,8 @@
 """Compare the lake with the source tables: bronze and silver key by key, gold measure by measure.
 
-It also compares the columns of gold with the table definitions, and checks the stored quality results
-of the silver jobs."""
+It also compares the columns of silver and gold with the table definitions, and checks the stored
+quality results of the silver jobs.
+"""
 
 from __future__ import annotations
 
@@ -88,8 +89,8 @@ class Lake:
     def gold(self, name: str) -> list[Row]:
         return self._dataset("gold", name).to_table().to_pylist()
 
-    def gold_columns(self, name: str) -> Columns:
-        return written_columns(self._dataset("gold", name).schema)
+    def columns(self, layer: str, name: str) -> Columns:
+        return written_columns(self._dataset(layer, name).schema, layer)
 
     def _dataset(self, layer: str, name: str) -> ds.Dataset:
         return ds.dataset(f"{self._bucket}/{layer}/commerce/{name}", filesystem=self._files, format="parquet")
@@ -138,8 +139,9 @@ def check_lake() -> bool:
         *compare_layers(source, lake),
         *(LayerResult(name, "gold", rows, problem) for name, rows, problem in compare_gold(source, lake)),
         *(
-            LayerResult(name, "gold definition", columns, problem, "columns")
-            for name, columns, problem in compare_columns(lake)
+            LayerResult(name, f"{layer} definition", columns, problem, "columns")
+            for layer in ("silver", "gold")
+            for name, columns, problem in compare_columns(lake, layer)
         ),
         _check_results(lake),
     ]

@@ -1,0 +1,44 @@
+# Files in silver/commerce/refunds. Format: analytics/README.md.
+description: One row per refund a customer asked for, whatever its status.
+owner: data-team
+keys: [refund_id]
+columns:
+  - name: refund_id
+    type: bigint
+    description: Refund in the commerce database
+  - name: order_id
+    type: bigint
+    description: Order it is for
+  - name: payment_id
+    type: bigint
+    description: Payment that is given back
+  - name: amount
+    type: decimal(12,2)
+    description: Amount, in the currency of the order
+  - name: reason
+    type: varchar
+    description: Why the customer wants the money back
+  - name: status
+    type: varchar
+    description: requested, approved, processed or rejected; only processed means that the money went back
+  - name: requested_at
+    type: timestamp
+    description: When the customer asked
+  - name: processed_at
+    type: timestamp
+    description: When the money went back
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _ingested_at
+    type: timestamp
+    description: When the row was copied from the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When this table was written

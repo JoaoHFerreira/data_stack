@@ -1,0 +1,38 @@
+"""portal-server: serves the portal on this computer.
+
+PORTAL_REPOSITORY  the copy of the repository to read (default: the one this file is in)
+PORTAL_PAGE        the built page (default: portal/dist/index.html in it)
+PORTAL_HOST        address to listen on (default 127.0.0.1: only this computer; there is no sign-in yet)
+PORTAL_PORT        default 8100
+PORTAL_NAMES       names under which it may be asked, with commas (default localhost,127.0.0.1)
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+
+import uvicorn
+
+from portal_server.app import create_app
+
+HERE = Path(__file__).resolve()
+DEPTH = 4  # portal/server/src/portal_server
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    repository = Path(os.environ.get("PORTAL_REPOSITORY") or HERE.parents[DEPTH])
+    page = Path(os.environ.get("PORTAL_PAGE") or repository / "portal/dist/index.html")
+    hosts = (os.environ.get("PORTAL_NAMES") or "localhost,127.0.0.1").split(",")
+    uvicorn.run(
+        create_app(repository, page, hosts),
+        host=os.environ.get("PORTAL_HOST") or "127.0.0.1",
+        port=int(os.environ.get("PORTAL_PORT") or 8100),
+        log_level="warning",
+    )
+
+
+if __name__ == "__main__":
+    main()

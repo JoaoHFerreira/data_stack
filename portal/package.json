@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "lint": "biome ci . && tsc --noEmit",
     "format": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run --dir tests"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "5.3.1",

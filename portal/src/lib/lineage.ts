@@ -60,7 +60,7 @@ const LIMIT = { 'Every hour': 2, 'Every day': 26, 'Every week': 170, Once: Infin
 
 export function health(table: Table): Health {
   if (table.age === null) return 'building';
-  if (table.checks.some((check) => check.failed > 0)) return 'broken';
+  if (table.checks.some((check) => (check.failed ?? 0) > 0)) return 'broken';
   return table.layer !== 'source' && table.age > LIMIT[table.refresh] ? 'late' : 'good';
 }
 

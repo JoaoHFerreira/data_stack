@@ -1,4 +1,3 @@
-import { TERMS } from '../samples/catalog';
 import { usePortal } from '../state';
 
 const GUIDES: { want: string; steps: [text: string, route: string][] }[] = [
@@ -37,7 +36,10 @@ const GUIDES: { want: string; steps: [text: string, route: string][] }[] = [
 ];
 
 export function Help() {
-  const { tables } = usePortal();
+  const { tables, terms } = usePortal();
+  // The guides name tables of the sample. Next to the real ones, the list of tables is the place to start.
+  const reachable = (route: string) =>
+    route.startsWith('table-') && !tables.has(route.slice('table-'.length)) ? 'data' : route;
   return (
     <div className="page">
       <header className="head">
@@ -51,7 +53,7 @@ export function Help() {
             <ol>
               {steps.map(([text, route]) => (
                 <li key={text}>
-                  <a href={`#${route}`}>{text}</a>
+                  <a href={`#${reachable(route)}`}>{text}</a>
                 </li>
               ))}
             </ol>
@@ -61,7 +63,7 @@ export function Help() {
       <section>
         <h2>Our words</h2>
         <dl className="terms">
-          {TERMS.map(({ term, meaning, table }) => (
+          {terms.map(({ term, meaning, table }) => (
             <div key={term}>
               <dt>{term}</dt>
               <dd>

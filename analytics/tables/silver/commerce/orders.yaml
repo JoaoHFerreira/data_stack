@@ -1,0 +1,100 @@
+# Files in silver/commerce/orders. Format: analytics/README.md.
+description: One row per order of the shop, whatever its status.
+owner: data-team
+keys: [order_id]
+columns:
+  - name: order_id
+    type: bigint
+    description: Order in the commerce database
+  - name: order_number
+    type: varchar
+    description: Number the customer sees
+  - name: customer_id
+    type: bigint
+    description: Who ordered
+    personal: true
+  - name: status
+    type: varchar
+    description: pending, paid, processing, shipped, delivered, cancelled or refunded
+  - name: channel
+    type: varchar
+    description: Where the order was placed
+  - name: currency
+    type: varchar
+    description: Currency of every amount in the row
+  - name: subtotal
+    type: decimal(12,2)
+    description: Items, after the discounts on the items
+  - name: discount_total
+    type: decimal(12,2)
+    description: Discount of the coupon on the whole order
+  - name: shipping_total
+    type: decimal(12,2)
+    description: Shipping the customer pays
+  - name: tax_total
+    type: decimal(12,2)
+    description: Tax
+  - name: grand_total
+    type: decimal(12,2)
+    description: "What the customer pays: subtotal - discount + shipping + tax"
+  - name: coupon_code
+    type: varchar
+    description: Coupon used, if any
+  - name: shipping_address_id
+    type: bigint
+    description: Address it is sent to
+    personal: true
+  - name: billing_address_id
+    type: bigint
+    description: Address on the invoice
+    personal: true
+  - name: ship_to_city
+    type: varchar
+    description: City it is sent to
+    personal: true
+  - name: ship_to_state
+    type: varchar
+    description: State it is sent to
+  - name: ship_to_postal_code
+    type: varchar
+    description: Postal code it is sent to
+    personal: true
+  - name: ship_to_country
+    type: varchar
+    description: Country it is sent to
+  - name: placed_at
+    type: timestamp
+    description: When the customer ordered
+  - name: paid_at
+    type: timestamp
+    description: When it was paid
+  - name: shipped_at
+    type: timestamp
+    description: When it left
+  - name: delivered_at
+    type: timestamp
+    description: When it arrived
+  - name: cancelled_at
+    type: timestamp
+    description: When it was cancelled
+  - name: cancel_reason
+    type: varchar
+    description: Why it was cancelled
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _ingested_at
+    type: timestamp
+    description: When the row was copied from the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When this table was written
+  - name: _record_hash
+    type: varchar
+    description: Changes when any value of the row changes

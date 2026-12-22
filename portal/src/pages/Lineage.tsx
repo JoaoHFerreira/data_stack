@@ -7,7 +7,7 @@ import { Graph } from '../ui/Graph';
 import { Tick } from '../ui/parts';
 
 export function Lineage({ id }: { id: string }) {
-  const { tables, apis } = usePortal();
+  const { tables, apis, has } = usePortal();
   const [onlyRelated, setOnlyRelated] = useState(false);
   const [choice, setChoice] = useState({ id: '', column: '' });
   const table = tables.get(id);
@@ -27,7 +27,10 @@ export function Lineage({ id }: { id: string }) {
       <header className="head">
         <h1>Where data comes from</h1>
         <p>
-          Choose a table to see what feeds it and who uses it. Then choose a column to follow only that one.
+          Choose a table to see what feeds it and who uses it.{' '}
+          {has('lineage')
+            ? 'Then choose a column to follow only that one.'
+            : 'Following one column is not connected yet.'}
         </p>
       </header>
       <div className="filters">
@@ -57,7 +60,7 @@ export function Lineage({ id }: { id: string }) {
             ))}
           </optgroup>
         </select>
-        {columns && (
+        {columns && has('lineage') && (
           <select
             id="lineage-column"
             aria-label="Column"

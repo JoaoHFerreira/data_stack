@@ -14,7 +14,7 @@ e2e/
 │   ├── pipeline.py               # images of the pipeline: from its YAML and ci/components.toml
 │   ├── datasets.py               # the tables, their keys, the rows silver keeps, the expected quality results
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
-│   ├── columns.py                # the columns of the gold files against analytics/tables
+│   ├── columns.py                # the columns of the silver and gold files against analytics/tables
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
 │   └── cli.py                    # pipeline-e2e images | check-lake
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
