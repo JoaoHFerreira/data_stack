@@ -17,11 +17,16 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 
 ## Templates
 
-- `templates/minio.yaml`: SA, root Secret, Service `minio` (9000/9001), StatefulSet, bucket Job, NetworkPolicy
+- `templates/minio.yaml`: SA, root and reader Secrets, Service `minio` (9000/9001), StatefulSet, bucket Job, NetworkPolicy
 
 ## Notes
 
 Images are Pigsty's community build of MinIO (`pgsty/minio`, `pgsty/mc`), because MinIO no longer publishes free images; see AGENTS.md, "Decisions".
+
+The Job also makes a second user that only reads (`auth.reader`, for the [data portal](../../../portal/README.md)),
+with the rights in [files/read-only-policy.json](files/read-only-policy.json): list the bucket, and get objects
+below `bronze/`, `silver/`, `gold/` and `quality/`. Its keys are in the Secret `minio-reader` (or
+`auth.reader.existingSecret`); locally it has the development password of the root user.
 
 Keys must match `lake.credentials` of pipeline-runtime (both default to `minioadmin` / `minioadmin-dev-only`). Console: `kubectl -n lake port-forward svc/minio 9001`.
 

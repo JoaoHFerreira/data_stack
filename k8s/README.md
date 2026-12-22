@@ -179,7 +179,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `postgres.parameters` | wal_level=logical, 10 slots/senders | server `-c` flags |
 | `mysql.serverId`, `mysql.binlogExpireSeconds` | 1, 604800 | binlog settings (ROW/FULL/GTID always on) |
 | `credentials.create` | `true` (false in aws) | `db-<source>-<user>` Secrets with dev passwords |
-| `bootstrap.enabled` | `true` | hook Jobs creating `oltp`, `bronze_reader`, `debezium`, signal/heartbeat tables |
+| `bootstrap.enabled` | `true` | hook Jobs creating `oltp`, `bronze_reader`, `debezium`, `catalog_reader`, signal/heartbeat tables |
 | `seed.enabled`, `seed.args`, `seed.env` | true, `seed --apply-schema --if-empty` | seed hook Job |
 | `workload.enabled`, `workload.env` | false (true local/aws) | `simulate` Deployment |
 | `image.*` | `oltp-simulator`, tag = appVersion | our image |
@@ -219,6 +219,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `runtime.logs.*` | `s3://<bucket>/airflow-logs` | remote logging; keys only locally |
 | `metadataDb.enabled` | `true` (false in aws) | local Postgres → Secret `airflow-metadata` |
 | `localDags.enabled` | false (true local) | hostPath PV of the repo's `airflow/dags` |
+| `portalReader.*` | off (on locally) | user of the data portal, and passwords on the API: [read this first](charts/airflow/README.md#the-user-of-the-data-portal) |
 | `airflow.*` | see values.yaml | values of the official chart |
 
 ### observability

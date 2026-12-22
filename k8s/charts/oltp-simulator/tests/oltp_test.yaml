@@ -45,8 +45,21 @@ tests:
   - it: local secrets cover every user and namespace
     template: templates/secrets.yaml
     asserts:
-      - hasDocuments: {count: 14}
+      - hasDocuments: {count: 16}
       - isKind: {of: Secret}
+  - it: the user of the data portal gets no right on rows, and its secret may be missing
+    template: templates/bootstrap.yaml
+    asserts:
+      - matchRegex: {path: 'data["mysql.sh"]', pattern: "GRANT REFERENCES ON .* TO 'catalog_reader'@'%'"}
+        documentIndex: 0
+      - notMatchRegex: {path: 'data["mysql.sh"]', pattern: "GRANT [^\n]*SELECT[^\n]* TO 'catalog_reader'"}
+        documentIndex: 0
+      - notMatchRegex: {path: 'data["postgres.sql"]', pattern: "GRANT (?:SELECT|USAGE)[^\n]* TO [^\n]*catalog_reader"}
+        documentIndex: 0
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: CATALOG_READER_PW, valueFrom: {secretKeyRef: {name: db-commerce-catalog-reader, key: password, optional: true}}}
+        documentIndex: 1
   - it: aws creates no secrets (Terraform does)
     template: templates/secrets.yaml
     values: [../values-aws.yaml]

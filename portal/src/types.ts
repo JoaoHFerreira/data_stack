@@ -19,10 +19,14 @@ export interface Column {
   meaning: string;
   key?: boolean;
   personal?: boolean;
+  /** Only its name says so: a proposal, until a person decides. */
+  soundsPersonal?: boolean;
   /** Personal, and stored so that nobody can be recognised. */
   masked?: boolean;
   /** The columns it is made from, one step back. */
   from: Ref[];
+  /** Written down for this table, but not in its files. */
+  missing?: boolean;
   // The rest only comes from the lineage connection.
   /** What was done to the values on the way from `from`, in plain words. */
   how?: string;
@@ -40,6 +44,8 @@ export interface Check {
   failed?: number;
   /** What happens to a row that breaks it. */
   action?: string;
+  /** False: rows that broke it in the last run were not taken out. */
+  aside?: boolean;
 }
 
 export type Rule =
@@ -104,10 +110,26 @@ export interface Table {
   schedule?: string;
   /** Where it is in the lake. */
   path?: string;
-  madeBy?: { pipeline: string; engine: string; file: string };
+  madeBy?: { pipeline: string; engine: string; file: string; task?: string };
+  /** From Airflow: the step that makes this table, in the last run. */
+  step?: Step;
   sql?: string;
   /** False: nobody has written down what it means yet. */
   described?: boolean;
+  /** A table of a source database that no pipeline reads. */
+  notBroughtIn?: boolean;
+  // From the lake (connections/lake.py).
+  lake?: { format: 'parquet' | 'delta'; rows: number | null; bytes: number; written: string | null };
+  /** Why the lake has nothing to say about it, in words. */
+  unread?: string;
+  /** It follows a database, and is only written when that changes: an old load is not a late one. */
+  changesOnly?: boolean;
+  // From the quality results (connections/quality.py).
+  /** How many days ago there was a result, for the last 14 days. */
+  ranDays?: number[];
+  lastRun?: { at: string; rowsIn: number | null; rejected: number | null; stopped: boolean };
+  /** Why this table has no results of checks. */
+  noResults?: string;
   /** Why lineage has no answer for this table. */
   lineage?: string;
   /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */
@@ -163,6 +185,36 @@ export interface Monitoring {
   grafana?: string;
 }
 
+/** From Airflow. Times are ISO; null when it has not happened. */
+export interface Run {
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  started: string | null;
+  ended: string | null;
+}
+export interface Step extends Omit<Run, 'state'> {
+  name: string;
+  /** `blocked`: a step before it failed. `retry`: it failed, and waits to try again. */
+  state: Run['state'] | 'blocked' | 'retry' | 'skipped';
+  tries: number;
+  allowed: number;
+}
+export interface Pipeline {
+  id: string;
+  paused: boolean;
+  /** The last run; null when it has never run. */
+  run: Run | null;
+  /** How the run before ended, when the last one has not ended. */
+  before?: Run['state'];
+  /** The steps that failed, and those that wait to try again. */
+  failed?: string[];
+  retrying?: string[];
+  next?: string;
+  /** When a run should have started. */
+  late?: string;
+  /** Why the portal does not know its runs. */
+  unknown?: string;
+}
+
 export interface Term {
   term: string;
   meaning: string;
@@ -192,8 +244,14 @@ export interface Catalog {
   terms: Term[];
   /** Files that could not be read. */
   problems: string[];
+  /** The source databases, named like `system` of their tables. `away`: why one cannot be read now. */
+  databases?: { system: string; away?: string }[];
+  /** Their tables that no pipeline reads. */
+  sourceTables?: Table[];
   /** From Prometheus. */
   monitoring?: Monitoring;
+  /** From Airflow. */
+  pipelines?: Pipeline[];
 }
 
 export interface DataApi {
