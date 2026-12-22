@@ -18,7 +18,7 @@ Contents: [CLI](#cli) · [Job file](#job-file) · [Pipeline](#pipeline) ·
 [Filters and the portable SQL subset](#filters-and-the-portable-sql-subset) ·
 [Deduplicate](#deduplicate) · [Quality](#quality) · [Audit](#audit) ·
 [Target](#target) · [Result](#result) · [Stored results](#stored-results) ·
-[Engine differences](#engine-differences) · [Examples](#examples)
+[Run log](#run-log) · [Engine differences](#engine-differences) · [Examples](#examples)
 
 ## CLI
 
@@ -98,7 +98,10 @@ target:
   merge_keys: null                  # merge only; default deduplicate.keys
   partition_by: []                  # hive-style col=value directories
   compression: snappy               # snappy (default) | zstd | gzip | none
-  s3: {}                            # as source.s3; also used for the quarantine and results paths
+  s3: {}                            # as source.s3; also used for the other paths the job writes
+
+run_log:                            # optional: keep a record of each run, see "Run log"
+  path: s3://lake/_runs/silver/sales/orders
 
 engine_options:                     # optional: tuning that only one engine understands
   duckdb: {}                        # each engine validates its own entry strictly
@@ -119,8 +122,8 @@ Rules that apply everywhere:
   Everything else (`rename` values and every later step) uses **silver** names, i.e. the
   names after renaming.
 - Paths: a local path, a `file://` URI or `s3://bucket/prefix`. A trailing `/` is ignored.
-  `source.path`, `target.path`, `quality.quarantine.path` and `quality.results.path` must be
-  different locations, none inside another (exit 2).
+  `source.path`, `target.path`, `quality.quarantine.path`, `quality.results.path` and
+  `run_log.path` must be different locations, none inside another (exit 2).
 
 ### Credentials
 
@@ -623,7 +626,10 @@ The last line of stdout, a single JSON object. On success:
  "target": "s3://lake/silver/sales/orders",
  "files": ["part-00000-<uuid>.parquet"],
  "quarantine": {"path": "s3://lake/quarantine/sales/orders", "files": ["part-00000-<uuid>.parquet"]},
- "started_at": "2026-12-19T22:17:32Z", "finished_at": "2026-12-19T22:17:35Z"}
+ "started_at": "2026-12-19T22:17:32Z", "finished_at": "2026-12-19T22:17:35Z",
+ "run_id": "<uuid>", "processed_at": "2026-12-19T22:17:32.123456Z",
+ "columns": [{"name": "order_id", "type": "bigint", "source": "OrderID"},
+             {"name": "_silver_processed_at", "type": "timestamp", "source": null}]}
 ```
 
 | key | meaning |
@@ -638,13 +644,18 @@ The last line of stdout, a single JSON object. On success:
 | `quality` | one entry per cast-checked column and per rule, in evaluation order (casts, row rules, unique rules), with `violations` (rows violating it, before actions; `warn` rows included). Cast entries are listed only for columns in `transform.cast`; their `action` is `on_cast_error` |
 | `files` | files written, relative to `target.path` (merge and overwrite: the whole new dataset) |
 | `quarantine` | `null` when no quarantine is configured |
+| `run_id` | the uuid in the file names of this run: one per process, so each retry has its own. It is not `quality.results.run_id`, which is the caller's name for the run, the same for each attempt |
+| `processed_at` | the exact `_silver_processed_at` of this run, `YYYY-MM-DDTHH:MM:SS.ffffffZ`; `null` when `audit.processed_at` is false |
+| `columns` | every output column in order, partition columns included: `name`, `type` as written, and `source`, the **bronze** name of the column it comes from (`null` for `_silver_processed_at` and `_record_hash`). A `type` is one of the [silver types](#types-and-casts) or, for a column that is not cast, `tinyint`, `smallint`, `utinyint`, `usmallint`, `uint`, `ubigint`, `float`, `binary` or `other` |
 
 On failure the line has `status` (`failed` for a quality gate, `error` for other runtime
-failures, `invalid` for exit 2), `engine`, `layer`, `error` (message), and, for
-`failed`, the row counts known so far and `quality`:
+failures, `invalid` for exit 2), `engine`, `layer`, `error` (message), `run_id`,
+`started_at` and `finished_at` unless the job is `invalid`, and, for `failed`, the row counts known
+so far and `quality`:
 
 ```json
-{"status": "failed", "engine": "spark", "layer": "silver",
+{"status": "failed", "engine": "spark", "layer": "silver", "run_id": "<uuid>",
+ "started_at": "2026-12-19T22:17:32Z", "finished_at": "2026-12-19T22:17:35Z",
  "error": "quality gate failed: not_null:order_id (action fail): 2 violations",
  "rows_in": 1000, "quality": [{"rule": "not_null:order_id", "action": "fail", "violations": 2}]}
 ```
@@ -680,6 +691,36 @@ also those without violations. The directory is one table, and one query reads i
   A job that a gate stopped keeps status `failed` and its message, which then ends with
   `; its result could not be stored: <reason>`.
 - The file uses `target.s3` and `target.compression`. The result line does not change.
+- To know which run of a job made a result, see [Run log](#run-log): both keep the same
+  `quality.results.run_id`.
+
+## Run log
+
+The result line is lost with the task log. With `run_log`, the same block as in the
+[bronze spec](BRONZE_JOB_SPEC.md#run-log), a run also writes `<run_log.path>/<run_id>.json`:
+
+```json
+{"job": {"version": 1, "...": "..."}, "result": {"status": "ok", "run_id": "<uuid>", "...": "..."}}
+```
+
+- `job` is the job as it was given. It holds no password, because the job file never does.
+- `result` is the result line without `files` and `quarantine.files`: the folder of a hive partition
+  holds a value of a row, and records are kept longer than data.
+- A run writes its record when it ends with status `ok` or `failed`, like its stored results. With status
+  `error` or `invalid` it writes none: the error text of an engine can quote a row.
+- It is written last. If only this write fails, the engine logs a warning and the outcome of the
+  run does not change.
+- `run_log.path` is on the same kind of storage (S3 or local) as `target.path`, whose `s3` settings it
+  uses. Otherwise: exit 2.
+- Each run has its own file and nothing deletes them. A pipeline puts Airflow's `{{ ts_nodash }}` in
+  the path to say which DAG run a record belongs to.
+- An image built before this block existed refuses it as an unknown key (exit 2): deploy the images
+  first, then use it in a pipeline.
+
+[Stored results](#stored-results) and the run log answer different questions and share nothing but
+the run: the first is a table of what the rules found, one row per rule, where a retry replaces its
+file; the second says which job wrote which files and columns, one record per attempt. They join on
+the `quality.results.run_id` inside `job`. What the records are for: [lineage/](../lineage/README.md).
 
 ## Engine differences
 

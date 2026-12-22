@@ -14,6 +14,8 @@ target/
 .env
 data/
 airflow/logs/
+# The running demo: kubeconfig and what `make demo-down` removes
+.demo/
 
 # Claude Code: worktrees of parallel agents (skills in .claude/skills/ are committed)
 .claude/worktrees/

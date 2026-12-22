@@ -18,7 +18,7 @@ locals {
     { environment = var.environment },
     var.image_registry == "" ? {} : { imageRegistry = var.image_registry },
   )
-  # Per-image tag: image_tags[<image>] wins over image_tag; null means the chart's appVersion.
+  # Per-image tag: image_tags[<image>] wins over image_tag; null keeps the tag of the chart's values.
   tags = {
     for name in ["oltp-simulator", "cdc-applier", "cdc-connect-strimzi"] :
     name => lookup(var.image_tags, name, var.image_tag)
@@ -61,9 +61,7 @@ locals {
     kafka = merge({ global = local.global }, var.kafka == null ? {} : {
       external = { enabled = true, bootstrapServers = var.kafka.bootstrap_servers, securityProtocol = var.kafka.security_protocol }
       }, {
-      connect = merge({ metrics = { enabled = local.on.observability } }, var.image_registry == "" ? {} : {
-        image = "${var.image_registry}/cdc-connect-strimzi:${coalesce(local.tags["cdc-connect-strimzi"], "latest")}"
-      })
+      connect = merge({ metrics = { enabled = local.on.observability } }, local.image_values["cdc-connect-strimzi"])
     })
     cdc-applier = merge(
       { global = local.global, jobs = local.applier_jobs, metrics = { enabled = local.on.observability } },

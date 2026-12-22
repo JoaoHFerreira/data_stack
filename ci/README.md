@@ -103,9 +103,11 @@ a missing engine fails it. The Airflow component's `test-unit` covers Python 3.1
 `airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
 official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
-`e2e / test-integration` runs the DAG `commerce__lake_daily` on kind and checks its data
-([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
-Delta silver ([e2e/cdc/README.md](../e2e/cdc/README.md)). `terraform`, `k8s`, `e2e` and `e2e-cdc` install their own pinned tools (`make tools`).
+`e2e / test-integration` runs the commands of the [demo](../docs/demo.md) on kind and checks the data
+of `commerce__lake_daily` ([e2e/README.md](../e2e/README.md)). `e2e-cdc / test-integration` runs CDC on kind, from both databases to
+Delta silver, and the observability chart ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability / test-integration`
+installs the observability chart next to both, breaks something and waits for the alerts
+([e2e/observability/README.md](../e2e/observability/README.md)). `terraform`, `k8s` and the three `e2e` components install their own pinned tools (`make tools`).
 
 ## Required checks
 
@@ -215,6 +217,11 @@ The release fails if the commit is not on `main` or the version file disagrees.
    images, extra paths, `depends_on`).
 3. `make -C ci test-unit`: the registry tests fail if a folder with a contract Makefile is
    missing from the registry or a registered folder lacks a target.
+
+A new image also needs its ECR repository (`images` in `terraform/modules/registry`), its name in
+[RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md), section 8 and, if a chart runs it, its tag in
+`terraform/modules/platform`. `test_image_names.py` compares these lists, and fails when a chart names an
+image of ours that no component builds.
 
 Nothing else: no workflow changes. A new toolchain means a composite action in
 `.github/actions/` plus a line in `setup-component`. The `docker` toolchain gives a job buildx, the

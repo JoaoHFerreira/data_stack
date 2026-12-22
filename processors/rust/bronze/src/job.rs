@@ -20,6 +20,17 @@ pub struct Job {
     pub source: SourceSpec,
     pub target: TargetSpec,
     pub engine_options: Option<EngineOptions>,
+    pub run_log: Option<RunLogSpec>,
+    /// The job as it was given, for the run record.
+    #[serde(skip)]
+    pub document: serde_json::Value,
+}
+
+/// `run_log:` section: where the record of each run goes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunLogSpec {
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -176,17 +187,21 @@ pub struct RustOptions {
 /// Parse a job from YAML text (JSON is accepted too: it is a subset of YAML for this schema).
 pub fn from_yaml(text: &str) -> Result<Job> {
     let deserializer = serde_yaml_ng::Deserializer::from_str(text);
-    serde_path_to_error::deserialize(deserializer).map_err(|err| describe(err.path(), err.inner()))
+    let mut job: Job = serde_path_to_error::deserialize(deserializer)
+        .map_err(|err| describe(err.path(), err.inner()))?;
+    job.document = serde_yaml_ng::from_str(text).map_err(|err| Error::invalid(err.to_string()))?;
+    Ok(job)
 }
 
 /// Parse a job from JSON text (`--job-json`, or a `--job` file ending in `.json`).
 pub fn from_json(text: &str) -> Result<Job> {
     let mut deserializer = serde_json::Deserializer::from_str(text);
-    let job = serde_path_to_error::deserialize(&mut deserializer)
+    let mut job: Job = serde_path_to_error::deserialize(&mut deserializer)
         .map_err(|err| describe(err.path(), err.inner()))?;
     deserializer
         .end()
         .map_err(|err| Error::invalid(format!("trailing characters after the job JSON: {err}")))?;
+    job.document = serde_json::from_str(text).map_err(|err| Error::invalid(err.to_string()))?;
     Ok(job)
 }
 
@@ -268,6 +283,17 @@ target: {path: /tmp/out}
         let job = from_yaml(&text).unwrap();
         assert!(job.target.partition_by.is_none());
         assert!(job.target.mode.is_none());
+    }
+
+    #[test]
+    fn the_document_is_the_job_as_given() {
+        let yaml = from_yaml(MINIMAL).unwrap();
+        assert_eq!(yaml.document["source"]["table"], "public.orders");
+        assert_eq!(yaml.document["target"].as_object().unwrap().len(), 1);
+        let json = yaml.document.to_string();
+        assert_eq!(from_json(&json).unwrap().document, yaml.document);
+        let err = from_yaml(&format!("{MINIMAL}document: {{}}\n")).unwrap_err();
+        assert!(err.to_string().contains("unknown field `document`"));
     }
 
     #[test]

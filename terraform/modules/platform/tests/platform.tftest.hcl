@@ -63,8 +63,32 @@ run "computed_values_carry_terraform_outputs" {
   }
 
   assert {
-    condition     = output.computed_values.kafka.connect.image == "123456789012.dkr.ecr.eu-west-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:1.2.3"
-    error_message = "the Connect image comes from ECR"
+    condition     = output.computed_values.kafka.connect.image.tag == "1.2.3" && output.computed_values.kafka.global.imageRegistry == var.image_registry
+    error_message = "Kafka Connect runs the tag that was deployed, from ECR"
+  }
+}
+
+run "image_tags_win_over_image_tag" {
+  command = apply
+  variables {
+    image_tags = { cdc-connect-strimzi = "2.0.0" }
+  }
+
+  assert {
+    condition     = output.computed_values.kafka.connect.image.tag == "2.0.0" && output.computed_values["cdc-applier"].image.tag == "1.2.3"
+    error_message = "a tag of one image changes that image only"
+  }
+}
+
+run "without_a_tag_the_charts_keep_theirs" {
+  command = apply
+  variables {
+    image_tag = null
+  }
+
+  assert {
+    condition     = !contains(keys(output.computed_values.kafka.connect), "image") && !contains(keys(output.computed_values["cdc-applier"]), "image")
+    error_message = "no invented tag: one that was never published cannot be pulled"
   }
 }
 

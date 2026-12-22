@@ -16,7 +16,28 @@
     "rows_out": 13,
     "quality": [],
     "rows_total": 13,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "i8: tinyint, from i8",
+     "i16: smallint, from i16",
+     "i32: int, from i32",
+     "i64: bigint, from i64",
+     "f: double, from f",
+     "f32: float, from f32",
+     "dec: decimal(10,2), from dec",
+     "dec38: decimal(38,8), from dec38",
+     "d: date, from d",
+     "tsm: timestamp, from tsm",
+     "tss: timestamp, from tss",
+     "b: boolean, from b",
+     "bin: binary, from bin",
+     "s: string, from s",
+     "region: string, from region",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

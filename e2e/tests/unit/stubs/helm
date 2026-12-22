@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The status of a release is in $STATE/release-<name>.
+echo "helm $* [$KUBECONFIG]" >>"$STATE/calls"
+case "$1" in
+  list)
+    # shellcheck disable=SC2001 # an expansion cannot take the name out of the pattern
+    name="$(sed 's/.*--filter ^\([a-z-]*\)\$.*/\1/' <<<"$*")"
+    [[ -f "$STATE/release-$name" ]] || { echo "[]"; exit; }
+    printf '[{"name":"%s","revision":"1","status":"%s","chart":"x-1"}]\n' "$name" "$(<"$STATE/release-$name")" ;;
+  uninstall) rm "$STATE/release-$2" ;;
+  upgrade)
+    name="$2"; [[ "$name" != --install ]] || name="$3"
+    # Helm does not touch a release that another process seems to be installing.
+    if grep -qs pending "$STATE/release-$name"; then echo "another operation is in progress" >&2; exit 1; fi
+    if [[ -f "$STATE/fail-$name" ]]; then echo failed >"$STATE/release-$name"; exit 1; fi
+    echo deployed >"$STATE/release-$name" ;;
+esac

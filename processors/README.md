@@ -46,6 +46,9 @@ never reads them.
   `duckdb-gold` into `gold/commerce/<table>`.
 - `delivery_performance` reads `shipments` and not `shipment_events`: an event that arrives twice
   cannot change it.
+- A carrier can send the same event twice, and the source stores both. Batch silver keeps the first one of
+  each `shipment_id`, `event_type` and `event_time`. The CDC table of `shipment_events` mirrors the
+  source, repeats included: count events in the batch table, or remove the repeats in the query.
 
 ## Run
 

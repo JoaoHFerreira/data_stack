@@ -23,12 +23,11 @@ load_image cdc-applier cdc cdc image-applier
 log_free_disk
 
 log "installing kafka"
-helm upgrade --install kafka "$CHARTS/kafka" -n cdc -f "$CHARTS/kafka/values-local.yaml" --wait --timeout 10m >/dev/null
+release kafka cdc kafka --wait --timeout 10m
 wait_ready kafka cdc 600
 wait_ready kafkaconnect cdc 600
 wait_ready kafkaconnector --all 300
 
 log "installing cdc-applier"
-helm upgrade --install cdc-applier "$CHARTS/cdc-applier" -n cdc -f "$CHARTS/cdc-applier/values-local.yaml" \
-  --wait --timeout 5m >/dev/null
+release cdc-applier cdc cdc-applier --wait --timeout 5m
 log "CDC is installed"

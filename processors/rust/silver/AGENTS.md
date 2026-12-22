@@ -9,7 +9,8 @@ all three engines together.
 - `src/job.rs`: strict job parsing (exit 2). `src/plan.rs`: schema checks (exit 1, before any data is read).
 - `src/types.rs`, `src/cast.rs`: grammars, casts, canonical text. `src/sql.rs`: DataFusion expressions only.
 - `src/reader.rs`, `src/writer.rs`, `src/storage.rs`: I/O for local disk and S3.
-- `src/results.rs`: the file `quality.results` keeps of a run (name, schema, rows).
+- `src/results.rs`: the file `quality.results` keeps of a run (name, schema, rows). `src/run_log.rs`: the
+  file `run_log` keeps (job and result line). `src/columns.rs`: `columns` of the result line.
 - `src/pipeline.rs`: step order, dedup/merge/unique, report. `src/cli.rs`: result line and exit codes.
 - `tests/pipeline.rs` ports `test_pipeline.py`; the `src/cast.rs` tests port `test_casts.py`.
 - `tests/integration.rs` (#[ignore]) is run by `tests/run_integration.sh` against moto.

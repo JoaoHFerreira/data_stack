@@ -92,6 +92,9 @@ class FileSystem(Protocol):
     def move(self, source: str, destination: str) -> None:
         """Move one file, creating the destination's parent directories when needed."""
 
+    def write_text(self, path: str, text: str) -> None:
+        """Write one small UTF-8 file, creating its directory when needed."""
+
     def delete(self, path: str, recursive: bool = False) -> None:
         """Delete a file (or a directory tree with ``recursive``); a missing path is fine."""
 
@@ -135,6 +138,13 @@ class HadoopFileSystem:
             self._known_dirs.add(key)
         if not self._fs.rename(self._path(source), destination_path):
             raise JobRuntimeError(f"could not move {source} to {destination}")
+
+    def write_text(self, path: str, text: str) -> None:
+        stream = self._fs.create(self._path(path))
+        try:
+            stream.write(bytearray(text, "utf-8"))
+        finally:
+            stream.close()
 
     def delete(self, path: str, recursive: bool = False) -> None:
         self._fs.delete(self._path(path), recursive)

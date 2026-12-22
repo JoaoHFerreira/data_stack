@@ -26,8 +26,9 @@ processors/silver_conformance/
 ├── golden/<case>.json           # expected normalised document per case (+ <case>.<engine>.json variants)
 ├── src/silver_conformance/
 │   ├── canon.py                 # canonical text (_CANONICAL_TEXT table), record_hash, DatasetReader/read_dataset, read_results, normalise_result
+│   ├── identity.py              # run_id, processed_at, columns and the run record against the files of the run
 │   ├── engines.py               # Engine (command, run), parse_result_line; local CLI or docker image; ENGINES; required()
-│   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q/@R placeholders), allowances, xfails
+│   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q/@R/@L placeholders), allowances, xfails
 │   ├── runner.py                # run_case -> document; hash self-check; allowances; diff; golden I/O
 │   └── cli.py                   # silver-conformance list | run (ConformanceReport) | golden
 └── tests/

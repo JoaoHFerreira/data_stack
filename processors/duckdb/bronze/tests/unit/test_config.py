@@ -369,3 +369,28 @@ def test_local_target_ignores_s3_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://env:9000")
     s3 = parse_job(job(target__path="/tmp/out")).target.s3
     assert s3.endpoint_url is None
+
+
+def test_run_log_is_a_folder_like_the_target() -> None:
+    parsed = parse_job(job(run_log__path="s3://logs/_runs/orders/"))
+    assert parsed.run_log == S3Location("logs", "_runs/orders")
+    assert parse_job(BASE).run_log is None
+
+
+@pytest.mark.parametrize(
+    ("run_log", "message"),
+    [
+        ({}, "run_log.path: required"),
+        ({"path": "s3://lake/_runs", "mode": "append"}, "run_log.mode: unknown key"),
+        ({"path": "s3://lake"}, "run_log.path: needs a prefix"),
+        ({"path": "/data/_runs"}, "run_log.path: must be on the same storage"),
+        ({"path": "s3://lake/bronze/sales/orders"}, "run_log.path: must be outside target.path"),
+        ({"path": "s3://lake/bronze/sales/orders/_runs"}, "run_log.path: must be outside target.path"),
+    ],
+)
+def test_run_log_is_strict(run_log: dict[str, Any], message: str) -> None:
+    assert message in problems(job(run_log=run_log))
+
+
+def test_a_run_log_next_to_the_target_is_accepted() -> None:
+    assert parse_job(job(run_log__path="s3://lake/bronze/sales/orders_runs")).run_log is not None

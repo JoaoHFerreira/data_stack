@@ -42,6 +42,9 @@ make -C k8s tools deps
 KIND_CLUSTER=data-stack e2e/cdc/scripts/install-cdc.sh    # the current kubectl context must be that cluster
 ```
 
+`scripts/install-observability.sh` adds Prometheus and Grafana after that. It switches on the metrics of the two
+charts, installs [observability](../../k8s/charts/observability/README.md) and returns when there is data.
+
 ## What it checks
 
 The tables are the ones of the deployed applier's job files, so a table added there is tested too.
@@ -56,6 +59,9 @@ The tables are the ones of the deployed applier's job files, so a table added th
    [runbook](../../cdc/docs/runbook.md), from `cdcctl signal-sql`, must then repair the table, while its
    rows keep changing.
 5. **The applier did not restart.** It continues where it stopped, so a crash would not show in the data.
+6. **The demo.** The two parts of the [demo](../../docs/demo.md) that need CDC run at the end: a change to an
+   order is followed to silver, and the observability chart is installed. Prometheus must have the metrics of the
+   applier, the connectors and the replication slot, and Grafana both dashboards.
 
 "Equal" means the same primary keys, each once, and the same value in every column of the source. Values are
 compared after the type changes that the applier documents: UUID and JSON as text, times in UTC.
@@ -66,7 +72,7 @@ that looks right is just before the problem.
 
 ## Limits
 
-One Kafka broker, plain text, on kind. MSK, several brokers, restarts during a write and AWS are not
+One Kafka broker, plain text, on kind. No alert is made to fire. MSK, several brokers, restarts during a write and AWS are not
 covered; crashes and replays are covered in [cdc/](../../cdc/README.md#make-targets).
 
 ## Deployment requirements

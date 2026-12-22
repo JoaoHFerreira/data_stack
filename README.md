@@ -93,6 +93,17 @@ Rule of thumb: start with DuckDB; move a table to Spark when it no longer fits a
 needs parallel reads; use Rust when start-up time or memory per job matters most. For
 tables with frequent updates and deletes use CDC instead of batch merges.
 
+## Demo
+
+The whole platform on your computer, on a small kind cluster of its own, with a script to present it:
+**[docs/demo.md](docs/demo.md)**.
+
+```bash
+make demo          # databases, lake, Airflow, and one run of the pipeline up to gold
+make demo-full     # the same, with CDC, Prometheus and Grafana
+make demo-down     # remove it
+```
+
 ## Quickstart
 
 Prerequisites: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12, `make`; Rust and a
@@ -153,7 +164,10 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
-├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, and CDC in e2e/cdc
+├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
+│                             the alerts in e2e/observability; the demo in e2e/demo
+├── lineage/                  where a column or a row comes from (command line tool)
+├── portal/                   self-service data portal: user interface with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
@@ -185,7 +199,9 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Airflow | [airflow/README.md](airflow/README.md), [DAG_DEVELOPMENT_GUIDE.md](airflow/DAG_DEVELOPMENT_GUIDE.md) | [AGENTS.md](airflow/AGENTS.md) |
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
-| End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) |
+| End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) · [alerts](e2e/observability/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) · [alerts](e2e/observability/AGENTS.md) |
+| Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
+| Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
 | DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |

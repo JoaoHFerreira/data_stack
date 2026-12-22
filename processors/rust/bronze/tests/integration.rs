@@ -492,6 +492,12 @@ fn check_summary(summary: &Value, rows: u64, target: &str) {
     }
 }
 
+/// `columns` in the result line against the schema of a file of the run (without partitions).
+fn check_columns(summary: &Value, batch: &RecordBatch) {
+    let written = rust_bronze::columns::of(&batch.schema());
+    assert_eq!(summary["columns"], json!(written));
+}
+
 // ------------------------------------------------------------------ postgres
 
 const PG_SETUP: &str = r#"
@@ -543,6 +549,7 @@ async fn postgres_all_types_table_overwrite_local() {
     );
 
     let batch = sorted_by_id(&concat(&read_dir_batches(&target)));
+    check_columns(&summary, &batch);
     assert_pg_all_types_schema(&batch);
     assert_pg_all_types_values(&batch);
     let src = col(&batch, "_source").as_string::<i32>();
@@ -601,6 +608,7 @@ async fn postgres_query_cursor_append_and_error_if_exists() {
     assert_eq!(files.len(), 6, "append keeps the first run's files");
     let batch = concat(&read_dir_batches(dir));
     assert_eq!(batch.num_rows(), 2000);
+    check_columns(&second, &batch);
     let src = col(&batch, "_source").as_string::<i32>();
     assert!(src.value(0).ends_with(&format!("/{}/query", db.name)));
     let per_file: Vec<usize> = data_files(dir)
@@ -703,8 +711,10 @@ async fn postgres_to_s3_overwrite() {
     let prefix = format!("bronze/{}/events", db.name);
     let mut source = pg.source(&db.name);
     source["table"] = json!("public.events");
+    let records = format!("_runs/{}/events", db.name);
     let job = json!({"version": 1, "source": source, "target": s3_target(&prefix, "overwrite"),
-        "engine_options": {"rust": {"max_rows_per_file": 1000, "s3_part_size": 5_242_880}}});
+        "engine_options": {"rust": {"max_rows_per_file": 1000, "s3_part_size": 5_242_880}},
+        "run_log": {"path": format!("s3://{}/{records}", s3_bucket())}});
     let first = run_job(&job, &s3_env(pg_env())).ok().summary();
     assert_eq!(first["rows"], 2500);
     assert_eq!(first["files"].as_array().unwrap().len(), 3);
@@ -720,6 +730,14 @@ async fn postgres_to_s3_overwrite() {
     let batch = concat(&read_dir_batches(local.path()));
     assert_eq!(batch.num_rows(), 2500);
     pyarrow_verify(local.path(), "pg_events");
+
+    let logged = tempfile::tempdir().unwrap();
+    let names = download_s3(&records, logged.path()).await;
+    assert_eq!(names.len(), 2, "one record per run");
+    let last = format!("{}.json", second["run_id"].as_str().unwrap());
+    let text = std::fs::read_to_string(logged.path().join(last)).unwrap();
+    let record: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(record["job"], job);
 }
 
 // ------------------------------------------------------------------ mysql

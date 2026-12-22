@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The clusters are the lines of $STATE/clusters. A created cluster loads its own node image.
+echo "kind $* [$KUBECONFIG]" >>"$STATE/calls"
+name="$(sed -n 's/.*--name \([^ ]*\).*/\1/p' <<<"$*")"
+case "$1" in
+  get) cat "$STATE/clusters" ;;
+  create)
+    [[ ! -f "$STATE/fail-kind" ]] || { echo "$name" >>"$STATE/clusters"; exit 1; }
+    echo "$name" >>"$STATE/clusters"; touch "$KUBECONFIG"
+    grep -o 'kindest/node:.*' "$REPOSITORY/k8s/kind/cluster.yaml" >>"$STATE/images" ;;
+  delete) sed -i "/^$name\$/d" "$STATE/clusters" ;;
+  load) grep -qx "$3" "$STATE/images" || echo "$3" >>"$STATE/images" ;;
+esac

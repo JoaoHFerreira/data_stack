@@ -75,7 +75,25 @@
     "quarantine": {
      "path": "@quarantine",
      "has_files": true
-    }
+    },
+    "columns": [
+     "id: int, from id",
+     "s_int: int, from s_int",
+     "s_big: bigint, from s_big",
+     "s_dbl: double, from s_dbl",
+     "s_dbl_br: double, from s_dbl_br",
+     "s_dec: decimal(5,2), from s_dec",
+     "s_bool: boolean, from s_bool",
+     "s_bool_custom: boolean, from s_bool_custom",
+     "s_date: date, from s_date",
+     "s_date_fmt: date, from s_date_fmt",
+     "s_ts: timestamp, from s_ts",
+     "s_ts_fmt: timestamp, from s_ts_fmt",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job",
+     "_record_hash: string, added by the job"
+    ]
    }
   }
  ],

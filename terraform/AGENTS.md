@@ -95,7 +95,8 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
    release names, image names) come from `../k8s/RUNTIME_CONTRACT.md`; change them there and in
    the charts in the same change.
 2. Least privilege per layer (iam_workloads tests): bronze-runner writes raw/bronze only;
-   silver-runner reads bronze, writes silver/quarantine/quality; cdc-applier writes silver/_cdc/bronze/cdc;
+   silver-runner reads bronze, writes silver/quarantine/quality; both append run records to
+   _runs/<layer>; cdc-applier writes silver/_cdc/bronze/cdc;
    airflow appends airflow-logs; no `Resource "*"` or `s3:*` in workload policies.
 3. No secret values in state: RDS `manage_master_user_password`, `secret_string_wo` from
    `ephemeral "random_password"`, `kubernetes_secret_v1.data_wo` from ephemeral reads.
@@ -112,7 +113,8 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 - **Add a resource**: tags, naming, encryption; an assertion for its security property.
 - **Add a runtime role**: an entry in `aws_stack` `workloads` (and the iam_workloads default)
   + the SA in the contract/chart + a test.
-- **Add an image**: `registry` `images` default (+ ECR push role covers `<prefix>/*`).
+- **Add an image**: `registry` `images` default (+ ECR push role covers `<prefix>/*`); if a chart runs it, also
+  `tags` in `platform`, or it keeps the placeholder tag. `make -C ci test-unit` checks both lists.
 - **Add an env**: copy `envs/aws-dev` (all `.tf` files), new tfvars + backend key `<env>/...`,
   add the env to bootstrap `environments` (CI roles), extend the `validate` diff in the Makefile.
 - **Bump a provider**: `scripts/versions.env` + constraints, `make lock` (and the mirror offline).

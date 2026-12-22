@@ -22,7 +22,7 @@ cdc/
 ├── AGENTS.md / README.md / CDC_SPEC.md
 ├── .flake8                     # complexity plugins (docs/code-style.md)
 ├── Makefile                    # lint, test-unit, test-integration, image, clean (+ infra-up/down, plugin-checksums)
-├── .dockerignore               # build context is cdc/ for BOTH images: a whitelist
+├── .dockerignore               # build context is cdc/ for every image: a whitelist
 ├── docs/{design,runbook}.md
 ├── infra/                      # local Kafka (KRaft) + Connect + optional Kafka UI; the cdc-connect image
 │   ├── docker-compose.yml      # host network; Kafka 19092/19093, Connect 18083, UI 18080
@@ -46,9 +46,9 @@ cdc/
 export UV_CACHE_DIR=/tmp/<scratch>/uvcache        # optional
 make lint               # ruff check/format (config: applier/pyproject.toml), flake8 (.flake8), mypy, bash -n, JSON syntax
 make test-unit          # ~2 s, nothing external
-make image              # cdc-connect:<tag> + cdc-applier:<tag>; IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
-make image-strimzi      # cdc-connect-strimzi:<tag> for the kafka chart; needs quay.io
-make test-integration   # builds images first, ~2 min; one test is skipped on MySQL (TOAST)
+make image              # all three images, as CI publishes them (needs quay.io); IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
+make image-connect image-applier   # without cdc-connect-strimzi, the image of the kafka chart (stage `strimzi`)
+make test-integration   # builds those two first, ~2 min; one test is skipped on MySQL (TOAST)
 make clean
 ```
 
@@ -103,7 +103,7 @@ Otherwise it picks up the repo root config.
 - **New source engine** (e.g. SQL Server): position function in `events.py` (must sort as a
   string), a template, a setup SQL file and an e2e `Source` subclass in `tests/integration/test_e2e.py`.
 - **Debezium/Kafka version bump**: change the ARGs in `infra/connect/Dockerfile`, run
-  `make plugin-checksums`, update the two `*_SHA256` ARGs, then `make image test-integration`.
+  `make plugin-checksums`, update the two `*_SHA256` ARGs, then `make test-integration image`.
   Debezium 3.8 is built against Kafka 4.4; keep them in step,
   and with the kafka chart (`make -C e2e/cdc test-unit` compares the versions).
 
@@ -115,7 +115,8 @@ Otherwise it picks up the repo root config.
   ([oltp_simulator/README.md](../oltp_simulator/README.md#debezium--already-enabled)). The integration
   tests here use their own tables and publication, so they do not cover it;
   [e2e/cdc](../e2e/cdc/AGENTS.md) does.
-- `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
+- `quay.io` is blocked here (403), so only CI builds and scans `cdc-connect-strimzi`. `image-strimzi` is its only
+  recipe: `make image` (pull requests, CD) and `e2e/cdc` both call it. `cdc-connect` is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries, also from
   Google's mirror, until the pinned SHA-256 matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).
 - Connect keeps offsets of deleted connectors. The e2e `register()` creates connectors
