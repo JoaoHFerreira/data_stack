@@ -287,6 +287,8 @@ paths = [
     # The user that sees only the names of the tables, tested against the real schema.
     "oltp_simulator/docker/**",
     "oltp_simulator/src/oltp_simulator/schema/**",
+    "k8s/charts/minio/files/**",
+    "processors/duckdb/silver/**",
     # The server uses the lineage tool as a library (server/pyproject.toml).
     "lineage/pyproject.toml",
     "lineage/src/**",

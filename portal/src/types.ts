@@ -25,6 +25,8 @@ export interface Column {
   masked?: boolean;
   /** The columns it is made from, one step back. */
   from: Ref[];
+  /** Written down for this table, but not in its files. */
+  missing?: boolean;
   // The rest only comes from the lineage connection.
   /** What was done to the values on the way from `from`, in plain words. */
   how?: string;
@@ -42,6 +44,8 @@ export interface Check {
   failed?: number;
   /** What happens to a row that breaks it. */
   action?: string;
+  /** False: rows that broke it in the last run were not taken out. */
+  aside?: boolean;
 }
 
 export type Rule =
@@ -112,6 +116,18 @@ export interface Table {
   described?: boolean;
   /** A table of a source database that no pipeline reads. */
   notBroughtIn?: boolean;
+  // From the lake (connections/lake.py).
+  lake?: { format: 'parquet' | 'delta'; rows: number | null; bytes: number; written: string | null };
+  /** Why the lake has nothing to say about it, in words. */
+  unread?: string;
+  /** It follows a database, and is only written when that changes: an old load is not a late one. */
+  changesOnly?: boolean;
+  // From the quality results (connections/quality.py).
+  /** How many days ago there was a result, for the last 14 days. */
+  ranDays?: number[];
+  lastRun?: { at: string; rowsIn: number | null; rejected: number | null; stopped: boolean };
+  /** Why this table has no results of checks. */
+  noResults?: string;
   /** Why lineage has no answer for this table. */
   lineage?: string;
   /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */

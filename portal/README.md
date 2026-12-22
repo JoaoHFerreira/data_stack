@@ -3,8 +3,8 @@
 The front door of the platform: a page where people find a table, bring data in, build a gold table,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
-**Status: the first of 17 connections.** Home, Data, One table, Lineage and Help show the real tables of
-the platform, read from the files of this repository. Create and Requests still work with sample data, say
+**Status: the first connections of the list.** Home, Data, One table, Lineage and Help show the real tables of
+the platform, read from the files of this repository, and from the lake when it is connected. Create and Requests still work with sample data, say
 so on top of the page, and nobody receives what they send.
 [portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
 [self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
@@ -34,8 +34,8 @@ flowchart LR
 ```
 
 The server reads the files again on each visit, and changes nothing. It runs no pipeline and needs no
-password. What the page cannot know yet, it says: rows, freshness and the results of the checks are "not
-connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
+password. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
+are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
 ### Source databases
@@ -88,6 +88,50 @@ PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
 
 Then open "Bring data in": Addresses, Product prices, Suppliers and the purchase orders are not in the platform yet.
 
+### Lake
+
+With the lake connected, a table shows its real columns and types, number of rows, size, when it was last
+written, and a few rows. Batch tables are Parquet folders; tables that follow a database (CDC) are Delta and
+are read through their log. Such a table is only written when the database changes, so it is never called
+late. With very many files the number of rows is "Not known".
+
+Rows are read only when the page of the table is open: at most 20, without personal columns and without
+`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze and today's CDC
+tables show no rows.
+
+| Setting | Meaning |
+|---|---|
+| `PORTAL_LAKE_URI` | `s3://lake`, or a folder. Without it the lake is not connected |
+| `PORTAL_LAKE_ENDPOINT` | `http://localhost:9000` for MinIO; empty for AWS |
+| `PORTAL_LAKE_REGION` | default `us-east-1` |
+| `PORTAL_LAKE_ACCESS_KEY`, `PORTAL_LAKE_SECRET_KEY` | a key that only reads; without them the AWS default chain |
+
+**Rights.** List the bucket, and get objects below `bronze/`, `silver/`, `gold/` and `quality/`. Not
+`quarantine/`, where the rejected rows are. On kind the [minio chart](../k8s/charts/minio/README.md) makes
+this user, `lake-reader`. On AWS the portal needs `s3:ListBucket` and `s3:GetBucketLocation` on the lake
+bucket, `s3:GetObject` on those four prefixes, and `kms:Decrypt` on the key of the bucket. Nothing creates
+that role yet.
+
+**On a laptop**, with the lake on kind and after `commerce__lake_daily` has run:
+
+```bash
+kubectl -n lake port-forward svc/minio 9000 &
+export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
+export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
+make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
+```
+
+### Quality results
+
+With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
+and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
+files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
+hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
+
+Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
+`<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
+above and open a silver table: **Checks** has the result of each rule and the 14 days.
+
 ### Lineage
 
 One table says per column where it comes from and how it was changed, and which columns only decide which rows
@@ -98,7 +142,7 @@ it is always on: no settings, no rights, no lake.
 The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
 the page says "We cannot tell, because ..." with the reason. Gold and live (CDC) tables are not followed yet,
 and the page never says that nothing uses a column when such a table may. Run records and the files of the
-lake would answer more: the portal does not read them yet.
+lake would answer more: lineage does not use them yet.
 
 To try it: `make -C portal serve`, open Lineage, choose the clean table Orders and the column Grand total.
 
@@ -173,9 +217,8 @@ of B3); the others work with sample data.
 
 ## What comes next
 
-The next connection in [the list](../docs/detailed-todo/portal-connections.md): the lake, for rows, sizes and
-freshness.
+[The list](../docs/detailed-todo/portal-connections.md) has the connections and their order.
 
 ## Deployment requirements
 
-None yet: no image and no secrets. It must not be reachable by others before it has a sign-in.
+None yet: no image. The keys of a tool come from the environment. It must not be reachable by others before it has a sign-in.
