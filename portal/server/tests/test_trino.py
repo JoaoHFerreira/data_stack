@@ -147,7 +147,7 @@ def test_without_an_address_it_is_not_connected(repository):
 
 def test_the_catalog_says_what_may_be_asked(client, fake):
     content, table = catalog(client)
-    assert content["connected"] == ["files", "lineage", "trino"]
+    assert content["connected"] == ["files", "trino", "lineage"]
     numbers = ["orders", "paid", "refund", "net"]
     assert table["ask"] == {
         "numbers": numbers,
