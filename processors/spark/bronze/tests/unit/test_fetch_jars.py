@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import sys
 import urllib.error
@@ -106,3 +107,76 @@ def test_gives_up_after_the_last_attempt(scripted_download, tmp_path):
     with pytest.raises(urllib.error.HTTPError):
         fetch_jars.download_with_retries("https://repo/x.jar", tmp_path / "x.jar")
     assert len(sleeps) == fetch_jars.MAX_ATTEMPTS - 1
+
+
+@pytest.fixture
+def two_repositories(monkeypatch):
+    """Replaces the network: Maven Central answers 429, the mirror gives the scripted content or error."""
+
+    def install(mirror):
+        urls, sleeps = [], []
+
+        def download(url, destination):
+            urls.append(url)
+            if not url.startswith(fetch_jars.MIRROR):
+                raise http_error(429)
+            if isinstance(mirror, Exception):
+                raise mirror
+            destination.write_bytes(mirror)
+
+        monkeypatch.setattr(fetch_jars, "download", download)
+        monkeypatch.setattr(fetch_jars.time, "sleep", sleeps.append)
+        return urls, sleeps
+
+    return install
+
+
+def artifact(content=b"jar", *, locked=True):
+    digest = hashlib.sha256(content).hexdigest() if locked else None
+    return fetch_jars.Artifact("org.x", "x", "1", sha256=digest)
+
+
+def test_mirror_is_used_at_once_when_central_refuses(two_repositories, tmp_path):
+    urls, sleeps = two_repositories(b"jar")
+    path = fetch_jars.fetch(artifact(), tmp_path, fetch_jars.DEFAULT_REPOSITORY)
+    assert path.read_bytes() == b"jar"
+    assert urls == [
+        f"{fetch_jars.DEFAULT_REPOSITORY}/org/x/x/1/x-1.jar",
+        f"{fetch_jars.MIRROR}/org/x/x/1/x-1.jar",
+    ]
+    assert sleeps == []
+
+
+def test_a_wrong_jar_from_the_mirror_is_refused(two_repositories, tmp_path):
+    two_repositories(b"something else")
+    with pytest.raises(SystemExit, match="checksum mismatch"):
+        fetch_jars.fetch(artifact(), tmp_path, fetch_jars.DEFAULT_REPOSITORY)
+    assert not (tmp_path / "x-1.jar").exists()
+
+
+def test_mirror_is_used_when_central_serves_a_page_instead_of_the_jar(monkeypatch, tmp_path):
+    def download(url, destination):
+        destination.write_bytes(b"jar" if url.startswith(fetch_jars.MIRROR) else b"<html>slow down</html>")
+
+    monkeypatch.setattr(fetch_jars, "download", download)
+    path = fetch_jars.fetch(artifact(), tmp_path, fetch_jars.DEFAULT_REPOSITORY)
+    assert path.read_bytes() == b"jar"
+
+
+def test_a_failing_mirror_does_not_stop_the_retries(two_repositories, tmp_path):
+    _, sleeps = two_repositories(http_error(404))
+    with pytest.raises(urllib.error.HTTPError, match="429"):
+        fetch_jars.fetch(artifact(), tmp_path, fetch_jars.DEFAULT_REPOSITORY)
+    assert len(sleeps) == fetch_jars.MAX_ATTEMPTS - 1
+
+
+@pytest.mark.parametrize(
+    ("locked", "repository"),
+    [(False, fetch_jars.DEFAULT_REPOSITORY), (True, "https://own.example/maven2")],
+    ids=["nothing to verify against", "another repository was chosen"],
+)
+def test_mirror_is_not_used(two_repositories, tmp_path, locked, repository):
+    urls, _ = two_repositories(b"jar")
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_jars.fetch(artifact(locked=locked), tmp_path, repository)
+    assert not [u for u in urls if u.startswith(fetch_jars.MIRROR)]
