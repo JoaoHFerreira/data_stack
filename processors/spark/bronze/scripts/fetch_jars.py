@@ -108,7 +108,10 @@ def retry_delay(error: OSError, attempt: int) -> int:
     return min(delay, MAX_DELAY_SECONDS)
 
 
-def try_mirror(url: str, destination: Path) -> bool:
+def try_mirror(url: str | None, destination: Path) -> bool:
+    """True if the mirror gave a file. False if it failed, or if there is no mirror."""
+    if url is None:
+        return False
     print(f"mirror  {url}", file=sys.stderr)
     try:
         download(url, destination)
@@ -126,7 +129,7 @@ def download_with_retries(url: str, destination: Path, mirror_url: str | None = 
         except OSError as error:
             if not is_transient(error):
                 raise
-            if mirror_url and try_mirror(mirror_url, destination):
+            if try_mirror(mirror_url, destination):
                 return
             if attempt == MAX_ATTEMPTS:
                 raise
@@ -147,7 +150,7 @@ def fetch(artifact: Artifact, dest: Path, repository: str) -> Path:
     download_with_retries(artifact.url(repository), target, mirror_url)
     actual = sha256_of(target)
     # Maven Central can also refuse with a page served in place of the file
-    if mirror_url and actual != artifact.sha256 and try_mirror(mirror_url, target):
+    if artifact.sha256 != actual and try_mirror(mirror_url, target):
         actual = sha256_of(target)
     if artifact.sha256 and actual != artifact.sha256:
         target.unlink()
