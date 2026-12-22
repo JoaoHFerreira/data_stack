@@ -82,16 +82,18 @@ class LineageCatalog:
         written = [resolved.lineage.output(dataset) for resolved in self.resolved]
         return next((output for output in reversed(written) if output is not None), None)
 
-    def find_dataset(self, text: str) -> Dataset:
+    def find_dataset(self, text: str, inputs_too: bool = False) -> Dataset:
         """A dataset by its full name or by the end of it, such as ``silver/commerce/orders``."""
         outputs = {output.dataset for resolved in self.resolved for output in resolved.lineage.outputs}
+        if inputs_too:
+            outputs |= {dataset for resolved in self.resolved for dataset in resolved.lineage.inputs}
         wanted = text.strip().rstrip("/").replace(".", "/")
         exact = [d for d in outputs if text.rstrip("/") in (str(d), d.name)]
         paths = {d: f"/{d.name}".replace(".", "/") for d in outputs}
         matching = exact or [d for d, path in paths.items() if path.endswith(f"/{wanted}")]
         if len(matching) != 1:
             found = ", ".join(sorted(str(d) for d in matching or outputs)) or "none"
-            what = "names more than one dataset" if matching else "is not written by these jobs"
+            what = "names more than one dataset" if matching else "is not a dataset of these jobs"
             raise LineageError(f"{text} {what}: {found}")
         return matching[0]
 

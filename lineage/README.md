@@ -2,12 +2,12 @@
 
 `stack-lineage` is a command line tool. It reads the jobs of the batch pipelines
 ([bronze spec](../processors/BRONZE_JOB_SPEC.md), [silver spec](../processors/SILVER_JOB_SPEC.md))
-and says which bronze and source columns are behind each column of the lake. It has no server and
-sends nothing. Why it works this way: [the lineage design](../docs/detailed-todo/lineage.md).
+and answers two questions about the lake: which bronze and source columns are behind a column, and
+what happened to one row. It has no server and sends nothing. Why it works this way: [the lineage design](../docs/detailed-todo/lineage.md).
 
 When the inputs do not prove an answer, it prints **unknown** and the reason. It never guesses.
 
-## Run
+## Follow a column
 
 ```bash
 cd lineage
@@ -34,7 +34,7 @@ The last part lists the columns that do not give the value but decide which rows
 | `--pipeline FILE` | a pipeline YAML; Airflow Variables take the default written in it, or `--var NAME=VALUE` | the columns the job names |
 | `--job FILE` | one job file | the same |
 | `--read-lake` with one of them | also the column names and types of the bronze files, never a row | every column |
-| `--record FILE_OR_FOLDER` | `{"job": ..., "result": ...}` of a run, when the result line lists `columns` | every column, as it was in that run |
+| `--record FILE_OR_FOLDER` | the run records that bronze jobs keep with [`run_log`](../processors/BRONZE_JOB_SPEC.md#run-log), copied to disk | every column, as it was in that run |
 
 Most jobs have no `select`, so the job alone does not list the columns it keeps: the others are
 `unknown` until one of the last two options is used. With `--read-lake`, the tool needs read access to bronze,
@@ -50,6 +50,54 @@ Other reasons for `unknown`:
 
 `append` and `merge` tables also hold rows of earlier runs. The answer is about the job that is
 given; for older rows, use the record of their run. Tables written by CDC are not covered.
+
+## Follow a row
+
+```bash
+export DUCKDB_SILVER_CMD="uv run --project ../processors/duckdb/silver duckdb-silver"
+uv run stack-lineage row silver.commerce.orders order_id=42 --engine duckdb \
+  --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+```
+
+The key can be given in the names and values of the silver table, of the bronze dataset
+(`row bronze.commerce.orders order_id=42`) or of the source table (`row commerce.sales.orders ...`).
+Use bronze when a value changed on the way or could not be converted: bronze may have `'2 '` where
+silver has `2`. A real answer is in [airflow/README.md](../airflow/README.md#where-a-column-or-a-row-comes-from).
+
+| Answer | Meaning |
+|---|---|
+| in silver | the silver row, the bronze row and the source row it was copied from |
+| in the quarantine, dropped by a rule | with the rules, also the ones whose reason was written nowhere (`drop`) |
+| lost to deduplication | with the bronze row that was kept, and the values that decided |
+| removed by a filter, not read | with the filter, or `source.where` |
+| it stops the job | the row breaks a rule with action `fail` |
+| no row with this key in bronze | created or deleted in the source around that run, or left out by the bronze query |
+| unknown | what the job does now is printed, but the lake does not confirm that the real run did it |
+
+**How it knows.** It copies the bronze rows to a temporary folder and runs the same silver job on them,
+with every rejection sent to a quarantine and without limits. So the engine gives the reason. Then it
+compares: the result must be the silver table that exists, row by row. If it is not (the job changed,
+bronze was loaded again, the job failed), the answer is `unknown` with the cause.
+
+**What it needs.** The command of a silver engine in `DUCKDB_SILVER_CMD`, `SPARK_SILVER_CMD` or
+`RUST_SILVER_CMD`, or on the `PATH`. `--engine` replaces the engine that the pipeline names; all three
+are tested. It reads the whole bronze and silver tables and runs the job up to a few times, so expect it
+to take a few times as long as the job. The copy has the rows of the table, personal data included: it is
+deleted at the end, and `--work-dir` says where it goes. The answer shows only the key and the columns that
+order the deduplication.
+
+**What it cannot tell.**
+
+- Rows of earlier runs. Bronze, silver and quarantine are replaced by each run. If silver still holds
+  rows of a bronze run that is gone, it says so. A quarantine in `append` mode keeps older rejections,
+  which are listed as such. On AWS, replaced files can be restored for some days
+  ([terraform/modules/lake](../terraform/modules/lake/README.md)).
+- Whether the source row still exists: the source database is not read, only named.
+- Which of two rows that are equal in every column was kept: they are interchangeable.
+- In a `merge` or `append` table, only the row itself is compared, because the table also holds other runs.
+- A job that uses the column `_source` in a rule or a filter is refused, because the copy marks its rows there.
+- CDC tables have no silver job to run again. Their rows carry `_cdc_position`; what the tool
+  would need is in [the design](../docs/detailed-todo/lineage.md#cdc-tables).
 
 ## OpenLineage events
 
@@ -71,4 +119,5 @@ different answers.
 ## Deployment requirements
 
 None: it is not deployed and has no image. To run it: Python and `uv`, and with `--read-lake`
-read access to the bronze prefix (`s3:ListBucket`, `s3:GetObject`).
+read access to the bronze prefix (`s3:ListBucket`, `s3:GetObject`). To follow rows also read access to
+silver and the quarantine, and a silver engine.

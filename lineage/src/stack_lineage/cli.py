@@ -12,10 +12,13 @@ from typing import Any
 
 from stack_lineage.catalog import LineageCatalog
 from stack_lineage.errors import LineageError
+from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
 from stack_lineage.model import Column, Dataset
 from stack_lineage.openlineage import job_event, run_event
+from stack_lineage.replay import ENGINES
 from stack_lineage.report import dataset_lines, row_lines, trace_lines
+from stack_lineage.row_report import answer_lines
 from stack_lineage.sources import JobRun, PipelineReader, read_job_file, read_records
 from stack_lineage.specs import BronzeJob, Job
 
@@ -88,6 +91,15 @@ def print_columns(options: argparse.Namespace) -> Iterator[str]:
     yield from row_lines(output)
 
 
+def print_rows(options: argparse.Namespace) -> Iterator[str]:
+    key = dict(_name_and_value(text, "the key") for text in options.key)
+    # Bronze is read anyway to follow a row, so its columns need no permission.
+    options.read_lake = True
+    follower = RowFollower(_catalog(options), options.engine, options.work_dir)
+    for answer in follower.follow(options.dataset, key):
+        yield from answer_lines(answer, follower)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stack-lineage", description=__doc__)
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
@@ -99,6 +111,14 @@ def _parser() -> argparse.ArgumentParser:
 
     events: Any = commands.add_parser("events", help="print one OpenLineage event per job, as JSON lines")
     events.set_defaults(command=print_events)
+
+    rows: Any = commands.add_parser("row", help="follow one row: source, bronze, silver or why not silver")
+    rows.add_argument("dataset", help="where the key is from: a silver table, a bronze one or a source table")
+    rows.add_argument("key", nargs="+", metavar="COLUMN=VALUE", help="in the names of that dataset")
+    rows.add_argument("--engine", choices=ENGINES, help="default: the one of the pipeline or the run record")
+    rows.add_argument("--work-dir", type=Path, help="where to put the temporary copy of the bronze rows")
+    rows.set_defaults(command=print_rows)
+    JobArguments.add_to(rows)
 
     for command in (columns, events):
         JobArguments.add_to(command)

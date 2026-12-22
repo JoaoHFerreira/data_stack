@@ -71,6 +71,33 @@ def test_a_template_that_cannot_be_filled_gives_no_lineage(
     assert "sales__p.b" in second and "inside the pod" in second
 
 
+def rendered_job(tmp_path: Path, capsys: pytest.CaptureFixture[str], **blocks: Any) -> tuple[str, str]:
+    source = {"type": "mysql", "host": "h", "database": "d", "user": "u", "table": "t"}
+    job = {"version": 1, "source": source, "target": {"path": "s3://lake/bronze/t"}, **blocks}
+    task = {"task_id": "a", "image": "rust-bronze:dev", "arguments": ["--job-json", json.dumps(job)]}
+    pipeline = tmp_path / "p.yaml"
+    pipeline.write_text(json.dumps({"tasks": [task]}))
+    _, out, err = run(capsys, "events", "--pipeline", str(pipeline))
+    return out, err
+
+
+def test_the_place_of_the_run_record_may_depend_on_the_dag_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out, err = rendered_job(tmp_path, capsys, run_log={"path": "s3://lake/_runs/t/{{ ts_nodash }}"})
+    assert json.loads(out)["job"]["name"] == "bronze.t" and err == ""
+
+
+@pytest.mark.parametrize(
+    "template", ["{{ ds }}", "{{ ds | default('x') }}", "{% if ds %}a{% endif %}", "{{ ds[:4] }}"]
+)
+def test_a_value_of_the_dag_run_is_never_guessed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], template: str
+) -> None:
+    out, err = rendered_job(tmp_path, capsys, target={"path": f"s3://lake/bronze/{template}"})
+    assert out == "" and "a template that only Airflow can fill" in err
+
+
 def write_record(path: Path, job: dict[str, Any], result: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"job": job, "result": result}))
@@ -114,7 +141,10 @@ def test_a_run_record_is_enough(capsys: pytest.CaptureFixture[str], tmp_path: Pa
     [
         (("columns",), "no job"),
         (("columns", "--job", "/does/not/exist.yaml"), "cannot read"),
-        (("columns", "silver.commerce.nothing", "--pipeline", str(PIPELINE)), "is not written by these jobs"),
+        (
+            ("columns", "silver.commerce.nothing", "--pipeline", str(PIPELINE)),
+            "is not a dataset of these jobs",
+        ),
         (("columns", "orders", "--pipeline", str(PIPELINE)), "names more than one dataset"),
         (("columns", "--pipeline", str(PIPELINE), "--var", "x"), "NAME=VALUE"),
     ],

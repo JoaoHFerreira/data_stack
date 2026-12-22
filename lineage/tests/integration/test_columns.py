@@ -120,23 +120,6 @@ def test_the_row_columns_are_those_that_can_remove_a_row(clients: Clients) -> No
     }
 
 
-@pytest.fixture(scope="module")
-def lake_daily_orders(stack: Stack) -> tuple[Stack, list[str]]:
-    """The two `orders` jobs of the real pipeline, with the lake on local disk."""
-    variables = {
-        "lake_bronze_uri": stack.path("bronze"),
-        "lake_silver_uri": stack.path("silver"),
-        "lake_quarantine_uri": stack.path("quarantine"),
-    }
-    runs = {run.label.split(".")[-1]: run for run in PipelineReader(variables).read(PIPELINE)}
-    for task, engine in (("bronze_orders", stack.bronze), ("silver_orders", stack.silver)):
-        job = runs[task].job
-        assert job is not None
-        engine(dict(job.raw))
-    arguments = ["--pipeline", str(PIPELINE), "--read-lake"]
-    return stack, [*arguments, *(f"--var={name}={value}" for name, value in variables.items())]
-
-
 def test_lake_daily_orders_is_complete(lake_daily_orders: tuple[Stack, list[str]]) -> None:
     stack, arguments = lake_daily_orders
     variables = dict(a.removeprefix("--var=").split("=", 1) for a in arguments if a.startswith("--var="))

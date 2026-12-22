@@ -25,6 +25,7 @@ class JobRun:
     job: Job | None = None
     result: Mapping[str, Any] | None = None
     problem: str | None = None
+    engine: str | None = None  # duckdb, spark or rust, when the pipeline or the result line tells
 
 
 def read_job_file(path: Path) -> JobRun:
@@ -43,12 +44,13 @@ def _read_record(path: Path) -> JobRun:
     record = _load_yaml(path)
     if not isinstance(record, dict) or not isinstance(record.get("result"), dict):
         raise LineageError(f"{path} is not a run record: it needs `job` and `result`")
-    return _parsed(str(path), record.get("job"), record["result"])
+    result = record["result"]
+    return _parsed(str(path), record.get("job"), result, result.get("engine"))
 
 
-def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None) -> JobRun:
+def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None, engine: str | None = None) -> JobRun:
     try:
-        return JobRun(label, parse_job(raw), result)
+        return JobRun(label, parse_job(raw), result, engine=engine)
     except LineageError as reason:
         return JobRun(label, problem=str(reason), result=result)
 
@@ -76,14 +78,31 @@ class _VariableStub:
         return self.get(name)
 
 
+class _OnlyAirflowKnows(jinja2.StrictUndefined):
+    """A value of the DAG run, such as ``ts_nodash``: its template stays in the text."""
+
+    def __str__(self) -> str:  # type: ignore[override]  # the parent only raises
+        return f"{{{{ {self._undefined_name} }}}}"
+
+
+def _templates() -> SandboxedEnvironment:
+    """Without the filters and tests that would replace a value of the DAG run by a guess."""
+    environment = SandboxedEnvironment(undefined=_OnlyAirflowKnows)
+    for name in ("default", "d"):
+        del environment.filters[name]
+    for name in ("defined", "undefined"):
+        del environment.tests[name]
+    return environment
+
+
 class PipelineReader:
     """Reads the jobs of a pipeline file: tasks that pass ``--job-json`` to a processor image."""
 
-    _PROCESSOR = re.compile(r"(^|/)[a-z]+-(bronze|silver)(:|@|$)")
+    _PROCESSOR = re.compile(r"(^|/)(?P<engine>[a-z]+)-(bronze|silver)(:|@|$)")
 
     def __init__(self, variables: Mapping[str, str] | None = None):
         self._variables = _VariableStub(variables or {})
-        self._templates = SandboxedEnvironment(undefined=jinja2.StrictUndefined)
+        self._templates = _templates()
 
     def read(self, path: Path) -> list[JobRun]:
         content = _load_yaml(path)
@@ -94,29 +113,38 @@ class PipelineReader:
         return [self._read_task(dag_id, task) for task in tasks if self._runs_a_job(task)]
 
     def _runs_a_job(self, task: Any) -> bool:
-        image = task.get("image") if isinstance(task, dict) else None
-        return isinstance(image, str) and bool(self._PROCESSOR.search(self._image_name(image)))
+        return self._processor(task) is not None
 
-    @staticmethod
-    def _image_name(image: str) -> str:
+    def _processor(self, task: Any) -> re.Match[str] | None:
         """The tag is a template: only the part before it names the processor."""
-        return image.split("{{", 1)[0]
+        image = task.get("image") if isinstance(task, dict) else None
+        return self._PROCESSOR.search(image.split("{{", 1)[0]) if isinstance(image, str) else None
 
     def _read_task(self, dag_id: str, task: Mapping[str, Any]) -> JobRun:
         label = f"{dag_id}.{task.get('task_id')}"
         try:
             raw = json.loads(self._rendered(_job_argument(task.get("arguments") or [])))
+            _refuse_templates(raw)
         except LineageError as reason:
             return JobRun(label, problem=str(reason))
         except json.JSONDecodeError as exc:
             return JobRun(label, problem=f"--job-json is not valid JSON: {exc}")
-        return _parsed(label, raw, None)
+        processor = self._processor(task)
+        return _parsed(label, raw, None, processor and processor["engine"])
 
     def _rendered(self, text: str) -> str:
         try:
             return self._templates.from_string(text).render(var={"value": self._variables})
         except jinja2.TemplateError as exc:
             raise LineageError(f"the job has a template that only Airflow can fill: {exc}") from None
+
+
+def _refuse_templates(raw: Any) -> None:
+    """``run_log`` says where to keep the record of a run: it changes neither values nor rows."""
+    used = {name: block for name, block in raw.items() if name != "run_log"} if isinstance(raw, dict) else raw
+    left = re.search(r"\{\{.*?\}\}", json.dumps(used))
+    if left:
+        raise LineageError(f"the job has a template that only Airflow can fill: {left.group()}")
 
 
 def _job_argument(arguments: Sequence[Any]) -> str:

@@ -17,6 +17,8 @@ from typing import Any
 import duckdb
 import pytest
 
+from stack_lineage.sources import PipelineReader
+
 HERE = Path(__file__).parent
 ROOT = HERE.parents[2]
 PIPELINE = ROOT / "airflow/dags/domains/commerce/lake_daily.yaml"
@@ -26,6 +28,10 @@ def _command(variable: str, project: str, program: str) -> list[str]:
     if os.environ.get(variable):
         return shlex.split(os.environ[variable])
     return ["uv", "run", "--quiet", "--frozen", "--project", str(ROOT / project), program]
+
+
+def silver_command() -> list[str]:
+    return _command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver")
 
 
 def run_engine(command: list[str], job: dict[str, Any]) -> dict[str, Any]:
@@ -58,7 +64,7 @@ class Stack:
         return run_engine([*python, str(HERE / "duckdb_file_bronze.py"), str(self.source_file)], job)
 
     def silver(self, job: dict[str, Any]) -> dict[str, Any]:
-        return run_engine(_command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver"), job)
+        return run_engine(silver_command(), job)
 
     def path(self, name: str) -> str:
         return str(self.folder / "lake" / name)
@@ -138,3 +144,21 @@ def clients(stack: Stack) -> Clients:
     bronze = bronze_job(stack, "crm.clients", "bronze/crm/clients")
     silver = clients_silver_job(stack)
     return Clients(stack, bronze, silver, stack.bronze(bronze), stack.silver(silver))
+
+
+@pytest.fixture(scope="session")
+def lake_daily_orders(stack: Stack) -> tuple[Stack, list[str]]:
+    """The two `orders` jobs of the real pipeline, with the lake on local disk."""
+    variables = {
+        "lake_bronze_uri": stack.path("bronze"),
+        "lake_silver_uri": stack.path("silver"),
+        "lake_quarantine_uri": stack.path("quarantine"),
+    }
+    runs = {run.label.split(".")[-1]: run for run in PipelineReader(variables).read(PIPELINE)}
+    for task, engine in (("bronze_orders", stack.bronze), ("silver_orders", stack.silver)):
+        job = runs[task].job
+        assert job is not None
+        local_log = {"run_log": {"path": stack.path("_runs/orders")}} if "run_log" in job.raw else {}
+        engine({**job.raw, **local_log})
+    arguments = ["--pipeline", str(PIPELINE), "--read-lake"]
+    return stack, [*arguments, *(f"--var={name}={value}" for name, value in variables.items())]

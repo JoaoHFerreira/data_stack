@@ -19,6 +19,10 @@ src/stack_lineage/
 ├── silver.py       # bronze -> silver and quarantine
 ├── catalog.py      # all jobs together; follows a column through them
 ├── openlineage.py  # events; report.py: text; cli.py: commands
+├── replay.py       # rows: marked copy of bronze, the silver job run again on it (the engine's command)
+├── evidence.py     # rows: compares a replay with the silver and quarantine that exist
+├── rows.py         # rows: the outcome of one bronze row, and whether the lake confirms it
+├── follow.py       # rows: from any dataset's key to the jobs; row_report.py: text
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
 tests/integration/  # runs duckdb-bronze and duckdb-silver on local files
@@ -32,6 +36,8 @@ make test-integration       # duckdb-bronze and duckdb-silver, through uv; no da
 ```
 
 `DUCKDB_BRONZE_PYTHON` and `DUCKDB_SILVER_CMD` point the integration tests to environments that exist.
+`LINEAGE_ENGINES=duckdb,spark,rust` runs `test_every_row_has_the_fate_that_its_note_says` on the other
+silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
 ## Invariants: do not break
 
@@ -48,7 +54,17 @@ make test-integration       # duckdb-bronze and duckdb-silver, through uv; no da
 6. The engine is the judge: `test_changing_one_bronze_column_changes_exactly_the_columns_that_name_it`
    changes each bronze column in turn, runs the engine and compares.
 
+7. **Rows: never write a rule of the silver spec here.** Change the job, run the engine and look
+   (`replay.py`). Only actions, limits, filters and deduplication are changed or left out.
+8. An outcome that the tables in the lake do not confirm is `unknown` (`RowStory.doubt`), also when
+   the replay is clear.
+9. Row values are printed only for the key and the deduplication order.
+10. In a pipeline, a value of the DAG run (`{{ ds }}`) makes the job unknown, except inside `run_log`.
+
 ## Gotchas
+
+- The row mark is a suffix of `_source`: it is the last column in the order that breaks ties, so
+  it decides only between equal rows. A new use of `_source` in the spec breaks this.
 
 - `sqlglot` is limited to one major version: node names (`from_`, `with_`) change between majors.
 - `query.py` refuses any clause it does not list, because the parser accepts far more than is handled.

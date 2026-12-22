@@ -89,10 +89,10 @@ to guess. Bronze `table` jobs keep every name, so their mapping is exact.
 | which bronze row | the bronze rows with the same key and `_ingested_at` |
 | which source row | the table in `_source` and the key. The source may have changed since |
 
-**Why is a source row not in silver?** The tool takes the bronze rows with that key and runs the
+**Why is a source row not in silver?** The tool copies the bronze rows and runs the
 **same job on the same engine** on them, into a temporary folder, with `drop` changed to
 `quarantine` and the limits removed. The engine then gives the reason itself; no rule is written a second time.
-This was tried with DuckDB on seven keys:
+Built this way, and tested on DuckDB, Spark and Rust:
 
 | What happened to the row | What the second run shows |
 |---|---|
@@ -103,8 +103,9 @@ This was tried with DuckDB on seven keys:
 | `filters` | `rows_filtered: 1`; to name the filter, run with one at a time |
 | not in bronze | not loaded: created or deleted around the run, or left out by the bronze `query` |
 
-Limits: a `unique` rule also needs the rows that share the value; a key that is changed by a
-cast must be searched by its bronze value; without `audit.keep_lineage` there is no bronze run; and
+The whole table is replayed, not only the rows of the key: a `unique` rule needs the rows that share the
+value, and equality with the existing silver table is the proof that the job is still the same. Limits: a key
+that a cast could not convert must be searched by its bronze value; without `audit.keep_lineage` there is no bronze run; and
 two identical rows cannot be told apart. In a `merge` table, each row's `_silver_processed_at` leads
 to its own record, and so to the job as it was then.
 
@@ -177,10 +178,10 @@ needs no contract change.
 | # | Step | Useful for | Still wrong or missing after it |
 |---|---|---|---|
 | 1 | silver spec: `run_id`, `processed_at`, `columns`; three engines and the suite | the log names the run and the columns | lost with the log |
-| 2 | bronze spec: `run_id`, `ingested_at`, `columns`; three engines | the same for bronze | the same |
-| 3 | `run_log` (or O17's mechanism) in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; check first that no engine's error text quotes a row's value |
+| 2 (done) | bronze spec: `run_id`, `ingested_at`, `columns`; three engines | the same for bronze | the same |
+| 3 (bronze done) | `run_log` (or O17's mechanism) in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; check first that no engine's error text quotes a row's value |
 | 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
-| 5 | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
+| 5 (done) | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
 | 6 | CDC in the tool | all of silver | nothing after silver |
 | 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
 | 8 | after gold and a query engine: SQL lineage for gold, and Metabase | the whole path, dashboard to source | rows cannot be followed through aggregates |
@@ -208,8 +209,7 @@ Easy to reverse: the catalog, the tool, and the place of the records.
   repositories, which can be ahead of a release.
 - No catalog was started, so how it draws these events, and its Metabase reader against our
   Metabase version, are untested. OpenMetadata names only much older Metabase versions as tested.
-- The row replay was run on DuckDB only. The prototype checked column names against the golden
-  files, not the `source` of each.
+- The prototype checked column names against the golden files, not the `source` of each.
 
 The rest of this document is the reference for whoever builds it.
 
@@ -251,8 +251,12 @@ run_log:
 ```
 
 When it is set, the job writes `<path>/<run_id>.json` with `{"job": <the job>, "result": <the
-result line>}` after the target is written. Silver also writes it for a `failed` or `error` run;
-bronze only for a good one, because its spec defines no result line for a failure. If only this write
+result line without `files`>}` after the target is written. Silver also writes it for a `failed` or `error` run;
+bronze only for a good one, because its spec defines no result line for a failure, and because the
+error text of a database can quote a row. For the same reason the
+record leaves out `files`: the folder of a hive partition holds a value of a row. The path must be on
+the same kind of storage as `target.path`, whose settings it uses, and outside it, where `overwrite`
+would delete the records. If only this write
 fails, the job warns on stderr and still succeeds, because the data is already in place. The job
 holds no passwords, by the rules of both specs. The pipeline puts Airflow's `{{ ts_nodash }}` in the path,
 which ties the record to the DAG run without a new key. Older images refuse a job with an unknown

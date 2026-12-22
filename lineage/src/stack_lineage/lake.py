@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 import posixpath
 import re
@@ -49,6 +50,12 @@ def type_name(arrow_type: pa.DataType) -> str:
     if pa.types.is_decimal(arrow_type):
         return f"decimal({arrow_type.precision},{arrow_type.scale})"
     return next((name for test, name in _TYPE_NAMES if test(arrow_type)), "other")
+
+
+def utc_text(moment: dt.datetime) -> str:
+    """As in the result lines; without a time zone it is UTC, as in both specs."""
+    in_utc = moment.astimezone(dt.UTC) if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
+    return in_utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 @dataclass(frozen=True)
