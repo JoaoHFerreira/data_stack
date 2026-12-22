@@ -26,6 +26,7 @@ flowchart LR
   subgraph dp["ns data-pipelines (pipeline-runtime)"]
     BR[bronze pods<br/>sa bronze-runner]
     SR[silver pods<br/>sa silver-runner]
+    GR[gold pods<br/>sa gold-runner]
   end
   subgraph cdc["ns cdc (charts kafka, cdc-applier)"]
     OP[Strimzi operator]
@@ -48,9 +49,9 @@ flowchart LR
     PR[Prometheus] --> AM[Alertmanager]
     PR --> GF[Grafana]
   end
-  SCH --> WK -->|kubernetes_pod| BR & SR
+  SCH --> WK -->|kubernetes_pod| BR & SR & GR
   BR -->|SELECT| PG & MY
-  BR & SR -->|Parquet / Delta| S3
+  BR & SR & GR -->|Parquet| S3
   SIM --> PG & MY
   PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
   OP -.manages.-> K & KC

@@ -15,6 +15,7 @@ that every link in this index and in the others works.
 | What does the repository contain and how do I run it? | [README.md](../README.md) (map, engine guide, quickstart) |
 | What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
+| What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (a proposal) |
@@ -39,8 +40,10 @@ invariants and gotchas. The rules every component follows are in
 | Processors | Which engine and which layer is in which folder? | [README](../processors/README.md), [AGENTS](../processors/AGENTS.md) |
 | Bronze processors | What must every bronze engine do, identically? | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) |
 | Silver processors | What must every silver engine do, identically? | [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md) |
+| Gold processor | What is a gold job, and how does it replace its table? | [GOLD_JOB_SPEC.md](../processors/GOLD_JOB_SPEC.md) |
 | DuckDB bronze | How do I run and change the DuckDB bronze job? | [README](../processors/duckdb/bronze/README.md), [AGENTS](../processors/duckdb/bronze/AGENTS.md) |
 | DuckDB silver | How do I run and change the DuckDB silver job? | [README](../processors/duckdb/silver/README.md), [AGENTS](../processors/duckdb/silver/AGENTS.md) |
+| DuckDB gold | How do I run and change the gold job? | [README](../processors/duckdb/gold/README.md), [AGENTS](../processors/duckdb/gold/AGENTS.md) |
 | Spark bronze | How do I run and change the Spark bronze job? | [README](../processors/spark/bronze/README.md), [AGENTS](../processors/spark/bronze/AGENTS.md) |
 | Spark silver | How do I run and change the Spark silver job? | [README](../processors/spark/silver/README.md), [AGENTS](../processors/spark/silver/AGENTS.md) |
 | Rust bronze | How do I run and change the Rust bronze job? | [README](../processors/rust/bronze/README.md), [AGENTS](../processors/rust/bronze/AGENTS.md) |

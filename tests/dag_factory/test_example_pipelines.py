@@ -17,9 +17,9 @@ COMMERCE = DOMAINS_DIR / "commerce"
 PIPELINES = sorted(p for p in COMMERCE.glob("*.yaml") if not p.name.startswith("_"))
 PROCESSOR_IMAGES = {
     "duckdb-bronze", "spark-bronze", "rust-bronze",
-    "duckdb-silver", "spark-silver", "rust-silver", "cdc-applier",
+    "duckdb-silver", "spark-silver", "rust-silver", "duckdb-gold", "cdc-applier",
 }  # fmt: skip
-# Top-level keys of processors/BRONZE_JOB_SPEC.md / SILVER_JOB_SPEC.md (strict on both sides).
+# Top-level keys of the job specs in processors/ (strict on both sides).
 BRONZE_KEYS = {"version", "source", "target", "engine_options"}
 SILVER_KEYS = {
     "version",
@@ -31,13 +31,18 @@ SILVER_KEYS = {
     "target",
     "engine_options",
 }
+GOLD_KEYS = {"version", "inputs", "query", "keys", "quality", "target", "s3"}
 RUN_ID = "scheduled__2026-12-19T02:17:00+00:00"
 JINJA = re.compile(r"\{\{\s*var\.value\.get\('(\w+)',\s*'([^']*)'\)\s*\}\}")
+QUERY_FILE = re.compile(r"\{% set query %\}\{% include '([^']+)' %\}\{% endset %\}")
 
 
 def render(text):
     """Stand-in for Airflow's rendering: every Variable falls back to its default."""
     rendered = JINJA.sub(lambda m: m.group(2), text).replace("{{ run_id }}", RUN_ID)
+    if match := QUERY_FILE.search(rendered):
+        query = json.dumps((DOMAINS_DIR.parent / match.group(1)).read_text())
+        rendered = QUERY_FILE.sub("", rendered).replace("{{ query | tojson }}", query)
     assert "{{" not in rendered, f"unexpected template: {rendered}"
     return rendered
 
@@ -70,7 +75,8 @@ def test_commerce_pipeline_conventions(path):
         args = task.arguments
         assert image_name(task) in PROCESSOR_IMAGES, task.task_id
         assert "/" not in args["image"], "images are named without a registry"
-        assert args["service_account_name"] in {"bronze-runner", "silver-runner", "cdc-applier"}
+        accounts = {"bronze-runner", "silver-runner", "gold-runner", "cdc-applier"}
+        assert args["service_account_name"] in accounts
         assert args["labels"]["data-stack.io/domain"] == "commerce"
         assert {"config_map": "lake-config"} in args["env_from"]
         assert {"secret": "lake-s3-credentials", "optional": True} in args["env_from"]
@@ -84,6 +90,7 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
 
     assert {image_name(task) for task, _ in jobs.values()} == {
         "duckdb-bronze", "spark-bronze", "rust-bronze", "duckdb-silver", "spark-silver", "rust-silver",
+        "duckdb-gold",
     }  # fmt: skip
     for task_id, (task, job) in jobs.items():
         assert job["version"] == 1
@@ -96,12 +103,39 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
             assert secret["env"] == "SOURCE_DB_PASSWORD"
             assert secret["secret"] == f"db-{job['source']['database']}-bronze-reader"
             assert job["target"]["path"].startswith("s3://lake/bronze/commerce/")
-        else:
+        elif task_id.startswith("silver_"):
             assert set(job) <= SILVER_KEYS, task_id
             assert task.arguments["service_account_name"] == "silver-runner"
             _, bronze_job = jobs[task.upstream[0]]
             assert job["source"]["path"] == bronze_job["target"]["path"]
             assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
+        else:
+            assert set(job) <= GOLD_KEYS, task_id
+            assert task.arguments["service_account_name"] == "gold-runner"
+            assert job["target"]["path"] == f"s3://lake/gold/commerce/{task_id.removeprefix('gold_')}"
+
+
+def test_gold_waits_for_the_silver_tables_it_reads():
+    jobs = {task.task_id: (task, job) for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+    gold = {task_id: pair for task_id, pair in jobs.items() if task_id.startswith("gold_")}
+
+    assert set(gold) == {f"gold_{path.stem}" for path in (COMMERCE / "gold").glob("*.sql")}
+    for task_id, (task, job) in gold.items():
+        written = {jobs[parent][1]["target"]["path"] for parent in task.upstream}
+        assert {entry["path"] for entry in job["inputs"].values()} == written, task_id
+        for name, entry in job["inputs"].items():
+            assert entry["path"].endswith(f"/{name}"), f"{task_id}: an input has the name of its table"
+
+
+def test_personal_data_that_gold_does_not_need_stays_out_of_the_lake():
+    jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+    personal = {
+        "bronze_refunds": ("notes",),
+        "bronze_shipments": ("recipient", "city", "state", "postal", "tracking", "items", "*"),
+    }
+    for task_id, words in personal.items():
+        query = jobs[task_id]["source"]["query"]
+        assert [word for word in words if word in query] == [], task_id
 
 
 def test_lake_daily_quarantines_rejected_rows():
@@ -126,7 +160,7 @@ def test_lake_daily_keeps_the_quality_results():
     jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
 
     silver = {task_id: job for task_id, job in jobs.items() if task_id.startswith("silver_")}
-    assert len(silver) == 4
+    assert len(silver) == 8
     for task_id, job in silver.items():
         # One directory for every table (one dataset to query) and the DAG run's id, which a
         # retried task has in common with its first attempt.
@@ -181,6 +215,7 @@ def test_example_dags_build(airflow_builder):
     assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}
     assert daily.get_task("silver_done").upstream_task_ids == {
         "silver_products", "silver_warehouses", "silver_orders", "silver_shipment_events",
+        "silver_categories", "silver_order_items", "silver_refunds", "silver_shipments",
     }  # fmt: skip
     for task in daily.tasks:
         if task.task_type == "KubernetesPodOperator":
@@ -212,10 +247,11 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
     class Var:
         @staticmethod
         def get(name, default=None):
-            layers = ("bronze", "silver", "quarantine", "quality")
+            layers = ("bronze", "silver", "gold", "quarantine", "quality")
             return {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}.get(name, default)
 
-    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    env = dag.get_template_env(force_sandboxed=False)
+    env.undefined = jinja2.StrictUndefined
     for task in dag.tasks:
         if task.task_type != "KubernetesPodOperator":
             continue

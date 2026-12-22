@@ -14,7 +14,7 @@ def main() -> int:
         "command",
         choices=["images", "check-lake"],
         help="images: print IMAGE COMPONENT FOLDER of each image the pipeline runs; "
-        "check-lake: compare bronze and silver with the sources",
+        "check-lake: compare bronze, silver and gold with the sources",
     )
     if parser.parse_args().command == "check-lake":
         return 0 if check_lake() else 1

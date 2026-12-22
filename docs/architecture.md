@@ -8,15 +8,21 @@ in the [root README](../README.md#architecture); each part's own README has the 
 Data from two operational databases is copied into a lake and cleaned, in layers:
 
 - **bronze**: the source data as it was, plus where it came from and when.
-- **silver**: typed, cleaned, deduplicated and checked data, ready to use.
+- **silver**: typed, cleaned, deduplicated and checked data, still one table per source table.
+- **gold**: small tables of totals that answer a business question, such as sales per day.
+
+[What is in each layer](../processors/README.md#what-is-in-each-layer) lists the tables, and
+[business-rules.md](business-rules.md) says what the numbers in gold mean.
 
 There are two ways in. **Batch** jobs copy whole tables or queries on a schedule. **CDC**
 (change data capture) follows every insert, update and delete within about a second, for
-tables that change all the time. Three decisions shape everything else:
+tables that change all the time. These decisions shape everything else:
 
 | Decision | Why | Where it is fixed |
 |---|---|---|
 | One job spec per layer, three interchangeable engines (DuckDB, Spark, Rust) | a table can move to a bigger or leaner engine by changing the image, not the job | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md), [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md); [silver_conformance](../processors/silver_conformance/README.md) proves the silver engines agree |
+| Gold has one engine, DuckDB, and one job is one SQL query | a gold table is a small aggregate; one SQL dialect needs no portable subset | [GOLD_JOB_SPEC.md](../processors/GOLD_JOB_SPEC.md) |
+| What a number means is decided by the owner and written once | two dashboards never disagree about what a sale is | [business-rules.md](business-rules.md) |
 | Airflow only orchestrates; its DAGs are YAML | compute scales and fails on its own, and a new pipeline needs no Python | [airflow/README.md](../airflow/README.md) |
 | The same names on a laptop and on AWS | pipelines do not change between environments, only the values behind the names | [RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md) |
 
@@ -39,7 +45,10 @@ tables that change all the time. Three decisions shape everything else:
    the rows and writes them to `s3://<lake>/silver/commerce/orders`. Rows its rules reject go to
    `s3://<lake>/quarantine/commerce/orders` instead
    ([how to read them](../airflow/README.md#rejected-rows)).
-4. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
+4. Task `gold_daily_sales` waits for the silver tables it reads (`orders`, `order_items`, `refunds`).
+   It runs `duckdb-gold`, whose query adds up the orders per day, checks the result and replaces
+   `s3://<lake>/gold/commerce/daily_sales`. Our order is now part of one row.
+5. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
    2 (invalid job), which is how Airflow knows what happened. A silver job also keeps what each
    quality rule found in `s3://<lake>/quality/silver`
    ([how to query it](../airflow/README.md#quality-results)).
@@ -55,7 +64,8 @@ tables that change all the time. Three decisions shape everything else:
    ([design](../cdc/docs/design.md)).
 
 The two paths write to different folders on purpose: `silver/commerce/...` for batch,
-`silver/sales/...` and `silver/operations/...` for CDC. They never share a table.
+`silver/sales/...` and `silver/operations/...` for CDC. They never share a table. Gold reads only
+the batch tables, so it does not need CDC.
 
 ## Where state lives
 
@@ -86,8 +96,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 
 ## What does not exist yet
 
-- **No gold layer.** The prefix `gold/` and the service account `gold-runner` are reserved.
-- **No query engine on the lake.** Metabase reads the source databases.
+- **No query engine on the lake.** The gold tables are Parquet files that no dashboard reads yet:
+  Metabase reads the source databases.
 - **Nobody is notified yet.** The optional [observability chart](../k8s/charts/observability/README.md) has alerts
   and dashboards, but no address to send them to. It has not run in a cluster.
 - **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
@@ -107,6 +117,8 @@ What comes next is in [ROADMAP.md](ROADMAP.md); open points of what exists are i
 | Delta | table format on top of Parquet with atomic commits, used for CDC tables |
 | domain | a business area; a folder in `airflow/dags/domains/` and a prefix in DAG names |
 | engine | one implementation of a job spec: DuckDB, Spark or Rust |
+| gold table | a small table of totals, rebuilt from silver by one SQL query |
+| grain | what one row of a table stands for, e.g. one day, currency, channel and country |
 | job | one JSON or YAML file that says what to read, do and write; an engine runs it |
 | lake | the S3 bucket (or MinIO) with one folder per layer |
 | processor | a container image that runs jobs for one layer and engine, e.g. `duckdb-silver` |
