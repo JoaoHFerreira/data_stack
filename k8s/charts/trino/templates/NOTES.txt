@@ -1,0 +1,7 @@
+{{- if .Values.enabled }}
+Trino: kubectl -n {{ .Release.Namespace }} port-forward svc/trino 8080:{{ .Values.service.port }}  -> http://localhost:8080 (any user name, read-only)
+SQL:   kubectl -n {{ .Release.Namespace }} exec -it deploy/trino -- trino --catalog lake --schema gold_commerce
+The tables are those of analytics/tables: kubectl -n {{ .Release.Namespace }} logs job/catalog-register
+{{- else }}
+Trino disabled (enabled=false): nothing installed.
+{{- end }}

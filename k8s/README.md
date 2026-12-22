@@ -2,7 +2,7 @@
 
 Infrastructure as code for everything that runs *in* the cluster: namespaces, identities,
 the lake configuration, Airflow, Kafka + Debezium, the CDC applier, the OLTP sources,
-MinIO, Metabase and, when switched on, the monitoring of all this. Terraform (`terraform/`) installs these charts with `helm_release`
+MinIO, Metabase and, when switched on, Trino and the monitoring of all this. Terraform (`terraform/`) installs these charts with `helm_release`
 from their local paths; developers install them on kind with the same commands.
 
 The interface between pipelines, charts and Terraform is
@@ -42,8 +42,9 @@ flowchart LR
   subgraph lake["ns lake (minio, local only)"]
     S3[(MinIO lake)]
   end
-  subgraph bi["ns bi (metabase)"]
+  subgraph bi["ns bi (metabase, trino)"]
     MB[Metabase]
+    TR[Trino<br/>local only, optional]
   end
   subgraph obs["ns observability (observability, optional)"]
     PR[Prometheus] --> AM[Alertmanager]
@@ -56,12 +57,14 @@ flowchart LR
   PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
   OP -.manages.-> K & KC
   MB --> PG & MY
+  TR -->|SELECT on gold| S3
   PR -.metrics.-> SCH & KC & AP & PG
 ```
 
 | | local (kind) | AWS (EKS) |
 |---|---|---|
 | Lake | MinIO (`minio` chart, ns `lake`), keys in `lake-s3-credentials` | S3 bucket (Terraform), IRSA, no keys |
+| SQL on gold | Trino (`trino` chart, optional) | does not exist yet: [design](../docs/detailed-todo/query-engine.md) |
 | Source DBs | StatefulSets in `sources` | RDS; `ExternalName` Services with the same DNS names |
 | Kafka | Strimzi, 1 dual-role node | Strimzi 3+3 nodes, or MSK (`external.enabled`) |
 | Images | `kind load docker-image`, empty registry | ECR prefix in `global.imageRegistry` / `DAG_FACTORY_IMAGE_REGISTRY` |
@@ -79,6 +82,7 @@ flowchart LR
 | [`kafka`](charts/kafka) | `cdc` | Strimzi 1.4.0 operator, Kafka 4.4.0 (KRaft, KafkaNodePools), KafkaConnect + Debezium 3.8.0, KafkaConnectors rendered from `cdc/connectors`, KafkaTopics, `kafka-config` | yes | yes |
 | [`cdc-applier`](charts/cdc-applier) | `cdc` | Deployment per job (continuous), CronJobs `--once` / `--maintenance` | yes | yes |
 | [`airflow`](charts/airflow) | `airflow` | official apache-airflow chart 1.22.0 (Airflow 2.11.0, KubernetesExecutor) + contract glue | yes | yes |
+| [`trino`](charts/trino) | `bi` | Trino, one pod, read-only on gold, and the Job that registers the tables of [analytics/](../analytics/README.md) | optional | no |
 | [`metabase`](charts/metabase) | `bi` | Metabase + app DB (local) or external, Ingress, PDB | yes | yes |
 | [`observability`](charts/observability) | `observability` | Prometheus, Alertmanager and Grafana (kube-prometheus-stack, trimmed), SQL exporters, alerts, two dashboards | optional | yes |
 | [`processor-job`](charts/processor-job) | `data-pipelines` | one-off Job running any processor image (dev convenience) | yes | yes |
@@ -90,7 +94,7 @@ top-level keys are rejected), `values-local.yaml`, `values-aws.yaml`, `NOTES.txt
 ## Install order
 
 ```
-pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier → airflow → metabase → observability (optional)
+pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier → airflow → trino (local, optional) → metabase → observability (optional)
 ```
 
 `pipeline-runtime` creates the namespaces (the other charts never do: no
@@ -104,6 +108,7 @@ pipeline-runtime → minio (local) → oltp-simulator → kafka → cdc-applier 
 | `kafka` | kafka | `cdc` | `--wait` (CRDs come from the Strimzi subchart's `crds/`) |
 | `cdc-applier` | cdc-applier | `cdc` | `--wait` |
 | `airflow` | airflow | `airflow` | `--wait --timeout 15m`; release name must be `airflow` (service names) |
+| `trino` | trino | `bi` | `--wait` |
 | `metabase` | metabase | `bi` | `--wait` |
 | `observability` | observability | `observability` | `--wait`; first switch on the metrics of `kafka` and `cdc-applier` ([how](charts/observability/README.md#install)) |
 
@@ -126,6 +131,7 @@ make -C oltp_simulator image && kind load docker-image oltp-simulator:dev --name
 helm install oltp $C/oltp-simulator -n sources -f $C/oltp-simulator/values-local.yaml
 e2e/cdc/scripts/install-cdc.sh             # kafka + cdc-applier with their images, waits until the connectors run (needs quay.io)
 helm install airflow $C/airflow -n airflow -f $C/airflow/values-local.yaml --wait --timeout 15m
+helm install trino $C/trino -n bi -f $C/trino/values-local.yaml --wait   # optional: SQL on gold, 1.5 GB more memory
 helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml
 
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080    # Airflow UI
@@ -226,10 +232,10 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 
 The metrics themselves: `connect.metrics.enabled` (kafka) and `metrics.enabled` (cdc-applier), both `false`.
 
-### metabase / minio / processor-job
+### metabase / minio / trino / processor-job
 
 See each chart's README: `appDb.local.enabled`, `appDb.external.existingSecret`,
-`ingress.*`, `pdb.*` (metabase); `buckets`, `auth.*`, `persistence.*` (minio); `image`,
+`ingress.*`, `pdb.*` (metabase); `buckets`, `auth.*`, `persistence.*` (minio); `resources`, `register.*` (trino); `image`,
 `serviceAccountName`, `args`, `secrets`, `jobFile` (processor-job).
 
 ## How pipelines use the runtime contract
@@ -304,6 +310,8 @@ kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.
   `charts/crds/crds/` of the new chart with `kubectl apply --server-side` first.
 - **Connector templates**: edit in `cdc/connectors`, then `make -C k8s sync-connectors`
   (`make lint` fails while the copy is stale).
+- **Trino**: change the tag in `charts/trino/values.yaml`, `Chart.yaml` and its test, then `make -C analytics test-integration`,
+  which starts it with the files of the chart.
 - **Contract names**: see RUNTIME_CONTRACT.md: change file, charts, tests, Terraform and
   pipelines together.
 
@@ -319,5 +327,6 @@ kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.
 | Connect pod `ImagePullBackOff` on kind | `make -C cdc image-strimzi && kind load docker-image cdc-connect-strimzi:dev` |
 | `CreateContainerConfigError` in a processor pod | a `db-*` / `lake-*` object is missing in `data-pipelines`; check the install order |
 | Airflow tasks `Forbidden` creating pods | task SA not in `rbac.airflowServiceAccounts`, or Airflow release not named `airflow` |
+| `catalog-register` failed, or a table is missing in Trino | [charts/trino](charts/trino/README.md#when-something-is-wrong) |
 | an alert says something is missing or down, but it runs | its metrics are not switched on, or the NetworkPolicy blocks Prometheus: [RUNBOOK](charts/observability/RUNBOOK.md) |
 | connector `FAILED` | `kubectl -n cdc get kafkaconnector -o yaml` (status), DB users from the bootstrap Jobs |

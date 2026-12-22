@@ -11,7 +11,7 @@ Terraform installs them from these paths; pipelines rely on the names they creat
 Each chart has its own `AGENTS.md`: [common](charts/common/AGENTS.md), [pipeline-runtime](charts/pipeline-runtime/AGENTS.md),
 [minio](charts/minio/AGENTS.md), [oltp-simulator](charts/oltp-simulator/AGENTS.md), [kafka](charts/kafka/AGENTS.md),
 [cdc-applier](charts/cdc-applier/AGENTS.md), [airflow](charts/airflow/AGENTS.md), [metabase](charts/metabase/AGENTS.md),
-[processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+[trino](charts/trino/AGENTS.md), [processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
 
 ## Layout
 
@@ -40,6 +40,7 @@ k8s/
     ├── kafka/                # Strimzi + Kafka + Connect + KafkaConnectors from cdc templates
     ├── cdc-applier/          # applier Deployments / CronJobs
     ├── airflow/              # official Airflow chart + contract glue
+    ├── trino/                # SQL on gold and its table registration (local only, optional)
     ├── metabase/             # BI
     ├── observability/        # Prometheus, Alertmanager, Grafana, exporters, alerts, dashboards (optional)
     └── processor-job/        # run a processor image once
@@ -88,7 +89,9 @@ helm unittest --strict k8s/charts/kafka      # one chart
 5. Nothing large vendored: chart dependencies come from `make deps` (gitignored).
 6. `charts/kafka/files/connectors` is a copy of `cdc/connectors`; edit cdc, then
    `make sync-connectors` (lint fails on drift).
-7. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
+7. `charts/trino/files` holds links to `analytics/tables` and `analytics/jobs`, not copies: Helm reads through them
+   (and says so with a `found symbolic link` line). A link replaced by a file would go stale without an error.
+8. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
 
 ## How to add a chart / component
 

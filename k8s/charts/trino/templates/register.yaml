@@ -1,0 +1,54 @@
+{{- if .Values.enabled }}
+{{- $tables := dict }}
+{{- range $path, $_ := .Files.Glob "files/tables/**.yaml" }}
+{{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalog-register
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "register") | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-register
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "register") | nindent 4 }}
+data:
+  tables.json: {{ $tables | toJson | quote }}
+  register_tables.py: {{ .Files.Get "files/register_tables.py" | toJson }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: catalog-register
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "register") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "register") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: catalog-register
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: register
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.register.image) }}
+          imagePullPolicy: {{ .Values.register.image.pullPolicy }}
+          command: [python3, -I, /job/register_tables.py, /job/tables.json]
+          env:
+            - {name: TRINO_URL, value: "http://trino:{{ .Values.service.port }}"}
+          envFrom: [{configMapRef: {name: lake-config}}]
+          resources: {{- toYaml .Values.register.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts: [{name: job, mountPath: /job, readOnly: true}]
+      volumes: [{name: job, configMap: {name: catalog-register}}]
+{{- end }}
