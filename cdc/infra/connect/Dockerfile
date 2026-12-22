@@ -23,6 +23,8 @@ ARG DEBEZIUM_VERSION
 ARG DEBEZIUM_POSTGRES_SHA256=2c06bbc7e25dda9c7abcd260fff326896a8b6f54b7e7a77beb1867cd27649346
 ARG DEBEZIUM_MYSQL_SHA256=0ab07ee41046a84dc5afd5f9741aedb1247f0f9eb0fd64b858ca7f4c7166c034
 ARG MAVEN_REPO=https://repo1.maven.org/maven2
+# Google's mirror of Maven Central; empty: no mirror
+ARG MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2
 COPY infra/connect/fetch-plugin.sh /usr/local/bin/fetch-plugin
 RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     if [ -f /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi; \
@@ -30,8 +32,9 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
  && for plugin in "postgres ${DEBEZIUM_POSTGRES_SHA256}" "mysql ${DEBEZIUM_MYSQL_SHA256}"; do \
       name="debezium-connector-${plugin%% *}"; \
       archive="${name}-${DEBEZIUM_VERSION}-plugin.tar.gz"; \
-      fetch-plugin "${MAVEN_REPO}/io/debezium/${name}/${DEBEZIUM_VERSION}/${archive}" \
-        "${plugin##* }" "/tmp/plugins/${archive}" || exit 1; \
+      file="io/debezium/${name}/${DEBEZIUM_VERSION}/${archive}"; \
+      fetch-plugin "${MAVEN_REPO}/${file}" "${plugin##* }" "/tmp/plugins/${archive}" \
+        "${MAVEN_MIRROR:+${MAVEN_MIRROR}/${file}}" || exit 1; \
     done
 
 FROM apache/kafka:${KAFKA_VERSION}
