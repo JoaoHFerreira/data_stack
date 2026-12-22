@@ -40,7 +40,7 @@ RUN --mount=type=secret,id=ca,required=false,mode=0444 \
     done
 
 # `make image-strimzi` (--target strimzi): the same plugins for the Strimzi operator, which
-# starts Connect with scripts that only its own Kafka image has. Built only when asked for.
+# starts Connect with scripts that only its own Kafka image has.
 FROM plugins AS unpacked
 RUN mkdir /tmp/unpacked \
  && for archive in /tmp/plugins/*.tar.gz; do tar -xzf "$archive" -C /tmp/unpacked || exit 1; done

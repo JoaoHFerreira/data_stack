@@ -20,4 +20,4 @@ connect:
   # Loaded with `kind load`, like our other images: make -C cdc image-strimzi. A build in the
   # cluster would need a registry next to it.
   build: {enabled: false}
-  image: cdc-connect-strimzi:dev
+  image: {tag: dev}
