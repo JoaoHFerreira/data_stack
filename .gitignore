@@ -14,3 +14,7 @@ target/
 .env
 data/
 airflow/logs/
+
+# Claude Code: worktrees of parallel agents (skills in .claude/skills/ are committed)
+.claude/worktrees/
+.claude/settings.local.json
