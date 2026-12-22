@@ -7,12 +7,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from oltp_simulator import checks
 from oltp_simulator.config import Config
+from oltp_simulator.db import connect_mysql
 from oltp_simulator.stats import fingerprints
 from oltp_simulator.workload.engine import Simulator
 
@@ -58,6 +60,27 @@ def test_workload_is_deterministic(db_factory: Callable[..., Config]) -> None:
     sa, sb = Simulator(a, once=400).run().as_dict(), Simulator(b, once=400).run().as_dict()
     assert sa["scenarios"] == sb["scenarios"] and sa["operations"] == sb["operations"]
     assert fingerprints(a, exclude_time_columns=True) == fingerprints(b, exclude_time_columns=True)
+
+
+def test_a_repeated_shipment_event_differs_only_in_its_id(db_factory: Callable[..., Config]) -> None:
+    cfg = db_factory(mix={"shipment_progress": 1})
+    cfg = replace(cfg, seed=replace(cfg.seed, messiness=0.5))  # many webhook retries
+    with connect_mysql(cfg.mysql, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute("SELECT max(event_id) FROM shipment_events")
+        (last_seeded,) = cur.fetchone()
+        Simulator(cfg, once=300).run()
+        cur.execute(
+            "SELECT count(*), sum(retry.event_time = event.event_time) "
+            "FROM shipment_events event JOIN shipment_events retry "
+            "ON retry.event_id = event.event_id + 1 AND retry.shipment_id = event.shipment_id "
+            "AND retry.event_type = event.event_type AND retry.location = event.location "
+            "AND retry.description = event.description "
+            "AND retry.carrier_payload <=> event.carrier_payload "
+            "WHERE event.event_id > %s",
+            (last_seeded,),
+        )
+        retries, with_the_same_time = cur.fetchone()
+    assert retries > 0 and with_the_same_time == retries
 
 
 def test_rate_limit_is_roughly_respected(db_factory: Callable[..., Config]) -> None:

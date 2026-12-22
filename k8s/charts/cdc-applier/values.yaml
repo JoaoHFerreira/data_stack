@@ -46,4 +46,7 @@ maintenanceResources:
 terminationGracePeriodSeconds: 60
 podSecurityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
 securityContext: {}
+# Prometheus endpoint of the continuous Deployments (port 9108): how far each table is behind.
+# The observability chart reads it and opens the network policy for Prometheus.
+metrics: {enabled: false}
 networkPolicy: {enabled: true}   # no inbound traffic at all

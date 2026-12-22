@@ -1,0 +1,255 @@
+# Cases for `promtool test rules`, run by k8s/scripts/test-alerts.sh against the rendered rules.
+# Metric names and labels are the ones the real exporters answered with. "a+bxn" is a series that starts at
+# a and changes by b, n times, once per interval; "_" is a scrape without this series.
+rule_files: [../../../.out/alerts/rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: a pipeline fails, then works again
+    interval: 1m
+    input_series:
+      - {series: 'airflow_dag_last_run_failed{job="airflow-exporter", dag_id="sales__orders"}', values: '0x4 1x9 0x10'}
+      - {series: 'airflow_dag_last_run_failed{job="airflow-exporter", dag_id="sales__customers"}', values: '0x30'}
+    alert_rule_test:
+      - {eval_time: 3m, alertname: PipelineFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: PipelineFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, job: airflow-exporter, dag_id: sales__orders}
+            exp_annotations: {summary: "The last run of pipeline sales__orders failed.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinefailed"}
+      - {eval_time: 16m, alertname: PipelineFailed, exp_alerts: []}
+  - name: a pipeline does not run any more
+    interval: 1m
+    input_series:
+      - {series: 'airflow_dag_overdue_seconds{job="airflow-exporter", dag_id="sales__orders"}', values: '0+60x130'}
+      - {series: 'airflow_dag_overdue_seconds{job="airflow-exporter", dag_id="sales__customers"}', values: '0x130'}
+    alert_rule_test:
+      - {eval_time: 119m, alertname: PipelineLate, exp_alerts: []}
+      - eval_time: 122m
+        alertname: PipelineLate
+        exp_alerts:
+          - exp_labels: {severity: warning, job: airflow-exporter, dag_id: sales__orders}
+            exp_annotations: {summary: "Pipeline sales__orders is 2h 2m 0s late.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinelate"}
+  - name: the Airflow database cannot be read
+    interval: 1m
+    input_series:
+      - {series: 'up{job="airflow-exporter", instance="airflow-exporter"}', values: '1x20 0x20'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: PipelineDataMissing, exp_alerts: []}
+      - eval_time: 35m
+        alertname: PipelineDataMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "The state of the pipelines is unknown: the Airflow database cannot be read.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinedatamissing"}
+  - name: the exporter of the Airflow database is not there at all
+    interval: 1m
+    input_series:
+    alert_rule_test:
+      - {eval_time: 4m, alertname: PipelineDataMissing, exp_alerts: []}
+      - eval_time: 6m
+        alertname: PipelineDataMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "The state of the pipelines is unknown: the Airflow database cannot be read.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinedatamissing"}
+  - name: one failed read of the Airflow database is no alert
+    interval: 1m
+    input_series:
+      - {series: 'up{job="airflow-exporter", instance="airflow-exporter"}', values: '1x20 0 1x20'}
+    alert_rule_test:
+      - {eval_time: 21m, alertname: PipelineDataMissing, exp_alerts: []}
+      - {eval_time: 30m, alertname: PipelineDataMissing, exp_alerts: []}
+  - name: the commerce database cannot be read
+    interval: 1m
+    input_series:
+      - {series: 'up{job="replication-slot-exporter", instance="replication-slot-exporter"}', values: '1x20 0x20'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ReplicationSlotDataMissing, exp_alerts: []}
+      - eval_time: 35m
+        alertname: ReplicationSlotDataMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "The size of the replication slot is unknown: the commerce database cannot be read.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#replicationslotdatamissing"}
+  - name: the exporter of the commerce database is not there at all
+    interval: 1m
+    input_series:
+    alert_rule_test:
+      - {eval_time: 4m, alertname: ReplicationSlotDataMissing, exp_alerts: []}
+      - eval_time: 6m
+        alertname: ReplicationSlotDataMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "The size of the replication slot is unknown: the commerce database cannot be read.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#replicationslotdatamissing"}
+  - name: one failed read of the commerce database is no alert
+    interval: 1m
+    input_series:
+      - {series: 'up{job="replication-slot-exporter", instance="replication-slot-exporter"}', values: '1x20 0 1x20'}
+    alert_rule_test:
+      - {eval_time: 21m, alertname: ReplicationSlotDataMissing, exp_alerts: []}
+      - {eval_time: 30m, alertname: ReplicationSlotDataMissing, exp_alerts: []}
+  - name: one table hangs, the other follows
+    interval: 1m
+    input_series:
+      - {series: 'cdc_applier_lag_seconds{job="cdc-applier", applier="sales-commerce", table="orders"}', values: '5x10 60+60x20'}
+      - {series: 'cdc_applier_lag_seconds{job="cdc-applier", applier="sales-commerce", table="customers"}', values: '5 0 12 3 0 7x30'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: CdcApplierBehind, exp_alerts: []}
+      - {eval_time: 17m, alertname: CdcApplierBehind, exp_alerts: []}
+      - eval_time: 22m
+        alertname: CdcApplierBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, applier: sales-commerce, table: orders}
+            exp_annotations: {summary: "Changes of table orders have waited 12m 0s to reach the lake (applier sales-commerce).", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcapplierbehind"}
+  - name: a short peak is no alert
+    interval: 1m
+    input_series:
+      - {series: 'cdc_applier_lag_seconds{job="cdc-applier", applier="sales-commerce", table="orders"}', values: '5x10 400x3 5x20'}
+    alert_rule_test:
+      - {eval_time: 13m, alertname: CdcApplierBehind, exp_alerts: []}
+      - {eval_time: 20m, alertname: CdcApplierBehind, exp_alerts: []}
+  - name: one applier is deleted
+    interval: 1m
+    input_series:
+      - {series: 'up{job="cdc-applier", applier="sales-commerce", instance="sales-commerce"}', values: '1x20 _x40'}
+      - {series: 'up{job="cdc-applier", applier="operations-mysql", instance="operations-mysql"}', values: '1x60'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CdcApplierDown, exp_alerts: []}
+      - eval_time: 45m
+        alertname: CdcApplierDown
+        exp_alerts:
+          - exp_labels: {severity: critical, applier: sales-commerce}
+            exp_annotations: {summary: "The applier sales-commerce is not running: its tables in the lake stand still.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcapplierdown"}
+  - name: an applier restarts again and again
+    # It answers now and then: a plain "up == 0 for 5m" would never fire.
+    interval: 1m
+    input_series:
+      - {series: 'up{job="cdc-applier", applier="sales-commerce", instance="sales-commerce"}', values: '1x20 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0'}
+      - {series: 'up{job="cdc-applier", applier="operations-mysql", instance="operations-mysql"}', values: '1x60'}
+    alert_rule_test:
+      - eval_time: 43m
+        alertname: CdcApplierDown
+        exp_alerts:
+          - exp_labels: {severity: critical, applier: sales-commerce}
+            exp_annotations: {summary: "The applier sales-commerce is not running: its tables in the lake stand still.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcapplierdown"}
+  - name: an applier restarts once, for a new version
+    interval: 1m
+    input_series:
+      - {series: 'up{job="cdc-applier", applier="sales-commerce", instance="sales-commerce"}', values: '1x20 0 0 1x40'}
+      - {series: 'up{job="cdc-applier", applier="operations-mysql", instance="operations-mysql"}', values: '1x60'}
+    alert_rule_test:
+      - {eval_time: 22m, alertname: CdcApplierDown, exp_alerts: []}
+      - {eval_time: 35m, alertname: CdcApplierDown, exp_alerts: []}
+  - name: the task of a connector fails
+    interval: 1m
+    input_series:
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-sales-commerce-pg", task="0"}', values: '1x20 0x30'}
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-operations-operations-mysql", task="0"}', values: '1x50'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CdcConnectorDown, exp_alerts: []}
+      - eval_time: 35m
+        alertname: CdcConnectorDown
+        exp_alerts:
+          - exp_labels: {severity: critical, connector: cdc-sales-commerce-pg}
+            exp_annotations: {summary: "The connector cdc-sales-commerce-pg is not running: no change leaves its database.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectordown"}
+  - name: a connector is stopped
+    # A stopped connector has no metrics at all.
+    interval: 1m
+    input_series:
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-sales-commerce-pg", task="0"}', values: '1x20 _x40'}
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-operations-operations-mysql", task="0"}', values: '1x60'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CdcConnectorDown, exp_alerts: []}
+      - eval_time: 40m
+        alertname: CdcConnectorDown
+        exp_alerts:
+          - exp_labels: {severity: critical, connector: cdc-sales-commerce-pg}
+            exp_annotations: {summary: "The connector cdc-sales-commerce-pg is not running: no change leaves its database.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectordown"}
+  - name: Kafka Connect is gone
+    interval: 1m
+    input_series:
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: CdcConnectorDown
+        exp_alerts:
+          - exp_labels: {severity: critical, connector: cdc-operations-operations-mysql}
+            exp_annotations: {summary: "The connector cdc-operations-operations-mysql is not running: no change leaves its database.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectordown"}
+          - exp_labels: {severity: critical, connector: cdc-sales-commerce-pg}
+            exp_annotations: {summary: "The connector cdc-sales-commerce-pg is not running: no change leaves its database.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectordown"}
+  - name: the database of a connector is gone
+    # The task keeps running: this was seen with MySQL.
+    interval: 1m
+    input_series:
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-sales-commerce-pg", task="0"}', values: '1x60'}
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-operations-operations-mysql", task="0"}', values: '1x60'}
+      - {series: 'debezium_connected{job="kafka-connect", server="cdc.operations.operations_mysql"}', values: '1x20 0x40'}
+      - {series: 'debezium_snapshot_running{job="kafka-connect", server="cdc.operations.operations_mysql"}', values: '0x60'}
+      - {series: 'debezium_connected{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '1x60'}
+      - {series: 'debezium_snapshot_running{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '0x60'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CdcConnectorDown, exp_alerts: []}
+      - eval_time: 35m
+        alertname: CdcConnectorDown
+        exp_alerts:
+          - exp_labels: {severity: critical, server: cdc.operations.operations_mysql}
+            exp_annotations: {summary: "The connector of cdc.operations.operations_mysql has lost its database: no change leaves it.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectordown"}
+  - name: the first copy of the tables takes long
+    # The connector connects for streaming only after the copy.
+    interval: 1m
+    input_series:
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-sales-commerce-pg", task="0"}', values: '1x60'}
+      - {series: 'kafka_connect_connector_task_running{job="kafka-connect", connector="cdc-operations-operations-mysql", task="0"}', values: '1x60'}
+      - {series: 'debezium_connected{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '0x40 1x20'}
+      - {series: 'debezium_snapshot_running{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '1x40 0x20'}
+    alert_rule_test:
+      - {eval_time: 30m, alertname: CdcConnectorDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: CdcConnectorDown, exp_alerts: []}
+      - {eval_time: 55m, alertname: CdcConnectorDown, exp_alerts: []}
+  - name: a connector cannot keep up
+    interval: 1m
+    input_series:
+      - {series: 'debezium_seconds_behind_source{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '1x10 60+60x20'}
+      - {series: 'debezium_seconds_since_last_event{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '1x40'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: CdcConnectorBehind, exp_alerts: []}
+      - eval_time: 22m
+        alertname: CdcConnectorBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, server: cdc.sales.commerce_pg}
+            exp_annotations: {summary: "The connector of cdc.sales.commerce_pg reads changes that are 12m 0s old.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#cdcconnectorbehind"}
+  - name: the lag of a quiet database is old news
+    # The number keeps its last value until the next change arrives.
+    interval: 1m
+    input_series:
+      - {series: 'debezium_seconds_behind_source{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '900x40'}
+      - {series: 'debezium_seconds_since_last_event{job="kafka-connect", server="cdc.sales.commerce_pg"}', values: '0+60x40'}
+    alert_rule_test:
+      - {eval_time: 20m, alertname: CdcConnectorBehind, exp_alerts: []}
+  - name: the connector stopped reading and the slot only grows
+    # 2 MiB a minute: after an hour it has grown by 120 MiB.
+    interval: 1m
+    input_series:
+      - {series: 'postgres_replication_slot_retained_bytes{job="replication-slot-exporter", slot_name="cdc_sales_commerce_pg"}', values: '16777216+2097152x90'}
+    alert_rule_test:
+      - {eval_time: 49m, alertname: ReplicationSlotGrowing, exp_alerts: []}
+      - eval_time: 61m
+        alertname: ReplicationSlotGrowing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: replication-slot-exporter, slot_name: cdc_sales_commerce_pg}
+            exp_annotations: {summary: "The source database keeps 138MiB of log for slot cdc_sales_commerce_pg; it can fill its disk.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#replicationslotgrowing"}
+  - name: the slot is large
+    interval: 1m
+    input_series:
+      - {series: 'postgres_replication_slot_retained_bytes{job="replication-slot-exporter", slot_name="cdc_sales_commerce_pg"}', values: '943718400x10 1153433600x10'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: ReplicationSlotGrowing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: ReplicationSlotGrowing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: replication-slot-exporter, slot_name: cdc_sales_commerce_pg}
+            exp_annotations: {summary: "The source database keeps 1.074GiB of log for slot cdc_sales_commerce_pg; it can fill its disk.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#replicationslotgrowing"}
+  - name: a busy database whose slot is read
+    # It grows fast but goes down again each time the connector confirms.
+    interval: 1m
+    input_series:
+      - {series: 'postgres_replication_slot_retained_bytes{job="replication-slot-exporter", slot_name="cdc_sales_commerce_pg"}', values: '16777216+8388608x20 16777216+8388608x20 16777216+8388608x20 16777216+8388608x20 16777216+12582912x30'}
+    alert_rule_test:
+      - {eval_time: 70m, alertname: ReplicationSlotGrowing, exp_alerts: []}
+      - {eval_time: 110m, alertname: ReplicationSlotGrowing, exp_alerts: []}

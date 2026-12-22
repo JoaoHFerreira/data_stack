@@ -17,6 +17,7 @@ e2e/
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, and quality/silver
 │   └── cli.py                    # pipeline-e2e images | check-lake
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
+├── observability/                # a component of its own: the alerts test (observability/AGENTS.md)
 └── tests/unit/                   # the comparison, and that it still matches the pipeline
 ```
 
@@ -47,11 +48,14 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 
 - **The pipeline gets a table or changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
+- **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
+  The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 
 ## Decisions and gotchas
 
-- A change to `scripts/kind-lib.sh` runs both end-to-end tests; what only one of them needs stays in its script.
+- A change to `scripts/kind-lib.sh` runs all three end-to-end tests, and `values-airflow.yaml` also serves
+  `observability/`; what only one of them needs stays in its script.
 - Separate from `k8s/scripts/kind-smoke.sh`: the smoke test needs one image and a few minutes, and
   runs for every chart change. This one builds the processor images and runs a DAG.
 - The DAG is unpaused, not triggered. Unpausing starts the latest daily run at once; `dags trigger`

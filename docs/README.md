@@ -23,7 +23,9 @@ that every link in this index and in the others works.
 | What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis) |
 | How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (user interface with sample data), [AGENTS](../portal/AGENTS.md) |
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
+| In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
+| How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 
 ## Work on a component
 
@@ -57,6 +59,7 @@ invariants and gotchas. The rules every component follows are in
 | CDC connectors | How are Debezium connectors rendered and applied with `cdcctl`? | [README](../cdc/connectors/README.md), [AGENTS](../cdc/connectors/AGENTS.md) |
 | CDC infra | How do I start Kafka and Kafka Connect locally? | [README](../cdc/infra/README.md), [AGENTS](../cdc/infra/AGENTS.md) |
 | CDC test | What proves that CDC works in a cluster, and how do I install CDC on kind? | [README](../e2e/cdc/README.md), [AGENTS](../e2e/cdc/AGENTS.md) |
+| Alerts test | What proves that an alert arrives when something breaks? | [README](../e2e/observability/README.md), [AGENTS](../e2e/observability/AGENTS.md) |
 | CDC (agents) | What is the rule set for the whole `cdc/` folder? | [cdc/AGENTS.md](../cdc/AGENTS.md) |
 | Airflow | How are pipelines written as YAML, and what is the reference? | [README](../airflow/README.md) |
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
@@ -92,6 +95,7 @@ change that touches every implementation in the same pull request.
 | `kafka` | [README](../k8s/charts/kafka/README.md): Strimzi, Kafka, Connect and the connectors | [AGENTS](../k8s/charts/kafka/AGENTS.md) |
 | `cdc-applier` | [README](../k8s/charts/cdc-applier/README.md): applier deployments and cron jobs | [AGENTS](../k8s/charts/cdc-applier/AGENTS.md) |
 | `airflow` | [README](../k8s/charts/airflow/README.md): Airflow and its runtime glue | [AGENTS](../k8s/charts/airflow/AGENTS.md) |
+| `observability` | [README](../k8s/charts/observability/README.md): metrics, alerts and dashboards; [RUNBOOK](../k8s/charts/observability/RUNBOOK.md): what to do when an alert fires | [AGENTS](../k8s/charts/observability/AGENTS.md) |
 | `metabase` | [README](../k8s/charts/metabase/README.md): the BI tool and its database | [AGENTS](../k8s/charts/metabase/AGENTS.md) |
 | `processor-job` | [README](../k8s/charts/processor-job/README.md): run one processor image as a Job | [AGENTS](../k8s/charts/processor-job/AGENTS.md) |
 

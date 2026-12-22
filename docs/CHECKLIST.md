@@ -25,6 +25,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started
 | O17 | Data quality: rejected rows are dropped, results are not kept, CDC has no rules | `quarantine` in the pipelines and a results table first; the rest is roadmap chapter 2 | ⬜ |
 | O18 | No demo of the whole platform | the owner: where it runs; then one command, a dashboard and a script | ⬜ |
 | O19 | No index for agents | `docs/README.md`, and links to the nested AGENTS.md files | ⬜ |
+| O30 | The data portal shows sample data: it is connected to no tool | one connection at a time, in the order of [portal-connections.md](detailed-todo/portal-connections.md) | ⬜ |
 
 Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 

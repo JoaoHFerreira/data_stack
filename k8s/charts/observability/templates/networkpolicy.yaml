@@ -1,0 +1,33 @@
+{{- define "observability.scrapePolicy" -}}
+{{- $ := .ctx -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-{{ .target }}
+  namespace: {{ .namespace }}
+  labels: {{- include "ds.labels" (dict "ctx" $ "component" "network-policy") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- toYaml .podLabels | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $.Release.Namespace }}}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports: [{port: {{ .port }}}]
+{{- end }}
+
+{{- if .Values.networkPolicy.enabled }}
+{{- if .Values.pipelines.enabled }}
+---
+{{ include "observability.scrapePolicy" (dict "ctx" . "target" "airflow-exporter" "namespace" .Values.pipelines.namespace "port" 9399 "podLabels" (dict "app.kubernetes.io/name" "sql-exporter")) }}
+{{- end }}
+{{- with .Values.cdc }}
+{{- if .enabled }}
+---
+{{ include "observability.scrapePolicy" (dict "ctx" $ "target" "replication-slot-exporter" "namespace" .namespace "port" 9399 "podLabels" (dict "app.kubernetes.io/name" "sql-exporter")) }}
+---
+{{ include "observability.scrapePolicy" (dict "ctx" $ "target" "cdc-applier" "namespace" .namespace "port" 9108 "podLabels" (dict "app.kubernetes.io/name" "cdc-applier")) }}
+{{- end }}
+{{- end }}
+{{- end }}

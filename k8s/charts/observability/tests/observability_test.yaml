@@ -1,0 +1,127 @@
+suite: observability
+release: {name: observability, namespace: observability}
+templates: [templates/exporters.yaml, templates/monitors.yaml, templates/networkpolicy.yaml, templates/dashboards.yaml, templates/alerts.yaml]
+tests:
+  - it: the Airflow exporter runs next to its Secret and cannot write
+    template: templates/exporters.yaml
+    documentSelector: {path: "$[?(@.kind == 'Deployment')].metadata.name", value: airflow-exporter}
+    asserts:
+      - equal: {path: metadata.namespace, value: airflow}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: SQLEXPORTER_TARGET_DSN, valueFrom: {secretKeyRef: {name: airflow-metadata, key: connection}}}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: PGOPTIONS, value: "-c default_transaction_read_only=on"}
+  - it: the slot exporter takes user and password from the Debezium Secret
+    template: templates/exporters.yaml
+    documentSelector: {path: "$[?(@.kind == 'Deployment')].metadata.name", value: replication-slot-exporter}
+    asserts:
+      - equal: {path: metadata.namespace, value: cdc}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: db-commerce-debezium, key: password}}}
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: SQLEXPORTER_TARGET_DSN
+            value: "postgresql://$(DB_USER):$(DB_PASSWORD)@commerce-postgres.sources.svc.cluster.local:5432/commerce?sslmode=prefer"
+  - it: aws insists on TLS to the source database
+    template: templates/exporters.yaml
+    values: [../values-aws.yaml]
+    documentSelector: {path: "$[?(@.kind == 'Deployment')].metadata.name", value: replication-slot-exporter}
+    asserts:
+      - matchRegex: {path: 'spec.template.spec.containers[0].env[2].value', pattern: "sslmode=require$"}
+  - it: exporters are restricted and have limits
+    template: templates/exporters.yaml
+    documentSelector: {path: kind, value: Deployment, matchMany: true}
+    asserts:
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL]}
+      - exists: {path: 'spec.template.spec.containers[0].resources.limits.memory'}
+  - it: watches the four sources
+    template: templates/monitors.yaml
+    asserts:
+      - hasDocuments: {count: 4}
+      - isKind: {of: PodMonitor}
+  - it: the port names are the ones of the other charts
+    template: templates/monitors.yaml
+    documentSelector: {path: metadata.name, value: kafka-connect}
+    asserts:
+      - equal: {path: 'spec.podMetricsEndpoints[0].port', value: tcp-prometheus}
+      - equal: {path: spec.selector.matchLabels, value: {strimzi.io/cluster: cdc, strimzi.io/kind: KafkaConnect}}
+  - it: only Prometheus may read the applier
+    template: templates/networkpolicy.yaml
+    documentSelector: {path: metadata.name, value: allow-prometheus-cdc-applier}
+    asserts:
+      - equal: {path: metadata.namespace, value: cdc}
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+                  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+              ports: [{port: 9108}]
+  - it: network policies can be switched off
+    template: templates/networkpolicy.yaml
+    set: {networkPolicy.enabled: false}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: both dashboards are shipped
+    template: templates/dashboards.yaml
+    asserts:
+      - matchRegex: {path: 'data["pipelines.json"]', pattern: '"uid": "data-stack-pipelines"'}
+      - matchRegex: {path: 'data["cdc.json"]', pattern: '"uid": "data-stack-cdc"'}
+  - it: without CDC nothing of it is installed or alerts
+    set: {cdc.enabled: false}
+    asserts:
+      - {hasDocuments: {count: 2}, template: templates/exporters.yaml}
+      - {hasDocuments: {count: 1}, template: templates/monitors.yaml}
+      - {hasDocuments: {count: 1}, template: templates/networkpolicy.yaml}
+      - {notExists: {path: 'data["cdc.json"]'}, template: templates/dashboards.yaml}
+      - {lengthEqual: {path: spec.groups, count: 1}, template: templates/alerts.yaml}
+      - {equal: {path: 'spec.groups[0].name', value: pipelines}, template: templates/alerts.yaml}
+  - it: without Airflow nothing of it is installed or alerts
+    set: {pipelines.enabled: false}
+    asserts:
+      - {hasDocuments: {count: 2}, template: templates/exporters.yaml}
+      - {hasDocuments: {count: 3}, template: templates/monitors.yaml}
+      - {notExists: {path: 'data["pipelines.json"]'}, template: templates/dashboards.yaml}
+      - {equal: {path: 'spec.groups[0].name', value: cdc}, template: templates/alerts.yaml}
+  - it: thresholds are values, and an alert links to its section of the runbook
+    template: templates/alerts.yaml
+    set: {pipelines.lateAfterSeconds: 60}
+    asserts:
+      - matchRegex: {path: 'spec.groups[0].rules[1].expr', pattern: "airflow_dag_overdue_seconds > 60"}
+      - matchRegex: {path: 'spec.groups[0].rules[1].annotations.runbook_url', pattern: "RUNBOOK.md#pipelinelate$"}
+  - it: how long the alerts wait are values, and the rules stay the same
+    template: templates/alerts.yaml
+    set: {alerts: {for: 1m, window: 2m}}
+    asserts:
+      - matchRegex: {path: 'spec.groups[0].rules[2].expr', pattern: '^absent\(avg_over_time\(up{job="airflow-exporter"}\[2m\]\) >= 0\.5\)\n$'}
+      - equal: {path: 'spec.groups[0].rules[2].for', value: 1m}
+      - matchRegex: {path: 'spec.groups[1].rules[1].expr', pattern: '^absent\(avg_over_time\(up{job="cdc-applier", applier="operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}
+      - equal: {path: 'spec.groups[1].rules[1].for', value: 1m}
+      - matchRegex: {path: 'spec.groups[1].rules[3].expr', pattern: '^absent\(avg_over_time\(kafka_connect_connector_task_running{connector="cdc-operations-operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}
+      - matchRegex: {path: 'spec.groups[1].rules[5].expr', pattern: 'avg_over_time\(debezium_connected\[2m\]\)'}
+      - matchRegex: {path: 'spec.groups[1].rules[8].expr', pattern: '^absent\(avg_over_time\(up{job="replication-slot-exporter"}\[2m\]\) >= 0\.5\)\n$'}
+  - it: a wait that is not a duration is refused
+    template: templates/alerts.yaml
+    set: {alerts.for: "5"}
+    asserts:
+      - failedTemplate: {}
+  - it: an interval below the scrape timeout is refused
+    # The Prometheus operator would drop both database monitors, with no more than an event.
+    template: templates/monitors.yaml
+    set: {sqlExporter.scrapeInterval: 10s}
+    asserts:
+      - failedTemplate: {}
+  - it: a typo in a value is refused
+    template: templates/alerts.yaml
+    set: {pipelines.lateAfterSecond: 60}
+    asserts:
+      - failedTemplate: {}

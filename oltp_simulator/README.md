@@ -430,7 +430,7 @@ business keys (SKU, order number, ids).
 | 11 | `suppliers.name` / `contact_email` | trailing spaces, UPPER e-mails | ~messiness |
 | 12 | `shipments.destination_city` | accent/case variants of the order city | ~messiness |
 | 13 | `shipment_events.location` | free text in five styles: `São Paulo - SP`, `São Paulo/SP`, `SAO PAULO - SP`, `São Paulo, SP, BR` | ~messiness × 6 |
-| 14 | `shipment_events` | **duplicate events** (carrier webhook retries: same shipment, type, time; new `event_id`; payload `source=webhook-retry`) | ~messiness × 0.3 per shipment (seed), × 0.2 per event (workload) |
+| 14 | `shipment_events` | **duplicate events** (carrier webhook retries: same shipment, type, `event_time`, place and text; new `event_id`; in the seed, payload `source=webhook-retry`) | ~messiness × 0.3 per shipment (seed), × 0.2 per event (workload) |
 | 15 | Free text | `orders.notes`, `refunds.notes`, mixed pt/en, optional | 7% of orders |
 | 16 | Time zones | Postgres `timestamptz` vs MySQL `DATETIME(6)` holding UTC without zone | always |
 | 17 | Types | MySQL booleans are `TINYINT(1)`; JSON is `jsonb` vs `json`; money `numeric(12,2)` vs `DECIMAL(12,4)` costs | always |
