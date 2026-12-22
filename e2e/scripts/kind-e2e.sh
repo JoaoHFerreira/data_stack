@@ -3,7 +3,8 @@
 # On a new kind cluster it builds and loads the images of the pipeline, installs
 # pipeline-runtime, minio, oltp-simulator (seeded, no workload) and airflow, unpauses the DAG,
 # waits for the run Airflow schedules, and compares bronze, silver and gold with the source tables.
-# Then it installs trino and compares what SQL on the lake answers with the source tables.
+# Then it installs trino and metabase, and compares what SQL on the lake answers, and what the dashboard
+# shows, with the source tables.
 # On failure it prints task states, events and logs. KEEP_CLUSTER=1 keeps the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +39,8 @@ diagnose() {
   if ((IN_BI)); then
     section "log of catalog-register"; kubectl -n bi logs job/catalog-register --tail=50 >&2
     section "log of trino"; kubectl -n bi logs deploy/trino --tail=80 >&2
+    section "log of metabase-dashboards"; kubectl -n bi logs job/metabase-dashboards --tail=50 >&2
+    section "log of metabase"; kubectl -n bi logs deploy/metabase --tail=80 >&2
   fi
 }
 
@@ -108,4 +111,18 @@ log "$registered"
 if [[ "$registered" =~ created|replaced|dropped ]]; then die "registering twice changed the tables"; fi
 forward bi trino 18080 8080
 TRINO_PORT=18080 checks check-trino || die "Trino does not give the numbers of the sources"
+
+log "installing metabase"
+metabase=("$CHARTS/metabase" -n bi -f "$CHARTS/metabase/values-local.yaml" --set gold.enabled=true)
+helm install metabase "${metabase[@]}" --wait --timeout 12m >/dev/null
+# An upgrade must find the same administrator, connection and dashboard.
+helm upgrade metabase "${metabase[@]}" --wait --timeout 5m >/dev/null
+published="$(kubectl -n bi logs job/metabase-dashboards)"
+log "$published"
+[[ "$published" == *'"failing": {}'* ]] || die "a card of the dashboard gives an error"
+if [[ "$published" =~ \"(created|removed)\" ]]; then die "publishing twice made or removed something"; fi
+forward bi metabase 13000 80
+METABASE_PORT=13000 METABASE_EMAIL="$(secret bi metabase-admin email)" \
+  METABASE_PASSWORD="$(secret bi metabase-admin password)" \
+  checks check-metabase || die "the dashboard does not show the numbers of the sources"
 log "E2E OK"
