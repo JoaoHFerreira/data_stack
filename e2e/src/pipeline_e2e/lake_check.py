@@ -1,10 +1,13 @@
-"""Compare the lake with the source tables: bronze and silver key by key, gold measure by measure.
+"""Compare the lake with the source tables: bronze, silver and quarantine key by key, gold measure
+by measure.
 
-It also compares the columns of gold with the table definitions, and checks the stored quality results
-of the silver jobs."""
+It also compares the columns of silver and gold with the table definitions, and checks the stored
+quality results of the silver jobs and the run records.
+"""
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -13,10 +16,10 @@ from typing import Any, Protocol
 import psycopg
 import pyarrow.dataset as ds
 import pymysql
-from pyarrow.fs import S3FileSystem
+from pyarrow.fs import FileSelector, S3FileSystem
 
 from pipeline_e2e.columns import Columns, compare_columns, written_columns
-from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, results_problem
+from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, records_problem, results_problem
 from pipeline_e2e.gold_check import Row, compare_gold
 
 
@@ -77,22 +80,29 @@ class Lake:
         )
 
     def keys(self, layer: str, dataset: Dataset) -> list[Any]:
-        table = self._dataset(layer, dataset.name).to_table(columns=[dataset.key])
+        table = self.dataset(f"{layer}/commerce/{dataset.name}").to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
 
     def quality_results(self) -> list[dict[str, str]]:
-        path = f"{self._bucket}/quality/silver"
-        table = ds.dataset(path, filesystem=self._files, format="parquet")
-        return table.to_table(columns=["run_id", "target", "status"]).to_pylist()
+        return self.dataset("quality/silver").to_table(columns=["run_id", "target", "status"]).to_pylist()
+
+    def run_records(self, layer: str) -> list[dict[str, Any]]:
+        files = self._files.get_file_info(FileSelector(f"{self._bucket}/_runs/{layer}", recursive=True))
+        return [self._json(file.path) for file in files if file.is_file]
+
+    def _json(self, path: str) -> dict[str, Any]:
+        with self._files.open_input_stream(path) as stream:
+            return json.loads(stream.read())
 
     def gold(self, name: str) -> list[Row]:
-        return self._dataset("gold", name).to_table().to_pylist()
+        return self.dataset(f"gold/commerce/{name}").to_table().to_pylist()
 
-    def gold_columns(self, name: str) -> Columns:
-        return written_columns(self._dataset("gold", name).schema)
+    def columns(self, layer: str, name: str) -> Columns:
+        return written_columns(self.dataset(f"{layer}/commerce/{name}").schema, layer)
 
-    def _dataset(self, layer: str, name: str) -> ds.Dataset:
-        return ds.dataset(f"{self._bucket}/{layer}/commerce/{name}", filesystem=self._files, format="parquet")
+    def dataset(self, path: str) -> ds.Dataset:
+        """The Parquet files below a path of the bucket; FileNotFoundError when there is no folder."""
+        return ds.dataset(f"{self._bucket}/{path}", filesystem=self._files, format="parquet")
 
 
 @dataclass(frozen=True)
@@ -109,6 +119,8 @@ def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
     for dataset in DATASETS:
         for layer, condition in (("bronze", "TRUE"), ("silver", dataset.silver_condition)):
             yield _compare_layer(source, lake, dataset, layer, condition)
+        if dataset.rejects_rows:
+            yield _compare_quarantine(source, lake, dataset)
 
 
 def _compare_layer(
@@ -123,12 +135,31 @@ def _compare_layer(
     )
 
 
+def _compare_quarantine(source: KeySource, lake: KeyLake, dataset: Dataset) -> LayerResult:
+    """The rows that silver leaves out. No files means that the last run rejected nothing."""
+    try:
+        found = lake.keys("quarantine", dataset)
+    except FileNotFoundError:
+        found = []
+    rejected = source.keys(dataset, f"NOT ({dataset.kept_in_silver})")
+    problem = key_differences(rejected, found) if rejected or found else None
+    return LayerResult(dataset.name, "quarantine", len(found), problem)
+
+
 def _check_results(lake: Lake) -> LayerResult:
     try:
         rows = lake.quality_results()
     except FileNotFoundError as error:
         return LayerResult("silver", "quality", 0, f"no quality results in the lake: {error}")
     return LayerResult("silver", "quality", len(rows), results_problem(rows))
+
+
+def _check_records(lake: Lake, layer: str) -> LayerResult:
+    try:
+        records = lake.run_records(layer)
+    except FileNotFoundError as error:
+        return LayerResult(layer, "_runs", 0, f"no run records in the lake: {error}")
+    return LayerResult(layer, "_runs", len(records), records_problem(layer, records))
 
 
 def check_lake() -> bool:
@@ -138,10 +169,12 @@ def check_lake() -> bool:
         *compare_layers(source, lake),
         *(LayerResult(name, "gold", rows, problem) for name, rows, problem in compare_gold(source, lake)),
         *(
-            LayerResult(name, "gold definition", columns, problem, "columns")
-            for name, columns, problem in compare_columns(lake)
+            LayerResult(name, f"{layer} definition", columns, problem, "columns")
+            for layer in ("silver", "gold")
+            for name, columns, problem in compare_columns(lake, layer)
         ),
         _check_results(lake),
+        *(_check_records(lake, layer) for layer in ("bronze", "silver")),
     ]
     for result in results:
         print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.count} {result.counted}'}")

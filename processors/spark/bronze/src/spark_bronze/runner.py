@@ -12,6 +12,8 @@ from typing import Any
 from pyspark.sql import DataFrame, Observation, SparkSession
 from pyspark.sql.functions import count, lit
 
+from spark_bronze import run_log
+from spark_bronze.columns import Column, columns_of
 from spark_bronze.errors import BronzeError, JobRuntimeError, describe
 from spark_bronze.job import ENGINE, LAYER, Job
 from spark_bronze.metadata import add_metadata_columns, ingestion_timestamp
@@ -31,9 +33,11 @@ class RunResult:
     started_at: dt.datetime
     finished_at: dt.datetime
     run_id: str
+    ingested_at: dt.datetime | None  # None without the metadata columns
+    columns: list[Column]
 
     def as_dict(self) -> dict[str, Any]:
-        """The result line of the contract (plus ``run_id``, the uuid in the file names)."""
+        """The result line of the contract."""
         return {
             "status": "ok",
             "engine": ENGINE,
@@ -44,6 +48,8 @@ class RunResult:
             "started_at": _iso(self.started_at),
             "finished_at": _iso(self.finished_at),
             "run_id": self.run_id,
+            "ingested_at": self.ingested_at and self.ingested_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+            "columns": [{"name": column.name, "type": column.type} for column in self.columns],
         }
 
 
@@ -64,25 +70,17 @@ def run(
     log.info("run %s: %s -> %s (%s)", run_id, job.source.uri, job.target.path, job.target.mode)
     spark = _start(session_factory, job)
     try:
-        rows, files = _extract(spark, job, password, run_id, started_at)
+        result = _extract(spark, job, password, run_id, started_at)
+        run_log.write(spark, job, result)
     except BronzeError:
         raise
     except Exception as exc:
         raise JobRuntimeError(describe(exc)) from exc
     finally:
         _stop(spark)
-    finished_at = dt.datetime.now(dt.UTC)
-    log.info(
-        "wrote %d row(s) in %d file(s) in %.1fs", rows, len(files), (finished_at - started_at).total_seconds()
-    )
-    return RunResult(
-        rows=rows,
-        target=job.target.path,
-        files=files,
-        started_at=started_at,
-        finished_at=finished_at,
-        run_id=run_id,
-    )
+    seconds = (result.finished_at - started_at).total_seconds()
+    log.info("wrote %d row(s) in %d file(s) in %.1fs", result.rows, len(result.files), seconds)
+    return result
 
 
 def _start(session_factory: Callable[[Job], SparkSession], job: Job) -> SparkSession:
@@ -95,15 +93,15 @@ def _start(session_factory: Callable[[Job], SparkSession], job: Job) -> SparkSes
 
 
 def _extract(
-    spark: SparkSession, job: Job, password: str | None, run_id: str, ingested_at: dt.datetime
-) -> tuple[int, list[str]]:
+    spark: SparkSession, job: Job, password: str | None, run_id: str, started_at: dt.datetime
+) -> RunResult:
     target = job.target
     fs = HadoopFileSystem(spark, target.location.uri)
     if target.mode == "error_if_exists":
         check_target_empty(fs, target.location, target.path)
 
     df, _ = read_source(spark, job, password)
-    df = prepare(df, job, ingested_at)
+    df = prepare(df, job, started_at)
 
     # Counted while writing: the source is read exactly once.
     observation = Observation("spark_bronze")
@@ -115,7 +113,16 @@ def _extract(
         max_records_per_file=job.spark.max_records_per_file,
     )
     files = write_dataset(df, fs, target.location, settings, run_id)
-    return int(observation.get.get("rows", 0)), files
+    return RunResult(
+        rows=int(observation.get.get("rows", 0)),
+        target=target.path,
+        files=files,
+        started_at=started_at,
+        finished_at=dt.datetime.now(dt.UTC),
+        run_id=run_id,
+        ingested_at=started_at if target.add_metadata_columns else None,
+        columns=columns_of(df.schema),
+    )
 
 
 def prepare(df: DataFrame, job: Job, ingested_at: dt.datetime) -> DataFrame:

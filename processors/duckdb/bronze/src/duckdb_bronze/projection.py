@@ -43,11 +43,30 @@ KEEP: Final = frozenset(
 TO_MICROS: Final = frozenset({"timestamp_s", "timestamp_ms", "timestamp_ns"})
 
 
+# Where the name of the result line (spec "Result line") is not DuckDB's own name.
+RESULT_TYPES: Final = {
+    "integer": "int",
+    "uinteger": "uint",
+    "varchar": "string",
+    "blob": "binary",
+    "timestamp with time zone": "timestamp",
+}
+
+
 @dataclass(frozen=True)
 class Column:
     name: str
     type_id: str  # DuckDBPyType.id, e.g. "decimal", "timestamp with time zone"
     type_name: str  # str(DuckDBPyType), e.g. "DECIMAL(12,2)", "JSON"
+
+    @property
+    def result_type(self) -> str:
+        """The type name of the result line, for a column of the written SELECT."""
+        if self.type_id == "decimal":
+            return self.type_name.lower().replace(" ", "")
+        if self.type_id not in KEEP:
+            return "other"
+        return RESULT_TYPES.get(self.type_id, self.type_id)
 
 
 def describe(con: duckdb.DuckDBPyConnection, relation_sql: str) -> list[Column]:

@@ -9,7 +9,7 @@
     }
   },
   "files": {
-    "includes": ["src/**", "tests/**", "*.ts", "*.json"]
+    "includes": ["src/**", "tests/**", "integration/**", "*.ts", "*.json"]
   },
   "linter": {
     "rules": {

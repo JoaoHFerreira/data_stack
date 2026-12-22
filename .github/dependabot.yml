@@ -2,6 +2,11 @@
 # published (possibly compromised) releases out. Actions stay pinned to SHAs: Dependabot
 # updates the SHA and the "# vX.Y.Z" comment together.
 version: 2
+# Dependabot blocks every host that is not on its own list. Declaring a chart repository here allows
+# it, also without credentials. ci/tests/test_dependabot.py checks that no chart repository is missing.
+registries:
+  airflow-charts: {type: helm-registry, url: https://airflow.apache.org}
+  strimzi-charts: {type: helm-registry, url: https://strimzi.io/charts/}
 updates:
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
@@ -17,16 +22,18 @@ updates:
       - "/ci"
       - "/cdc/applier"
       - "/oltp_simulator"
-      - "/processors/duckdb/bronze"
       - "/processors/duckdb/silver"
       - "/processors/duckdb/gold"
       - "/processors/spark/bronze"
       - "/processors/spark/silver"
       - "/processors/silver_conformance"
       - "/cdc"
+      - "/analytics"
       - "/e2e"
       - "/e2e/cdc"
       - "/e2e/observability"
+      - "/portal/server"
+      - "/lineage"
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:
@@ -34,6 +41,20 @@ updates:
     ignore:
       # The DAG factory runs inside apache/airflow:2.11.0: bump Airflow deliberately.
       - dependency-name: "apache-airflow*"
+
+  # DuckDB and its extensions have to be one version, and Dependabot raises one package at a time. So
+  # it watches httpfs alone, the one exact pin, and uv moves the other three with it
+  # (processors/duckdb/bronze/AGENTS.md).
+  - package-ecosystem: uv
+    directories: ["/processors/duckdb/bronze"]
+    schedule: {interval: weekly, day: monday}
+    cooldown: {default-days: 7}
+    groups:
+      python-minor: {update-types: [minor, patch]}
+    ignore:
+      - dependency-name: duckdb
+      - dependency-name: duckdb-extension-mysql-scanner
+      - dependency-name: duckdb-extension-postgres-scanner
 
   - package-ecosystem: cargo
     directories: ["/processors/rust/bronze", "/processors/rust/silver"]
@@ -56,8 +77,8 @@ updates:
     groups:
       base-images: {patterns: ["*"]}
 
-  # Metabase is pinned in metabase/docker-compose.yml and in k8s/charts/metabase (helm entry below).
-  # Dependabot changes one at a time: ci/tests/test_metabase_version.py fails until both match.
+  # Metabase is pinned in metabase/docker-compose.yml and in k8s/charts/metabase. Dependabot changes the
+  # Compose file only: ci/tests/test_metabase_version.py fails until the chart matches.
   - package-ecosystem: docker-compose
     directories: ["/ci/services", "/airflow", "/cdc/infra", "/oltp_simulator/**", "/metabase"]
     schedule: {interval: weekly, day: monday}
@@ -79,5 +100,12 @@ updates:
 
   - package-ecosystem: helm
     directories: ["/k8s/charts/*"]
+    registries: [airflow-charts, strimzi-charts]
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
+    ignore:
+      # Our own library chart, through file://../common: there is nothing to look up.
+      - dependency-name: data-stack-common
+      # Images of the values files: Dependabot asks the host "docker.io" for them, which it blocks, and
+      # one such error fails the whole run. They are checked by hand (k8s/AGENTS.md).
+      - dependency-name: "docker.io/*"

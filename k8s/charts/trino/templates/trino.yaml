@@ -1,0 +1,82 @@
+{{- if .Values.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: trino
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-config
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/etc/**").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trino
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  selector: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 4 }}
+  ports: [{name: http, port: {{ .Values.service.port }}, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trino
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}    # two pods would need the memory twice
+  selector:
+    matchLabels: {{- include "ds.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 8 }}
+      annotations:
+        checksum/config: {{ (.Files.Glob "files/etc/**").AsConfig | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: trino
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: trino
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom: {{- include "ds.lakeEnvFrom" . | nindent 12 }}
+          ports: [{name: http, containerPort: 8080}]
+          # The image's own check: /v1/info answers 200 while Trino is still starting.
+          startupProbe:
+            exec: {command: [/usr/lib/trino/bin/health-check]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: {command: [/usr/lib/trino/bin/health-check]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /v1/info, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/trino, readOnly: true}
+            - {name: data, mountPath: /data/trino}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap:
+            name: trino-config
+            items:
+              {{- range $path, $_ := .Files.Glob "files/etc/**" }}
+              - {key: {{ base $path }}, path: {{ trimPrefix "files/etc/" $path }}}
+              {{- end }}
+        - {name: data, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+{{- end }}

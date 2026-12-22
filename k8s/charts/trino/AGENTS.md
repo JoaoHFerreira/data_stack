@@ -1,0 +1,39 @@
+# AGENTS.md: k8s/charts/trino
+
+One Trino pod with read-only SQL on gold, and the Job that registers the tables. Local only and optional.
+Human docs: [README.md](README.md).
+
+## Files
+
+- `files/etc/`: Trino's configuration as the image reads it, mounted at `/etc/trino`. The only place for a setting
+- `files/tables`, `files/register_tables.py`: **links** to [analytics/](../../../analytics/AGENTS.md); edit there
+- `templates/trino.yaml`, `templates/register.yaml`, `templates/NOTES.txt`
+- `values.yaml`, `values-local.yaml`, `values-aws.yaml` (`enabled: false`), `values.schema.json`, `tests/trino_test.yaml`
+
+## Commands
+
+```bash
+make -C k8s deps && HELM_PLUGINS=k8s/.bin/helm-plugins k8s/.bin/helm unittest --strict k8s/charts/trino
+make -C analytics test-integration    # after any change in files/etc or of the image
+```
+
+## Invariants
+
+1. People only read. Only `catalog-register` may create and drop tables, and it may not write rows:
+   `files/etc/access-control.json`, tested in `analytics/tests/integration`.
+2. No password or key in `files/etc`: the S3 keys come from the environment (`lake-s3-credentials`).
+3. Tables come from `analytics/tables/gold` only. Definitions of other layers are left out: they can describe personal
+   data, and everybody who reaches Trino reads all its tables. The Job drops a table that is not defined there, also one made by hand.
+4. Nothing is installed on AWS, and Terraform installs it only when `releases.trino` is true.
+
+## Gotchas
+
+- `/v1/info` answers 200 while Trino is still starting. The startup and readiness probes use the image's
+  `health-check`, which reads the answer.
+- `UseG1GC` is set by hand: with this little memory Java would choose a collector that stops all queries while it cleans.
+- The image needs `/tmp` with permission to run files (it loads a native library from there) and `/data/trino` writable.
+- The smaller image `trinodb/trino-core` has no Hive connector, so it cannot read the lake.
+- The tag is written in `values.yaml` and `Chart.yaml` (`appVersion`).
+- Helm prints `found symbolic link in path` for the links. It is information, not a problem.
+- A file added to `files/etc` is mounted by itself, but two files with the same name in different folders would collide:
+  a ConfigMap has no folders.

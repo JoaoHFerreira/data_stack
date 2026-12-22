@@ -98,6 +98,37 @@ def input_column(name: str, data_type: spark_types.DataType) -> InputColumn:
     return InputColumn(name, category, detail=detail)
 
 
+# The names of Spark that the result line (spec "Result") shares; any other type is "other".
+RESULT_TYPES = frozenset(
+    (
+        "tinyint",
+        "smallint",
+        "int",
+        "bigint",
+        "float",
+        "double",
+        "boolean",
+        "string",
+        "binary",
+        "date",
+        "timestamp",
+    )
+)
+UNSIGNED_TYPES = {"uint8": "utinyint", "uint16": "usmallint", "uint32": "uint", "uint64": "ubigint"}
+
+
+def result_type(data_type: spark_types.DataType) -> str:
+    """The type name of the result line (spec "Result")."""
+    name = data_type.simpleString()
+    if isinstance(data_type, spark_types.DecimalType):
+        return name
+    if isinstance(data_type, (spark_types.CharType, spark_types.VarcharType)):
+        return "string"
+    if isinstance(data_type, spark_types.TimestampNTZType):
+        return "timestamp"
+    return name if name in RESULT_TYPES else "other"
+
+
 def column_order(first_file: list[str], merged: list[str], partition_keys: tuple[str, ...]) -> list[str]:
     """SILVER_JOB_SPEC.md: first file's columns, later-only columns alphabetically, then partitions."""
     files = [n for n in merged if n not in partition_keys]
@@ -504,12 +535,24 @@ class Pipeline:
         if target.mode == "error_if_exists":
             check_error_if_exists(storage)
         old = existing_files(storage) if target.mode in ("overwrite", "overwrite_partitions", "merge") else []
+        columns = self._result_columns(plan, self.sql(output_sql).schema)
         result, rows_total, quarantine_result = self._write_new_files(
             plan, storage, output_sql, quarantine_sql
         )
         commit(storage, target.mode, old, result)
         self._commit_quarantine(quarantine_result)
-        return self._final_report(result, rows_total, quarantine_result)
+        report = self._final_report(result, rows_total, quarantine_result)
+        return {**report, "processed_at": self._processed_at(), "columns": columns}
+
+    def _processed_at(self) -> str | None:
+        if not self.job.audit.processed_at:
+            return None
+        return self.started_at.astimezone(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def _result_columns(self, plan: Plan, schema: StructType) -> list[dict[str, str | None]]:
+        types = {f.name: result_type(f.dataType) for f in schema.fields}
+        types |= {name: UNSIGNED_TYPES[kind] for name, kind in self.unsigned_out.items()}
+        return [{"name": name, "type": kind, "source": plan.source_of(name)} for name, kind in types.items()]
 
     def _write_new_files(
         self, plan: Plan, storage: Storage, output_sql: str, quarantine_sql: str

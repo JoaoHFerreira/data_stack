@@ -1,0 +1,50 @@
+# Files in silver/commerce/warehouses. Format: analytics/README.md.
+description: One row per warehouse.
+owner: data-team
+keys: [warehouse_id]
+columns:
+  - name: warehouse_id
+    type: bigint
+    description: Warehouse in the operations database
+  - name: warehouse_code
+    type: varchar
+    description: Short code
+  - name: name
+    type: varchar
+    description: Name
+  - name: city
+    type: varchar
+    description: City
+  - name: state_code
+    type: varchar
+    description: State
+  - name: country_code
+    type: varchar
+    description: Country
+  - name: timezone
+    type: varchar
+    description: Its local time zone
+  - name: capacity_units
+    type: bigint
+    description: Units it can hold
+  - name: is_active
+    type: boolean
+    description: Whether it is in use
+  - name: opened_on
+    type: date
+    description: First day in use
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _ingested_at
+    type: timestamp
+    description: When the row was copied from the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When this table was written

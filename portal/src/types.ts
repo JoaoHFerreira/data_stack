@@ -14,6 +14,8 @@ export interface Column {
   name: string;
   title: string;
   type: ColumnType;
+  /** The type in the files of the lake. */
+  stored?: string;
   meaning: string;
   key?: boolean;
   personal?: boolean;
@@ -21,12 +23,23 @@ export interface Column {
   masked?: boolean;
   /** The columns it is made from, one step back. */
   from: Ref[];
+  // The rest only comes from the lineage connection.
+  /** What was done to the values on the way from `from`, in plain words. */
+  how?: string;
+  /** Why nobody can tell what it is made from. */
+  unknown?: string;
+  /** The job adds it: it comes from no column. */
+  generated?: boolean;
+  /** Only lineage knows this column: the table may have more. */
+  seenByLineage?: boolean;
 }
 
 export interface Check {
   text: string;
-  /** Rows that broke the rule in the last run. */
-  failed: number;
+  /** Rows that broke the rule in the last run. Absent: we do not know. */
+  failed?: number;
+  /** What happens to a row that breaks it. */
+  action?: string;
 }
 
 export type Rule =
@@ -86,6 +99,88 @@ export interface Table {
   recipe?: Recipe;
   /** Rows of a file somebody uploaded. */
   uploaded?: Row[];
+  // The rest only comes from the server (portal/server).
+  /** When it is loaded, in words. */
+  schedule?: string;
+  /** Where it is in the lake. */
+  path?: string;
+  madeBy?: { pipeline: string; engine: string; file: string };
+  sql?: string;
+  /** False: nobody has written down what it means yet. */
+  described?: boolean;
+  /** Why lineage has no answer for this table. */
+  lineage?: string;
+  /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */
+  rowDeciders?: { column: Ref; why: string }[];
+  /** Why there may be more of them. */
+  rowsUnknown?: string[];
+  /** From Prometheus. Absent: it has no part in watching this table. */
+  watch?: Watch;
+}
+
+export interface Watch {
+  /** What Prometheus cannot tell about this table now. */
+  unknown: string[];
+  /** A live table: how long a change has waited to reach it. */
+  delaySeconds?: number;
+  /** A live table: changes that are not written to it yet. */
+  waiting?: number;
+}
+
+/** An alert that fires, in words. k8s/charts/observability has the rules. */
+export interface Alert {
+  id: string;
+  name: string;
+  severity: string;
+  since: string;
+  means: string;
+  todo: string;
+  summary: string;
+  /** How it is repaired, from the runbook. */
+  steps: string[];
+  runbook: string;
+  /** The tables that the alert names for certain. */
+  tables: string[];
+}
+
+export interface Monitoring {
+  alerts: Alert[];
+  /** What cannot be told now, so that no alert about it means nothing. */
+  unknown: string[];
+  grafana?: string;
+}
+
+export interface Term {
+  term: string;
+  meaning: string;
+  table?: string;
+}
+
+/** What the server reads: docs/detailed-todo/portal-connections.md has the steps. */
+export type Part =
+  | 'files'
+  | 'lake'
+  | 'quality'
+  | 'metabase'
+  | 'airflow'
+  | 'prometheus'
+  | 'lineage'
+  | 'trino'
+  | 'sources'
+  | 'github';
+export interface Catalog {
+  /** The tools that answered. */
+  connected: Part[];
+  /** The tools that should answer and did not, and why, in words. */
+  away: Partial<Record<Part, string>>;
+  /** The commit of the repository that was read. */
+  version: string | null;
+  tables: Table[];
+  terms: Term[];
+  /** Files that could not be read. */
+  problems: string[];
+  /** From Prometheus. */
+  monitoring?: Monitoring;
 }
 
 export interface DataApi {

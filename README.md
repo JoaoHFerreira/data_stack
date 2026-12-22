@@ -61,8 +61,9 @@ by the Helm charts in `k8s/`, which Terraform (`terraform/`) applies and GitHub 
 (`.github/`, `ci/`) tests, publishes and deploys. The `cdc-applier` normally runs
 continuously; Airflow can run it with `--once` instead.
 
-**Not built yet:** a query engine on the lake, so Metabase connects to the source databases, not to
-the gold tables.
+SQL on the gold tables works on a laptop, with an optional [Trino pod](k8s/charts/trino/README.md).
+
+**Not built yet:** SQL on the lake on AWS. Metabase connects to the source databases, not to the gold tables.
 
 The full walk-through, with one order followed from the database to gold, and the
 glossary: **[docs/architecture.md](docs/architecture.md)**.
@@ -92,6 +93,17 @@ Rule of thumb: start with DuckDB; move a table to Spark when it no longer fits a
 needs parallel reads; use Rust when start-up time or memory per job matters most. For
 tables with frequent updates and deletes use CDC instead of batch merges.
 
+## Demo
+
+The whole platform on your computer, on a small kind cluster of its own, with a script to present it:
+**[docs/demo.md](docs/demo.md)**.
+
+```bash
+make demo          # databases, lake, Airflow, and one run of the pipeline up to gold
+make demo-full     # the same, with CDC, Prometheus and Grafana
+make demo-down     # remove it
+```
+
 ## Quickstart
 
 Prerequisites: Docker, [uv](https://docs.astral.sh/uv/), Python 3.12, `make`; Rust and a
@@ -119,7 +131,7 @@ for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-
   kind load docker-image "$c:dev" --name data-stack          # after make image
 done
 # then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
-# kafka, cdc-applier, airflow, metabase, observability (optional)
+# kafka, cdc-applier, airflow, trino (optional), metabase, observability (optional)
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce__lake_daily
 ```
 
@@ -148,13 +160,14 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │   ├── rust/{bronze,silver}/
 │   └── silver_conformance/   cross-engine golden tests
 ├── cdc/                      Debezium connectors, Kafka Connect image, cdc-applier (Delta)
-├── analytics/                definitions of the gold tables: columns, types, meaning, owner
+├── analytics/                definitions of the gold tables, and the job that registers them in Trino
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
-│                             the alerts in e2e/observability
-├── portal/                   self-service data portal: user interface with sample data
+│                             the alerts in e2e/observability; the demo in e2e/demo
+├── lineage/                  where a column or a row comes from (command line tool)
+├── portal/                   self-service data portal: the real tables, and forms with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
@@ -165,13 +178,14 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ## Documentation
 
 Every document of the repository, grouped by what you want to do: [docs/README.md](docs/README.md).
-Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md).
+Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Proposals to decide, one card per task:
+[docs/self-service-plan.md](docs/self-service-plan.md).
 
 | Area | For people | For agents |
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
-| Gold table definitions | [analytics/README.md](analytics/README.md): the columns, their types and their meaning | [AGENTS.md](analytics/AGENTS.md) |
+| Gold table definitions | [analytics/README.md](analytics/README.md): the columns, their types and their meaning, and how Trino gets them | [AGENTS.md](analytics/AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
 | Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |
@@ -188,6 +202,7 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md).
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
 | End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) · [alerts](e2e/observability/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) · [alerts](e2e/observability/AGENTS.md) |
+| Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
 | Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |

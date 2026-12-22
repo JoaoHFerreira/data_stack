@@ -18,7 +18,7 @@ processors/duckdb/silver/
 ├── AGENTS.md / README.md
 ├── Dockerfile                 # multi-stage; uv from PyPI; proxy CA as BuildKit secret; non-root uid 10001
 ├── .flake8                    # flake8 only for CCR001 (cognitive <= 12) and ECE001 (expression <= 7)
-├── Makefile                   # lint, test-unit, test-integration, test-docker, image, smoke, clean
+├── Makefile                   # lint, test-unit, test-integration, test-image, image, smoke, clean
 ├── pyproject.toml / uv.lock   # duckdb==2.0.1, pyarrow==26.0.1, pyyaml; dev: pytest ruff mypy moto boto3
 ├── examples/orders.yaml       # full job, also used by tests/integration/test_cli.py
 ├── src/silver_duckdb/
@@ -33,6 +33,7 @@ processors/duckdb/silver/
 │   ├── pipeline.py            # Pipeline: StageQuery -> eval -> dedup -> unique -> gates -> write/merge
 │   ├── storage.py             # pyarrow.fs: list (skip _/.), union schema, dataset, writers, delete
 │   ├── results.py             # ENGINE-NEUTRAL: the file quality.results keeps of a run (name, schema, rows)
+│   ├── run_log.py             # ENGINE-NEUTRAL: the file run_log keeps of a run (job + result line)
 │   └── writer.py              # DatasetWriter + FileOptions: file naming, partition dirs, commit (safe overwrite)
 └── tests/
     ├── helpers.py             # bronze() writer, run() in-process CLI, read()/rows()
@@ -44,10 +45,10 @@ processors/duckdb/silver/
         ├── conftest.py        # S3 from TEST_S3_ENDPOINT else moto_server on 9104 (stopped after)
         ├── test_s3.py         # CLI subprocess on S3: merge, quarantine, partitions, errors
         ├── test_cli.py        # console script + examples/orders.yaml; exit 2 cases
-        └── test_docker.py     # image end-to-end (skipped unless SILVER_IMAGE exists)
+        └── test_docker.py     # image end-to-end; without SILVER_IMAGE: skipped, but test-image fails
 ```
 
-`spec.py`, `silver_types.py`, `naming.py`, `plan.py` and `results.py` are written to be engine-neutral:
+`spec.py`, `silver_types.py`, `naming.py`, `plan.py`, `results.py` and `run_log.py` are written to be engine-neutral:
 the Spark silver engine (Python) copies them unchanged (they are not shared as a
 package so each image builds from its own folder). Keep them free of DuckDB imports.
 
@@ -59,7 +60,7 @@ make lint               # ruff check + ruff format --check + mypy + flake8 (docs
 make test-unit          # fast, no services
 make test-integration   # unset TEST_S3_ENDPOINT -> starts moto on 9104; CI sets it + AWS_* keys
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
-make test-docker        # image + end-to-end test
+make test-image         # end-to-end test of the built image (CI's image job); fails without one
 make smoke
 ```
 
@@ -104,7 +105,7 @@ own `test` keys, so run them as is (or `env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_A
   Arrow type needs normalising, tests in `test_casts.py`.
 - **Add an engine option**: `pipeline.OPTIONS`, use it in `Pipeline._connect` or the
   writer, a test, the README table.
-- **Bump DuckDB/pyarrow**: change the pins, `uv lock`, `make lint test-unit test-integration test-docker`.
+- **Bump DuckDB/pyarrow**: change the pins, `uv lock`, `make lint test-unit test-integration image test-image`.
 
 ## Gotchas
 

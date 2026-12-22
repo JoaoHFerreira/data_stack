@@ -26,13 +26,14 @@ variable "charts_dir" {
 }
 
 variable "releases" {
-  description = "Which releases to install (install order of k8s/README.md is enforced with depends_on). minio is forced off on aws."
+  description = "Which releases to install (install order of k8s/README.md is enforced with depends_on). minio and trino are forced off on aws; trino is off unless asked for."
   type = object({
     minio          = optional(bool, true)
     oltp_simulator = optional(bool, true)
     kafka          = optional(bool, true)
     cdc_applier    = optional(bool, true)
     airflow        = optional(bool, true)
+    trino          = optional(bool, false)
     metabase       = optional(bool, true)
     observability  = optional(bool, true)
   })
@@ -87,14 +88,14 @@ variable "kafka" {
 }
 
 variable "release_overrides" {
-  description = "Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, metabase, observability), merged last."
+  description = "Extra values per release (runtime, minio, oltp, kafka, cdc-applier, airflow, trino, metabase, observability), merged last."
   # any, not map(any): each release has values of a different shape.
   type    = any
   default = {}
 
   validation {
-    condition     = length(setsubtract(keys(var.release_overrides), ["runtime", "minio", "oltp", "kafka", "cdc-applier", "airflow", "metabase", "observability"])) == 0
-    error_message = "release_overrides keys: runtime, minio, oltp, kafka, cdc-applier, airflow, metabase, observability."
+    condition     = length(setsubtract(keys(var.release_overrides), ["runtime", "minio", "oltp", "kafka", "cdc-applier", "airflow", "trino", "metabase", "observability"])) == 0
+    error_message = "release_overrides keys: runtime, minio, oltp, kafka, cdc-applier, airflow, trino, metabase, observability."
   }
 }
 

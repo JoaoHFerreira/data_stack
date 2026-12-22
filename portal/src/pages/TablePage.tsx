@@ -4,6 +4,8 @@ import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
 import { ageText, count, LAYERS, show, toCsv } from '../ui/format';
+import { NoTool } from '../ui/NoTool';
+import { ComesFrom, RowDeciders } from '../ui/Origin';
 import {
   Bars,
   Code,
@@ -15,6 +17,7 @@ import {
   SelectField,
   TextField,
 } from '../ui/parts';
+import { TableAlerts } from './Monitoring';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -110,12 +113,22 @@ function Explain({ table, index, tables }: { table: Table; index: number; tables
 }
 
 function sqlFor(table: Table, tables: Tables): string {
+  if (table.sql) return table.sql;
   if (table.recipe) return toSql(table.recipe, tables);
-  return `SELECT ${table.columns.map((column) => column.name).join(', ')}\nFROM ${table.layer}.${table.name}\nLIMIT 100`;
+  // A list that only lineage knows may be short: better all columns than some.
+  const partial = table.columns.some((column) => column.seenByLineage);
+  const names = (!partial && table.columns.map((column) => column.name).join(', ')) || '*';
+  return `SELECT ${names}\nFROM ${sqlName(table)}\nLIMIT 100`;
+}
+
+/** `silver/sales/orders` in the lake is `silver_sales.orders` in SQL: analytics/README.md. */
+function sqlName(table: Table): string {
+  const [layer, domain] = table.path?.split('/') ?? [];
+  return domain ? `${layer}_${domain}.${table.name}` : `${table.layer}.${table.name}`;
 }
 
 export function TablePage({ id }: { id: string }) {
-  const { tables, apis, canRead, role } = usePortal();
+  const { tables, apis, canRead, role, catalog, has, away } = usePortal();
   const table = tables.get(id);
   const [explained, setExplained] = useState<number | null>(null);
   const [message, setMessage] = useState('');
@@ -137,15 +150,19 @@ export function TablePage({ id }: { id: string }) {
   );
   const inPlatform = table.layer !== 'source';
   const usable = inPlatform && !table.requested;
-  const next = tables.get(`silver-${table.name.replaceAll('_', '-')}`);
+  const next = catalog
+    ? users.find((user) => 'layer' in user && user.layer === 'silver')
+    : tables.get(`silver-${table.name.replaceAll('_', '-')}`);
+  const traced = !catalog || has('lineage');
+  const onlySeen = table.columns.length > 0 && table.columns.every((column) => column.seenByLineage);
   const firstNumber = table.recipe && table.columns[table.recipe.groups.length];
-  const name = splitRef(`${table.layer}.${table.name}`).join('.');
+  const name = sqlName(table);
   return (
     <div className="page">
       <header className="head">
         <p className="meta">
           <LayerTag layer={table.layer} />
-          {inPlatform && <HealthMark table={table} />}
+          {inPlatform && has('lake') && <HealthMark table={table} />}
           <code>{name}</code>
         </p>
         <h1>{table.title}</h1>
@@ -163,12 +180,12 @@ export function TablePage({ id }: { id: string }) {
             Open the clean table
           </a>
         )}
-        {usable && table.layer === 'silver' && (
+        {usable && !catalog && table.layer === 'silver' && (
           <a className="button main" href={`#create-gold-${id}`}>
             Combine into a new table
           </a>
         )}
-        {usable && table.layer !== 'bronze' && (
+        {usable && !catalog && table.layer !== 'bronze' && (
           <a className="button" href={`#create-api-${id}`}>
             Give it to an app
           </a>
@@ -191,23 +208,32 @@ export function TablePage({ id }: { id: string }) {
           .
         </p>
       )}
+      <TableAlerts table={table} />
       {!allowed && usable && <AskAccess table={table} />}
 
       <dl className="facts">
         <div>
           <dt>Owner</dt>
-          <dd>{table.owner}</dd>
+          <dd>{table.owner || 'Not written down yet'}</dd>
         </div>
         {inPlatform ? (
           <>
             <div>
               <dt>Loaded</dt>
-              <dd>{table.age === null ? 'Not yet' : ageText(table.age)}</dd>
+              <dd>
+                {has('lake')
+                  ? table.age === null
+                    ? 'Not yet'
+                    : ageText(table.age)
+                  : away('lake')
+                    ? 'Cannot be read now'
+                    : 'Not connected yet'}
+              </dd>
             </div>
             <div>
               <dt>New data</dt>
               <dd>
-                {table.refresh}
+                {table.schedule ?? table.refresh}
                 {table.readyBy && table.refresh === 'Every day' && `, by ${table.readyBy} UTC`}
               </dd>
             </div>
@@ -220,11 +246,26 @@ export function TablePage({ id }: { id: string }) {
         )}
         <div>
           <dt>Used by</dt>
-          <dd>{users.length ? users.map(({ title }) => title).join(', ') : 'Nobody yet'}</dd>
+          <dd>
+            {users.length
+              ? users.map(({ title }) => title).join(', ')
+              : catalog
+                ? 'No other table'
+                : 'Nobody yet'}
+          </dd>
         </div>
       </dl>
 
-      {usable && (
+      {inPlatform && !has('lake') && (
+        <NoTool part="lake">
+          the rows, how fresh they are, and what the checks found. Everything else on this page is real.
+        </NoTool>
+      )}
+      {table.described === false && table.layer !== 'bronze' && (
+        <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
+      )}
+
+      {usable && has('lake') && (
         <section>
           <h2>{table.layer === 'gold' ? 'The numbers' : 'A look inside'}</h2>
           {firstNumber && (
@@ -259,12 +300,16 @@ export function TablePage({ id }: { id: string }) {
 
       <section>
         <h2>Columns</h2>
-        <table className="stack">
+        {table.columns.length === 0 && <p>The list of columns is not connected yet.</p>}
+        {onlySeen && !has('lake') && (
+          <p className="notice">Only the columns that other tables use are listed. There may be more.</p>
+        )}
+        <table className="stack" hidden={table.columns.length === 0}>
           <thead>
             <tr>
               <th>Column</th>
               <th>What it means</th>
-              <th>Comes from</th>
+              {traced && <th>Comes from</th>}
             </tr>
           </thead>
           <tbody>
@@ -272,20 +317,28 @@ export function TablePage({ id }: { id: string }) {
               <tr key={column.name}>
                 <td data-l="Column">
                   <strong>{column.title}</strong> <code>{column.name}</code>
+                  {column.stored && role !== 'business' && <small> {column.stored}</small>}
                   {column.personal && (
                     <span className="lock">{column.masked ? 'Personal, masked' : 'Personal'}</span>
                   )}
                 </td>
                 <td data-l="What it means">{column.meaning || '–'}</td>
-                <td data-l="Comes from">
-                  {column.from.length === 0
-                    ? table.system
-                    : [...new Set(column.from.map((ref) => tables.get(splitRef(ref)[0])?.title))].join(', ')}
-                </td>
+                {traced && (
+                  <td data-l="Comes from">
+                    {catalog ? (
+                      <ComesFrom table={table} column={column} tables={tables} />
+                    ) : column.from.length === 0 ? (
+                      table.system
+                    ) : (
+                      [...new Set(column.from.map((ref) => tables.get(splitRef(ref)[0])?.title))].join(', ')
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
+        {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
       {table.checks.length > 0 && (
@@ -293,15 +346,20 @@ export function TablePage({ id }: { id: string }) {
           <h2>Checks</h2>
           <ul className="checks">
             {table.checks.map((check) => (
-              <li key={check.text} className={check.failed ? 'bad' : ''}>
+              <li
+                key={check.text}
+                className={check.failed ? 'bad' : check.failed === undefined ? 'unknown' : ''}
+              >
                 {check.text}
                 <small>
-                  {check.failed ? `${count(check.failed, 'row')} set aside in the last run` : 'All rows pass'}
+                  {check.failed === undefined && check.action}
+                  {check.failed === 0 && 'All rows pass'}
+                  {!!check.failed && `${count(check.failed, 'row')} set aside in the last run`}
                 </small>
               </li>
             ))}
           </ul>
-          {usable && (
+          {usable && has('quality') && (
             <p className="days">
               <span>Last 14 days</span>
               {Array.from({ length: 14 }, (_, index) => 13 - index).map((day) => {
@@ -323,14 +381,28 @@ export function TablePage({ id }: { id: string }) {
 
       {inPlatform && (
         <details open={role !== 'business'} key={role}>
-          <summary>{role === 'scientist' ? 'Read it in Python or SQL' : 'Read it with SQL'}</summary>
-          <Code>{sqlFor(table, tables)}</Code>
-          {role === 'scientist' && (
+          <summary>
+            {table.sql && 'The SQL that makes it'}
+            {!table.sql && !has('trino') && 'How it is made'}
+            {!table.sql &&
+              has('trino') &&
+              (role === 'scientist' ? 'Read it in Python or SQL' : 'Read it with SQL')}
+          </summary>
+          {(table.sql || has('trino')) && <Code>{sqlFor(table, tables)}</Code>}
+          {role === 'scientist' && !table.sql && has('trino') && (
             <Code>{`import pandas as pd\n\n# lake: your connection to the query engine\n${table.name} = pd.read_sql("SELECT * FROM ${name}", lake)`}</Code>
           )}
-          <p className="quiet">
-            This works once the query engine of the platform is connected ({LAYERS[table.layer].meaning}).
-          </p>
+          {!table.sql && has('trino') && (
+            <p className="quiet">
+              This works once the query engine of the platform is connected ({LAYERS[table.layer].meaning}).
+            </p>
+          )}
+          {table.madeBy && (
+            <p className="quiet">
+              Made by {table.madeBy.pipeline} with {table.madeBy.engine}, in <code>{table.madeBy.file}</code>.
+              In the lake: <code>{table.path}</code>.
+            </p>
+          )}
         </details>
       )}
     </div>

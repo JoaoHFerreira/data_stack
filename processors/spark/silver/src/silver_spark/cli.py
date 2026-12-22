@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING, Any
 from . import __version__
 from .errors import InvalidJobError, QualityGateError, SilverError
 from .pipeline import ENGINE, OPTIONS, Pipeline
+from .run_log import RECORDED_STATUSES, record_file
 from .session import build_session
-from .spec import load_raw, parse_job
+from .spec import Job, load_raw, parse_job
+from .storage import Storage
 
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
@@ -54,27 +56,36 @@ class SilverCommand:
         self.spark: SparkSession | None = None
         self.started = _utc_now()
         self.result_base: dict[str, Any] = {"engine": ENGINE, "layer": "silver"}
+        self.job: Job | None = None
         self.pipeline: Pipeline | None = None
 
     def execute(self, argv: list[str] | None) -> int:
         try:
-            report = self._run_job(argv)
-        except QualityGateError as exc:
-            return self._report_failure(exc, exc.report)
-        except SilverError as exc:
-            return self._report_failure(exc, {})
-        except Exception as exc:  # noqa: BLE001 - any crash must still produce a result line
-            return self._report_crash(exc)
+            exit_code, line = self._outcome(argv)
+            self._keep_record(line)
         finally:
             self._release()
-        self._emit({"status": "ok", **self.result_base, **report, **self._timestamps()})
-        return 0
+        self._emit(line)
+        return exit_code
+
+    def _outcome(self, argv: list[str] | None) -> tuple[int, dict[str, Any]]:
+        """(exit code, result line)"""
+        try:
+            report = self._run_job(argv)
+        except QualityGateError as exc:
+            return self._failure(exc, exc.report)
+        except SilverError as exc:
+            return self._failure(exc, {})
+        except Exception as exc:  # noqa: BLE001 - any crash must still produce a result line
+            log.exception("unexpected failure")
+            return 1, self._line("error", {"error": f"{type(exc).__name__}: {exc}"})
+        return 0, self._line("ok", report)
 
     def _run_job(self, argv: list[str] | None) -> dict[str, Any]:
         args = _build_argument_parser().parse_args(argv)
-        job = parse_job(load_raw(args.job, args.job_json), ENGINE, OPTIONS)
-        self.result_base["mode"] = job.target.mode
+        job = self.job = parse_job(load_raw(args.job, args.job_json), ENGINE, OPTIONS)
         run_id = str(uuid.uuid4())
+        self.result_base |= {"mode": job.target.mode, "run_id": run_id}
         log.info(
             "run %s: %s -> %s (%s)", run_id, job.source.location.uri, job.target.location.uri, job.target.mode
         )
@@ -91,15 +102,26 @@ class SilverCommand:
     def _timestamps(self) -> dict[str, str]:
         return {"started_at": _iso_utc(self.started), "finished_at": _iso_utc(_utc_now())}
 
-    def _report_failure(self, exc: SilverError, report: dict[str, Any]) -> int:
+    def _failure(self, exc: SilverError, report: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         log.error("%s", exc)
-        self._emit({"status": exc.status, **self.result_base, "error": str(exc), **report})
-        return exc.exit_code
+        return exc.exit_code, self._line(exc.status, {"error": str(exc), **report})
 
-    def _report_crash(self, exc: Exception) -> int:
-        log.error("unexpected failure", exc_info=exc)
-        self._emit({"status": "error", **self.result_base, "error": f"{type(exc).__name__}: {exc}"})
-        return 1
+    def _line(self, status: str, content: dict[str, Any]) -> dict[str, Any]:
+        """An invalid job was no run, so it has no times either."""
+        times = {} if self.job is None else self._timestamps()
+        return {"status": status, **self.result_base, **content, **times}
+
+    def _keep_record(self, line: dict[str, Any]) -> None:
+        """``run_log``. Best effort: the run has its outcome, so a failure here is only a warning."""
+        job, spark = self.job, self.spark
+        if line["status"] not in RECORDED_STATUSES or job is None or job.run_log is None or spark is None:
+            return
+        try:
+            name, data = record_file(job.raw, line)
+            Storage(spark, job.run_log).write_bytes(name, data)
+            log.info("run record: %s/%s", job.run_log.uri, name)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("the run record could not be written: %s: %s", type(exc).__name__, exc)
 
     @staticmethod
     def _emit(payload: dict[str, Any]) -> None:

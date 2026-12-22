@@ -44,6 +44,8 @@ processors/spark/bronze/
 │   ├── reader.py              JDBC options, customSchema merge, partitioning (incl. range predicates)
 │   ├── metadata.py            _ingested_at / _source
 │   ├── writer.py              staging write, final names, overwrite/append/error_if_exists commit
+│   ├── columns.py             column names and types of the result line
+│   ├── run_log.py             the record of a run (run_log.path)
 │   ├── runner.py              one run: session -> read -> write -> RunResult
 │   └── log4j2.properties      JVM logging: warnings only, stderr
 └── tests/
@@ -55,10 +57,12 @@ processors/spark/bronze/
     │   ├── test_session_and_storage.py
     │   ├── test_writer_commit.py   commit logic on a pathlib FileSystem
     │   ├── test_cli.py
+    │   ├── test_columns_and_run_log.py
     │   └── test_fetch_jars.py
     └── integration/           real services, CLI as a subprocess (make test-integration / test-image)
         ├── conftest.py        marks everything `integration`, re-exports fixtures
         ├── spark_bronze_it.py service config (TEST_* env), DB/S3 fixtures, run_cli, readers
+        ├── test_run_log.py    real Spark with a DataFrame in place of the database (local and S3)
         ├── test_postgres.py
         ├── test_mysql.py
         ├── test_s3.py
@@ -75,7 +79,7 @@ make lint                 # ruff check + ruff format --check + mypy --strict (sr
 make test-unit            # < 1 s, no services
 make test-integration     # needs Postgres/MySQL (TEST_PG_*, TEST_MYSQL_*); starts moto on 9101 unless TEST_S3_ENDPOINT
 make image                # spark-bronze:dev; IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS, BUILD_CA
-make test-image           # the image against the same services (build it first)
+make test-image           # the image against the same services (build it first; CI's image job)
 make clean
 ```
 
@@ -98,8 +102,11 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
 - Exit 2 happens before any I/O: validation lives in `job.py` / `spark_options.py` /
   `fields.py` and must stay JVM-free. Unknown keys are errors everywhere except other
   engines' entries in `engine_options`.
-- Result keys `status, engine, layer, rows, target, files, started_at, finished_at`
-  (plus `run_id`); `files` relative to `target.path`; timestamps `YYYY-MM-DDTHH:MM:SSZ`.
+- Result keys `status, engine, layer, rows, target, files, started_at, finished_at,
+  run_id, ingested_at, columns`; `files` relative to `target.path`; timestamps `YYYY-MM-DDTHH:MM:SSZ`.
+- The run record (`run_log.path`) must hold no value of a row, because records
+  are kept: no `files` (hive folders) and no record for a failed run (database errors quote rows).
+  It is written last, and its failure is only a warning.
 - File names `part-<5 digits>-<run id>.parquet`, numbered over the run; staging under
   `<target>/_tmp-spark-bronze-<run id>/` (must start with `_`), always removed.
 - overwrite deletes old files only after all new files are moved; a failed move rolls back.

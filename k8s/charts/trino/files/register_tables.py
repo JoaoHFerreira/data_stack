@@ -1,0 +1,1 @@
+../../../../analytics/jobs/register_tables.py

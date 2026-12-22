@@ -5,9 +5,9 @@ description = "Bronze processor: extract a PostgreSQL/MySQL table or query to Pa
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    # Exact pin: DuckDB extensions are built for one DuckDB version. Bump together with
-    # the duckdb-extension-* packages in the "extensions" group below.
-    "duckdb==2.0.0",
+    # No exact version here: DuckDB extensions are built for one DuckDB version, and their wheels
+    # often reach PyPI after DuckDB itself. The exact pin is duckdb-extension-httpfs below.
+    "duckdb>=2.0.0",
     "pyyaml>=6.0.2,<7",
     # S3 object management (list / server-side copy / delete) and the AWS credential chain.
     "boto3>=1.40,<2",
@@ -21,9 +21,11 @@ duckdb-bronze-extensions = "duckdb_bronze.extensions:main"
 # DuckDB-signed extension binaries repackaged as wheels (see README "Extensions strategy").
 # Only used at install time (Docker build / dev setup): `duckdb-bronze-extensions install`
 # copies them into the extension directory. The runtime never downloads anything.
+# httpfs holds the one exact pin: its wheel requires exactly its own DuckDB version, so uv.lock
+# moves DuckDB and the other two with it. Dependabot watches only that line (.github/dependabot.yml).
 extensions = [
-    "duckdb-extension-postgres-scanner==2.0.0",
-    "duckdb-extension-mysql-scanner==2.0.0",
+    "duckdb-extension-postgres-scanner>=2.0.0",
+    "duckdb-extension-mysql-scanner>=2.0.0",
     "duckdb-extension-httpfs==2.0.0",
 ]
 dev = [

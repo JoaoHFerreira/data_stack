@@ -1,0 +1,62 @@
+# Files in silver/commerce/products. Format: analytics/README.md.
+description: One row per product of the shop, also the ones no longer sold.
+owner: data-team
+keys: [product_id]
+columns:
+  - name: product_id
+    type: bigint
+    description: Product in the commerce database
+  - name: sku
+    type: varchar
+    description: Code of the product
+  - name: category_id
+    type: integer
+    description: Category it belongs to
+  - name: name
+    type: varchar
+    description: Name
+  - name: description
+    type: varchar
+    description: Text on the product page
+  - name: brand
+    type: varchar
+    description: Brand
+  - name: unit_weight_kg
+    type: decimal(10,3)
+    description: Weight of one unit, in kilograms
+  - name: dimensions_cm
+    type: varchar
+    description: Size in centimetres, as JSON
+  - name: attributes
+    type: varchar
+    description: Other properties, as JSON
+  - name: tags
+    type: varchar
+    description: Labels, as JSON
+  - name: is_active
+    type: boolean
+    description: Whether it is for sale
+  - name: launched_on
+    type: date
+    description: First day for sale
+  - name: deleted_at
+    type: timestamp
+    description: When it was removed from the shop
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _ingested_at
+    type: timestamp
+    description: When the row was copied from the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When this table was written
+  - name: _record_hash
+    type: varchar
+    description: Changes when any value of the row changes

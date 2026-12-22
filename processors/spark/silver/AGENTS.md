@@ -34,6 +34,7 @@ processors/spark/silver/
 │   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
 │   ├── results.py             # COPY (engine-neutral): the file quality.results keeps of a run
+│   ├── run_log.py             # COPY (engine-neutral): the file run_log keeps of a run
 │   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen: cast/canonical template tables, DateTimeParseSql, SubnormalText) + portable_sql() bridge
 │   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf (S3ABucketSettings)
 │   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete, copy to/from local; pure data_files()
@@ -66,7 +67,7 @@ make lint             VENV=$S/ss-venv     # ruff check + format --check + mypy +
 make test-unit        VENV=$S/ss-venv     # < 1 s
 make test-integration VENV=$S/ss-venv JARS_DIR=$S/ss-jars   # ~2 min; starts and stops moto on 9104 unless TEST_S3_ENDPOINT
 make image BUILD_CA=/root/.ccr/ca-bundle.crt DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"
-make test-image       VENV=$S/ss-venv     # needs the image and moto (started by the fixture)
+make test-image       VENV=$S/ss-venv     # needs the image (else it fails) and S3; CI's image job
 make smoke
 ```
 

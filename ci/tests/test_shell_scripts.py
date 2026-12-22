@@ -92,6 +92,8 @@ def test_build_images_discovers_and_checks(fake_bin, tmp_path):
         in (fake_bin.log.read_text())
     )
     assert 'names=["cdc-applier", "cdc-connect"]' in out.read_text()
+    # the caller passes these to `make test-image`, to test the images that were built
+    assert "registry=ci.local/data-stack\ntag=build-1-1\n" in out.read_text()
     assert "ci.local/data-stack/cdc-connect:build-1-1" in proc.stdout
 
 

@@ -94,7 +94,8 @@ The last stdout line is the result:
 {"status": "ok", "engine": "duckdb", "layer": "silver", "mode": "overwrite", "rows_in": 7,
  "rows_filtered": 0, "rows_deduplicated": 1, "rows_rejected": 4, "rows_quarantined": 4, "rows_out": 2,
  "quality": [{"rule": "cast_failed:order_id", "action": "quarantine", "violations": 1}, ...],
- "rows_total": 2, "files": ["is_paid=true/part-00000-<run uuid>.parquet"], ...}
+ "rows_total": 2, "files": ["is_paid=true/part-00000-<run uuid>.parquet"],
+ "run_id": "<run uuid>", "columns": [{"name": "order_id", "type": "bigint", "source": "NumPedido"}, ...], ...}
 ```
 
 Always `rows_in = rows_filtered + rows_deduplicated + rows_rejected + rows_out`.
@@ -235,6 +236,7 @@ exceeded. Every rule except `not_null` passes on NULL.
 
 `quality.results` keeps what every rule found in every run, also of a job that its gate stopped:
 one small Parquet file per run ([Stored results](../../SILVER_JOB_SPEC.md#stored-results)).
+`run_log` keeps the job and the result line instead ([Run log](../../SILVER_JOB_SPEC.md#run-log)).
 
 ## Write modes and the cost of merge
 
@@ -357,7 +359,7 @@ A quality gate failure exits 1, so the task fails and retries follow the DAG's
 | Env (optional) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (MinIO / CI only), `AWS_REGION` / `AWS_DEFAULT_REGION`, `AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE` (injected by IRSA), `AWS_EC2_METADATA_DISABLED=true` off-cloud to skip the metadata lookup |
 | Secrets | none in the cloud (IRSA); S3 keys as env vars only for local MinIO |
 | Volumes | optional: an `emptyDir` for `temp_directory` (large dedups/merges); a ConfigMap for job files |
-| Filesystem | writes only to target, quarantine, results, and `temp_directory` |
+| Filesystem | writes only to target, quarantine, results, run log, and `temp_directory` |
 | S3 settings from env | for `s3://` paths, job `s3` keys win; unset ones fall back to `AWS_ENDPOINT_URL_S3` → `AWS_ENDPOINT_URL`, `AWS_REGION` → `AWS_DEFAULT_REGION`, `AWS_ALLOW_HTTP` (`true`/`false`); see the spec's "S3 settings from the environment" |
 
 Sizing (`threads` = CPU limit, `memory_limit` ≈ 75% of the memory limit):
@@ -379,6 +381,7 @@ S3 permissions (IAM policy of the pod's role):
 | silver `<bucket>/<silver prefix>/*` | `s3:GetObject`, `s3:PutObject`, `s3:AbortMultipartUpload`, `s3:DeleteObject` | write new files; read existing rows (merge); delete replaced files (overwrite/merge) |
 | quarantine `<bucket>/<quarantine prefix>/*` | `s3:PutObject`, `s3:AbortMultipartUpload` (+ `s3:DeleteObject`, `s3:GetObject` with `mode: overwrite`) | write rejected rows |
 | results `<bucket>/<results prefix>/*` | `s3:PutObject` | one file per run; without the permission the job fails |
+| run log `<bucket>/<run_log prefix>/*` | `s3:PutObject` | one file per run; without the permission the job warns and succeeds |
 
 Kubernetes: give the pod a service account annotated for IRSA
 (`eks.amazonaws.com/role-arn`); no static keys. Use `activeDeadlineSeconds` /
@@ -392,7 +395,7 @@ make lint               # ruff check, ruff format --check, mypy, flake8 complexi
 make test-unit          # every step, cast and rule on small local data; no S3, no Docker, no network
 make test-integration   # S3 (TEST_S3_ENDPOINT, else moto on port 9104), the CLI as a process, and the image end-to-end if built
 make image              # duckdb-silver:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
-make test-docker        # build the image, then run the image end-to-end test
+make test-image         # the built image end-to-end; fails if it is not built (CI runs it in the image job)
 make smoke              # the image starts (--version)
 make clean
 ```

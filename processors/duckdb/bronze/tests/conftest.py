@@ -75,3 +75,23 @@ def assert_part_names(files: list[str]) -> str:
 
 def local_files(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+ARROW_TO_RESULT = {
+    "int8": "tinyint", "int16": "smallint", "int32": "int", "int64": "bigint",
+    "uint8": "utinyint", "uint16": "usmallint", "uint32": "uint", "uint64": "ubigint",
+    "float": "float", "double": "double", "bool": "boolean", "string": "string",
+    "binary": "binary", "date32[day]": "date",
+    "timestamp[us]": "timestamp", "timestamp[us, tz=UTC]": "timestamp",
+}  # fmt: skip
+
+
+def written_columns(schema: pa.Schema) -> list[dict[str, str]]:
+    """The ``columns`` a result line must have for a Parquet file with this schema."""
+
+    def name(kind: pa.DataType) -> str:
+        if pa.types.is_decimal(kind):
+            return f"decimal({kind.precision},{kind.scale})"
+        return ARROW_TO_RESULT[str(kind)]
+
+    return [{"name": field.name, "type": name(field.type)} for field in schema]

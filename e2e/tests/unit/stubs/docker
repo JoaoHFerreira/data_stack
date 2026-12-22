@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# An 8 CPU machine with 16 GiB for Docker; the images it has are in $STATE/images.
+echo "docker $*" >>"$STATE/calls"
+case "$*" in
+  *MemTotal*) cat "$STATE/memory" 2>/dev/null || echo 17179869184 ;;
+  *DockerRootDir*) echo / ;;
+  *NCPU*) cat "$STATE/cpus" 2>/dev/null || echo 8 ;;
+  "image inspect "*) grep -qx "${*: -1}" "$STATE/images" ;;
+  "image rm "*) sed -i "\#^${*: -1}\$#d" "$STATE/images" ;;
+  info) [[ ! -f "$STATE/docker-stopped" ]] ;;
+esac

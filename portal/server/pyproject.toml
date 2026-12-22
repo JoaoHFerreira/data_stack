@@ -1,0 +1,65 @@
+[project]
+name = "portal-server"
+version = "0.1.0"
+description = "Serves the data portal, and the catalog it reads from the files of this repository."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.32,<1",
+    "pyyaml>=6.0.2,<7",
+    # Pipelines are Airflow templates; queries say which columns and tables a job reads.
+    "jinja2>=3.1.6,<4",
+    "sqlglot>=26",
+    # The lineage connection: the tool of the folder lineage/, used as a library.
+    "stack-lineage",
+]
+
+[tool.uv.sources]
+stack-lineage = { path = "../../lineage", editable = true }
+
+[project.scripts]
+portal-server = "portal_server.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "httpx>=0.28",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "portal_server"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests", "integration"]
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+"{tests,integration}/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true

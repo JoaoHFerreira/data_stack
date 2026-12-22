@@ -9,7 +9,7 @@ import shutil
 import tempfile
 from typing import Any
 
-from . import canon
+from . import canon, identity
 from .cases import Case, ValueAllowance
 from .engines import ENGINE_OPTIONS, Engine
 
@@ -17,7 +17,7 @@ GOLDEN_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__fil
 DATASETS = ("silver", "quarantine")
 
 
-PLACEHOLDERS = {"@B": "bronze", "@S": "silver", "@Q": "quarantine", "@R": "results"}
+PLACEHOLDERS = {"@B": "bronze", "@S": "silver", "@Q": "quarantine", "@R": "results", "@L": "run_log"}
 
 
 def substitute(obj: Any, paths: dict[str, str]) -> Any:
@@ -55,8 +55,14 @@ def run_case(case: Case, engine: Engine, workdir: str | None = None) -> dict[str
 
 def _run_job(case: Case, engine: Engine, index: int, base: str, paths: dict[str, str]) -> dict[str, Any]:
     case.setup(paths["bronze"], index)
-    code, result, stderr = engine.run(prepare_job(case.jobs[index], paths), mount=base)
+    job = prepare_job(case.jobs[index], paths)
+    code, result, stderr = engine.run(job, mount=base)
     entry: dict[str, Any] = {"exit_code": code, "result": canon.normalise_result(result, paths)}
+    problems = identity.problems(result, paths)
+    if "run_log" in job and case.run_log_is_writable:
+        problems += identity.record_problems(job, result, paths["run_log"])
+    if problems:
+        entry["wrong_identity"] = problems  # in no golden file, so the case fails
     if result.get("status") in (None, "unparsable"):
         entry["stderr_tail"] = stderr[-2000:]
     return entry

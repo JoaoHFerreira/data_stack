@@ -80,6 +80,11 @@ class S3Storage(Storage):
             self._client.copy(source, self.bucket, self.key(dst))
         self.delete([src for src, _ in moves])
 
+    def write_text(self, rel: str, text: str) -> None:
+        self._client.put_object(
+            Bucket=self.bucket, Key=self.key(rel), Body=text.encode(), ContentType="application/json"
+        )
+
     def delete(self, rels: Sequence[str]) -> None:
         self._delete_keys([self.key(rel) for rel in rels])
 

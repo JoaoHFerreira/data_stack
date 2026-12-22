@@ -1,0 +1,59 @@
+suite: trino
+release: {name: trino, namespace: bi}
+templates: [templates/trino.yaml, templates/register.yaml]
+tests:
+  - it: one pod, its configuration, and the job that registers the tables
+    asserts:
+      - {hasDocuments: {count: 4}, template: templates/trino.yaml}
+      - {hasDocuments: {count: 3}, template: templates/register.yaml}
+  - it: aws values render nothing
+    values: [../values-aws.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: every file of files/etc is mounted where Trino looks for it
+    template: templates/trino.yaml
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].volumeMounts[0]', value: {name: config, mountPath: /etc/trino, readOnly: true}}
+      - lengthEqual: {path: 'spec.template.spec.volumes[0].configMap.items', count: 7}
+      - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: lake.properties, path: catalog/lake.properties}}
+      - contains: {path: 'spec.template.spec.volumes[0].configMap.items', content: {key: access-control.properties, path: access-control.properties}}
+  - it: only the job may change the catalog, and nobody may change rows
+    template: templates/trino.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["access-control.properties"]', pattern: 'access-control.name=file'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "catalog-register", "catalog": "lake", "allow": "all"'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"allow": "read-only"'}
+      - notMatchRegex: {path: 'data["access-control.json"]', pattern: 'INSERT|DELETE|UPDATE'}
+  - it: no key in the configuration; the lake settings and keys are those of the namespace
+    template: templates/trino.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["lake.properties"]', pattern: 'aws-access-key|aws-secret-key'}
+      - matchRegex: {path: 'data["lake.properties"]', pattern: 'catalog.dir=s3://\$\{ENV:LAKE_BUCKET\}/_catalog'}
+  - it: the pod reads the lake settings, is restricted and has a memory limit
+    template: templates/trino.yaml
+    documentSelector: {path: kind, value: Deployment}
+    asserts:
+      - contains: {path: 'spec.template.spec.containers[0].envFrom', content: {configMapRef: {name: lake-config}}}
+      - contains: {path: 'spec.template.spec.containers[0].envFrom', content: {secretRef: {name: lake-s3-credentials, optional: true}}}
+      - equal: {path: spec.strategy.type, value: Recreate}
+      - equal: {path: spec.template.spec.serviceAccountName, value: trino}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - equal: {path: 'spec.template.spec.containers[0].resources.limits.memory', value: 1536Mi}
+  - it: the registration runs after every install and upgrade, with the definitions of analytics/tables
+    template: templates/register.yaml
+    asserts:
+      - {equal: {path: 'metadata.annotations["helm.sh/hook"]', value: "post-install,post-upgrade"}, documentSelector: {path: kind, value: Job}}
+      - {equal: {path: spec.template.spec.serviceAccountName, value: catalog-register}, documentSelector: {path: kind, value: Job}}
+      - {matchRegex: {path: 'data["tables.json"]', pattern: '"gold/commerce/daily_sales":\{.*"gold/commerce/delivery_performance":\{.*"gold/commerce/product_sales":\{'}, documentSelector: {path: kind, value: ConfigMap}}
+      - {matchRegex: {path: 'data["tables.json"]', pattern: '"name":"net_amount","type":"decimal\(18,2\)"'}, documentSelector: {path: kind, value: ConfigMap}}
+      - {matchRegex: {path: 'data["register_tables.py"]', pattern: 'def register'}, documentSelector: {path: kind, value: ConfigMap}}
+  - it: only gold is registered, whatever other layers analytics/tables describes
+    template: templates/register.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"gold/'}
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"(raw|bronze|silver|quarantine|quality)/'}

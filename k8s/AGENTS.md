@@ -11,7 +11,7 @@ Terraform installs them from these paths; pipelines rely on the names they creat
 Each chart has its own `AGENTS.md`: [common](charts/common/AGENTS.md), [pipeline-runtime](charts/pipeline-runtime/AGENTS.md),
 [minio](charts/minio/AGENTS.md), [oltp-simulator](charts/oltp-simulator/AGENTS.md), [kafka](charts/kafka/AGENTS.md),
 [cdc-applier](charts/cdc-applier/AGENTS.md), [airflow](charts/airflow/AGENTS.md), [metabase](charts/metabase/AGENTS.md),
-[processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+[trino](charts/trino/AGENTS.md), [processor-job](charts/processor-job/AGENTS.md), [observability](charts/observability/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
 
 ## Layout
 
@@ -40,6 +40,7 @@ k8s/
     ├── kafka/                # Strimzi + Kafka + Connect + KafkaConnectors from cdc templates
     ├── cdc-applier/          # applier Deployments / CronJobs
     ├── airflow/              # official Airflow chart + contract glue
+    ├── trino/                # SQL on gold and its table registration (local only, optional)
     ├── metabase/             # BI
     ├── observability/        # Prometheus, Alertmanager, Grafana, exporters, alerts, dashboards (optional)
     └── processor-job/        # run a processor image once
@@ -88,7 +89,9 @@ helm unittest --strict k8s/charts/kafka      # one chart
 5. Nothing large vendored: chart dependencies come from `make deps` (gitignored).
 6. `charts/kafka/files/connectors` is a copy of `cdc/connectors`; edit cdc, then
    `make sync-connectors` (lint fails on drift).
-7. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
+7. `charts/trino/files` holds links to `analytics/tables` and `analytics/jobs`, not copies: Helm reads through them
+   (and says so with a `found symbolic link` line). A link replaced by a file would go stale without an error.
+8. Airflow does not process data: no `_PIP_ADDITIONAL_REQUIREMENTS`, no processing images.
 
 ## How to add a chart / component
 
@@ -103,6 +106,13 @@ helm unittest --strict k8s/charts/kafka      # one chart
 
 ## Gotchas
 
+- Dependabot updates `Chart.yaml` only: add the new line to `scripts/deps.lock` in the same pull request.
+  It is told to ignore the `docker.io` images of the values files (they are checked by hand,
+  [README](README.md#upgrades)): for them its helm updater asks the host `docker.io`, which its proxy blocks,
+  and that fails the whole run. Its docker updater would reach Docker Hub, but it rewrites a tag only when
+  `tag:` starts its own line, not inside `image: {...}`.
+- A chart repository that Dependabot does not know is blocked without an error: declare it under `registries`
+  in `.github/dependabot.yml` (`ci/tests/test_dependabot.py`).
 - `my`/`pg` in `kind-smoke.sh` must show the database's errors: name the database in MySQL queries
   (`operations.<table>`), and never discard stderr, or a failed query ends the script without a message.
 - `kind-smoke.sh` builds `oltp-simulator:dev` only when it is missing: after changing the simulator, rebuild it

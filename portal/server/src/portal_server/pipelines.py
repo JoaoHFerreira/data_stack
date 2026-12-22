@@ -1,0 +1,254 @@
+"""Reads the jobs of the batch pipelines, and what CDC writes, from the files that run them.
+
+Nothing here runs a pipeline or talks to Airflow. A file that cannot be read is a `ReadError` with its
+name, so that one bad pipeline does not hide the others.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import jinja2
+import sqlglot
+import yaml
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
+DAGS = Path("airflow/dags")
+APPLIER = Path("k8s/charts/cdc-applier/values.yaml")
+CONNECTORS = Path("cdc/connectors/instances")
+DATASET = re.compile(r"s3://[^/]+/(?P<layer>bronze|silver|gold)/(?P<domain>.+)/(?P<name>[^/]+)")
+IMAGE = re.compile(r"(?:.*/)?(?P<engine>[a-z]+)-(?P<layer>bronze|silver|gold):.*")
+DIALECTS = {"postgres": "postgres", "mysql": "mysql"}
+SYSTEMS = {"postgres": "PostgreSQL", "mysql": "MySQL"}
+TOPIC_PARTS = 5
+# What Airflow fills in for each run. Any value will do: none of them is part of the name of a table.
+RUN = {
+    "run_id": "run",
+    "ds": "2026-01-01",
+    "ds_nodash": "20260101",
+    "ts": "2026-01-01T00:00:00+00:00",
+    "ts_nodash": "20260101T000000",
+}
+
+
+class ReadError(Exception):
+    """A file of the repository cannot be understood. The message names it."""
+
+
+@dataclass(frozen=True)
+class Dataset:
+    layer: str
+    domain: str
+    name: str
+
+    @property
+    def id(self) -> str:
+        return "-".join((self.layer, self.domain, self.name)).replace("_", "-").replace("/", "-")
+
+
+@dataclass(frozen=True)
+class SourceTable:
+    system: str
+    database: str
+    name: str
+    """As the database calls it: `sales.orders` in PostgreSQL, `shipments` in MySQL."""
+
+    @property
+    def id(self) -> str:
+        return f"source-{self.database}-{self.name}".replace("_", "-").replace(".", "-")
+
+
+@dataclass(frozen=True)
+class Job:
+    """One table that somebody writes, and how."""
+
+    target: Dataset
+    pipeline: str
+    owner: str
+    schedule: str | None
+    """A cron line; None when nothing starts it."""
+    file: str
+    engine: str
+    sources: tuple[SourceTable, ...] = ()
+    inputs: tuple[Dataset, ...] = ()
+    columns: tuple[str, ...] = ()
+    """Only the ones the job names itself."""
+    rules: tuple[dict[str, Any], ...] = ()
+    keys: tuple[str, ...] = ()
+    query: str | None = None
+    continuous: bool = False
+
+
+@dataclass
+class Jobs:
+    found: list[Job] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def read_jobs(root: Path) -> Jobs:
+    jobs = Jobs()
+    for path in sorted((root / DAGS / "domains").glob("*/[!_]*.yaml")):
+        try:
+            jobs.found += _pipeline_jobs(root, path)
+        except ReadError as error:
+            jobs.problems.append(str(error))
+    try:
+        jobs.found += _cdc_jobs(root)
+    except ReadError as error:
+        jobs.problems.append(str(error))
+    return jobs
+
+
+# ------------------------------------------------------------------ batch
+class _Variables:
+    """Airflow's `var.value`: here every variable has the default that the pipeline gives it."""
+
+    def get(self, name: str, default: str | None = None) -> str:
+        if default is None:
+            raise jinja2.UndefinedError(f"the variable {name} has no default")
+        return default
+
+
+def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
+    file = path.relative_to(root).as_posix()
+    pipeline = read_yaml(path, file)
+    defaults_path = path.with_name("_defaults.yaml")
+    defaults = read_yaml(defaults_path, file) if defaults_path.exists() else {}
+    owner = {**defaults.get("default_args", {}), **pipeline.get("default_args", {})}.get("owner", "")
+    templates = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(root / DAGS), undefined=jinja2.StrictUndefined, autoescape=False
+    )
+    found = []
+    for task in pipeline.get("tasks", []):
+        try:
+            text = _job_text(task)
+            image = IMAGE.fullmatch(_render(templates, str(task.get("image", ""))))
+            if text is None or image is None:
+                continue
+            job = json.loads(_render(templates, text))
+            found.append(
+                Job(
+                    target=dataset(job["target"]["path"]),
+                    pipeline=f"{path.parent.name}__{path.stem}",
+                    owner=owner,
+                    schedule=pipeline.get("schedule", defaults.get("schedule")),
+                    file=file,
+                    engine=image["engine"],
+                    **_reads(image["layer"], job),
+                    rules=tuple(job.get("quality", {}).get("rules", [])),
+                )
+            )
+        except (jinja2.TemplateError, SqlglotError, ValueError, KeyError, TypeError) as error:
+            reason = f"{type(error).__name__}: {error}"
+            raise ReadError(f"{file}, task {task.get('task_id', '?')}: {reason}") from error
+    return found
+
+
+def _job_text(task: dict[str, Any]) -> str | None:
+    arguments = task.get("arguments") or []
+    return arguments[arguments.index("--job-json") + 1] if "--job-json" in arguments else None
+
+
+def _render(templates: jinja2.Environment, text: str) -> str:
+    return templates.from_string(text).render(var={"value": _Variables()}, **RUN)
+
+
+def _reads(layer: str, job: dict[str, Any]) -> dict[str, Any]:
+    if layer == "bronze":
+        return _reads_database(job["source"])
+    if layer == "silver":
+        keys = job.get("deduplicate", {}).get("keys", [])
+        return {"inputs": (dataset(job["source"]["path"]),), "keys": tuple(keys)}
+    return {
+        "inputs": tuple(dataset(item["path"]) for item in job["inputs"].values()),
+        "keys": tuple(job.get("keys", [])),
+        "query": job["query"],
+    }
+
+
+def _reads_database(source: dict[str, Any]) -> dict[str, Any]:
+    kind, database = source["type"], source["database"]
+    if "table" in source:
+        names, columns = [source["table"]], []
+    else:
+        query = sqlglot.parse_one(source["query"], dialect=DIALECTS[kind])
+        ctes = {cte.alias for cte in query.find_all(exp.CTE)}
+        tables = (".".join(part.name for part in table.parts) for table in query.find_all(exp.Table))
+        names = sorted({name for name in tables if name not in ctes})
+        columns = [name for name in getattr(query, "named_selects", []) if name != "*"]
+    return {
+        "sources": tuple(SourceTable(SYSTEMS[kind], database, name) for name in names),
+        "columns": tuple(columns),
+    }
+
+
+def dataset(path: str) -> Dataset:
+    parts = DATASET.fullmatch(path.rstrip("/"))
+    if not parts:
+        raise ValueError(f"{path} is not a table of the lake")
+    return Dataset(**parts.groupdict())
+
+
+# ------------------------------------------------------------------ CDC
+def _cdc_jobs(root: Path) -> list[Job]:
+    path = root / APPLIER
+    if not path.exists():
+        return []
+    databases = dict(_connectors(root))
+    file = APPLIER.as_posix()
+    found = []
+    try:
+        for name, settings in read_yaml(path, file)["jobs"].items():
+            continuous = settings.get("continuous", True)
+            for table in settings["spec"]["tables"]:
+                found.append(
+                    Job(
+                        target=dataset(table["target"]["path"]),
+                        pipeline=f"cdc-applier {name}",
+                        owner="",
+                        schedule=None if continuous else settings["once"]["schedule"],
+                        continuous=continuous,
+                        file=file,
+                        engine="cdc",
+                        sources=(_captured(table["topic"], databases),),
+                    )
+                )
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise ReadError(f"{file}: {type(error).__name__}: {error}") from error
+    return found
+
+
+def _connectors(root: Path) -> Iterator[tuple[tuple[str, str], tuple[str, str | None]]]:
+    """(domain, source) of the topic -> kind of database, and its name when the topic does not say it."""
+    for path in sorted((root / CONNECTORS).glob("*/*.env")):
+        lines = (line.split("=", 1) for line in path.read_text().splitlines() if re.match(r"[A-Z_]+=", line))
+        settings = {key: value.strip() for key, value in lines}
+        yield (settings["DOMAIN"], settings["SOURCE_NAME"]), (settings["TEMPLATE"], settings.get("DB_NAME"))
+
+
+def _captured(topic: str, databases: dict[tuple[str, str], tuple[str, str | None]]) -> SourceTable:
+    """`cdc.<domain>.<source>.<schema>.<table>`: in MySQL the schema is the database."""
+    parts = topic.split(".")
+    if len(parts) != TOPIC_PARTS:
+        raise ValueError(f"topic {topic} is not cdc.<domain>.<source>.<schema>.<table>")
+    _, domain, source, schema, table = parts
+    kind, database = databases[domain, source]
+    if database is None:
+        return SourceTable(SYSTEMS[kind], schema, table)
+    return SourceTable(SYSTEMS[kind], database, f"{schema}.{table}")
+
+
+def read_yaml(path: Path, name: str) -> dict[str, Any]:
+    try:
+        content = yaml.safe_load(path.read_text())
+    except (yaml.YAMLError, OSError, UnicodeDecodeError) as error:
+        raise ReadError(f"{name}: {error}") from error
+    if not isinstance(content, dict):
+        raise ReadError(f"{name}: expected keys and values")
+    return content

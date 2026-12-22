@@ -10,7 +10,15 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from spark_bronze_it import Database, all_entries, data_files, read_dataset, run_cli, schema_of
+from spark_bronze_it import (
+    Database,
+    all_entries,
+    data_files,
+    read_dataset,
+    run_cli,
+    schema_of,
+    written_columns,
+)
 
 UTC = dt.UTC
 FILE_RE = r"part-\d{5}-{run}\.parquet"
@@ -89,6 +97,7 @@ def test_all_types_to_local_with_metadata(pg_tables: Database, cli, lake: Path):
         "_source": pa.string(),
     }
     assert {name: schema.field(name).type for name in expected} == expected
+    assert payload["columns"] == written_columns(schema)
 
     rows = {row["id"]: row for row in pq.read_table(target).to_pylist()}
     full = rows[1]
@@ -130,6 +139,8 @@ def test_query_without_metadata_and_small_fetch_size(pg_tables: Database, cli, l
     table = read_dataset(target)
     assert result.payload["rows"] == expected == table.num_rows
     assert table.column_names == ["id", "country", "amount"]
+    assert result.payload["columns"] == written_columns(schema_of(target))
+    assert result.payload["ingested_at"] is None
 
 
 def test_query_source_column(pg_tables: Database, cli, lake: Path):

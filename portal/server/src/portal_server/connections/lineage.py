@@ -1,0 +1,262 @@
+"""Lineage: the columns a column comes from, and the ones that decide which rows are there.
+
+`stack-lineage` (lineage/) answers; this module only puts its answers in the names of the portal. It reads
+the pipeline files of the repository and nothing else, so it needs no settings and is always on. The bronze
+files of the lake and the run records would answer more columns: not used yet.
+
+Each table is asked about by its path. A table the tool has no answer for says so, and a column it cannot
+prove carries the reason: unknown is never turned into "starts here".
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from stack_lineage.catalog import ColumnTrace, LineageCatalog
+from stack_lineage.errors import LineageError
+from stack_lineage.model import Dataset, InputField, OutputLineage, Transformation
+from stack_lineage.sources import JobRun, PipelineReader
+
+from portal_server.connections import Additions, AwayError, Connection
+
+Json = dict[str, Any]
+PIPELINES = "airflow/dags/domains"
+NOT_COVERED = "the lineage tool does not follow this table"
+# The reasons of the tool that a business user would not understand, in plain words.
+PLAIN = {
+    "the job has no `select`, and neither a result line nor the bronze files were given": (
+        "the job does not list the columns it keeps, and the portal does not look into the lake"
+    ),
+    "the job names no columns, and neither a result line nor the bronze files were given": (
+        "the job copies the columns without naming them, and the portal does not look into the lake"
+    ),
+    "it hashes every column, and not all are known": (
+        "it is made from every column, and not all of them are known"
+    ),
+    "bronze may not have this column": "the raw table may not have this column",
+}
+STEPS = {
+    "trim": "spaces at the ends removed",
+    "empty_to_null": "empty text becomes no value",
+    "null_values": "words that mean empty become no value",
+    "lowercase": "made lower case",
+    "uppercase": "made upper case",
+    "default for NULL": "a value filled in where there is none",
+    "sha256": "turned into a code that hides it (sha256)",
+}
+NOT_PROVEN = re.compile(r"(.*) if it is a string, its type is not known")
+ROWS = {
+    "source.where": "a filter keeps only some rows",
+    "filter": "a filter keeps only some rows",
+    "deduplicate key": "rows with the same value are kept once",
+    "deduplicate order; a tie is decided by the other columns": "says which of two copies of a row stays",
+}
+
+
+class Lineage:
+    name = "lineage"
+
+    def __init__(self, repository: Path) -> None:
+        self._repository = repository
+
+    def read(self, tables: Sequence[Json]) -> Additions:
+        # Read again on each visit, like the files: it takes a fraction of a second.
+        runs, unread = self._jobs()
+        return _Answers(LineageCatalog(runs), unread, tables).additions()
+
+    def routes(self) -> APIRouter | None:
+        return None
+
+    def _jobs(self) -> tuple[list[JobRun], dict[str, list[str]]]:
+        """The jobs of all pipelines, and what could not be read, per pipeline."""
+        runs: list[JobRun] = []
+        unread: dict[str, list[str]] = {}
+        reader = PipelineReader()
+        for path in sorted((self._repository / PIPELINES).glob("*/[!_]*.yaml")):
+            pipeline = f"{path.parent.name}__{path.stem}"
+            try:
+                found = reader.read(path)
+            except LineageError as error:
+                unread[pipeline] = [str(error).replace(f"{self._repository}/", "")]
+                continue
+            runs += found
+            for run in found:
+                if run.problem:
+                    task = run.label.removeprefix(f"{pipeline}.")
+                    unread.setdefault(pipeline, []).append(f"{task}: {run.problem}")
+        if unread and not runs:
+            raise AwayError("The lineage tool cannot read any pipeline.")
+        return runs, unread
+
+
+class _Answers:
+    def __init__(self, catalog: LineageCatalog, unread: dict[str, list[str]], tables: Sequence[Json]):
+        self._catalog = catalog
+        self._unread = unread
+        self._tables = {table["id"]: table for table in tables}
+        self._by_path = {table["path"]: table for table in tables if "path" in table}
+        self._news: dict[str, Json] = {}
+
+    def additions(self) -> Additions:
+        for table in self._by_path.values():
+            self._table(table)
+        return Additions(self._news)
+
+    def _table(self, table: Json) -> None:
+        news = self._of(table["id"])
+        try:
+            dataset = self._catalog.find_dataset(table["path"])
+        except LineageError:
+            news["lineage"] = self._why_not(table)
+            return
+        output = self._catalog.output(dataset)
+        assert output is not None, "find_dataset names only datasets that a job writes"
+        listed = [column["name"] for column in table["columns"]]
+        for name in listed or [name for name in output.columns if not name.startswith("_")]:
+            self._ask(table, dataset, name, exists=False)
+        self._rows(table, output)
+
+    def _why_not(self, table: Json) -> str:
+        unread = self._unread.get(table.get("madeBy", {}).get("pipeline", ""))
+        if not unread:
+            return NOT_COVERED
+        return f"{NOT_COVERED}; it cannot read these jobs of the pipeline: {'; '.join(unread)}"
+
+    def _rows(self, table: Json, output: OutputLineage) -> None:
+        deciders = []
+        for found in output.row_inputs:
+            source = self._input_table(table, found.dataset)
+            if source is None:
+                continue
+            self._ask(source, found.dataset, found.column, exists=True)
+            deciders.append({"column": f"{source['id']}.{found.column}", "why": _why_it_decides(found)})
+        news = self._of(table["id"])
+        news["rowDeciders"] = deciders
+        unknown = [_plain(gap.reason) for gap in output.gaps if gap.scope == "rows"]
+        if len(deciders) < len(output.row_inputs):
+            unknown.append("a job reads a table that the portal does not list")
+        if unknown:
+            news["rowsUnknown"] = list(dict.fromkeys(unknown))
+
+    def _ask(self, table: Json, dataset: Dataset, name: str, exists: bool) -> None:
+        """``exists``: a job reads the column, so the table has it."""
+        try:
+            step = self._catalog.trace(dataset, name, exists=exists)
+        except LineageError:
+            self._unknown(table, name, "the job that writes it gives no column with this name")
+            return
+        self._follow(table, step)
+
+    def _follow(self, table: Json, step: ColumnTrace) -> None:
+        column = self._column(table, step.column)
+        if step.unknown is not None:
+            self._unknown(table, step.column, _plain(step.unknown))
+        elif step.output is None:
+            if table["layer"] != "source":
+                self._unknown(table, step.column, "the lineage tool finds no job that writes it")
+        elif not step.parents:
+            column.pop("unknown", None)
+            column["generated"] = True
+        else:
+            self._parents(table, step)
+
+    def _parents(self, table: Json, step: ColumnTrace) -> None:
+        refs, hows = [], []
+        personal = self._is_personal(table, step.column)
+        for found, parent in step.parents:
+            source = self._input_table(table, found.dataset)
+            if source is None:
+                self._unknown(table, step.column, "it is made from a table that the portal does not list")
+                return
+            refs.append(f"{source['id']}.{found.column}")
+            hows.append(_how(found.how))
+            if personal:
+                self._column(source, found.column)["personal"] = True
+            self._follow(source, parent)
+        column = self._column(table, step.column)
+        column.pop("unknown", None)
+        column["from"] = refs
+        column["how"] = ", ".join(dict.fromkeys(hows))
+
+    def _input_table(self, reader: Json, dataset: Dataset) -> Json | None:
+        """The table of the portal that a dataset of the tool is, among the ones `reader` reads."""
+        if found := self._by_path.get(dataset.name):
+            return found
+        # A table of a source system is `database.schema.table` to the tool, and `schema.table` to the portal.
+        inputs = [self._tables[table_id] for table_id in reader["inputs"] if table_id in self._tables]
+        of_systems = [table for table in inputs if table["layer"] == "source"]
+        matching = [table for table in of_systems if f".{dataset.name}".endswith(f".{table['name']}")]
+        return max(matching, key=lambda table: len(table["name"]), default=None)
+
+    def _of(self, table_id: str) -> Json:
+        return self._news.setdefault(table_id, {"columns": {}})
+
+    def _is_new(self, table: Json, name: str) -> bool:
+        return all(column["name"] != name for column in table["columns"])
+
+    def _is_personal(self, table: Json, name: str) -> bool:
+        listed = any(column["name"] == name and column.get("personal") for column in table["columns"])
+        return listed or bool(self._of(table["id"])["columns"].get(name, {}).get("personal"))
+
+    def _column(self, table: Json, name: str) -> Json:
+        columns = self._of(table["id"])["columns"]
+        if name not in columns:
+            columns[name] = {"seenByLineage": True} if self._is_new(table, name) else {}
+        return columns[name]
+
+    def _unknown(self, table: Json, name: str, reason: str) -> None:
+        column = self._column(table, name)
+        if "from" not in column:
+            column["unknown"] = reason
+
+
+def _plain(reason: str) -> str:
+    for technical, plain in PLAIN.items():
+        reason = reason.replace(technical, plain)
+    return reason
+
+
+def _how(how: Transformation) -> str:
+    """What was done to the value, in plain words. A step without a translation is shown as the tool says."""
+    if how.subtype == "IDENTITY":
+        return "unchanged"
+    if how.subtype is None:
+        return f"maybe changed: {_steps(how.description)}" if how.description else "we cannot tell how"
+    return _steps(how.description) or how.subtype.lower().replace("_", " ")
+
+
+def _steps(description: str) -> str:
+    if not description:
+        return ""
+    unsure = NOT_PROVEN.fullmatch(description.rsplit(", cast to ", 1)[-1])
+    if unsure is None:
+        return ", ".join(_step(step) for step in description.split(", "))
+    # "cast to T, empty_to_null if it is a string, ...": the condition holds for the steps after the cast.
+    steps = description.removesuffix(" if it is a string, its type is not known").split(", ")
+    sure = [_step(step) for step in steps if step.startswith("cast to ")]
+    maybe = [_step(step) for step in steps if not step.startswith("cast to ")]
+    return ", ".join([*sure, f"if it is text: {', '.join(maybe)}"])
+
+
+def _step(step: str) -> str:
+    if step.startswith("cast to "):
+        return f"changed to the type {step.removeprefix('cast to ')}"
+    return STEPS.get(step, step)
+
+
+def _why_it_decides(found: InputField) -> str:
+    text = found.how.description
+    if rule := re.fullmatch(r"rule (.+) \((drop|quarantine)\)", text):
+        return f"a row that breaks the check {rule[1]} is set aside"
+    if text.startswith("cast failure"):
+        return "a row is set aside when this value cannot be converted"
+    kind = (found.how.subtype or "").lower()
+    return ROWS.get(text) or text or f"the query uses it to choose rows ({kind})"
+
+
+def connect(_settings: Mapping[str, str], repository: Path) -> Connection:
+    return Lineage(repository)

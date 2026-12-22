@@ -96,7 +96,7 @@ def pypi_extension_file(name: str) -> Path:
         found = sorted(p.name for p in (root / "extensions").glob("*"))
         raise ExtensionError(
             f"{module} has no build for DuckDB {duckdb_version()} (has: {found}); "
-            "pin duckdb-extension-* to the same version as duckdb"
+            "duckdb and duckdb-extension-* must be one version (uv.lock)"
         )
     return path
 

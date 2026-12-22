@@ -24,8 +24,8 @@ run "naming_tags_and_uris" {
   }
 
   assert {
-    condition     = toset(output.prefixes) == toset(["raw", "bronze", "silver", "gold", "quarantine", "quality", "_cdc", "airflow-logs"])
-    error_message = "contract prefixes (raw, bronze, silver, gold, _cdc) plus quarantine, quality and airflow-logs expected"
+    condition     = toset(output.prefixes) == toset(["raw", "bronze", "silver", "gold", "quarantine", "quality", "_cdc", "_runs", "airflow-logs"])
+    error_message = "contract prefixes (raw, bronze, silver, gold, _cdc, _runs) plus quarantine, quality and airflow-logs expected"
   }
 
   assert {

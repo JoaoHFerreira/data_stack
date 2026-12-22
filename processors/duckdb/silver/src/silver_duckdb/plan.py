@@ -97,6 +97,12 @@ class Plan:
             return "string"
         return self.column(name).kind
 
+    def source_of(self, name: str) -> str | None:
+        """The bronze column an output column comes from; None for the ones the job adds."""
+        if name in (PROCESSED_AT, RECORD_HASH):
+            return None
+        return name if name in self.lineage else self.column(name).source
+
     def output_names(self, job: Job) -> list[str]:
         names = self.business_names + (self.lineage if self.keep_lineage else [])
         if job.audit.processed_at:

@@ -12,6 +12,7 @@ from pipeline_e2e.gold_check import (
     delivery_performance,
     product_sales,
 )
+from pipeline_e2e.trino_check import expected_totals
 
 SAO_PAULO = timezone(timedelta(hours=-3))
 
@@ -126,6 +127,10 @@ def test_daily_sales_follow_the_business_rules():
     }
     assert result[july, "BRL", "web", "BR"]["net_amount"] == -40
     assert result[july, "BRL", "web", "BR"]["average_order_value"] is None
+
+
+def test_the_totals_of_each_currency():
+    assert expected_totals(FakeSource()) == {"BRL": (1, Decimal(120)), "USD": (1, Decimal(30))}
 
 
 def test_product_sales_leave_out_cancelled_and_pending_orders():

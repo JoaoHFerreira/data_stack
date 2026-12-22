@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Grafana has the dashboard of the pipelines only when the chart was installed with it.
+case "$*" in
+  *api/v1/query*) echo '{"status":"success","data":{"result":[{"metric":{"job":"x"},"value":[1,"1"]}]}}' ;;
+  *api/search*)
+    pipelines=""
+    if grep -qs "pipelines.enabled=true" "$STATE/calls"; then pipelines=',{"id":3,"title":"Pipelines","type":"dash-db"}'; fi
+    echo '[{"id":2,"uid":"b","title":"CDC","type":"dash-db","folderTitle":"Data stack"}'"$pipelines]" ;;
+esac

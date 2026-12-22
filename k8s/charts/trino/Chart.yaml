@@ -1,0 +1,13 @@
+apiVersion: v2
+name: trino
+description: "Trino: read-only SQL on the gold tables of the lake, one pod, and the job that registers the tables. Local (kind) only and optional."
+type: application
+version: 0.1.0
+appVersion: "484"
+annotations:
+  data-stack.io/namespace: bi              # namespace to install into (RUNTIME_CONTRACT.md)
+  data-stack.io/layer: bi
+dependencies:
+  - name: data-stack-common
+    version: 0.1.0
+    repository: file://../common

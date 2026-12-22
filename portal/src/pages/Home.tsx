@@ -3,7 +3,9 @@ import { health, troubleBefore } from '../lib/lineage';
 import { go, usePortal } from '../state';
 import type { Role, Table } from '../types';
 import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
+import { NoTool } from '../ui/NoTool';
 import { HealthMark } from '../ui/parts';
+import { PlatformAlerts } from './Monitoring';
 
 const TASKS = {
   data: ['Find data', 'Look for a number or a table, and see what it means'],
@@ -21,7 +23,7 @@ const ORDER: Record<Role, Task[]> = {
 };
 
 export function Home() {
-  const { tables, apis, role, requests } = usePortal();
+  const { tables, apis, role, requests, has, catalog } = usePortal();
   const [text, setText] = useState('');
   const all = [...tables.values()];
   const trouble = all.filter(
@@ -59,6 +61,19 @@ export function Home() {
         </div>
       </form>
 
+      {catalog && catalog.problems.length > 0 && (
+        <details className="notice warn">
+          <summary>
+            {count(catalog.problems.length, 'file')} of the platform cannot be read, so a table can be missing
+          </summary>
+          <ul>
+            {catalog.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <nav className="tasks" aria-label="What you can do">
         {ORDER[role].map((task) => (
           <a key={task} href={`#${task}`}>
@@ -91,6 +106,7 @@ export function Home() {
           <div className="api">
             <h3>Used by apps</h3>
             <p>API: other programs read it</p>
+            {!has('github') && <p>Not connected yet</p>}
             <ul>
               {apis.map((api) => (
                 <li key={api.id}>
@@ -103,10 +119,18 @@ export function Home() {
         </div>
       </section>
 
+      <PlatformAlerts />
+
       <div className="pair">
         <section>
           <h2>Late or broken now</h2>
-          {trouble.length === 0 && <p>Everything is up to date.</p>}
+          {!has('lake') && (
+            <NoTool part="lake">
+              this page cannot see if a table is late or has bad rows. Ask the owner of the table before you
+              use a number.
+            </NoTool>
+          )}
+          {has('lake') && trouble.length === 0 && <p>Everything is up to date.</p>}
           <ul className="rows">
             {trouble.map((table) => (
               <li key={table.id}>
@@ -127,7 +151,8 @@ export function Home() {
         </section>
         <section>
           <h2>Your requests</h2>
-          {open.length === 0 && <p>You are not waiting for anything.</p>}
+          {!has('github') && <p>Not connected yet: nobody receives a request from this page.</p>}
+          {has('github') && open.length === 0 && <p>You are not waiting for anything.</p>}
           <ul className="rows">
             {open.slice(0, 4).map((request) => (
               <li key={request.id}>

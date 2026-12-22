@@ -16,7 +16,14 @@
     "rows_out": 0,
     "quality": [],
     "rows_total": 0,
-    "quarantine": null
+    "quarantine": null,
+    "columns": [
+     "id: bigint, from id",
+     "v: string, from v",
+     "_ingested_at: timestamp, from _ingested_at",
+     "_source: string, from _source",
+     "_silver_processed_at: timestamp, added by the job"
+    ]
    }
   }
  ],

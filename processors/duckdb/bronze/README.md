@@ -61,7 +61,10 @@ The last line of stdout is the result:
 {"status": "ok", "engine": "duckdb", "layer": "bronze", "rows": 1000,
  "target": "/lake/bronze/sales/orders",
  "files": ["part-00000-528def99-d69b-4066-84f3-24689adbb713.parquet"],
- "started_at": "2026-12-20T15:29:42Z", "finished_at": "2026-12-20T15:29:42Z"}
+ "started_at": "2026-12-20T15:29:42Z", "finished_at": "2026-12-20T15:29:42Z",
+ "run_id": "528def99-d69b-4066-84f3-24689adbb713", "ingested_at": "2026-12-20T15:29:42.118203Z",
+ "columns": [{"name": "id", "type": "bigint"}, {"name": "status", "type": "string"},
+             {"name": "_ingested_at", "type": "timestamp"}, {"name": "_source", "type": "string"}]}
 ```
 
 Without Docker: `uv sync --all-groups`, then `uv run duckdb-bronze-extensions install
@@ -193,8 +196,9 @@ time**, so the container never downloads code. Two sources:
 - `official`: `INSTALL` from extensions.duckdb.org or a mirror (`--repository`).
 
 Either way the signature is checked (`allow_unsigned_extensions = false`), and
-autoinstall and autoload stay off. The DuckDB version is pinned exactly in
-`pyproject.toml`; bump it together with the three `duckdb-extension-*` pins.
+autoinstall and autoload stay off. An extension works only with the DuckDB version it was built for, so
+`pyproject.toml` pins one exact version, on `duckdb-extension-httpfs`, and `uv.lock` holds DuckDB and the other
+two at the same one.
 
 ## Airflow
 
@@ -262,7 +266,7 @@ make lint               # ruff check, ruff format --check, mypy, flake8 complexi
 make test-unit          # no database, no S3, no Docker
 make test-integration   # Postgres + MySQL from TEST_PG_* / TEST_MYSQL_*, S3 from TEST_S3_ENDPOINT or a local moto
 make image              # duckdb-bronze:dev  (IMAGE_REGISTRY, IMAGE_TAG, DOCKER_BUILD_ARGS)
-make smoke              # the image's extensions load
+make test-image         # the built image's extensions load (make smoke); fails without the image
 ```
 
 Integration test defaults follow [docs/component-contract.md](../../../docs/component-contract.md):

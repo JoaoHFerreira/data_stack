@@ -1,7 +1,7 @@
 """The conformance cases: bronze fixtures (built with pyarrow, so the input is byte-identical for
 every engine), the job(s) run on them, and the narrow allowances for documented engine differences.
 
-Job paths use placeholders: `@B` bronze, `@S` silver target, `@Q` quarantine, `@R` results.
+Job paths use placeholders: `@B` bronze, `@S` silver target, `@Q` quarantine, `@R` results, `@L` run log.
 """
 
 from __future__ import annotations
@@ -61,6 +61,7 @@ class Case:
     # regex keeps); that engine is compared with its own golden file `<case>.<engine>.json`.
     engine_golden: dict[str, str] = field(default_factory=dict)
     hash_columns: tuple[str, ...] | None = None  # for the hash self-check when partitioned
+    run_log_is_writable: bool = True
 
     @property
     def keeps_results(self) -> bool:
@@ -422,6 +423,34 @@ def snake_fixture(bdir: str, i: int) -> None:
     write(bdir, t)
 
 
+def origins_fixture(bdir: str, i: int) -> None:
+    """Names that change on the way to silver, and a hive partition that is a column too."""
+    fresh(bdir)
+    for region, first in (("N", 1), ("S", 3)):
+        t = pa.table(
+            {
+                "NumPedido": [str(first), str(first + 1)],
+                "ValorTotal": ["1.50", "2.50"],
+                "customerName": ["a", "b"],
+                "Junk": ["x", "y"],
+                **lineage(2),
+            }
+        )
+        write(bdir, t, f"Region={region}/part-00000-a.parquet")
+
+
+ORIGINS = job(
+    transform={
+        "exclude": ["Junk"],
+        "rename": {"NumPedido": "order_id", "ValorTotal": "total"},
+        "snake_case": True,
+        "cast": {"order_id": "bigint", "total": "decimal(12,2)"},
+    },
+    audit={"record_hash": True},
+    target={"partition_by": ["region"]},
+)
+
+
 def modes_fixture(bdir: str, i: int) -> None:
     """Run 0: days 01 and 02; run 1: days 02 and 03 (02 changed), so each mode shows its effect."""
     fresh(bdir)
@@ -690,6 +719,16 @@ def results_in_the_way_fixture(bdir: str, i: int) -> None:
         handle.write("in the way")
 
 
+def run_log_in_the_way_fixture(bdir: str, i: int) -> None:
+    casts_fixture(bdir, i)
+    with open(os.path.join(os.path.dirname(bdir), "run_log"), "w", encoding="utf-8") as handle:
+        handle.write("in the way")
+
+
+def logging_run(base: dict[str, Any], **quality: Any) -> dict[str, Any]:
+    return {**base, "run_log": {"path": "@L"}, "quality": {**base["quality"], **quality}}
+
+
 INVALID = job(transform={"trimm": True})
 NOT_NULL_ID = {"type": "not_null", "columns": ["id"], "action": "warn"}
 SQL_ERROR = job(transform={"filters": ["no_such_column > 1"]})
@@ -875,6 +914,30 @@ CASES: tuple[Case, ...] = (
             keeping_results(GATE_RATIO, max_rejected_ratio=1),
             keeping_results(GATE_RATIO),
         ),
+    ),
+    Case(
+        "columns_and_their_origin",
+        "columns of the result line: rename, snake_case, exclude, a hive partition, audit columns",
+        origins_fixture,
+        (ORIGINS, {**ORIGINS, "audit": {"processed_at": False, "keep_lineage": False}}),
+        hash_columns=("order_id", "total", "customer_name", "region"),
+    ),
+    Case(
+        "run_log",
+        "run_log: a good and a failed run leave a record each, a run with an error leaves none",
+        casts_fixture,
+        (
+            logging_run(GATE_RATIO, max_rejected_ratio=1),
+            logging_run(GATE_RATIO),
+            {**SQL_ERROR, "run_log": {"path": "@L"}},
+        ),
+    ),
+    Case(
+        "run_log_not_writable",
+        "run_log that cannot be written: only a warning, whatever the outcome of the run",
+        run_log_in_the_way_fixture,
+        (logging_run(GATE_RATIO, max_rejected_ratio=1), logging_run(GATE_RATIO)),
+        run_log_is_writable=False,
     ),
     Case("error_invalid_job", "unknown key: exit 2, status invalid", casts_fixture, (INVALID,)),
     Case("error_sql", "filter on a column that does not exist: exit 1", modes_fixture, (SQL_ERROR,)),

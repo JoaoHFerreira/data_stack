@@ -1,5 +1,6 @@
 import json
 import subprocess
+import tomllib
 
 import changed_components as cc
 import pytest
@@ -185,7 +186,34 @@ def test_summary_mentions_every_component(root):
         ("e2e/observability/values-observability.yaml", {"e2e-observability"}),
         ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc", "e2e-observability"}),
         ("cdc/applier/src/cdc_applier/sink.py", {"cdc", "e2e-cdc", "e2e-observability"}),
+        ("e2e/demo/demo.sh", {"e2e", "e2e-cdc"}),
     ],
 )
 def test_batch_cdc_and_observability_run_their_own_end_to_end_test(file, expected):
     assert set(cc.ChangeDetector(load(), ROOT).detect([file]).components) == expected
+
+
+def uv_path_sources(project):
+    """The folders that a pyproject.toml takes a uv path dependency from."""
+    uv = tomllib.loads(project.read_text()).get("tool", {}).get("uv", {})
+    paths = []
+    for source in uv.get("sources", {}).values():
+        if "path" in source:
+            paths.append((project.parent / source["path"]).resolve())
+    return [path.relative_to(ROOT).as_posix() for path in paths]
+
+
+def path_dependencies():
+    """(component, folder) for each uv path dependency of a component's projects."""
+    for component in load().enabled():
+        for project in (ROOT / component.path).rglob("pyproject.toml"):
+            if ".venv" not in project.parts and "node_modules" not in project.parts:
+                yield from ((component.name, folder) for folder in uv_path_sources(project))
+
+
+def test_a_component_is_affected_by_the_code_it_depends_on():
+    detector = cc.ChangeDetector(load(), ROOT)
+    assert ("portal", "lineage") in set(path_dependencies())
+    for name, folder in path_dependencies():
+        for file in (f"{folder}/pyproject.toml", f"{folder}/src/package/module.py"):
+            assert name in detector.detect([file]).components, f"{file} does not select {name}"

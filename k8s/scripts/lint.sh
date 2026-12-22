@@ -9,7 +9,7 @@ export PATH="$HERE/.bin:$PATH"
 K8S_VERSION="${K8S_VERSION:-1.34.1}"
 CACHE="$HERE/.cache/kubeconform"; mkdir -p "$CACHE"
 OUT="$HERE/.out/rendered"; rm -rf "$OUT"; mkdir -p "$OUT"
-charts=("$@"); [[ ${#charts[@]} -eq 0 ]] && charts=(pipeline-runtime minio oltp-simulator kafka cdc-applier airflow metabase processor-job observability)
+charts=("$@"); [[ ${#charts[@]} -eq 0 ]] && charts=(pipeline-runtime minio oltp-simulator kafka cdc-applier airflow trino metabase processor-job observability)
 
 "$HERE/scripts/sync-connectors.sh" --check
 "$HERE/scripts/crd-schemas.sh"
