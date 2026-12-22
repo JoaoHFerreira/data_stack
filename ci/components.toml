@@ -284,6 +284,9 @@ paths = [
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
     "k8s/charts/cdc-applier/values.yaml",
+    # The user that sees only the names of the tables, tested against the real schema.
+    "oltp_simulator/docker/**",
+    "oltp_simulator/src/oltp_simulator/schema/**",
     # The server uses the lineage tool as a library (server/pyproject.toml).
     "lineage/pyproject.toml",
     "lineage/src/**",
