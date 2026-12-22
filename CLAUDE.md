@@ -17,7 +17,7 @@ and [docs/CHECKLIST.md](docs/CHECKLIST.md) (open points, component status). Each
 its own `README.md` and `AGENTS.md`; read them before editing it.
 
 New session on a new machine: AGENTS.md, "Starting in a cloud session". What the owner has been
-asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions".
+asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions".
 
 ## Components
 

@@ -49,7 +49,7 @@ These wait for no answer from the owner, unless the column says so. Easiest firs
 
 ## Waits for the owner
 
-The [question](#questions-for-the-owner) is in the last column. The model is for the work after the answer.
+The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). The model is for the work after the answer.
 
 | ID | Gap | Complexity | Model | Question |
 |---|---|---|---|---|
@@ -308,23 +308,3 @@ The repository is public, but has no `SECURITY.md` and private vulnerability rep
 knows where to report a weakness. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
 
 **Fix:** the owner turns on private reporting and security updates; a short `SECURITY.md` points to it.
-
-## Questions for the owner
-
-1. License (O15): Apache 2.0 or MIT? Recommended: Apache 2.0.
-2. Turn on private vulnerability reporting and Dependabot security updates (O40)? Recommended: yes.
-3. Turn on the protection of `main` (O9)? Recommended: yes.
-4. Where do alerts go: Slack, e-mail or a pager (O20)?
-5. Data quality (O17): the decisions in
-   [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides). Recommended: our own rules
-   before the write, dbt tests after it.
-6. Which personal columns stay, and does deleting a customer erase the data in the lake (O23)?
-7. Cascaded deletes in MySQL (O24): solve or accept?
-8. Portal: which GitHub identity opens its pull requests (step 10), and which sign-in does the company
-   use (step 13)?
-9. After its dashboards read gold, may Metabase lose its access to the source databases (O6)?
-10. Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of the gold
-    tables right?
-11. Is self-service for our own company, or a product to sell? See
-    [self-service.md](detailed-todo/self-service.md#what-the-owner-decides).
-12. Close pull request #4 (Spark 4.3)? Recommended: yes, its content is on `main`.

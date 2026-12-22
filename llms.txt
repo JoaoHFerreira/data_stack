@@ -11,7 +11,8 @@
 - [AGENTS.md](AGENTS.md): rules for AI agents that apply everywhere in the repository
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, decisions and glossary
 - [docs/business-rules.md](docs/business-rules.md): what the numbers in the gold tables mean
-- [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and questions for the owner
+- [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and decisions
+- [docs/QUESTIONS.md](docs/QUESTIONS.md): questions that wait for the owner
 
 ## Contracts
 

@@ -7,7 +7,8 @@ Index of every document of the repository: [README.md](README.md).
 
 | Document | Role | Changed when |
 |----------|------|--------------|
-| [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, owner questions, decisions, build history | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
+| [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, decisions, build history | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
+| [QUESTIONS.md](QUESTIONS.md) | **asks**: every question that waits for the owner, with a recommendation and a place for the answer | when a question comes up; an answered one moves to the decisions in CHECKLIST.md |
 | [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence, the proposed fix, the complexity, the model tier and the order | a fix removes its section in the same pull request; it never holds status |
 | [ROADMAP.md](ROADMAP.md) | lists future topics, not designs | a chapter is discussed with the owner first; its decisions are written there |
 | [architecture.md](architecture.md) | **explains** how the parts fit, the decisions and the glossary | when a decision or a part changes |

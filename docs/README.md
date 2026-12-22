@@ -17,7 +17,8 @@ that every link in this index and in the others works.
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
 | Which gold tables exist, and what is in each column? | [analytics/README.md](../analytics/README.md) |
-| What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
+| **What does the owner still have to answer?** | [QUESTIONS.md](QUESTIONS.md) |
+| What is open, and what was decided? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, decisions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (a proposal) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |

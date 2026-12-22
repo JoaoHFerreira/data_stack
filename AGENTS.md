@@ -20,8 +20,8 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
    (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `processors/GOLD_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
 4. Check `git status` and the open pull requests: another agent may be working in a folder at
    the same time. Do not touch folders that belong to another task in progress.
-5. Check [Waiting for the owner](docs/CHECKLIST.md#waiting-for-the-owner) before asking a
-   question or proposing something: it may be asked, or decided, already.
+5. Check the [open questions](docs/QUESTIONS.md) and the [decisions](docs/CHECKLIST.md#decisions)
+   before asking a question or proposing something. A new question for the owner goes into the first.
 
 Claude Code users: `/gap-analysis` ([skill](.claude/skills/gap-analysis/SKILL.md)) finds and ranks
 what is missing, with a model tier for each gap, and can run gaps in parallel when the owner asks.

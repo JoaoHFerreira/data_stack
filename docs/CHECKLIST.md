@@ -40,12 +40,7 @@ Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers
 
 ## Waiting for the owner
 
-| Question | Recommendation |
-|---|---|
-| Is there an AWS account for the dev environment? | needed for O1 and for the rest of roadmap chapter 1 |
-| Order of the roadmap chapters, and who uses the platform first | [ROADMAP.md](ROADMAP.md#to-decide) |
-| License, repository settings, alerts, data quality, personal data, gold definitions, portal, self-service | [GAPS.md](GAPS.md#questions-for-the-owner) |
-| Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
+Every open question, with a recommendation and a place for the answer: [QUESTIONS.md](QUESTIONS.md).
 
 ## Decisions
 
