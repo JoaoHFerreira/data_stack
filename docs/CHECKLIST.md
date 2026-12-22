@@ -11,10 +11,28 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started
 | ID | What | Needs | Status |
 |---|---|---|---|
 | O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⬜ |
-| O4 | Dependabot PRs | a review; some are major versions | ⬜ |
 | O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⬜ if MSK is used |
 | O6 | Gold layer and a query engine on the lake | a design; today Metabase reads the source databases | ⬜ |
 | O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ |
+
+## Waiting for the owner
+
+| Question | Recommendation |
+|---|---|
+| Is there an AWS account for the dev environment? | needed for O1 and for the rest of roadmap chapter 1 |
+| Order of the roadmap chapters, and who uses the platform first | [ROADMAP.md](ROADMAP.md#to-decide) |
+| Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
+| Close PR #4 (Spark 4.3)? | yes: it needs Hadoop 3.5 jars, fails the compatibility test, and its Netty 4.2.13 still has CVE-2026-75595 |
+| Run the end-to-end test on every affected pull request (PR #26), or only on `main` and at night? | every affected pull request: slower, but it finds problems before the merge |
+
+## Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-12-21 | Reliability of every data pillar comes before the agent layer; each roadmap chapter is discussed before it starts |
+| 2026-12-21 | One pull request per open point, with What, Why and Reference docs, and the change recorded in AGENTS.md |
+| 2026-12-21 | Local and CI lake: Pigsty's community build of MinIO, because MinIO no longer publishes free images |
+| 2026-12-21 | Code style: object oriented, semantic names, comments only for decisions ([code-style.md](code-style.md)) |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per

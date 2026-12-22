@@ -16,6 +16,9 @@ not exist yet) and [README.md](README.md) (diagram, engine guide, quickstart, do
 and [docs/CHECKLIST.md](docs/CHECKLIST.md) (open points, component status). Each component folder has
 its own `README.md` and `AGENTS.md`; read them before editing it.
 
+New session on a new machine: AGENTS.md, "Starting in a cloud session". What the owner has been
+asked or has decided: docs/CHECKLIST.md, "Waiting for the owner" and "Decisions".
+
 ## Components
 
 | Folder | What |
@@ -47,7 +50,8 @@ Every component follows [docs/component-contract.md](docs/component-contract.md)
 ## Common Commands
 
 ```bash
-scripts/dev-services.sh up          # PostgreSQL :5432, MySQL :3306, Docker for integration tests
+scripts/dev-services.sh setup       # new machine: install PostgreSQL and MySQL, start them and Docker
+scripts/dev-services.sh up          # start PostgreSQL :5432, MySQL :3306 and Docker
 make components                     # list components (from ci/components.toml)
 make lint test-unit                 # all components; COMPONENTS="airflow cdc" for a subset
 make -C <folder> test-integration   # one component's integration tests
