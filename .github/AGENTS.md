@@ -11,12 +11,12 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
-│   ├── _component.yml    # reusable: lint, test-unit, test-integration, image (+ test-image) of one component
+│   ├── _component.yml    # reusable: one component: `test` (lint, test-unit, test-integration) and `image` (+ test-image)
 │   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.11.0 / Python 3.12
-│   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
+│   ├── _publish.yml      # reusable: build, Trivy, test-image, push GHCR, attest (+SBOM, cosign on release)
 │   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke
 ├── actions/
-│   ├── setup-component/      # meta: installs the toolchains listed in components.toml (`docker`: buildx + free disk)
+│   ├── setup-component/      # meta: installs the toolchains listed in components.toml (`docker`: buildx + free disk if needed)
 │   ├── setup-python-uv/      # uv (pinned) + cache + Python from .python-version
 │   ├── setup-rust/           # rustup (rust-toolchain.toml or stable) + rust-cache
 │   ├── setup-java-spark/     # Temurin + cache of <component>/.jars, keyed by jars.lock (no restore-keys)
@@ -43,12 +43,12 @@ make -C ci lint test-unit
 - `pull_request_template.md` implements the PR rule of the root [AGENTS.md](../AGENTS.md#pull-requests)
   (What, Why, Reference docs, checks). Change the rule and the template together.
 - File names: entry workflows plain (`ci.yml`), reusable ones `_name.yml`. Job ids kebab-case;
-  matrix legs are named after the component so checks read `<component> / <target>`.
+  matrix legs are named after the component so checks read `<component> / test` and `<component> / image`.
 - Top-level `permissions: {}` (entry) or `contents: read` (reusable); each job widens only what it needs.
-- `concurrency`: CI cancels superseded PR runs; CD/release/apply never cancel in progress.
+- `concurrency`: CI cancels superseded PR runs, never one on `main`; CD/release/apply never cancel in progress.
 - Every `actions/checkout` has `persist-credentials: false`.
 - Values reach shell through `env:`, never `${{ }}` inside `run:` (tested).
-- New job in ci.yml → add it to `ci-success.needs` (tested).
+- New job in ci.yml → add it to `ci-success.needs`, and to `--require` or `--expect` there (tested).
 - Deploy jobs use GitHub Environments `aws-dev` / `aws-prod`; the apply roles trust only them.
 
 ## Gotchas
