@@ -18,7 +18,7 @@ because some end by restoring a file. Some cards use the portal: run `make -C po
 ([what it needs](../portal/README.md#run-it)), open <http://localhost:8100>, and stop it with Ctrl-C.
 
 The portal is being connected to more tools while this is written. **If a Try no longer shows the
-problem, somebody solved it: answer no.**
+problem, somebody solved it: answer no.** Finished work to look at is in the [second half](#review-what-was-built-in-this-run).
 
 ## All tasks
 
@@ -564,25 +564,78 @@ These help people the most, but they have a plan already, so they have no card h
 
 ## Review what was built in this run
 
-**This part is about finished work, not proposals.** The cards have the same form. Here the decision means: *yes*, merge
-it; *later*, leave the branch open; *no*, close it and say why.
+**This part is about finished work, not proposals.** The cards have the same form, but here the decision means: *yes*, it
+stays in the pull request; *no*, Claude takes it out again (each one is a merge commit of its own). When you are done, merge the
+pull request.
 
-| # | What | Card | Your decision |
+| # | What | Status | Your decision |
 |---|---|---|---|
-| O31 | Image tests run in CI | to be added | |
-| O32 | Dependabot runs work again | to be added | |
-| O33 | The scripts folder is checked | [below](#o33-the-scripts-folder-is-checked) | |
-| O34 | Documents match the code | to be added | |
-| O35 | Terraform refuses a misspelled setting | to be added | |
-| O6 | A dashboard on gold in Metabase | to be added | |
-| Portal 2 | The lake: rows, sizes, freshness | to be added | |
-| Portal 3 | Quality results | to be added | |
-| Portal 4 | Links to dashboards | to be added | |
-| Portal 5 | Airflow, only reading | to be added | |
-| Portal 6 | Alerts | to be added | |
-| Portal 7 | Lineage of a column | to be added | |
-| Portal 8 | SQL through Trino | to be added | |
-| Portal 9 | Tables of the source databases | to be added | |
+| [O31](#o31-the-tests-of-the-images-run) | The tests of the images run in CI | ready | |
+| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | ready; proof on its next weekly run | |
+| [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | ready | |
+| [O34](#o34-documents-match-the-code) | Documents match the code | ready | |
+| [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | ready | |
+| [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | ready | |
+| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | ready | |
+| O6 | A dashboard on gold in Metabase | being built | |
+| O26 | Lineage of live and gold tables | being built | |
+| O36 | Pull requests wait less for each other | being built | |
+| O37 | A new source column is noticed | being built | |
+| Portal 2 | The lake: rows, sizes, freshness | being built | |
+| Portal 3 | Quality results | being built | |
+| Portal 4 | Links to dashboards | after O6 | |
+| Portal 5 | Airflow, only reading | being built | |
+| Portal 6 | Alerts | being built | |
+| Portal 8 | SQL through Trino | being built | |
+| Portal 9 | Tables of the source databases | being built | |
+
+### O31: The tests of the images run
+
+*Trust*
+
+**Before.** Four processors have tests that run their finished image. CI skipped them and was green.
+
+**Now.** CI runs them right after it builds the image. A missing image is a failure, not a skip.
+
+**Try it yourself.** Ask for the test of an image that does not exist:
+
+```bash
+make -C processors/duckdb/silver test-image IMAGE_TAG=not-there
+```
+
+You see `Failed: image duckdb-silver:not-there not found`.
+
+**How to judge.**
+- Is a red check better than a green one that tested nothing?
+- In the pull request, does the `image` job of `spark-silver` show the step `make test-image` with passed tests?
+
+**Checked.** The three DuckDB images were built and tested here. A missing image fails for all processors.
+
+**Not checked.** The Rust and Spark images: they are tested in CI for the first time, so a failure there would be a real finding.
+
+**Decide.** *Yes*: keep it. *No*: broken images can pass again.
+
+### O32: Dependabot can update again
+
+*Trust*
+
+**Before.** Its runs for the Helm charts and for DuckDB failed each week.
+
+**Now.** The cause was another one than we had written down. Dependabot may not contact `docker.io`, nor the sites of the Airflow and
+Kafka charts, and for those two it said nothing at all. The two sites are allowed now, and it no longer asks for the images: they are
+[checked by hand](../k8s/README.md#upgrades). In bronze, one line decides the version of DuckDB and its extensions.
+
+**Try it yourself.** After a Monday: on GitHub, *Insights*, *Dependency graph*, *Dependabot*. The lines for `/k8s/charts/*` and
+`/processors/duckdb/bronze` have no warning.
+
+**How to judge.**
+- Is looking at the chart images by hand, from time to time, acceptable?
+
+**Checked.** The causes, in the logs of the failed runs and on PyPI. The tests of `ci` and of DuckDB bronze pass.
+
+**Not checked.** Dependabot itself: only its next weekly run can prove this.
+
+**Decide.** *Yes*: keep it, and look after the next Monday. *No*: updates of these parts stay lost.
 
 ### O33: The scripts folder is checked
 
@@ -609,15 +662,114 @@ You see `saved refs/checkpoints/...`, and `example.txt` in the list. One small l
 
 **How to judge.**
 - Did it say `saved`, and is `example.txt` in the list?
-- Are the checks of the pull request green?
 
-**Checked.** TO FILL: command and result of `make -C ci lint test-unit`; that the new test fails with the old script.
+**Checked.** The tests of `ci` pass; the new one fails with the old script.
 
-**Not checked.** TO FILL, or "nothing".
+**Not checked.** Nothing.
 
-**Decide.** *Yes*: merge it. *Later*: snapshots fail for parallel work until then. *No*: say what is wrong.
+**Decide.** *Yes*: keep it. *No*: snapshots fail for parallel work.
 
-**Where.** TO FILL: pull request, branch and commit.
+### O34: Documents match the code
+
+*Work with an LLM*
+
+**Before.** Four documents said something that the code does not do, and one image had the tag `latest`, which changes by itself.
+
+**Now.** The documents are right, and the image has a version. One correction is also a choice: the person who deploys to
+production may approve the deployment, because with one maintainer nobody else could.
+
+**Try it yourself.** `grep -n "alpine" airflow/docker-compose.yml` shows a version. For the choice, read the row `aws-prod` in
+[ci/README.md](../ci/README.md#github-settings-to-configure).
+
+**How to judge.**
+- Do you agree that you may approve your own deployment until there is a second maintainer?
+
+**Checked.** Each correction against the code. The version of the image exists.
+
+**Not checked.** The setting on GitHub itself; there is no AWS deployment yet.
+
+**Decide.** *Yes*: keep it. *No*: say which sentence is wrong.
+
+### O35: Terraform refuses a misspelled setting
+
+*Trust*
+
+**Before.** `deletion_protecton = true` was accepted and ignored, so the databases would not have been protected.
+
+**Now.** The plan stops: `Unknown key in stack: deletion_protecton. Known keys: ...`.
+
+**Try it yourself.** It needs no AWS account:
+
+```bash
+make -C terraform test-unit
+```
+
+You see the run `misspelled_stack_key_is_refused` pass for dev and for prod.
+
+**How to judge.**
+- Should a typo stop a deployment?
+
+**Checked.** The wrong key is refused, every real one is accepted, and a test fails when the list and the code differ.
+
+**Not checked.** Nothing ran against AWS.
+
+**Decide.** *Yes*: keep it. *No*: a typo is silent again.
+
+### O41: Our own checksum for each chart
+
+*Trust*
+
+**Before.** Found during this work. We keep a checksum of each foreign Helm chart, so that a changed file is refused. Dependabot had raised
+the monitoring chart without it, and the chart was then installed without our check.
+
+**Now.** The checksum is there, and a test fails when a chart is raised without one.
+
+**Try it yourself.** The first line pretends that the chart is still the old one; the last one takes it back.
+
+```bash
+sed -i 's/^kube-prometheus-stack   96.9.3/kube-prometheus-stack   96.9.1/' k8s/scripts/deps.lock
+make -C ci test-unit
+git checkout k8s/scripts/deps.lock
+```
+
+You see `test_every_chart_dependency_has_its_checksum` fail.
+
+**How to judge.**
+- Is one more line per chart update worth it?
+
+**Checked.** The tests of `ci`, and lint and tests of the charts with the new version.
+
+**Not checked.** The chart in a cluster: CI does that.
+
+**Decide.** *Yes*: keep it. *No*: remove the test, and updates need no extra line.
+
+### Portal 7: Follow one column to its source
+
+*Trust*
+
+**Before.** The portal showed which table feeds which, but not where one column comes from.
+
+**Now.** Choose a column of a clean table and read its way back in plain words, up to the company system. When the files do not
+prove an answer, the page says "We cannot tell, because ..." and does not guess.
+
+**Try it yourself.**
+
+```bash
+make -C portal serve
+```
+
+Open <http://localhost:8100/#lineage-silver-commerce-orders> and choose the column *Grand total*. You see: clean, changed to
+`decimal(12,2)`; raw copy, unchanged; starts in PostgreSQL, database `commerce`. Then choose *Status*: we cannot tell.
+
+**How to judge.**
+- Do you understand the way back without help?
+- Is "We cannot tell" better for you than an answer that is probably right?
+
+**Checked.** The tests of the portal, with the real pipelines. The page on a computer and on a phone.
+
+**Not checked.** Many columns say "we cannot tell", because the pipelines do not name them. The lake knows them: that is a next step.
+
+**Decide.** *Yes*: keep it. *No*: say what confuses you.
 
 ### Add a card
 
@@ -641,9 +793,7 @@ you ran, and what they really showed.
 
 **Not checked.** What was not run, and why.
 
-**Decide.** What yes, later and no mean here.
-
-**Where.** Pull request, branch and commit.
+**Decide.** What yes and no mean here.
 ```
 
 ## How this page is kept
@@ -652,4 +802,4 @@ you ran, and what they really showed.
 - The pull request that finishes a task removes its card and its row here.
 - A **no** removes the card too. The reason goes into the
   [decisions](CHECKLIST.md#decisions), so that nobody proposes it again.
-- A reviewed card leaves this page when its pull request is merged or closed.
+- The review cards leave this page after their pull request is merged.
