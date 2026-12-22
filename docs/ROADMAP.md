@@ -12,39 +12,42 @@ starts, and its decisions are then written here. What exists today is in
 ## Chapter 1: prove it runs
 
 - [x] One pipeline end to end in a cluster, in CI: database → bronze → silver, started by Airflow
-- [ ] CDC end to end in a cluster
+- [x] CDC end to end in a cluster (`e2e/cdc`)
 - [ ] First deployment to AWS dev
 - [ ] Tested backup and restore
 
 ## Chapter 2: know when it breaks
 
-- [ ] Alerts when a pipeline fails or is late
-- [ ] Metrics and dashboards for pipelines, CDC and the cluster
+- [x] Alerts when a pipeline fails or is late, proven on kind
+- [ ] Alerts sent to people, and a check from outside the cluster (O20)
+- [x] Metrics and dashboards for pipelines and CDC
 - [ ] Source and lake compared after every load
 - [ ] Freshness checks
-- [ ] History of data quality results
-- [ ] Incremental batch loads
-- [ ] Safe backfills
+- [x] History of data quality results
+- [ ] Checks on finished tables, CDC included: keys, references, freshness, row counts
+- [ ] Incremental batch loads (O38)
+- [ ] Safe backfills (O39)
 
 ## Chapter 3: one place for tables
 
 - [ ] One table format for all of silver
 - [ ] Catalog: which tables exist, what they mean, who owns them
 - [ ] Data contracts: columns, meaning, freshness, personal data
-- [ ] Schema changes handled on purpose
-- [ ] Lineage
+- [ ] Schema changes handled on purpose (O37)
+- [ ] Lineage of columns and rows (O26)
 
 ## Chapter 4: usable data
 
-- [ ] SQL engine on the lake
-- [ ] Gold layer
+- [ ] SQL engine on the lake ([proposal](detailed-todo/query-engine.md))
+- [x] Gold layer
 - [ ] Shared metric definitions
 - [ ] Metabase on the lake instead of the source databases
 
 ## Chapter 5: controlled access
 
 - [ ] Users, roles and access per table, column and row
-- [ ] Personal data marked and masked
+- [ ] Personal data marked, removed at the source when unused, masked in silver and CDC
+- [ ] Tested procedure to delete a person
 - [ ] Audit trail
 - [ ] Data API
 - [ ] Cost limits

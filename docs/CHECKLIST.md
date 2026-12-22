@@ -4,30 +4,41 @@ Read [Open points](#open-points) for what is left and [Components](#components) 
 part does and what it lacks. Below them is the build history, kept as a record: **do not take
 numbers or "next" steps from it**.
 
-Legend: ✅ done · 🟡 in progress · ⬜ not started
+Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 
 ## Open points
 
 | ID | What | Needs | Status |
 |---|---|---|---|
-| O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⬜ |
-| O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⬜ if MSK is used |
-| O6 | Gold layer and a query engine on the lake | a design; today Metabase reads the source databases | ⬜ |
-| O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ |
-| O8 | Conformance suite runs no engine in CI: every case is skipped | build the engines in its CI job; fail when a requested engine is missing | ⬜ |
-| O9 | `main` is not protected | the owner: adapt `ci/rulesets/` to one maintainer, then apply it | ⬜ |
-| O10 | Committed local files: `airflow/.env`, `.coverage`, `.terraform/` | untrack them, and check it in CI | ⬜ |
-| O12 | Dependabot misses `cdc/applier` and `metabase/`; stale Airflow 2.7.3 notes | configuration and docs | ⬜ |
-| O13 | Spark silver has no test that `jars.lock` matches pyspark's Hadoop | the test bronze has | ⬜ |
-| O14 | README.md and AGENTS.md for `terraform/envs/`, `processors/`, `tests/`, `scripts/`, `metabase/` | writing them | ⬜ |
-| O15 | No license | the owner's choice | ⬜ |
-| O16 | CDC in Kubernetes: the signal and heartbeat tables are not in the PostgreSQL publication, so a table cannot be reloaded | a change in the simulator's publication, and a test with its schema | ⬜ |
-| O17 | Data quality: rejected rows are dropped, results are not kept, CDC has no rules | `quarantine` in the pipelines and a results table first; the rest is roadmap chapter 2 | ⬜ |
-| O18 | No demo of the whole platform | the owner: where it runs; then one command, a dashboard and a script | ⬜ |
-| O19 | No index for agents | `docs/README.md`, and links to the nested AGENTS.md files | ⬜ |
+| O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⏸ |
+| O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⏸ if MSK is used |
+| O6 | Query engine on the lake, and Metabase on gold | on a laptop: three branches to merge. On AWS: parked, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | 🟡 local half |
+| O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
+| O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
+| O15 | No license | the owner's choice: Apache 2.0 or MIT | ⬜ |
+| O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
+| O18 | No demo of the whole platform | merge the branch; then try it on a laptop | 🟡 |
+| O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
+| O22 | CD does not publish `cdc-connect-strimzi`, which the kafka chart needs on AWS | merge the branch | 🟡 |
+| O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
+| O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
+| O25 | Metabase: a beta in the compose file, 0.56.10 in the chart | merge the branch, not before 2026-12-22 21:29 UTC | 🟡 |
+| O26 | No lineage of columns and rows | merge the branch (batch bronze and silver); then CDC and gold | 🟡 |
+| O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | merge the branch `claude/gap-o28-pipeline-image-tag`, then prove it on AWS | ⏸ |
+| O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
 | O30 | The data portal shows sample data: it is connected to no tool | one connection at a time, in the order of [portal-connections.md](detailed-todo/portal-connections.md) | ⬜ |
+| O31 | The tests of the processor images are skipped in CI | run them in the `image` job; a missing image fails | ⬜ |
+| O32 | Dependabot runs fail for the Helm charts and for DuckDB in bronze | a group for DuckDB; a configuration that skips our own chart library | ⬜ |
+| O33 | `scripts/checkpoint.sh` fails in a linked worktree, and CI does not check `scripts/` | a fix, and the folder in the `ci` component | ⬜ |
+| O34 | Three documents contradict the code; one image has a moving tag | corrections | ⬜ |
+| O35 | Terraform ignores a misspelled key of `stack` | a check that refuses unknown keys | ⬜ |
+| O36 | Several pull requests at once make each other wait in CI | fewer jobs, and images built once | ⬜ |
+| O37 | A new source column enters the lake unnoticed | the table definitions and the run records on `main` | ⬜ |
+| O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
+| O39 | No safe way to load a past day again | O38 | ⬜ |
+| O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
 
-Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
+Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again.
 
 ## Waiting for the owner
 
@@ -35,9 +46,8 @@ Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 |---|---|
 | Is there an AWS account for the dev environment? | needed for O1 and for the rest of roadmap chapter 1 |
 | Order of the roadmap chapters, and who uses the platform first | [ROADMAP.md](ROADMAP.md#to-decide) |
-| License, number of maintainers, when to start lineage, Athena or ClickHouse, where the demo runs | [GAPS.md](GAPS.md#questions-for-the-owner) |
+| License, repository settings, alerts, data quality, personal data, gold definitions, portal, self-service | [GAPS.md](GAPS.md#questions-for-the-owner) |
 | Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
-| Close PR #4 (Spark 4.3)? | yes: it needs Hadoop 3.5 jars, fails the compatibility test, and its Netty 4.2.13 still has CVE-2026-75595 |
 
 ## Decisions
 
@@ -49,6 +59,12 @@ Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 | 2026-12-21 | Code style: object oriented, semantic names, comments only for decisions ([code-style.md](code-style.md)) |
 | 2026-12-22 | The Kaggle downloader is not part of the platform any more: CLI, pipeline and image removed (this closed O11) |
 | 2026-12-22 | The end-to-end test runs on every pull request that affects it, not only on `main` and at night |
+| 2026-12-22 | There is one maintainer, so `main` needs a pull request and green checks, not an approval |
+| 2026-12-22 | Gold: a cancelled order is not a sale; a refund counts on the day of the refund; days are UTC ([business-rules.md](business-rules.md)) |
+| 2026-12-22 | When a gap is finished, the next open one starts without asking ([rule](../AGENTS.md#rules)) |
+| 2026-12-22 | Only work that can run locally: nothing that needs AWS is started (O1, O5, O28, O29, the AWS half of O6) |
+| 2026-12-22 | The data portal is connected to one tool at a time, from the easiest to the most difficult ([list](detailed-todo/portal-connections.md)) |
+| 2026-12-22 | [GAPS.md](GAPS.md) names a model for each gap, so that every session starts with the right one |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
@@ -73,10 +89,13 @@ services after a restart.
 | Silver spec, DuckDB | `processors/duckdb/silver/` | ✅ | [Silver spec](../processors/SILVER_JOB_SPEC.md) and its reference engine | — |
 | Silver Spark | `processors/spark/silver/` | ✅ | Same results as DuckDB; for data that must spill to disk | image about 2.6 GB; one extra copy per file on S3 |
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
-| Silver conformance | `processors/silver_conformance/` | 🟡 | Runs the same jobs on the three engines against golden files; no known differences | CI skips every engine (O8), so only manual runs prove it; local disk only, no S3 case |
-| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); never run against the simulator's schema (O16); JSON only; one applier per table |
-| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
-| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
+| DuckDB gold | `processors/duckdb/gold/` | ✅ | Builds the gold tables of `commerce` from silver | DuckDB only; the result must fit in memory; reads Parquet, not Delta |
+| Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | CI builds the three engines and fails when one is missing or differs; local disk only, no S3 case |
+| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table; MySQL cascaded deletes are not captured (O24) |
+| Kubernetes charts | `k8s/` | ✅ | Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/`, Kafka and the applier by `e2e/cdc/`, observability by `e2e/observability/` |
+| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze, silver and gold are compared with the sources | bronze and silver by primary key, gold by value; one batch pipeline, no AWS |
+| End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |
+| Alerts test | `e2e/observability/` | ✅ | Breaks a pipeline, an applier and a connector on kind, and waits until their alerts arrive and end | the other alerts are only tested without a cluster; no receiver (O20); no AWS |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 
