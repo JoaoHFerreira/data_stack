@@ -80,6 +80,7 @@ jobs:
       services: ${{ toJSON(matrix.services) }}
       images: ${{ toJSON(matrix.images) }}
       java-version: ${{ matrix.java_version }}
+      rust-workspace: ${{ matrix.rust_workspace }}
       integration-timeout-minutes: ${{ matrix.integration_timeout_minutes }}
 
   airflow:
