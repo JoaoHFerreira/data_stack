@@ -187,3 +187,34 @@ run "rejects_unknown_target" {
   }
   expect_failures = [var.target]
 }
+
+run "trino_is_local_and_only_when_asked_for" {
+  command = apply
+  variables {
+    environment    = "local"
+    target         = "local"
+    lake           = { bucket = "lake", endpoint = "http://minio.lake.svc.cluster.local:9000", allow_http = true, url_style = "path" }
+    role_arns      = {}
+    image_registry = ""
+    image_tag      = null
+    databases      = null
+    releases       = { kafka = false, cdc_applier = false, airflow = false, metabase = false, observability = false, trino = true }
+  }
+
+  assert {
+    condition     = output.releases == { runtime = "default", minio = "lake", oltp = "sources", trino = "bi" }
+    error_message = "local: trino in the namespace bi when it is switched on"
+  }
+}
+
+run "trino_never_on_aws" {
+  command = apply
+  variables {
+    releases = { trino = true }
+  }
+
+  assert {
+    condition     = !contains(keys(output.releases), "trino")
+    error_message = "aws: Trino is for a laptop"
+  }
+}

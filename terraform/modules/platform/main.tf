@@ -9,6 +9,7 @@ locals {
     kafka          = var.releases.kafka
     cdc_applier    = var.releases.cdc_applier
     airflow        = var.releases.airflow
+    trino          = !local.aws && var.releases.trino
     metabase       = var.releases.metabase
     observability  = var.releases.observability
   }
@@ -73,6 +74,7 @@ locals {
       runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }
       airflow = local.airflow_sa
     }
+    trino    = { global = { environment = var.environment } }
     metabase = { global = { environment = var.environment } }
     # Alerts only for what is installed: an alert on an absent component would fire for ever.
     observability = {
@@ -94,7 +96,7 @@ locals {
 
   chart_dirs = {
     runtime     = "pipeline-runtime", minio = "minio", oltp = "oltp-simulator", kafka = "kafka",
-    cdc-applier = "cdc-applier", airflow = "airflow", metabase = "metabase", observability = "observability"
+    cdc-applier = "cdc-applier", airflow = "airflow", trino = "trino", metabase = "metabase", observability = "observability"
   }
 }
 
@@ -176,6 +178,20 @@ resource "helm_release" "airflow" {
   timeout     = var.timeout_seconds
 
   depends_on = [helm_release.cdc_applier, helm_release.runtime]
+}
+
+# On a laptop only: its post-install Job registers the gold tables, and needs lake-config and the lake.
+resource "helm_release" "trino" {
+  count = local.on.trino ? 1 : 0
+
+  name      = "trino"
+  chart     = "${local.charts}/trino"
+  namespace = "bi"
+  values    = local.values.trino
+  wait      = var.wait
+  timeout   = var.timeout_seconds
+
+  depends_on = [helm_release.runtime, helm_release.minio]
 }
 
 resource "helm_release" "metabase" {
