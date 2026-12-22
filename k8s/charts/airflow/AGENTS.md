@@ -29,4 +29,4 @@ make -C k8s lint
 
 ## Gotchas
 
-Release name must be `airflow` and the service accounts keep their pinned names (RBAC in pipeline-runtime). The chart requires Airflow >= 2.11.0 (airflow/docker-compose.yml uses 2.7.3). IRSA annotations go on each `airflow.<component>.serviceAccount.annotations` (values-aws.yaml). Baked DAGs: `airflow.dags.gitSync.enabled=false` + `airflow.images.airflow`.
+Release name must be `airflow` and the service accounts keep their pinned names (RBAC in pipeline-runtime). The chart requires Airflow >= 2.11.0 (airflow/docker-compose.yml uses 2.11.0 too). IRSA annotations go on each `airflow.<component>.serviceAccount.annotations` (values-aws.yaml). Baked DAGs: `airflow.dags.gitSync.enabled=false` + `airflow.images.airflow`.
