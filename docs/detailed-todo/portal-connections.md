@@ -1,0 +1,84 @@
+# Connecting the portal to the platform
+
+**Status: a plan, nothing is connected yet.** The data portal (the folder `portal/`) has all its screens,
+with sample data. This is the list of every tool of the repository that it has to talk to, in the order we
+connect them: **one at a time, from the easiest to the most difficult.** What each screen is for comes from
+[self-service.md](self-service.md); codes such as B1 below are its items.
+
+## The list
+
+Size: **S** one pull request, **M** two to four, **L** more, or needs a design first.
+Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
+
+### First: read (nothing in the platform can change)
+
+| # | Connect | What becomes real in the portal | Before it can start | Size | Status |
+|---|---|---|---|---|---|
+| 1 | **The files of this repository**: pipelines, job rules, gold SQL, [business rules](../business-rules.md) | Data and One table: which tables exist, how they are made, their rules, schedule and owner. Help: the business terms (B1, B2, B6) | nothing. It also adds the small server that all other connections use, and one small file per table for what is written nowhere today: meaning, owner, personal columns | M | ⬜ |
+| 2 | **The lake** (MinIO, S3) | One table: columns and types, number of rows, how fresh it is, a look at the rows (B2, B5) | 1. A key that can only read: MinIO has one pair of keys for everything today | S | ⬜ |
+| 3 | **Quality results** | One table: the checks of the last 14 days, and how many rows were rejected (B4) | 2. They are files in the same lake | S | ⬜ |
+| 4 | **Metabase** | One table: a link to the dashboards that use it (E2) | dashboards on gold (O6) | S | ⬜ |
+| 5 | **Airflow, only reading** | Home and One table: last run, running now, late, failed (G7) | 1. The chart does not switch on password access to the Airflow API; a user that can only read | S | ⬜ |
+| 6 | **Prometheus and its alerts** | Home: what is broken now, and how far CDC is behind (G7) | the observability chart on `main` | S | ⬜ |
+| 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the lineage tool on `main`. It covers batch bronze and silver: links to gold and CDC tables are extra work | M | ⬜ |
+| 8 | **Trino** | One table: Explain, the rows behind a number. Create, combine tables: the real result while somebody chooses (E1, F3) | 2, and Trino on `main` (O6). A limit per query; silver tables are not registered yet | M | ⬜ |
+| 9 | **The source databases** (PostgreSQL, MySQL), only their list of tables | Create, bring data in: the real tables and columns to choose from (C1) | 1. A user that sees names and types; reading rows is not needed | M | ⬜ |
+
+### Then: ask (a person approves every change)
+
+| # | Connect | What becomes real in the portal | Before it can start | Size | Status |
+|---|---|---|---|---|---|
+| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1. The owner: which GitHub identity the portal uses | M | ⬜ |
+| 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | 8 and 10 | M | ⬜ |
+| 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | 9 and 10. The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ⬜ |
+
+### Last: needs a design, or does not exist yet
+
+| # | Connect | What becomes real in the portal | Before it can start | Size | Status |
+|---|---|---|---|---|---|
+| 13 | **Sign-in and roles** | "I am a" becomes who you are, and decides what you see and approve (A1, A2, A5) | the owner: which sign-in. **Needed before anybody else uses the portal** | L | ⬜ |
+| 14 | **Airflow, starting runs** | run a pipeline now, or load a past day again (D4) | 5 and 13: the platform must know who asked | M | ⬜ |
+| 15 | **CDC** (Debezium, Kafka, the applier) | Create, bring data in: "within minutes" instead of "every night" | 12. One request changes three things: the connector, the rights in the source database, and the applier's job | L | ⬜ |
+| 16 | **New sources**: another database, a CSV file | Create, bring data in: a source that we do not have yet (C3, C7) | 12 and 13. Bronze reads only PostgreSQL and MySQL; passwords need a safe place | L | ⬜ |
+| 17 | **Data API** | Create, give data to an app: an address that answers (E4) | 8 and 13. Nothing exists: the API itself is new, with keys and limits | L | ⬜ |
+
+## What is not in the list
+
+| Part of the repository | Why |
+|---|---|
+| Terraform and AWS | only local work for now (the owner). Every connection takes its addresses from the environment, so the same portal can run there later |
+| Helm charts | they install the portal and give it its rights; people do not see them. The portal gets a chart when it first runs in the cluster |
+| CI | its results show on the pull requests of 10, so it needs no connection of its own |
+| Grafana | for whoever repairs the platform. The portal reads the same numbers from Prometheus (6) and can link to it |
+| OLTP simulator | it is the invented company behind the source databases (9) |
+| Conformance suite, end-to-end tests | they test the platform; they hold nothing for a user |
+
+## How the portal connects
+
+```mermaid
+flowchart LR
+  P[portal<br/>in the browser] --> S[portal server<br/>added in step 1]
+  S -->|read| F[files of the repository]
+  S -->|read| L[(lake)]
+  S -->|read| T[Airflow, Prometheus,<br/>Trino, Metabase]
+  S -->|"names of tables"| D[(source databases)]
+  S -->|"asks for a change"| G[GitHub pull request]
+  G -->|"approved and merged"| A[Airflow runs it]
+```
+
+- **The browser only talks to the portal server.** Passwords and keys stay there, and never reach the page.
+- **Git stays the only way to change a pipeline.** The portal writes a pull request; it never changes the
+  lake, a database or Airflow's definitions by itself.
+- **Personal data stays hidden until step 13.** Before there is a sign-in the server cannot know who asks. It
+  shows rows only of tables whose personal columns are marked (step 1), without those columns, and never a
+  rejected row.
+- **The portal still works when a tool is away.** The part of the screen says that it cannot be read now. It
+  never shows sample data as if it were real.
+
+## When is a connection finished?
+
+1. The screen shows real data, and says so; what is not connected yet is marked as a sample.
+2. A test proves it against the real tool, not only a copy of its answers.
+3. The tool being away is tested too.
+4. The portal has only the rights that this step needs, and no secret is in Git.
+5. Its row here is ✅, in the same pull request.
