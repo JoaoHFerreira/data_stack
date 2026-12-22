@@ -10,6 +10,7 @@ import json
 import os
 import shlex
 import subprocess
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,15 @@ def silver_command() -> list[str]:
     return _command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver")
 
 
+def _refuse_a_real_bucket(job: dict[str, Any]) -> None:
+    """The jobs of the pipeline name s3://lake. Without a local S3 they would reach AWS."""
+    endpoint = os.environ.get("AWS_ENDPOINT_URL_S3", "")
+    is_local = urllib.parse.urlsplit(endpoint).hostname in ("127.0.0.1", "0.0.0.0", "localhost")
+    assert is_local or "s3://" not in json.dumps(job), f"this job would write to a real bucket: {job}"
+
+
 def run_engine(command: list[str], job: dict[str, Any]) -> dict[str, Any]:
+    _refuse_a_real_bucket(job)
     environment = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV")}
     environment["SOURCE_DB_PASSWORD"] = "unused"  # named by the pipeline's job; a file needs none
     process = subprocess.run(
@@ -158,7 +167,6 @@ def lake_daily_orders(stack: Stack) -> tuple[Stack, list[str]]:
     for task, engine in (("bronze_orders", stack.bronze), ("silver_orders", stack.silver)):
         job = runs[task].job
         assert job is not None
-        local_log = {"run_log": {"path": stack.path("_runs/orders")}} if "run_log" in job.raw else {}
-        engine({**job.raw, **local_log})
+        engine(json.loads(json.dumps(job.raw).replace("s3://lake", stack.path(""))))
     arguments = ["--pipeline", str(PIPELINE), "--read-lake"]
     return stack, [*arguments, *(f"--var={name}={value}" for name, value in variables.items())]

@@ -41,7 +41,8 @@ class JobArguments:
         variables = dict(_name_and_value(text, "--var") for text in options.var)
         runs = [run for path in options.pipeline for run in PipelineReader(variables).read(path)]
         runs += [read_job_file(path) for path in options.job]
-        runs += [run for path in options.record for run in read_records(path)]
+        records = [run for path in options.record for run in read_records(path)]
+        runs += sorted(records, key=lambda run: run.finished_at)  # the latest wins, as it does in the lake
         if not runs:
             raise LineageError("no job: give --pipeline, --job or --record")
         return runs

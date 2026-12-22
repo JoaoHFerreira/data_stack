@@ -34,7 +34,7 @@ The last part lists the columns that do not give the value but decide which rows
 | `--pipeline FILE` | a pipeline YAML; Airflow Variables take the default written in it, or `--var NAME=VALUE` | the columns the job names |
 | `--job FILE` | one job file | the same |
 | `--read-lake` with one of them | also the column names and types of the bronze files, never a row | every column |
-| `--record FILE_OR_FOLDER` | the run records that bronze jobs keep with [`run_log`](../processors/BRONZE_JOB_SPEC.md#run-log), copied to disk | every column, as it was in that run |
+| `--record FILE_OR_FOLDER` | the run records that jobs keep with `run_log` ([bronze](../processors/BRONZE_JOB_SPEC.md#run-log), [silver](../processors/SILVER_JOB_SPEC.md#run-log)), copied to disk | every column, as it was in the latest run that wrote the table |
 
 Most jobs have no `select`, so the job alone does not list the columns it keeps: the others are
 `unknown` until one of the last two options is used. With `--read-lake`, the tool needs read access to bronze,
@@ -105,7 +105,8 @@ order the deduplication.
 uv run stack-lineage events --read-lake --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
 ```
 
-One JSON event per line: a `RunEvent` for a `--record`, a `JobEvent` for a job that was not run. They
+One JSON event per line: a `RunEvent` for a `--record` (`FAIL` and without outputs when a quality gate
+stopped the run), a `JobEvent` for a job that was not run. They
 carry `schema` and `columnLineage` 1-2-0, and are checked in the tests against the schemas that
 OpenLineage publishes. A reader that knows only
 `fields` (DataHub, OpenMetadata and Marquez today) loses the columns that decide the rows, which are

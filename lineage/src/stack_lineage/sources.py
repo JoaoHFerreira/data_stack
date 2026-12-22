@@ -28,6 +28,15 @@ class JobRun:
     problem: str | None = None
     engine: str | None = None  # duckdb, spark or rust, when the pipeline or the result line tells
 
+    @property
+    def wrote(self) -> bool:
+        """A run that failed left its table as it was, whatever its job says."""
+        return self.result is None or self.result.get("status") == "ok"
+
+    @property
+    def finished_at(self) -> str:
+        return str((self.result or {}).get("finished_at") or "")
+
 
 def read_job_file(path: Path) -> JobRun:
     return _parsed(str(path), _load_yaml(path), None)

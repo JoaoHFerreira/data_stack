@@ -56,7 +56,7 @@ def test_reads_the_columns_of_a_bucket(filesystem: fs.S3FileSystem) -> None:
     assert table.to_pylist() == [{"a": 1, "day": "1"}]
 
 
-def test_a_row_of_lake_daily_with_its_run_record(
+def test_a_row_of_lake_daily_with_its_run_records(
     stack: Stack, filesystem: fs.S3FileSystem, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The jobs of the pipeline as they are, except for the engine and the value Airflow fills in.
@@ -67,10 +67,12 @@ def test_a_row_of_lake_daily_with_its_run_record(
     jobs = {run.label.split(".")[-1]: run.job for run in PipelineReader().read(PIPELINE)}
     bronze, silver = (jobs[name] for name in ("bronze_orders", "silver_orders"))
     assert bronze is not None and silver is not None
-    text = json.dumps(bronze.raw).replace("{{ ts_nodash }}", TS_NODASH)
-    result = stack.bronze(json.loads(text.replace("s3://lake", str(tmp_path))))
+    text = json.dumps([bronze.raw, silver.raw]).replace("{{ ts_nodash }}", TS_NODASH)
+    bronze_job, silver_job = json.loads(text.replace("{{ run_id }}", "scheduled__2026-12-21"))
+    result = stack.bronze(json.loads(json.dumps(bronze_job).replace("s3://lake", str(tmp_path))))
     fs.copy_files(str(tmp_path / "bronze"), "lake/bronze", destination_filesystem=filesystem)
-    stack.silver(dict(silver.raw))
+    silver_result = stack.silver(silver_job)
+    fs.copy_files("lake/_runs", str(tmp_path / "_runs"), source_filesystem=filesystem)
     record = f"_runs/bronze/commerce/orders/{TS_NODASH}/{result['run_id']}.json"
     arguments = ["--pipeline", str(PIPELINE), "--record", str(tmp_path / "_runs"), "--engine", "duckdb"]
 
@@ -85,3 +87,8 @@ def test_a_row_of_lake_daily_with_its_run_record(
     assert lines[4].startswith("bronze: s3://lake/bronze/commerce/orders: row 41 of part-00000-")
     assert lines[4].endswith(f", run record {tmp_path / record}")
     assert "commerce.sales.orders  order_id = 42" in lines[5]
+
+    assert main(["row", "silver.commerce.orders", "order_id=7", *arguments]) == 0
+    record = f"_runs/silver/commerce/orders/{TS_NODASH}/{silver_result['run_id']}.json"
+    silver_row = next(line for line in capsys.readouterr().out.splitlines() if "silver: " in line)
+    assert silver_row.endswith(f", run record {tmp_path / record}")

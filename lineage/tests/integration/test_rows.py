@@ -329,3 +329,22 @@ def test_the_command_names_the_run_record(
     arguments = ["--record", str(tmp_path / "runs"), "--job", str(job), "--engine", "duckdb"]
     assert main(["row", "silver.shop.items", "id=1", *arguments]) == 0
     assert f"run record {tmp_path}/runs/{result['run_id']}.json" in capsys.readouterr().out
+
+
+def test_the_record_of_a_silver_run_is_enough_for_every_column(
+    shop: tuple[Stack, Json, Json], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No bronze job and no look at the lake: the engine wrote down where each column came from."""
+    stack, bronze, silver = shop
+    stack.bronze(bronze)
+    silver["run_log"] = {"path": str(tmp_path / "runs")}
+    result = stack.silver(silver)
+    assert main(["events", "--record", str(tmp_path / "runs")]) == 0
+    event = json.loads(capsys.readouterr().out)
+    fields = event["outputs"][0]["facets"]["columnLineage"]["fields"]
+    assert [*fields] == [column["name"] for column in result["columns"]]
+    for column in result["columns"]:
+        if column["source"] is not None:
+            assert [i["field"] for i in fields[column["name"]]["inputFields"]] == [column["source"]]
+    assert event["run"]["runId"] == result["run_id"]
+    assert "dataStack_lineageGaps" not in event["outputs"][0]["facets"]

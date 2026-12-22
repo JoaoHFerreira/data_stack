@@ -59,7 +59,9 @@ silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it af
 8. An outcome that the tables in the lake do not confirm is `unknown` (`RowStory.doubt`), also when
    the replay is clear.
 9. Row values are printed only for the key and the deduplication order.
-10. In a pipeline, a value of the DAG run (`{{ ds }}`) makes the job unknown, except inside `run_log` and
+10. A record of a run that did not end `ok` is an event, never an answer: that run wrote nothing
+    (`JobRun.wrote`). Among records of the same table the latest `finished_at` answers.
+11. In a pipeline, a value of the DAG run (`{{ ds }}`) makes the job unknown, except inside `run_log` and
     `quality.results`.
 
 ## Gotchas

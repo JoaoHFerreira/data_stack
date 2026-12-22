@@ -52,7 +52,7 @@ class RowFollower:
     def _latest_silver(self) -> list[ResolvedRun]:
         """One per table: the latest job wins, as it does in the lake."""
         found = {}
-        for resolved in self._catalog.resolved:
+        for resolved in self._catalog.written:
             if isinstance(resolved.run.job, SilverJob):
                 found[resolved.run.job.target] = resolved
         return list(found.values())
@@ -70,7 +70,7 @@ class RowFollower:
 
     def _bronze_keys(self, table: Dataset, key: Key, read: set[Dataset]) -> Iterator[tuple[Dataset, Key]]:
         """The key in each bronze dataset that is made from ``table`` and is ``read`` by a silver job."""
-        for resolved in self._catalog.resolved:
+        for resolved in self._catalog.written:
             job = resolved.run.job
             if isinstance(job, BronzeJob) and job.target in read and table in resolved.lineage.inputs:
                 yield job.target, self._in_bronze(resolved, table, key)

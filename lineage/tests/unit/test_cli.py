@@ -153,3 +153,39 @@ def test_wrong_requests(capsys: pytest.CaptureFixture[str], arguments: tuple[str
     code, out, err = run(capsys, *arguments)
     assert (code, out) == (1, "")
     assert message in err
+
+
+def runs_of_one_table(folder: Path, *runs: tuple[str, str, str]) -> None:
+    """(status, end, source column of `v`) of each run; the file names say nothing about the order."""
+    for number, (status, end, source) in enumerate(runs):
+        job = {
+            "version": 1,
+            "source": {"path": "s3://lake/bronze/o"},
+            "transform": {"select": [source], "rename": {source: "v"}},
+            "target": {"path": "s3://lake/silver/o"},
+        }
+        run_id = f"0000000{number}-0000-4000-8000-000000000000"
+        result: dict[str, Any] = {
+            "status": status,
+            "run_id": run_id,
+            "finished_at": f"2026-12-{end}T02:20:00Z",
+        }
+        if status == "ok":
+            result["columns"] = [{"name": "v", "type": "string", "source": source}]
+        write_record(folder / f"{run_id}.json", job, result)
+
+
+def test_the_latest_run_that_wrote_answers(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    runs_of_one_table(tmp_path, ("ok", "21", "second"), ("ok", "20", "first"), ("failed", "22", "third"))
+    code, out, _ = run(capsys, "columns", "silver.o", "v", "--record", str(tmp_path))
+    assert code == 0
+    assert "<- s3://lake/bronze/o  second  [unchanged]" in out
+
+
+def test_a_failed_run_is_an_event_and_no_answer(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    runs_of_one_table(tmp_path, ("failed", "22", "third"))
+    _, out, _ = run(capsys, "events", "--record", str(tmp_path))
+    event = json.loads(out)
+    assert (event["eventType"], event["outputs"]) == ("FAIL", [])
+    code, out, err = run(capsys, "columns", "silver.o", "v", "--record", str(tmp_path))
+    assert (code, out) == (1, "") and "is not a dataset of these jobs" in err

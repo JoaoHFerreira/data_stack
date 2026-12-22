@@ -41,6 +41,7 @@ class LineageCatalog:
         self._runs = list(runs)
         self.problems = [run for run in self._runs if run.job is None]
         self.resolved = [self._resolve(run) for run in self._runs if run.job is not None]
+        self.written = [resolved for resolved in self.resolved if resolved.run.wrote]
 
     def _resolve(self, run: JobRun) -> ResolvedRun:
         assert run.job is not None
@@ -74,19 +75,23 @@ class LineageCatalog:
         return BronzeLineage(job, self._bronze_columns(run, job)).resolve().outputs[0].schema
 
     def _bronze_writer(self, dataset: Dataset) -> tuple[JobRun, BronzeJob] | None:
-        writers = [(r, r.job) for r in self._runs if isinstance(r.job, BronzeJob) and r.job.target == dataset]
+        writers = [
+            (r, r.job)
+            for r in self._runs
+            if r.wrote and isinstance(r.job, BronzeJob) and r.job.target == dataset
+        ]
         return writers[-1] if writers else None
 
     def output(self, dataset: Dataset) -> OutputLineage | None:
         """The latest job that writes the dataset wins, as it does in the lake."""
-        written = [resolved.lineage.output(dataset) for resolved in self.resolved]
+        written = [resolved.lineage.output(dataset) for resolved in self.written]
         return next((output for output in reversed(written) if output is not None), None)
 
     def find_dataset(self, text: str, inputs_too: bool = False) -> Dataset:
         """A dataset by its full name or by the end of it, such as ``silver/commerce/orders``."""
-        outputs = {output.dataset for resolved in self.resolved for output in resolved.lineage.outputs}
+        outputs = {output.dataset for resolved in self.written for output in resolved.lineage.outputs}
         if inputs_too:
-            outputs |= {dataset for resolved in self.resolved for dataset in resolved.lineage.inputs}
+            outputs |= {dataset for resolved in self.written for dataset in resolved.lineage.inputs}
         wanted = text.strip().rstrip("/").replace(".", "/")
         exact = [d for d in outputs if text.rstrip("/") in (str(d), d.name)]
         paths = {d: f"/{d.name}".replace(".", "/") for d in outputs}
