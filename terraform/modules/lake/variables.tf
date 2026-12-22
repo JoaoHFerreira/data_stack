@@ -42,7 +42,7 @@ variable "prefixes" {
   }))
 
   default = {
-    # Landing files (Kaggle, exports) and raw extracts: kept, cheap once nobody reads them.
+    # Landing files (exports) and raw extracts: kept, cheap once nobody reads them.
     raw    = { transition_to_ia_days = 30, transition_to_glacier_ir_days = 90 }
     bronze = { transition_to_ia_days = 30, transition_to_glacier_ir_days = 180 }
     # Delta tables: hot and rewritten often; no transitions (VACUUM removes old files).

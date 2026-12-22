@@ -33,7 +33,6 @@ jobs:
       matrix: ${{ steps.detect.outputs.matrix }}
       names: ${{ steps.detect.outputs.names }}
       any: ${{ steps.detect.outputs.any }}
-      groups: ${{ steps.detect.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,24 +102,6 @@ jobs:
       contents: read
     uses: ./.github/workflows/_airflow.yml
 
-  root-python:
-    name: root-python
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.groups), 'root-python')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-python-uv
-      - name: lint (root project)
-        run: make lint-root
-      - name: pytest (root project)
-        run: uv run --frozen pytest -q tests --ignore=tests/dag_factory
-
   terraform-plan:
     name: terraform-plan
     needs: changes
@@ -142,7 +123,7 @@ jobs:
 
   ci-success:
     name: ci-success
-    needs: [changes, docs, hygiene, component, airflow, root-python, terraform-plan]
+    needs: [changes, docs, hygiene, component, airflow, terraform-plan]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

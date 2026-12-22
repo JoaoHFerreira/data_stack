@@ -40,9 +40,9 @@ variable "generated" {
 }
 
 variable "placeholders" {
-  description = "Secrets created empty, whose value an operator sets out of band (aws secretsmanager put-secret-value), e.g. kaggle-credentials."
+  description = "Secrets created empty, whose value an operator sets out of band (aws secretsmanager put-secret-value)."
   type        = list(string)
-  default     = ["kaggle-credentials"]
+  default     = []
 }
 
 variable "rotation" {

@@ -22,12 +22,8 @@ DIRS := $(foreach c,$(COMPONENTS),$(call path_of,$(c)))
 
 TARGETS := lint test-unit test-integration image clean
 
-.PHONY: $(TARGETS) check-docs components help root-test lint-root dev-services checkpoint
+.PHONY: $(TARGETS) check-docs components help dev-services checkpoint
 
-FLAKE8   := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
-ROOT_SRC := main.py src tests --exclude tests/dag_factory
-
-lint: lint-root
 
 $(TARGETS):
 	@failed=(); for dir in $(DIRS); do \
@@ -42,14 +38,6 @@ $(TARGETS):
 
 components:  ## list the registered components (name -> folder)
 	@for pair in $(REGISTRY); do echo "$${pair/=/ -> }"; done
-
-root-test:  ## tests of the root Python project (Kaggle CLI in src/, tests/)
-	uv run pytest tests --ignore=tests/dag_factory
-
-lint-root:  ## ruff + flake8 (docs/code-style.md) on the Kaggle CLI; tests/dag_factory is airflow's
-	uv run --quiet --with ruff ruff check $(ROOT_SRC)
-	uv run --quiet --with ruff ruff format --check $(ROOT_SRC)
-	$(FLAKE8) $(ROOT_SRC)
 
 check-docs:  ## links, anchors, make commands and diagrams in every Markdown file
 	$(PYTHON) ci/scripts/check_docs.py
