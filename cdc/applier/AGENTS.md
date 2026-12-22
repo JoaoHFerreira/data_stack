@@ -47,6 +47,12 @@ boto3, moto[server]).
 - Storage options never contain credentials: `storage.delta_storage_options` only sets
   region, endpoint and allow_http, so the default chain (IRSA) works.
 
+- Committed offsets (`Applier._committed_offsets`): a broker that just started or a coordinator that moves answers
+  with an error for a while, so the applier asks again for errors the client marks as retriable and for the
+  coordinator ones, for a fixed time, then fails with Kafka's error. A stop signal ends the wait with that error.
+  An error of a single partition comes as `tp.error` without an offset and is never read as "nothing committed":
+  that would start the partition at `auto_offset_reset` and, with `latest`, lose what is before.
+
 ## Extending
 
 - New Connect logical type: `schema.py` (`_mapping` / `Column.build`) + a test in `test_schema.py`.

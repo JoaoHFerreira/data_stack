@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 
 import pytest
-from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
+from confluent_kafka import Producer
 from confluent_kafka.admin import AdminClient, NewTopic
 
 import cdcctl
@@ -67,23 +67,6 @@ def topic(kafka: AdminClient) -> Iterator[str]:
     kafka.delete_topics([name])[name].result(timeout=30)
 
 
-def wait_for_coordinator(group: str, topic: str) -> None:
-    """A broker that just started cannot say yet what a group committed (NOT_COORDINATOR): the applier asks
-    once, and a real run would be started again."""
-    consumer = Consumer({"bootstrap.servers": KAFKA, "group.id": group})
-
-    def answers() -> bool:
-        with suppress(KafkaException):
-            consumer.committed([TopicPartition(topic, 0)], timeout=10)
-            return True
-        return False
-
-    try:
-        wait_until(answers, what=f"the group coordinator of {group}")
-    finally:
-        consumer.close()
-
-
 def produce_recorded_changes(topic: str) -> None:
     """Snapshot, updates, an insert and a delete of two customers, as Debezium wrote them."""
     producer = Producer({"bootstrap.servers": KAFKA})
@@ -114,7 +97,6 @@ def test_applier_image_applies_changes_to_s3(topic: str, s3_endpoint: tuple[str,
         "s3": s3,
     }
     produce_recorded_changes(topic)
-    wait_for_coordinator(topic, topic)  # the job's group id is the topic name
     env = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"]
     passed = [arg for name in env for arg in ("-e", name)]  # by name: no value on the command line
     proc = docker(

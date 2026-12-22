@@ -117,8 +117,7 @@ Otherwise it picks up the repo root config.
   tests here use their own tables and publication, so they do not cover it;
   [e2e/cdc](../e2e/cdc/AGENTS.md) does.
 - `make test-image` starts its own Connect worker and never uses one that listens: it tests the image it is
-  given. On a broker that just started, `cdc-applier --once` can fail with `NOT_COORDINATOR` (it asks for the
-  committed offsets once), so the test waits for the group coordinator first.
+  given.
 - `quay.io` is blocked here (403), so only CI builds and scans `cdc-connect-strimzi`. `image-strimzi` is its only
   recipe: `make image` (pull requests, CD) and `e2e/cdc` both call it. `cdc-connect` is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries, also from
