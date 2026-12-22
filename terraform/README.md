@@ -114,7 +114,7 @@ terraform/
 
 ```mermaid
 flowchart LR
-  PR[pull request] -->|make lint test-unit<br/>plan dev+prod with -plan role| REV[review]
+  PR[pull request] -->|make lint test-unit<br/>plan dev with -plan role| REV[review]
   REV -->|merge to main| DEV[apply aws-dev<br/>GitHub Environment aws-dev]
   DEV -->|images pushed to dev ECR,<br/>tag v*| PROMO[copy images by digest<br/>to prod ECR]
   PROMO --> PROD[apply aws-prod<br/>Environment aws-prod: required reviewers]

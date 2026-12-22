@@ -38,7 +38,7 @@ x-airflow-common:
 services:
   # This service performs initial setup
   airflow-setup:
-    image: alpine:latest
+    image: alpine:3.25.1
     command:
       - /bin/sh
       - -c
