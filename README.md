@@ -153,6 +153,8 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 
 ## Documentation
 
+Every document of the repository, grouped by what you want to do: [docs/README.md](docs/README.md).
+
 | Area | For people | For agents |
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |

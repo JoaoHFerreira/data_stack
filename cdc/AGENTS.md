@@ -11,6 +11,10 @@ one Kafka topic per table, and `cdc-applier` MERGEs the changes into Delta silve
 (local or S3), with an optional Parquet change log in bronze. Connectors are long-running
 and deployed once. The applier runs continuously or as `--once` pods from Airflow.
 
+The parts have their own `AGENTS.md`: [infra](infra/AGENTS.md) (local Kafka and Connect),
+[connectors](connectors/AGENTS.md) (`cdcctl`, the Debezium configs) and [applier](applier/AGENTS.md)
+(`cdc-applier`).
+
 ## Layout
 
 ```

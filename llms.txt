@@ -1,0 +1,37 @@
+# data_stack
+
+> A data platform that runs on a laptop (kind + MinIO) and on AWS (EKS, S3, RDS) with the same
+> pipelines: simulated OLTP sources, bronze and silver layers with three interchangeable engines
+> (DuckDB, Spark, Rust), CDC through Debezium and a Delta applier, Airflow driven by YAML, Helm
+> charts, Terraform and GitHub Actions.
+
+## Start here
+
+- [docs/README.md](docs/README.md): the index of every document, grouped by what you want to do
+- [AGENTS.md](AGENTS.md): rules for AI agents that apply everywhere in the repository
+- [docs/architecture.md](docs/architecture.md): how the parts fit together, decisions and glossary
+- [docs/CHECKLIST.md](docs/CHECKLIST.md): status, open points and questions for the owner
+
+## Contracts
+
+- [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md): bronze job contract, all engines
+- [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md): silver job contract, all engines
+- [cdc/CDC_SPEC.md](cdc/CDC_SPEC.md): cdc-applier job contract
+- [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md): names shared by pipelines, charts and Terraform
+- [docs/component-contract.md](docs/component-contract.md): the make targets every component has
+
+## Components
+
+- [README.md](README.md): repository map, engine guide, quickstart
+- [oltp_simulator/README.md](oltp_simulator/README.md): the simulated source databases
+- [processors/silver_conformance/README.md](processors/silver_conformance/README.md): checks that the silver engines agree
+- [cdc/README.md](cdc/README.md): change data capture for hot tables
+- [airflow/README.md](airflow/README.md): YAML-driven orchestration
+- [k8s/README.md](k8s/README.md): Helm charts and install order
+- [terraform/README.md](terraform/README.md): AWS and local infrastructure
+- [ci/README.md](ci/README.md): CI/CD, registry and release process
+
+## Optional
+
+- [docs/GAPS.md](docs/GAPS.md): what is missing, with evidence and the proposed fix
+- [docs/ROADMAP.md](docs/ROADMAP.md): future topics, not yet designed
