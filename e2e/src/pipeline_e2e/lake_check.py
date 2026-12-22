@@ -78,7 +78,7 @@ class LayerResult:
 
 
 def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
-    """Bronze must hold every source row, silver every row its rules do not drop."""
+    """Bronze must hold every source row, silver every row its rules do not reject."""
     for dataset in DATASETS:
         for layer, condition in (("bronze", "TRUE"), ("silver", dataset.kept_in_silver)):
             yield _compare_layer(source, lake, dataset, layer, condition)

@@ -37,7 +37,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 
 ## How to
 
-- **The pipeline gets a table or changes a `drop` rule**: the unit tests fail; update `DATASETS`.
+- **The pipeline gets a table or changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 

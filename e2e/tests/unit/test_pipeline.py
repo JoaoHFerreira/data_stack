@@ -36,9 +36,10 @@ def test_dataset_describes_the_job(dataset):
 
 
 @pytest.mark.parametrize("dataset", DATASETS, ids=lambda dataset: dataset.name)
-def test_kept_in_silver_names_the_columns_of_every_drop_rule(dataset):
-    dropping = [rule for rule in jobs("silver")[dataset.name]["quality"]["rules"] if rule["action"] == "drop"]
-    columns = {column for rule in dropping for column in rule.get("columns", [rule.get("column")])}
+def test_kept_in_silver_names_the_columns_of_every_rejecting_rule(dataset):
+    rules = jobs("silver")[dataset.name]["quality"]["rules"]
+    rejecting = [rule for rule in rules if rule["action"] in ("drop", "quarantine")]
+    columns = {column for rule in rejecting for column in rule.get("columns", [rule.get("column")])}
     assert {column for column in columns if column not in dataset.kept_in_silver} == set()
     assert bool(columns) == (dataset.kept_in_silver != "TRUE")
 

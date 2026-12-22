@@ -36,14 +36,14 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 
 | Dataset | bronze must hold | silver must hold |
 |---|---|---|
-| `products`, `warehouses` | every source row | every source row: their rules fail or warn, never drop |
+| `products`, `warehouses` | every source row | every source row: their rules fail or warn, never reject |
 | `orders` | every source row | the rows whose `grand_total` is not negative |
 | `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
 
 Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
 simulator's workload is off, so the sources do not change between the jobs and the comparison. An
-empty source table is a failure. The seed breaks none of the drop rules, so the test does not see
-them drop a row; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
+empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
+see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
 
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
 the logs of the task pods, which include the logs of the processor pods.

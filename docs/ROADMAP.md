@@ -11,7 +11,7 @@ starts, and its decisions are then written here. What exists today is in
 
 ## Chapter 1: prove it runs
 
-- [ ] One pipeline end to end in a cluster, in CI: database → bronze → silver, started by Airflow
+- [x] One pipeline end to end in a cluster, in CI: database → bronze → silver, started by Airflow
 - [ ] CDC end to end in a cluster
 - [ ] First deployment to AWS dev
 - [ ] Tested backup and restore

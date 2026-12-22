@@ -15,9 +15,9 @@ class Dataset:
     database: str
     table: str
     key: str
-    # Rows silver keeps, in SQL on the source: the complement of the pipeline's `action: drop`
-    # rules. Its deduplication keys are the tables' primary keys and bronze is one snapshot, so
-    # deduplicating removes nothing.
+    # Rows silver keeps, in SQL on the source: the complement of the pipeline's rules that reject
+    # rows (`action: drop` or `quarantine`). Its deduplication keys are the tables' primary keys
+    # and bronze is one snapshot, so deduplicating removes nothing.
     kept_in_silver: str = "TRUE"
 
 
