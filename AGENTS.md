@@ -3,7 +3,7 @@
 Rules for AI coding agents working anywhere in this repository. Every component has its
 own `AGENTS.md` with exact commands, invariants and gotchas: **read it before editing that
 component** (map in [README.md](README.md#documentation)). This file only holds what
-applies everywhere.
+applies everywhere. Every document, by question: [docs/README.md](docs/README.md).
 
 ## Before you start
 

@@ -1,0 +1,136 @@
+# Documentation index
+
+Every Markdown document of the repository, grouped by what you want to do. Each line says
+which document answers which question. People and AI agents start here; agents then read the
+`AGENTS.md` of the folder they change.
+
+Rules for the documents in `docs/` are in [AGENTS.md](AGENTS.md). `make check-docs` checks
+that every link in this index and in the others works.
+
+## Start
+
+| Question | Document |
+|----------|----------|
+| What is this platform and how do its parts fit together? | [architecture.md](architecture.md), then the [root README](../README.md#architecture) |
+| What does the repository contain and how do I run it? | [README.md](../README.md) (map, engine guide, quickstart) |
+| What rules apply to an AI agent everywhere in the repository? | [AGENTS.md](../AGENTS.md) |
+| What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
+| What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
+| What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
+| What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
+| How did the project start? | [ProjectPlan.md](../ProjectPlan.md) (a short early note: Kaggle as the first data source) |
+| Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
+
+## Work on a component
+
+Every component has a `README.md` for people and an `AGENTS.md` with the exact commands,
+invariants and gotchas. The rules every component follows are in
+[component-contract.md](component-contract.md) (targets) and [code-style.md](code-style.md)
+(Python).
+
+| Component | Question | Document |
+|-----------|----------|----------|
+| Conventions | What `make` targets must every component have? | [component-contract.md](component-contract.md) |
+| Conventions | How is Python written here? | [code-style.md](code-style.md) |
+| OLTP simulator | What are the two source databases and how is the workload run? | [README](../oltp_simulator/README.md), [AGENTS](../oltp_simulator/AGENTS.md) |
+| Bronze processors | What must every bronze engine do, identically? | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) |
+| Silver processors | What must every silver engine do, identically? | [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md) |
+| DuckDB bronze | How do I run and change the DuckDB bronze job? | [README](../processors/duckdb/bronze/README.md), [AGENTS](../processors/duckdb/bronze/AGENTS.md) |
+| DuckDB silver | How do I run and change the DuckDB silver job? | [README](../processors/duckdb/silver/README.md), [AGENTS](../processors/duckdb/silver/AGENTS.md) |
+| Spark bronze | How do I run and change the Spark bronze job? | [README](../processors/spark/bronze/README.md), [AGENTS](../processors/spark/bronze/AGENTS.md) |
+| Spark silver | How do I run and change the Spark silver job? | [README](../processors/spark/silver/README.md), [AGENTS](../processors/spark/silver/AGENTS.md) |
+| Rust bronze | How do I run and change the Rust bronze job? | [README](../processors/rust/bronze/README.md), [AGENTS](../processors/rust/bronze/AGENTS.md) |
+| Rust silver | How do I run and change the Rust silver job? | [README](../processors/rust/silver/README.md), [AGENTS](../processors/rust/silver/AGENTS.md) |
+| Silver conformance | How are the three silver engines compared against golden files? | [README](../processors/silver_conformance/README.md), [AGENTS](../processors/silver_conformance/AGENTS.md) |
+| CDC | What is CDC here, and when is it used instead of batch? | [README](../cdc/README.md) |
+| CDC | What does the applier job file contain and what does it write? | [CDC_SPEC.md](../cdc/CDC_SPEC.md) |
+| CDC | Why does the applier work the way it does (order, exactly-once)? | [design.md](../cdc/docs/design.md) |
+| CDC | How do I add or retire a connector, resnapshot a table or handle an incident (slot lag, applier failure)? | [runbook.md](../cdc/docs/runbook.md) |
+| CDC applier | How is `cdc-applier` built, tested and changed? | [README](../cdc/applier/README.md), [AGENTS](../cdc/applier/AGENTS.md) |
+| CDC connectors | How are Debezium connectors rendered and applied with `cdcctl`? | [README](../cdc/connectors/README.md), [AGENTS](../cdc/connectors/AGENTS.md) |
+| CDC infra | How do I start Kafka and Kafka Connect locally? | [README](../cdc/infra/README.md), [AGENTS](../cdc/infra/AGENTS.md) |
+| CDC (agents) | What is the rule set for the whole `cdc/` folder? | [cdc/AGENTS.md](../cdc/AGENTS.md) |
+| Airflow | How are pipelines written as YAML, and what is the reference? | [README](../airflow/README.md) |
+| Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
+| Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
+| Kaggle CLI | How do I run the Kaggle downloader? | [README](../README.md#quickstart) (in the root README), [CLAUDE.md](../CLAUDE.md) (commands) |
+
+## Contracts and names
+
+These are shared by pipelines, charts, Terraform and processors. Changing one is a breaking
+change that touches every implementation in the same pull request.
+
+| Question | Document |
+|----------|----------|
+| Which names (namespaces, service accounts, `lake-config`, `db-*` secrets, images) are fixed on kind and AWS? | [k8s/RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md) |
+| Which CI components exist and what are their paths, images and services? | [ci/components.toml](../ci/components.toml) (the registry; read by `make components`) |
+
+## Kubernetes (`k8s/`)
+
+| Question | Document |
+|----------|----------|
+| What runs in the cluster, and in which order is it installed? | [k8s/README.md](../k8s/README.md) |
+| What are the rules for changing the charts? | [k8s/AGENTS.md](../k8s/AGENTS.md) |
+| Which charts exist, and what does each one hold? | the chart list in [k8s/AGENTS.md](../k8s/AGENTS.md) and [k8s/README.md](../k8s/README.md) |
+
+| Chart | For people | For agents |
+|-------|-----------|------------|
+| `pipeline-runtime` | [README](../k8s/charts/pipeline-runtime/README.md): namespaces, identities, quotas, network policies | [AGENTS](../k8s/charts/pipeline-runtime/AGENTS.md) |
+| `common` (library) | [README](../k8s/charts/common/README.md): the shared helpers | [AGENTS](../k8s/charts/common/AGENTS.md) |
+| `minio` | [README](../k8s/charts/minio/README.md): the local S3 lake | [AGENTS](../k8s/charts/minio/AGENTS.md) |
+| `oltp-simulator` | [README](../k8s/charts/oltp-simulator/README.md): the source databases, bootstrap and seed jobs | [AGENTS](../k8s/charts/oltp-simulator/AGENTS.md) |
+| `kafka` | [README](../k8s/charts/kafka/README.md): Strimzi, Kafka, Connect and the connectors | [AGENTS](../k8s/charts/kafka/AGENTS.md) |
+| `cdc-applier` | [README](../k8s/charts/cdc-applier/README.md): applier deployments and cron jobs | [AGENTS](../k8s/charts/cdc-applier/AGENTS.md) |
+| `airflow` | [README](../k8s/charts/airflow/README.md): Airflow and its runtime glue | [AGENTS](../k8s/charts/airflow/AGENTS.md) |
+| `metabase` | [README](../k8s/charts/metabase/README.md): the BI tool and its database | [AGENTS](../k8s/charts/metabase/AGENTS.md) |
+| `processor-job` | [README](../k8s/charts/processor-job/README.md): run one processor image as a Job | [AGENTS](../k8s/charts/processor-job/AGENTS.md) |
+
+## Infrastructure (`terraform/`)
+
+| Question | Document |
+|----------|----------|
+| What infrastructure exists on AWS and locally, and how is it applied? | [terraform/README.md](../terraform/README.md) |
+| What are the rules for changing Terraform? | [terraform/AGENTS.md](../terraform/AGENTS.md) |
+
+| Module | For people | For agents |
+|--------|-----------|------------|
+| `aws_stack` | [README](../terraform/modules/aws_stack/README.md): the composition for the AWS environments | [AGENTS](../terraform/modules/aws_stack/AGENTS.md) |
+| `network` | [README](../terraform/modules/network/README.md): VPC, subnets, NAT, endpoints | [AGENTS](../terraform/modules/network/AGENTS.md) |
+| `eks` | [README](../terraform/modules/eks/README.md): the cluster and its node groups | [AGENTS](../terraform/modules/eks/AGENTS.md) |
+| `lake` | [README](../terraform/modules/lake/README.md): the S3 lake bucket and its policies | [AGENTS](../terraform/modules/lake/AGENTS.md) |
+| `registry` | [README](../terraform/modules/registry/README.md): one ECR repository per image | [AGENTS](../terraform/modules/registry/AGENTS.md) |
+| `irsa_role` | [README](../terraform/modules/irsa_role/README.md): one IAM role for a service account | [AGENTS](../terraform/modules/irsa_role/AGENTS.md) |
+| `iam_workloads` | [README](../terraform/modules/iam_workloads/README.md): the runtime roles and their prefixes | [AGENTS](../terraform/modules/iam_workloads/AGENTS.md) |
+| `databases` | [README](../terraform/modules/databases/README.md): RDS for the sources and the platform | [AGENTS](../terraform/modules/databases/AGENTS.md) |
+| `kafka` | [README](../terraform/modules/kafka/README.md): Strimzi or Amazon MSK | [AGENTS](../terraform/modules/kafka/AGENTS.md) |
+| `secrets` | [README](../terraform/modules/secrets/README.md): generated secrets in Secrets Manager | [AGENTS](../terraform/modules/secrets/AGENTS.md) |
+| `k8s_secrets` | [README](../terraform/modules/k8s_secrets/README.md): copies secrets into Kubernetes | [AGENTS](../terraform/modules/k8s_secrets/AGENTS.md) |
+| `platform` | [README](../terraform/modules/platform/README.md): installs the Helm charts | [AGENTS](../terraform/modules/platform/AGENTS.md) |
+| `github_oidc` | [README](../terraform/modules/github_oidc/README.md): CI roles for GitHub Actions | [AGENTS](../terraform/modules/github_oidc/AGENTS.md) |
+| `state_backend` | [README](../terraform/modules/state_backend/README.md): the state bucket | [AGENTS](../terraform/modules/state_backend/AGENTS.md) |
+| `local_cluster` | [README](../terraform/modules/local_cluster/README.md): the kind cluster | [AGENTS](../terraform/modules/local_cluster/AGENTS.md) |
+
+## CI/CD (`ci/`, `.github/`)
+
+| Question | Document |
+|----------|----------|
+| How do builds, tests, publishing, deploys and releases run? | [ci/README.md](../ci/README.md) |
+| Which workflows exist, and what does each one do? | [.github/README.md](../.github/README.md) |
+| What may an agent change in the CI scripts? | [ci/AGENTS.md](../ci/AGENTS.md) |
+| What may an agent change in the workflows? | [.github/AGENTS.md](../.github/AGENTS.md) |
+| What must a pull request description and its checks contain? | [pull_request_template.md](../.github/pull_request_template.md), and "Pull requests" in [AGENTS.md](../AGENTS.md) |
+
+## Operate and troubleshoot
+
+| Question | Document |
+|----------|----------|
+| How do I handle a CDC incident or resnapshot a table? | [cdc/docs/runbook.md](../cdc/docs/runbook.md) |
+| How do I install and start the local platform on kind? | [k8s/README.md](../k8s/README.md#quickstart-on-kind) and [terraform/README.md](../terraform/README.md#local-environment) |
+| What works on the sandbox machine and what to do about its limits? | "Starting in a cloud session" in [AGENTS.md](../AGENTS.md) |
+
+## Maintain the documentation
+
+| Question | Document |
+|----------|----------|
+| Which document tracks status, and which only explains? | [docs/AGENTS.md](AGENTS.md) |
+| How is a new component documented? | [component-contract.md](component-contract.md) and [ci/README.md](../ci/README.md#adding-a-component) |

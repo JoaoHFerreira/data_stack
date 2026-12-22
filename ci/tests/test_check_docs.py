@@ -54,11 +54,29 @@ def test_a_consistent_repository_has_no_problems(repo):
             "README.md: `make -C app deploy` does not exist",
         ),
         ({"app/AGENTS.md": None, "README.md": "[a](app/README.md)\n"}, "app/AGENTS.md: missing"),
-        ({"README.md": "[a](app/README.md)\n"}, "README.md: does not link app/AGENTS.md"),
     ],
 )
 def test_reports_each_problem(repo, changed, expected):
     assert repo(**changed) == [expected]
+
+
+def test_a_component_page_the_root_does_not_link_is_reported(repo):
+    problems = repo(**{"README.md": "[a](app/README.md)\n"})
+    assert "README.md: does not link app/AGENTS.md" in problems
+
+
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        ({"app/notes.md": "# Notes\n"}, ["app/notes.md: not reachable from README.md or AGENTS.md"]),
+        ({"app/README.md": "# App\n## How it runs\n[n](notes.md)\n", "app/notes.md": "# Notes\n"}, []),
+        ({"AGENTS.md": "[n](app/notes.md)\n", "app/notes.md": "# Notes\n"}, []),
+        ({"app/notes.md": "# Notes\n", "AGENTS.md": "[n](app/notes.md)\n"}, []),
+        ({".github/pull_request_template.md": "# PR\n"}, []),
+    ],
+)
+def test_a_page_must_be_reachable_from_the_root_docs(repo, changed, expected):
+    assert repo(**changed) == expected
 
 
 @pytest.mark.parametrize(

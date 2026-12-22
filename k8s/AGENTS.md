@@ -8,6 +8,11 @@ the interface with pipelines and Terraform: [RUNTIME_CONTRACT.md](RUNTIME_CONTRA
 Helm 3 charts (IaC) for everything running in the cluster, identical in kind and EKS.
 Terraform installs them from these paths; pipelines rely on the names they create.
 
+Each chart has its own `AGENTS.md`: [common](charts/common/AGENTS.md), [pipeline-runtime](charts/pipeline-runtime/AGENTS.md),
+[minio](charts/minio/AGENTS.md), [oltp-simulator](charts/oltp-simulator/AGENTS.md), [kafka](charts/kafka/AGENTS.md),
+[cdc-applier](charts/cdc-applier/AGENTS.md), [airflow](charts/airflow/AGENTS.md), [metabase](charts/metabase/AGENTS.md),
+[processor-job](charts/processor-job/AGENTS.md). Their human docs are listed in [docs/README.md](../docs/README.md).
+
 ## Layout
 
 ```
