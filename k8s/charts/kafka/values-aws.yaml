@@ -1,8 +1,8 @@
-global: {environment: dev}
+global: {environment: dev, imageRegistry: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev}
 connect:
   build:
-    enabled: false                 # CI builds the Strimzi-based image into ECR
-  image: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev/cdc-connect-strimzi:0.1.0
+    enabled: false                 # CI publishes the image
+  image: {tag: "0.1.0"}
   config:
     config.storage.replication.factor: 3
     offset.storage.replication.factor: 3

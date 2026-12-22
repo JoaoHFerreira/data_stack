@@ -65,7 +65,7 @@ Every key, with defaults: [../CDC_SPEC.md](../CDC_SPEC.md#2-job-file). Examples:
 
 `Dockerfile`: python:3.12-slim with a uv-locked venv (`uv.lock`), no dev dependencies,
 non-root (uid 10001), entrypoint `cdc-applier`. Built from `cdc/` as context:
-`make -C cdc image` (`IMAGE_REGISTRY`, `IMAGE_TAG`, `DOCKER_BUILD_ARGS`). The CA secret
+`make -C cdc image-applier` (`IMAGE_REGISTRY`, `IMAGE_TAG`, `DOCKER_BUILD_ARGS`). The CA secret
 `--secret id=ca,src=<bundle>` is optional and only needed behind a TLS-intercepting proxy.
 
 Resources: 250m CPU / 512 MiB request, 1 GiB limit with the default batch size.

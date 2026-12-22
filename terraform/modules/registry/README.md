@@ -5,7 +5,7 @@ One ECR repository per image (`<project>-<env>/<image>`): immutable tags, scan o
 ## Notes
 
 - Promotion dev → prod copies an immutable tag by digest into the prod repositories.
-- Image list = docs/component-contract.md + RUNTIME_CONTRACT.md §8 (+ cdc-connect-strimzi).
+- Image list = the images of `ci/components.toml` = RUNTIME_CONTRACT.md §8 (`make -C ci test-unit` compares them).
 
 ## Usage
 

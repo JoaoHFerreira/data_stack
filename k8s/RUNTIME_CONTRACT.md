@@ -186,11 +186,12 @@ installed with `credentials.create=false`.
 Reference: `<registry>/<image>:<tag>`, or `<image>:<tag>` when the registry is empty
 (kind + `kind load docker-image`). Image names are fixed per component
 (`docs/component-contract.md`): `duckdb-bronze`, `duckdb-silver`, `spark-bronze`,
-`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`,
-`oltp-simulator`. In AWS the registry is the ECR prefix
+`spark-silver`, `rust-bronze`, `rust-silver`, `duckdb-gold`, `cdc-applier`, `cdc-connect`
+(outside Kubernetes), `cdc-connect-strimzi` (Kafka Connect in Kubernetes), `oltp-simulator`. In AWS the registry is the ECR prefix
 `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>`, one ECR repository per image name.
 Every chart takes `global.imageRegistry` (same value as `DAG_FACTORY_IMAGE_REGISTRY`) and
-`image.tag`; pipelines name images without a registry (`duckdb-bronze:1.0.0`).
+`image.tag` (`connect.image.tag` in the `kafka` chart); pipelines name images without a registry (`duckdb-bronze:1.0.0`).
+CI publishes exactly these names: a test in `ci/` compares this list, `ci/components.toml`, the charts and Terraform.
 
 ## 9. Labels and annotations
 

@@ -55,6 +55,17 @@ tests:
     asserts:
       - notExists: {path: spec.build}
       - equal: {path: spec.image, value: "cdc-connect-strimzi:dev"}
+  - it: connect image takes the registry and the tag that Terraform sets
+    template: templates/connect.yaml
+    values: [../values-aws.yaml]
+    set: {global.imageRegistry: registry.example/data-stack-prod, connect.image.tag: 0a1b2c3}
+    asserts:
+      - equal: {path: spec.image, value: "registry.example/data-stack-prod/cdc-connect-strimzi:0a1b2c3"}
+  - it: a prebuilt connect image needs a tag
+    template: templates/connect.yaml
+    set: {connect.build.enabled: false}
+    asserts:
+      - failedTemplate: {errorPattern: connect.image.tag is required}
   - it: renders the postgres connector from the cdc template and instance
     template: templates/connectors.yaml
     documentIndex: 0

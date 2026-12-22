@@ -46,7 +46,7 @@ variable "image_registry" {
 }
 
 variable "image_tag" {
-  description = "Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the chart's appVersion."
+  description = "Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the tag in the chart's values-<target>.yaml."
   type        = string
   default     = null
 }

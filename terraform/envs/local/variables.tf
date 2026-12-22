@@ -37,7 +37,7 @@ variable "release_overrides" {
 }
 
 variable "image_tag" {
-  description = "Tag of our images loaded with kind load (null: chart appVersion)."
+  description = "Tag of our images loaded with kind load (null: the tag in each chart's values-local.yaml)."
   type        = string
   default     = null
 }
