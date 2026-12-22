@@ -137,6 +137,9 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
    in that list: the business tables, and `public.debezium_signal` / `public.debezium_heartbeat`
    (`CDC_TABLES` in `schema/postgres.py`) when they exist and the `apply` role owns them.
 7. Messiness stays controlled and documented: every defect in `generators/messy.py` has a README row.
+8. **A repeated shipment event keeps the `event_time` of the first.** The workload copies the stored row, because
+   `CURRENT_TIMESTAMP(6)` in a second statement is a later time. The silver job of `shipment_events` recognises a
+   repeat by `shipment_id`, `event_type` and `event_time`.
 
 ## How to add a table
 

@@ -110,8 +110,8 @@ helm unittest --strict k8s/charts/kafka      # one chart
 - `kind-smoke.sh` runs with pipefail: capture `kubectl` output before matching it. Piping into `grep -q` closes the
   pipe early and fails with exit 141 (SIGPIPE).
 - `kind-smoke.sh` stays fast and does not install Airflow. The airflow chart and a whole pipeline run in
-  [e2e/](../e2e/AGENTS.md), the kafka and cdc-applier charts in [e2e/cdc/](../e2e/cdc/AGENTS.md).
-  Both use these charts and `kind/cluster.yaml`.
+  [e2e/](../e2e/AGENTS.md), the kafka and cdc-applier charts in [e2e/cdc/](../e2e/cdc/AGENTS.md), the observability
+  chart in [e2e/observability/](../e2e/observability/AGENTS.md). All use these charts and `kind/cluster.yaml`.
 - `.helmignore` must not exclude `*.tgz` (packaged dependencies live in `charts/`).
 - helm-unittest paths with `["..."]` must be quoted in flow mappings.
 - `mergeOverwrite` ignores `false`; the security-context helpers use a key loop.
