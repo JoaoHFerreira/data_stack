@@ -107,9 +107,11 @@ Otherwise it picks up the repo root config.
 
 ## Gotchas
 
-- **Signals do not work for PostgreSQL in Kubernetes yet** (O16 in [docs/GAPS.md](../docs/GAPS.md)):
-  the simulator's publication `dbz_commerce` lacks `public.debezium_signal` and
-  `public.debezium_heartbeat`. The integration tests use their own tables and do not show it.
+- **PostgreSQL signals and heartbeats need their tables in the publication.** In Kubernetes that is
+  the simulator's `dbz_commerce`: `oltp-sim schema apply` adds `public.debezium_signal` and
+  `public.debezium_heartbeat` when they exist and its role owns them
+  ([oltp_simulator/README.md](../oltp_simulator/README.md#debezium--already-enabled)). The integration
+  tests here use their own tables and publication, so they do not cover it.
 - `quay.io` is blocked here (403). The Connect image is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries until the pinned SHA-256
   matches. Not `ADD --checksum`, which cannot retry when Maven Central rate-limits CI).

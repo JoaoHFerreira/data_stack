@@ -37,6 +37,21 @@ Run the printed SQL on the source database. Progress shows in the Connect log
 (`Incremental snapshot ...`). The applier applies the reads like upserts, and they
 never overwrite a newer change.
 
+PostgreSQL: if nothing happens, check that the signal table is in the connector's publication
+(`publication.name`; in Kubernetes `dbz_commerce`):
+
+```sql
+SELECT schemaname, tablename FROM pg_publication_tables
+WHERE pubname = 'dbz_commerce' AND tablename LIKE 'debezium%';
+```
+
+Both `debezium_signal` and `debezium_heartbeat` should be listed. If not, for the simulator
+run `oltp-sim schema apply --target postgres` (in Kubernetes, `helm upgrade` of `oltp-simulator`
+runs it) and check its log for a warning about the table's owner
+([oltp_simulator](../../oltp_simulator/README.md#debezium--already-enabled)). For a publication
+that a DBA manages, `ALTER PUBLICATION <pub> ADD TABLE public.debezium_signal, public.debezium_heartbeat;`.
+Then insert a new signal row (with a new `id`): a row written before is never delivered.
+
 ## Full resnapshot of a connector
 
 ```bash

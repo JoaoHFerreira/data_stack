@@ -26,7 +26,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── start-test-services/  # ci/scripts/test-services.sh up --github-env
 │   └── scan-image/           # Trivy, fail on fixable CRITICAL, ci/trivyignore
 ├── dependabot.yml        # actions, uv, cargo, docker, docker-compose, terraform, helm; 7-day cooldown
-├── CODEOWNERS            # placeholder teams
+├── CODEOWNERS            # the maintainer; asks for review, does not require it
 ├── pull_request_template.md, ISSUE_TEMPLATE/
 ├── actionlint.yaml       # known repository variables
 └── zizmor.yml            # zizmor config (hash-pin policy, self-repository off)

@@ -7,7 +7,7 @@ logic (registry, scripts, services, tests); [`.github/`](../.github) holds the w
 and composite actions that call it.
 
 Contents: [Pipelines](#pipelines) · [Jobs per component](#jobs-per-component) ·
-[Required checks](#required-checks) · [GitHub settings](#github-settings-to-configure) ·
+[Required checks](#required-checks) · [Protecting main](#protecting-main) · [GitHub settings](#github-settings-to-configure) ·
 [Images and tags](#images-and-tags) · [Releasing](#releasing) ·
 [Adding a component](#adding-a-component) · [Running locally](#running-locally) ·
 [Debugging](#re-running-and-debugging) · [Cost and time](#cost-and-time)
@@ -107,13 +107,55 @@ official constraints. `k8s / test-integration` is the kind smoke test
 
 Branch protection needs **one** check: `ci-success`. It depends on every CI job, runs with
 `if: always()`, and fails if any job failed or was cancelled; skipped (unaffected) jobs
-pass. Rulesets are in `ci/rulesets/` (`main`: PR + 1 approval + `ci-success`, linear
-history; `release-tags`: tags `*/v*` cannot be moved or deleted). An admin applies them:
+pass.
+
+## Protecting main
+
+The repository rulesets are files in `ci/rulesets/`. Committing them changes nothing on GitHub:
+an admin applies them.
+
+| Ruleset | Rules | Who can bypass |
+|---------|-------|----------------|
+| `main` (default branch) | changes arrive by pull request (squash or merge commit), review threads resolved, `ci-success` passed; no deletion, no force push. No approval needed | nobody, admins included |
+| `release-tags` (`*/v*`) | a tag cannot be moved or deleted; creating one is free | repository admins |
+
+`main` asks for no approval because GitHub does not let authors approve their own pull request:
+with one maintainer, one required approval would block every merge.
+
+**Apply** (needs `jq` and a `gh` login with admin rights on the repository; run it from an
+up-to-date `main`, and again after editing a ruleset). Rulesets are matched by name, so a second
+run updates instead of duplicating. The dry run only reads:
 
 ```bash
 ci/scripts/apply-rulesets.sh OWNER/REPO --dry-run
 ci/scripts/apply-rulesets.sh OWNER/REPO
 ```
+
+**Check** what GitHub enforces, then look at a pull request: `ci-success` is marked *Required*.
+
+```bash
+gh api repos/OWNER/REPO/rulesets --jq '.[] | "\(.id) \(.name) \(.enforcement)"'
+gh api repos/OWNER/REPO/rules/branches/main --jq '.[].type'
+```
+
+**Undo**: in *Settings → Rules → Rulesets* set a ruleset to *Disabled* (the next apply enables it
+again), or delete it with the id from the first command above. This is also the way out if a
+broken CI blocks its own fix: disable, merge, apply again.
+
+```bash
+gh api --method DELETE repos/OWNER/REPO/rulesets/ID
+```
+
+**When a second maintainer joins**:
+
+1. Give them write access, and add their login to [CODEOWNERS](../.github/CODEOWNERS).
+2. In `rulesets/main.json` set `required_approving_review_count` to `1` and
+   `require_last_push_approval` to `true`; set `require_code_owner_review` to `true` only if the
+   approval must come from a code owner.
+3. Change `tests/test_rulesets.py`, which holds the single maintainer rules, in the same pull
+   request.
+4. Apply the rulesets again after the merge. From then on every pull request, Dependabot's
+   included, needs an approval from someone other than its author.
 
 ## GitHub settings to configure
 
