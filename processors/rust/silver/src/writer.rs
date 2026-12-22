@@ -38,7 +38,7 @@ pub struct DatasetWriter<'a> {
     pub row_group_size: Option<usize>,
 }
 
-fn properties(compression: &str, row_group_size: Option<usize>) -> WriterProperties {
+pub(crate) fn properties(compression: &str, row_group_size: Option<usize>) -> WriterProperties {
     let codec = match compression {
         "zstd" => Compression::ZSTD(ZstdLevel::default()),
         "gzip" => Compression::GZIP(GzipLevel::default()),

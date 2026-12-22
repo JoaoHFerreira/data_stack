@@ -189,6 +189,14 @@ pub struct Quarantine {
     pub overwrite: bool,
 }
 
+/// `quality.results`: the directory that keeps what the rules found in each run.
+#[derive(Debug, Clone)]
+pub struct Results {
+    pub location: Location,
+    /// `None`: every process is its own run.
+    pub run_id: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Quality {
     pub on_cast_error: String,
@@ -196,6 +204,7 @@ pub struct Quality {
     pub max_rejected_rows: Option<u64>,
     pub max_rejected_ratio: Option<f64>,
     pub quarantine: Option<Quarantine>,
+    pub results: Option<Results>,
 }
 
 impl Quality {
@@ -983,6 +992,7 @@ fn parse_quality(value: Option<&Value>) -> Result<Quality> {
             "max_rejected_rows",
             "max_rejected_ratio",
             "quarantine",
+            "results",
         ],
         &[],
     )?;
@@ -1012,6 +1022,7 @@ fn parse_quality(value: Option<&Value>) -> Result<Quality> {
         )?,
         max_rejected_ratio: ratio,
         quarantine,
+        results: parse_results(&data)?,
     })
 }
 
@@ -1071,6 +1082,22 @@ fn parse_quarantine(data: &Section) -> Result<Option<Quarantine>> {
             &["append", "overwrite"],
             "append",
         )? == "overwrite",
+    }))
+}
+
+fn parse_results(data: &Section) -> Result<Option<Results>> {
+    if is_null(data.get("results")) {
+        return Ok(None);
+    }
+    let r = mapping(
+        data.get("results"),
+        "quality.results",
+        &["path", "run_id"],
+        &["path"],
+    )?;
+    Ok(Some(Results {
+        location: location(&r["path"], "quality.results.path")?,
+        run_id: opt_string(r.get("run_id"), "quality.results.run_id")?,
     }))
 }
 
@@ -1392,6 +1419,9 @@ fn cross_checks(source: &Source, quality: &Quality, target: &Target) -> Result<(
     if let Some(q) = &quality.quarantine {
         locations.push(("quality.quarantine.path", &q.location));
     }
+    if let Some(r) = &quality.results {
+        locations.push(("quality.results.path", &r.location));
+    }
     for (i, (name_a, a)) in locations.iter().enumerate() {
         for (name_b, b) in &locations[i + 1..] {
             if a.contains(b) || b.contains(a) {
@@ -1553,6 +1583,41 @@ mod tests {
         );
         assert!(invalid(&with("quality", json!({"rules": [{"type": "not_null", "columns": ["a"]}, {"type": "not_null", "columns": ["a"]}]}))).contains("duplicate"));
         assert!(invalid(&with("quality", json!({"max_rejected_ratio": 1.5}))).contains("between"));
+    }
+
+    #[test]
+    fn results_block() {
+        let results = |value: Value| with("quality", json!({"results": value}));
+        let parsed = parse_job(&results(json!({"path": "/lake/r/", "run_id": "r1"})))
+            .unwrap()
+            .quality
+            .results
+            .unwrap();
+        assert_eq!(parsed.location, Location::Local("/lake/r".into()));
+        assert_eq!(parsed.run_id.as_deref(), Some("r1"));
+        let no_id = parse_job(&results(json!({"path": "/lake/r"}))).unwrap();
+        assert_eq!(no_id.quality.results.unwrap().run_id, None);
+        assert!(
+            parse_job(&results(Value::Null))
+                .unwrap()
+                .quality
+                .results
+                .is_none()
+        );
+
+        let missing = invalid(&results(json!({"run_id": "x"})));
+        assert!(missing.contains("quality.results.path is required"));
+        assert!(invalid(&results(json!({"path": "/r", "mode": "append"}))).contains("unknown key"));
+        assert!(
+            invalid(&results(json!({"path": "/r", "run_id": 7})))
+                .contains("run_id must be a string")
+        );
+        assert!(
+            invalid(&results(json!({"path": "/r", "run_id": " "}))).contains("must not be empty")
+        );
+        assert!(invalid(&results(json!({"path": "/lake/s/r"}))).contains("different locations"));
+        let nested = json!({"results": {"path": "/q/r"}, "quarantine": {"path": "/q"}});
+        assert!(invalid(&with("quality", nested)).contains("different locations"));
     }
 
     #[test]

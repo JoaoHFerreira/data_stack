@@ -24,9 +24,9 @@ processors/silver_conformance/
 ├── .flake8                      # CCR001 / ECE001 limits (docs/code-style.md; flake8 pinned in the Makefile)
 ├── golden/<case>.json           # expected normalised document per case (+ <case>.<engine>.json variants)
 ├── src/silver_conformance/
-│   ├── canon.py                 # canonical text (_CANONICAL_TEXT table), record_hash, DatasetReader/read_dataset, normalise_result
+│   ├── canon.py                 # canonical text (_CANONICAL_TEXT table), record_hash, DatasetReader/read_dataset, read_results, normalise_result
 │   ├── engines.py               # Engine (command, run), parse_result_line; local CLI or docker image; ENGINES; skip reasons
-│   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q placeholders), allowances, xfails
+│   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q/@R placeholders), allowances, xfails
 │   ├── runner.py                # run_case -> document; hash self-check; allowances; diff; golden I/O
 │   └── cli.py                   # silver-conformance list | run (ConformanceReport) | golden
 └── tests/

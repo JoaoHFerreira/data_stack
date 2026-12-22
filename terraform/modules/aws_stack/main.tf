@@ -97,7 +97,7 @@ module "iam_workloads" {
   workloads = merge(
     {
       bronze-runner  = { namespace = "data-pipelines", write = ["raw", "bronze"] }
-      silver-runner  = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine"] }
+      silver-runner  = { namespace = "data-pipelines", read = ["bronze"], write = ["silver", "quarantine", "quality"] }
       gold-runner    = { namespace = "data-pipelines", read = ["silver"], write = ["gold"] }
       cdc-applier    = { namespace = "cdc", write = ["silver", "_cdc", "bronze/cdc"], extra_policy_json = module.kafka.client_policy_json }
       metabase       = { namespace = "bi", read = ["gold"] }

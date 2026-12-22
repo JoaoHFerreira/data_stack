@@ -1,6 +1,6 @@
 # Module `iam_workloads`
 
-IRSA roles of the runtime service accounts (RUNTIME_CONTRACT.md §2), named `<project>-<env>-<sa>`, with S3 permissions per lake prefix: bronze-runner writes raw/bronze; silver-runner reads bronze, writes silver/quarantine; gold-runner reads silver, writes gold; cdc-applier writes silver, _cdc and the bronze/cdc changelog; airflow appends airflow-logs (no delete); metabase reads gold; oltp-simulator has no permissions.
+IRSA roles of the runtime service accounts (RUNTIME_CONTRACT.md §2), named `<project>-<env>-<sa>`, with S3 permissions per lake prefix: bronze-runner writes raw/bronze; silver-runner reads bronze, writes silver/quarantine/quality; gold-runner reads silver, writes gold; cdc-applier writes silver, _cdc and the bronze/cdc changelog; airflow appends airflow-logs (no delete); metabase reads gold; oltp-simulator has no permissions.
 
 ## Notes
 

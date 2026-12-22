@@ -10,6 +10,7 @@ import datetime as dt
 import hashlib
 import math
 import os
+import re
 import urllib.parse
 from collections.abc import Callable
 from decimal import Context, Decimal
@@ -25,6 +26,7 @@ UNIT_SEP = "\x1f"
 NULL_MARK = "\x1e"
 
 _DEC_CTX = Context(prec=100)
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 Row = dict[str, str | None]
 
@@ -216,6 +218,48 @@ def read_dataset(path: str) -> dict[str, Any] | None:
     return reader.document()
 
 
+def _placeholder(path: str, paths: dict[str, str]) -> str:
+    """`@<name>` for one of the case's temporary paths, else the path itself."""
+    return next((f"@{name}" for name, real in paths.items() if path.rstrip("/") == real.rstrip("/")), path)
+
+
+def result_file_name(target: str, run_id: str) -> str:
+    """The file name of the spec ("Stored results")."""
+    digest = hashlib.sha256(f"{target}{UNIT_SEP}{run_id}".encode()).hexdigest()
+    return f"result-{digest[:32]}.parquet"
+
+
+def _normalise_stored_row(row: Row, stamps: list[str], engine: str, paths: dict[str, str]) -> None:
+    started_at, run_id, error = row["started_at"] or "", row["run_id"] or "", row["error"]
+    row["started_at"] = f"p{stamps.index(started_at)}"
+    row["target"] = _placeholder(row["target"] or "", paths)
+    if row["engine"] == engine:
+        row["engine"] = "@engine"
+    if _UUID.fullmatch(run_id):
+        row["run_id"] = "@uuid"
+    if error is not None:
+        row["error"] = error.split(":", 1)[0]
+
+
+def read_results(name: str, engine: str, paths: dict[str, str]) -> dict[str, Any] | None:
+    """The stored results (spec: Stored results) as a dataset, without what legitimately differs between
+    engines and runs. The files must have the names the spec gives them: the name is what makes a
+    retry replace the result of the first attempt."""
+    path = paths[name]
+    doc = read_dataset(path)
+    if doc is None:
+        return None
+    rows: list[Row] = doc["rows"]
+    names = {result_file_name(r["target"] or "", r["run_id"] or "") for r in rows}
+    if names != set(data_files(path)):
+        doc["wrong_file_names"] = data_files(path)
+    stamps = sorted({r["started_at"] or "" for r in rows})
+    for row in rows:
+        _normalise_stored_row(row, stamps, engine, paths)
+    rows.sort(key=row_key)
+    return doc
+
+
 def row_key(r: Row) -> list[tuple[str, int, str]]:
     return [(k, 0 if v is None else 1, v or "") for k, v in sorted(r.items())]
 
@@ -229,11 +273,7 @@ def normalise_result(res: dict[str, Any], paths: dict[str, str]) -> dict[str, An
         r.pop(k, None)
     q = r.get("quarantine")
     if isinstance(q, dict):
-        p = q.get("path", "")
-        for name, real in paths.items():
-            if p.rstrip("/") == real.rstrip("/"):
-                p = f"@{name}"
-        r["quarantine"] = {"path": p, "has_files": bool(q.get("files"))}
+        r["quarantine"] = {"path": _placeholder(q.get("path", ""), paths), "has_files": bool(q.get("files"))}
     if "error" in r:
         err = str(r.pop("error"))
         if r.get("status") == "failed":

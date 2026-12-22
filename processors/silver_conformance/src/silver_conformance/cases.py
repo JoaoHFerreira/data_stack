@@ -1,7 +1,7 @@
 """The conformance cases: bronze fixtures (built with pyarrow, so the input is byte-identical for
 every engine), the job(s) run on them, and the narrow allowances for documented engine differences.
 
-Job paths use placeholders: `@B` bronze, `@S` silver target, `@Q` quarantine.
+Job paths use placeholders: `@B` bronze, `@S` silver target, `@Q` quarantine, `@R` results.
 """
 
 from __future__ import annotations
@@ -61,6 +61,10 @@ class Case:
     # regex keeps); that engine is compared with its own golden file `<case>.<engine>.json`.
     engine_golden: dict[str, str] = field(default_factory=dict)
     hash_columns: tuple[str, ...] | None = None  # for the hash self-check when partitioned
+
+    @property
+    def keeps_results(self) -> bool:
+        return any("results" in j.get("quality", {}) for j in self.jobs)
 
 
 def write(bdir: str, table: pa.Table, name: str = "part-00000-a.parquet") -> None:
@@ -662,7 +666,32 @@ GATE_RATIO = job(
     },
 )
 
+
+def keeping_results(base: dict[str, Any], **quality: Any) -> dict[str, Any]:
+    return {**base, "quality": {**base["quality"], "results": {"path": "@R"}, **quality}}
+
+
+# Two days of the same job; the first attempt of the second day fails its gate, its retry passes.
+RESULTS = (
+    keeping_results(RULES, results={"path": "@R", "run_id": "scheduled__2026-12-18T02:17:00+00:00"}),
+    keeping_results(
+        RULES,
+        results={"path": "@R", "run_id": "scheduled__2026-12-19T02:17:00+00:00"},
+        max_rejected_rows=0,
+    ),
+    keeping_results(RULES, results={"path": "@R", "run_id": "scheduled__2026-12-19T02:17:00+00:00"}),
+)
+
+
+def results_in_the_way_fixture(bdir: str, i: int) -> None:
+    """The results directory is a file, so nothing can be stored in it."""
+    casts_fixture(bdir, i)
+    with open(os.path.join(os.path.dirname(bdir), "results"), "w", encoding="utf-8") as handle:
+        handle.write("in the way")
+
+
 INVALID = job(transform={"trimm": True})
+NOT_NULL_ID = {"type": "not_null", "columns": ["id"], "action": "warn"}
 SQL_ERROR = job(transform={"filters": ["no_such_column > 1"]})
 MISSING_COLUMN = job(transform={"select": ["id", "nope"]})
 
@@ -815,6 +844,37 @@ CASES: tuple[Case, ...] = (
     Case("gate_max_rejected_rows", "quality gate: max_rejected_rows exceeded", casts_fixture, (GATE_ROWS,)),
     Case(
         "gate_max_rejected_ratio", "quality gate: max_rejected_ratio exceeded", casts_fixture, (GATE_RATIO,)
+    ),
+    Case(
+        "results_warn_and_rejected",
+        "quality.results: one file per run, warned and rejected rows; a retry replaces a failed attempt",
+        rules_fixture,
+        RESULTS,
+        hash_columns=("id", "x", "day", "email", "grp"),
+    ),
+    Case(
+        "results_gate_failed",
+        "quality.results: a job that fails its gate keeps its result; no run_id",
+        casts_fixture,
+        (keeping_results(GATE_RULE), keeping_results(GATE_RATIO)),
+    ),
+    Case(
+        "results_nothing_to_keep",
+        "quality.results: an error and a job without casts and rules store nothing",
+        modes_fixture,
+        (
+            keeping_results({**SQL_ERROR, "quality": {"rules": [NOT_NULL_ID]}}),
+            job(quality={"results": {"path": "@R"}}),
+        ),
+    ),
+    Case(
+        "results_not_writable",
+        "quality.results that cannot be stored: exit 1, nothing written; a failed gate stays failed",
+        results_in_the_way_fixture,
+        (
+            keeping_results(GATE_RATIO, max_rejected_ratio=1),
+            keeping_results(GATE_RATIO),
+        ),
     ),
     Case("error_invalid_job", "unknown key: exit 2, status invalid", casts_fixture, (INVALID,)),
     Case("error_sql", "filter on a column that does not exist: exit 1", modes_fixture, (SQL_ERROR,)),

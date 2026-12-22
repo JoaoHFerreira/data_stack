@@ -149,12 +149,19 @@ class Quarantine:
 
 
 @dataclass(frozen=True)
+class Results:
+    location: Location
+    run_id: str | None = None  # None: every process is its own run
+
+
+@dataclass(frozen=True)
 class Quality:
     on_cast_error: str = "fail"
     rules: tuple[Rule, ...] = ()
     max_rejected_rows: int | None = None
     max_rejected_ratio: float | None = None
     quarantine: Quarantine | None = None
+    results: Results | None = None
 
     @property
     def row_rules(self) -> tuple[Rule, ...]:
@@ -669,7 +676,9 @@ _RULE_KEYS = {
 
 def _parse_quality(value: Any) -> Quality:
     data = _mapping(
-        value, "quality", ("on_cast_error", "rules", "max_rejected_rows", "max_rejected_ratio", "quarantine")
+        value,
+        "quality",
+        ("on_cast_error", "rules", "max_rejected_rows", "max_rejected_ratio", "quarantine", "results"),
     )
     on_cast_error = _enum(data.get("on_cast_error"), "quality.on_cast_error", CAST_ERROR_ACTIONS, "fail")
     rules = _parse_rules(data.get("rules"))
@@ -684,6 +693,7 @@ def _parse_quality(value: Any) -> Quality:
         max_rejected_rows=_int(data.get("max_rejected_rows"), "quality.max_rejected_rows"),
         max_rejected_ratio=ratio,
         quarantine=quarantine,
+        results=_parse_results(data.get("results")),
     )
 
 
@@ -715,6 +725,16 @@ def _parse_quarantine(value: Any) -> Quarantine | None:
     return Quarantine(
         _location(data["path"], "quality.quarantine.path"),
         _enum(data.get("mode"), "quality.quarantine.mode", ("append", "overwrite"), "append"),
+    )
+
+
+def _parse_results(value: Any) -> Results | None:
+    if value is None:
+        return None
+    data = _mapping(value, "quality.results", ("path", "run_id"), ("path",))
+    return Results(
+        _location(data["path"], "quality.results.path"),
+        _opt_str(data.get("run_id"), "quality.results.run_id"),
     )
 
 
@@ -866,6 +886,8 @@ def _check_distinct_locations(source: Source, quality: Quality, target: Target) 
     locations = [("source.path", source.location), ("target.path", target.location)]
     if quality.quarantine is not None:
         locations.append(("quality.quarantine.path", quality.quarantine.location))
+    if quality.results is not None:
+        locations.append(("quality.results.path", quality.results.location))
     for (name_a, loc_a), (name_b, loc_b) in itertools.combinations(locations, 2):
         if loc_a.contains(loc_b) or loc_b.contains(loc_a):
             raise InvalidJobError(
