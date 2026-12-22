@@ -1,327 +1,334 @@
 # What is missing
 
-The gaps found in a review of the whole repository on 2026-12-22, with the evidence and the
-proposed fix. It explains; it does not track. Status lives in
-[CHECKLIST.md](CHECKLIST.md#open-points) (the `O` numbers below) and in
-[ROADMAP.md](ROADMAP.md). A fix removes its section here, in the same pull request.
+Only what is still open, from a review of the whole repository on 2026-12-22. Status lives in
+[CHECKLIST.md](CHECKLIST.md#open-points), where the `O` numbers come from; larger topics are in
+[ROADMAP.md](ROADMAP.md). A fix removes its lines here, in the same pull request.
 
-## Is it there already?
+## Take a gap in a new session
 
-| Question | Answer | What is missing |
-|---|---|---|
-| Is CDC connected to our PostgreSQL and MySQL? | **Configured, not proven.** The Helm charts connect Debezium to both simulator databases, eight tables in total, and the applier writes them to silver. CI tests the whole path for both engines, but on small tables of its own, never on the simulator and never in a cluster. | O16; the CDC cluster test of roadmap chapter 1 |
-| Is data quality handled? | **In batch silver, yes.** Six kinds of rules, four actions, limits and a quarantine, on all three engines; each silver job of `commerce__lake_daily` uses rules. | O17 |
-| Do we have observability? | **Hardly.** Logs and health checks exist; metrics, dashboards and alerts do not. | [Observability](#observability-in-detail) |
-| Does each folder have an AGENTS.md? | **Every component, chart and Terraform module does.** Twelve other folders have none and are covered only by the root file. | O14 |
-| Is there one place to find everything? | **For people, yes:** the [README](../README.md#documentation) leads to every guide in at most two clicks. For agents, partly. | O19 |
-| Are there diagrams? | **Yes:** the platform, Airflow, CDC, Kubernetes, AWS and local infrastructure, CI/CD, the source tables and each processor. | nothing important |
-| Is there a demo of everything together? | **No.** | O18 |
+1. Choose a row that waits for nothing, in [Finish first](#finish-first) or [Open now](#open-now).
+2. Start the session with the model of that row, and write: `/gap-analysis run O31`.
+3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
+   Use one session and one branch per gap.
 
-## Start here
+**Complexity and model** are a judgment, not a measurement. They follow the cost of a mistake, not the
+number of lines ([the scale](../.claude/skills/gap-analysis/SKILL.md)). When both a design and a build
+are needed, the first model designs and the second builds. If a model fails the same check twice, use
+the next one: `haiku` → `sonnet` → `opus` → `fable`.
 
-1. **O8**: the check that the three silver engines agree runs no engine in CI.
-2. **O9**: nothing stops a merge into `main` when CI is red.
-3. **O10**: local files, one of them a `.env`, are committed.
+## Finish first
 
-4. **O16**: in Kubernetes, reloading a PostgreSQL table through CDC does nothing.
+Built and tested on a branch, but not on `main`. **One session, one at a time, from the top:** each
+branch already contains the ones above it, or edits the same files.
 
-These four are small. O8 and O9 come first because the other fixes rely on CI to prove them.
+| # | ID | What | Branch | Left to do | Complexity | Model |
+|---|---|---|---|---|---|---|
+| 1 | O30 | The screens of the data portal | `claude/data-portal-ui`, #50 | merge when green | Low | `haiku` |
+| 2 | O6 | Every gold column has a meaning and a check | `claude/gap-o6-1-table-definitions`, #52 | merge when green | Low | `haiku` |
+| 3 | O22 | The Kafka Connect image for Kubernetes is published | `claude/gap-o22-connect-image`, #54 | merge when green | Low | `haiku` |
+| 4 | O25 | One Metabase version in Compose and the chart | `claude/gap-o25-metabase-version`, #60 | merge when green, **not before 2026-12-22 21:29 UTC**: the release must be 7 days old | Low | `haiku` |
+| 5 | O30 | Portal step 1: the real tables of this repository | `claude/portal-1-files` | update from `main`, open the pull request | Medium | `sonnet` |
+| 6 | O26 | Lineage of batch bronze and silver, by column and row | `claude/gap-lineage-main` | update from `main`, open the pull request; its first cluster run is in CI | Medium | `sonnet` |
+| 7 | O18 | A demo of the whole platform: `make demo` | `claude/gap-o18-demo` | the same; then try it on a laptop and measure memory | Medium | `sonnet` |
+| 8 | O6 | Trino: SQL on gold, on a laptop | `claude/gap-o6-2-trino` | the same; Trino has never run inside the cluster test | High | `opus` |
+| 9 | O6 | A Metabase dashboard on gold | `claude/gap-o6-3-metabase-gold` | **unfinished**: all tests after its last merge, and the question asked through Metabase in the cluster test. Needs 4 and 8 | High | `opus` |
 
-## Order of work
+## Open now
 
-What can start now, and what has to wait. Work in the same step does not depend on each other and
-can run in parallel.
+These wait for no answer from the owner, unless the column says so. Easiest first.
 
-| Step | Work | Needs first | Why it waits |
+| ID | Gap | Complexity | Model | Needs first | Why this level |
+|---|---|---|---|---|---|
+| [O33](#o33-the-scripts-folder-is-not-checked) | `scripts/`: snapshots fail in a linked worktree, and CI does not check the folder | Low | `haiku` | nothing | one line and one check |
+| [O34](#o34-documents-that-contradict-the-code) | Four documents contradict the code, and one image has a moving tag | Low | `haiku` | nothing | text; easy to see when wrong |
+| [O31](#o31-image-tests-never-run-in-ci) | The tests of the processor images never run in CI | Medium | `sonnet` | nothing | CI for all the processors |
+| [O32](#o32-dependabot-runs-that-fail) | Dependabot runs fail for the Helm charts and for DuckDB | Medium | `sonnet` | nothing | the cause is in a tool we do not control |
+| [O35](#o35-terraform-ignores-a-misspelled-setting) | Terraform ignores a misspelled setting | Medium | `sonnet` | nothing | one variable that dev and prod share |
+| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of CDC tables | Medium | `sonnet` | row 6 above | one tool; needs the applier's job file understood |
+| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of gold tables | High | `opus` | rows 6 and 9 | reads any SQL; a wrong answer looks right |
+| [O36](#o36-pull-requests-wait-for-each-other-in-ci) | Several pull requests at once make each other wait in CI | High | `opus` | O31 | a mistake here lets bad changes pass as green |
+| [O37](#o37-a-new-source-column-goes-unnoticed) | A new source column enters the lake unnoticed | High | `opus` | rows 5 and 6 | three engines, the definitions and CDC |
+| [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
+| [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
+
+## Waits for the owner
+
+The [question](#questions-for-the-owner) is in the last column. The model is for the work after the answer.
+
+| ID | Gap | Complexity | Model | Question |
+|---|---|---|---|---|
+| [O15](#o15-no-license) | No license | Low | `haiku` | 1 |
+| [O40](#o40-security-settings-of-the-repository) | No way to report a weakness; security updates are off | Low | `haiku` | 2 |
+| [O9](#o9-main-is-not-protected) | `main` is not protected | Medium | `sonnet` | 3 |
+| [O20](#o20-alerts-reach-nobody) | Alerts reach nobody | Medium | `sonnet` | 4 |
+| [O20](#o20-alerts-reach-nobody) | Nobody notices when the whole cluster is gone | Medium | `sonnet` | 4 |
+| [O17](#o17-tables-without-quality-checks) | Checks on CDC tables, links between tables, freshness | High | `opus` | 5 |
+| [O17](#o17-tables-without-quality-checks) | Source and lake compared after each load | Medium | `sonnet` | 5, and the row above |
+| [O17](#o17-tables-without-quality-checks) | Shared rules, written once per domain | High | `opus` | 5 |
+| [O17](#o17-tables-without-quality-checks) | A limit for missing values, and masking, in three engines | Very high | `fable`, then `opus` | 5, 6 |
+| [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
+| [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
+| [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
+
+## The data portal, step by step
+
+O30: steps 2 to 17 of [portal-connections.md](detailed-todo/portal-connections.md), which says what each
+one brings and needs. **One session, one step at a time**, as the owner decided. Step 1 is in
+[Finish first](#finish-first).
+
+| Step | Connect | Complexity | Model |
 |---|---|---|---|
-| **1** | O10 local files, O13 Hadoop test, O14 folder docs, O16 CDC reload | nothing | |
-| **1** | Merge PR #26, O9 protect `main`, O15 license | an answer from the owner | see [the questions](#questions-for-the-owner) and CHECKLIST.md |
-| **2** | O8 conformance in CI | PR #26 | both change how CI prepares a component |
-| **2** | O12 dependency updates | PR #26 | both change `.github/dependabot.yml` |
-| **2** | O17, first part: quarantine | PR #26 | its test proves that the pipeline still works |
-| **2** | O19 index | O14 | it links to those pages |
-| **2** | CDC tested in a cluster | PR #26, O16 | it extends that test, and must include reloading a table |
-| **3** | O17, second part: keep the results | O17, first part | |
-| **3** | Spark 4.3 upgrade | O8, O13 | these two show whether the upgrade is safe |
-| **3** | Observability | a discussion of roadmap chapter 2; the CDC cluster test for the CDC alerts | alerts need something running to be tested on |
-| **3** | O18 demo | the CDC cluster test, the owner's answer | it reuses its Kafka setup |
-| **4** | Column-level lineage | O8, a discussion of chapter 3 | it changes both job specs, so the engines must be compared |
+| 2 | The lake: rows, sizes, freshness, with a key that can only read | Medium | `sonnet` |
+| 3 | Quality results | Medium | `sonnet` |
+| 4 | Metabase: links to dashboards | Low | `haiku` |
+| 5 | Airflow, only reading: opens its API, with a new user | High | `opus` |
+| 6 | Prometheus and its alerts | Medium | `sonnet` |
+| 7 | Lineage | Medium | `sonnet` |
+| 8 | Trino: rows and results, with a limit per query | High | `opus` |
+| 9 | Names of the tables in the source databases | High | `opus` |
+| 10 | GitHub: a request becomes a pull request. Question 8 | High | `opus` |
+| 11 | Gold tables from a form | High | `opus` |
+| 12 | Bronze and silver from a form | Very high | `fable`, then `opus` |
+| 13 | Sign-in and roles. Question 8 | Very high | `fable`, then `opus` |
+| 14 | Start a run, load a past day (needs O39) | High | `opus` |
+| 15 | CDC from a form | Very high | `fable`, then `opus` |
+| 16 | New kinds of sources | Very high | `fable`, then `opus` |
+| 17 | Data API | Very high | `fable`, then `opus` |
 
-Three things follow their own path:
+## Parked or blocked
 
-| Work | Needs first |
-|---|---|
-| O1 AWS deployment | an AWS account. Then: O5 (only if MSK is used), the restore test, and Athena |
-| O6 gold and query engine | the choice between Athena and ClickHouse; Athena also needs O1. Then: Metabase on the lake |
-| O7 Netty exception | a pyspark release with the fixed Netty; Spark 4.3 does not have it |
+The owner decided on 2026-12-22 to do only what runs locally, so nothing that needs AWS is started.
+
+| ID | Gap | Complexity | Model | Waits for |
+|---|---|---|---|---|
+| O1 | First AWS deployment, and a restore that was tried | High | `opus` | an AWS account |
+| [O28](#o28-pipelines-on-aws-ask-for-images-that-do-not-exist) | Pipelines on AWS ask for images that do not exist | Medium | `sonnet` | O1. Built on `claude/gap-o28-pipeline-image-tag` |
+| [O29](#o29-airflow-on-aws-finds-no-pipelines) | Airflow on AWS finds no pipelines | Medium | `sonnet` | O1 |
+| O6 | Athena and Glue, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | High | `opus` | O1 |
+| O5 | Kafka login with IAM | High | `opus` | O1, and only if MSK is used |
+| O7 | The security exception for Netty; it ends on 2027-03-31 | Low | `haiku` | a pyspark release with Netty 4.2.17 or newer |
+
+Topics of [roadmap](ROADMAP.md) chapters 3 to 6 that are not in this list, such as one table format for all
+of silver, become gaps after the owner has discussed them.
+
+## What can run at the same time
 
 ```mermaid
 flowchart LR
-  P26[PR #26] --> O8[O8 conformance]
-  P26 --> O12[O12 updates]
-  P26 --> Q1[O17 quarantine]
-  P26 --> CDC[CDC cluster test]
-  O16[O16 CDC reload] --> CDC
-  O14[O14 folder docs] --> O19[O19 index]
-  Q1 --> Q2[O17 keep results]
-  O8 --> SP[Spark 4.3]
-  O13[O13 Hadoop test] --> SP
-  O8 --> LIN[column lineage]
-  CDC --> OBS[observability]
-  CDC --> DEMO[O18 demo]
+  subgraph now [Five sessions can start now]
+    A[Finish first, 1 to 9]
+    B[O31 image tests]
+    C[O32 Dependabot]
+    D[O33, then O34]
+    E[O35 Terraform]
+  end
+  A --> P[Portal steps 2 to 17]
+  A --> L[O26 lineage of CDC and gold]
+  A --> N[O37 new columns]
+  B --> Q[O36 CI queue]
 ```
 
-[AGENTS.md](../AGENTS.md#rules) allows two tasks at a time. These pairs touch different folders:
-
-| Order | First task | Second task |
+| Session | Edits | Watch out |
 |---|---|---|
-| 1 | O16 CDC reload | O10 local files |
-| 2 | O8 conformance | O9 protect `main` |
-| 3 | O17 quarantine | O13 Hadoop test |
-| 4 | CDC cluster test | O14 folder docs |
-| 5 | O12 dependency updates | O19 index |
+| Finish first | almost every folder | it merges, so the other sessions update from `main` before they open a pull request |
+| O31 | `.github/workflows/_component.yml`, `processors/*/*/Makefile` | not at the same time as O36, which edits the same workflows |
+| O32 | `.github/dependabot.yml`, `processors/duckdb/bronze/` | rows 5 and 6 of Finish first add one line to `dependabot.yml` |
+| O33, then O34 | `scripts/`, `ci/`; then documents | O34 edits `ci/README.md`, which row 7 also edits |
+| O35 | `terraform/envs/aws-*`, `terraform/modules/aws_stack/` | nothing |
 
-PR #26 should be merged before the second pair. Every fix also edits this page and CHECKLIST.md,
-so the pull request merged second has to be updated from `main` first.
+Every fix also edits this page and [CHECKLIST.md](CHECKLIST.md), so merge one at a time and update the
+next branch first. The more pull requests are open, the longer each one waits for CI (O36).
 
-## Fix now
-
-### O8: the conformance suite tests nothing in CI
-
-`silver-conformance / test-integration` is green, but its log ends with every case skipped:
-`duckdb engine not found`, and the same for Spark and Rust. All twelve recent pull request runs
-that were checked show it. The suite passes when run by hand with the engines installed; CI never
-installs them, and a missing engine is a skip, not a failure.
-
-Until this is fixed, a change that makes one engine differ can be merged with green checks.
-
-**Fix:** build the engines before the suite in CI, and fail when a requested engine is missing.
-Keep the skip for local runs.
+## Evidence and fixes
 
 ### O9: `main` is not protected
 
-GitHub reports no branch protection and no rulesets. The rules exist in
-[ci/rulesets/](../ci/rulesets/) but were never applied.
+GitHub has no rulesets, so a pull request with failing checks can be merged. The rules in
+[ci/rulesets/](../ci/rulesets/) are ready for one maintainer: a pull request and a green
+`ci-success`, without an approval.
 
-**Do not apply them unchanged.** They ask for one approval, also for the last push, and allow no
-bypass. GitHub does not let authors approve their own pull requests, so a repository with a
-single maintainer could not merge its own work. `.github/CODEOWNERS` also still names
-placeholder teams.
-
-**Fix:** require the `ci-success` check and a pull request, without an approval while there is
-one maintainer. Then run `ci/scripts/apply-rulesets.sh`.
-
-### O10: local files are committed
-
-All of these match `.gitignore` but were added before it, or by force:
-
-| File | Problem |
-|---|---|
-| `airflow/.env` | breaks the "never commit `.env`" rule; it holds only the default development login |
-| `.coverage` | output of a local test run |
-| `terraform/modules/*/.terraform/` | 16 links into the `/tmp` folder of an old session, broken everywhere else, and two generated `modules.json` |
-
-**Fix:** `git rm --cached`, and a check in CI that no tracked file is ignored
-(`git ls-files -ci --exclude-standard` prints nothing).
-
-### O12: dependencies nobody updates
-
-- Dependabot looks for Python in `/cdc`, but the project is in `cdc/applier`.
-- `metabase/` is not covered, and its compose file uses `metabase/metabase:latest`. The Helm
-  chart pins a version, so the two can differ.
-- `.github/dependabot.yml` and the Airflow chart's README.md and AGENTS.md still say that the
-  compose file uses Airflow 2.7.3. It uses 2.11.0.
-
-### O13: Spark silver does not check its Hadoop version
-
-Bronze has a test that `jars.lock` matches the Hadoop inside pyspark. Silver has the same rule
-but no test. That is why PR #4 (Spark 4.3) failed for bronze and passed for silver with the same
-mismatch.
-
-### O14: folders without README.md and AGENTS.md
-
-Every registered component, chart and Terraform module has both files, and `make check-docs`
-checks the components. These folders have neither:
-
-| Folder | Why it needs them |
-|---|---|
-| `terraform/envs/` | four environments; the place where a wrong command costs most |
-| `processors/` | holds both job specs and six processors, with no entry page or shared rules |
-| `tests/` | no page says that `tests/dag_factory/` belongs to Airflow |
-| `docs/` | no page says which document answers which question (O19) |
-| `scripts/` | two scripts that every session uses |
-| `metabase/` | when to use the compose file and when the chart |
-
-One pair per row is enough: one for `terraform/envs/`, not one per environment. Folders of code
-inside a component need none.
+**Fix:** an administrator runs `ci/scripts/apply-rulesets.sh` ([how, and how to undo it](../ci/README.md)).
 
 ### O15: no license
 
-The repository is public without a `LICENSE` file, so by default nobody else has permission to
-reuse the code. The owner chooses one, or decides to keep it that way.
+The repository is public without a `LICENSE` file, so by default nobody else may reuse the code.
 
-### O16: CDC cannot reload a PostgreSQL table in Kubernetes
+### O17: tables without quality checks
 
-To reload one table, the [runbook](../cdc/docs/runbook.md) inserts a row into
-`public.debezium_signal`. Debezium only sees that row if the table is in the PostgreSQL
-publication. In Kubernetes it is not:
+Batch silver has rules, a quarantine and stored results. Still missing:
 
-- The Kafka chart uses the simulator's publication, `dbz_commerce`, and may not change it
-  (`publication.autocreate.mode: disabled`).
-- The simulator puts only its nine business tables in it.
+- CDC silver tables take whatever the source holds.
+- Nothing checks links between tables, or how fresh a table is.
+- Bronze is compared with the source only in the end-to-end test, not after each load.
+- Rules that many tables share are repeated in every job.
 
-Tried on PostgreSQL with the simulator's own schema: the row does not appear in the replication
-stream, and it does once the table is added. `public.debezium_heartbeat` is missing for the same
-reason; it is meant to stop the database log from growing while the captured tables are quiet.
-The setup in `cdc/connectors/sql/postgres_setup.sql` includes both tables, so only Kubernetes is
-affected. Normal changes still flow, and MySQL has no publications.
+**Fix:** the steps in [data-quality.md](detailed-todo/data-quality.md#steps).
 
-**Fix:** let the simulator add both tables when they exist. Its `apply` step resets the table
-list on every run, so adding them by hand does not last. Test it with the simulator's schema.
+### O20: alerts reach nobody
 
-### O17: data quality stops at batch silver
+The alerts are proven on kind in CI ([e2e/observability](../e2e/observability/README.md)), but the
+[chart](../k8s/charts/observability/README.md) has no address to send them to: its only receiver is
+`ui-only`. And when the cluster is gone, its alerts are gone too.
 
-- **CDC has no rules.** Its silver tables take whatever the source holds.
-- **Bronze is not compared with the source** after a load. PR #26 does it in a test only.
-- **Rejected rows are lost.** `commerce__lake_daily` uses `drop` for `orders` and
-  `shipment_events`. The quarantine is built, but no pipeline uses it.
-- **Results are not kept.** Each job prints what every rule found, but only to its log. A `warn`
-  is seen by nobody, and there is no history to show that a table is getting worse.
+**Fix:** a receiver in the chart, with its secret outside Git, and a test that a message arrives. Then a
+check outside the cluster that expects a sign of life.
 
-**Fix, in this order:** use `quarantine` instead of `drop`; store each job's result line in a
-table; then alerts, checks for CDC tables, and a comparison with the source after each load. The
-last three belong to roadmap chapter 2.
+### O23: personal data is kept and readable
 
-### O18: no demo of the whole platform
+- The CDC table `customers` only marks a deleted customer as deleted; the personal data stays.
+- `bronze_orders` copies personal columns that nothing uses.
+- Nothing is masked in silver.
+- The CDC change log and the layers `raw`, `bronze`, `silver` and `gold` have no expiry date.
 
-The pieces exist: a simulator that produces orders, eight charts, a DAG that uses all three
-engines, and [one order followed on paper](architecture.md#follow-one-order). What is missing:
+**Fix:** the owner chooses which columns to keep; the proposal per column is in
+[data-quality.md](detailed-todo/data-quality.md#personal-data).
 
-- **One command.** The [quickstart](../k8s/README.md#quickstart-on-kind) is a list of manual
-  steps, and Kafka also needs a local image registry set up by hand. Terraform's local
-  environment leaves Kafka, the applier, Airflow and Metabase off by default.
-- **Something to look at.** Metabase starts empty: no connection and no dashboard.
-- **A script to follow:** change an order, see it arrive through CDC in about a second, run the
-  nightly DAG, see a bad row rejected, open the dashboard.
+### O24: CDC misses cascaded deletes in MySQL
 
-PR #26 automates the batch half on kind and is the natural base.
+When MySQL deletes child rows through `ON DELETE CASCADE`, it does not write them to its log, so they
+stay in the lake. It is [documented](../cdc/README.md), not solved.
 
-**Fix:** `make demo` and `make demo-down`, with a page that says what to look at. Decide first
-how much memory it may use: the full set may not fit on a normal laptop, so a batch-only version
-is useful too. The lake cannot appear in Metabase before there is a query engine (O6).
+**Fix, if the owner wants one:** design it first. One way is a regular comparison of the keys in the
+source and in the lake.
 
-### O19: no index for agents
+### O26: lineage stops at batch silver
 
-An agent starts at [AGENTS.md](../AGENTS.md), which sends it to the README's table. That table
-does not list the AGENTS.md files of the charts, the Terraform modules or the parts of `cdc/`;
-no document links to those.
+The tool on `claude/gap-lineage-main` follows a column or a row through batch bronze and silver. The CDC
+tables, gold and the dashboards are not covered.
 
-**Fix:** a `docs/README.md` that says, in one line each, which document answers which question,
-for people and agents, and links from each component's AGENTS.md to those below it. An
-`llms.txt` at the root can point to it, for tools that look for that name. `make check-docs`
-could then report any document that nothing links to.
+**Fix:** step 6 (CDC) and step 8 (gold) of the design, `docs/detailed-todo/lineage.md` on that branch.
 
-## Open pull requests
+### O28: pipelines on AWS ask for images that do not exist
 
-| PR | State | Recommendation |
-|---|---|---|
-| #26, end-to-end test | all checks passed, and it is the first proof that the batch pipeline works in a cluster | merge, after the owner answers the question in CHECKLIST.md about when it runs |
-| #4, Spark 4.3 | fails; needs Hadoop 3.5 jars in both `jars.lock` files | close, and upgrade in a separate change |
+Terraform never tells Airflow which image tag was deployed, so the Variable `data_stack_image_tag`
+stays `dev`, and the release pipeline never publishes that tag. Every task would fail to start its
+pod. A deploy also only warns when an image is missing.
 
-#26 compares primary keys, not values: an engine that wrote a wrong amount would still pass.
-Comparing values is the next step for that test.
+**Fix:** built and tested without AWS, on the branch: one tag for the charts and the pipelines, and a
+deploy that stops when an image is missing.
 
-## Missing by design, for now
+### O29: Airflow on AWS finds no pipelines
 
-These are roadmap topics. Each is discussed with the owner before work starts.
+The airflow chart reads the pipelines from an example address, `your-org/data_stack`, and Terraform
+does not set the real one. It also follows `main`, so production would get a new pipeline before its
+deployment is approved.
 
-| Chapter | Missing today |
+**Fix:** Terraform sets the repository and the deployed commit, and a credential if the repository is
+private.
+
+### O31: image tests never run in CI
+
+Four processors have tests that run their finished image. In CI none of them is executed, and the jobs
+are green:
+
+| Processor | In the log of the [nightly run](https://github.com/JoaoHFerreira/data_stack/actions/runs/51050334206) |
 |---|---|
-| [1: prove it runs](ROADMAP.md#chapter-1-prove-it-runs) | CDC in a cluster test; an AWS deployment (O1); a restore that was tried (RDS backups are configured, never restored) |
-| [2: know when it breaks](ROADMAP.md#chapter-2-know-when-it-breaks) | metrics, dashboards and alerts, see [below](#observability-in-detail); incremental loads: every job of `commerce__lake_daily` rewrites its whole table |
-| [3: one place for tables](ROADMAP.md#chapter-3-one-place-for-tables) | catalog, contracts and lineage; silver is Parquet from batch and Delta from CDC |
-| [4: usable data](ROADMAP.md#chapter-4-usable-data) | gold and a query engine (O6), so Metabase reads the source databases |
-| [5](ROADMAP.md#chapter-5-controlled-access) and [6](ROADMAP.md#chapter-6-agents) | everything; they need chapters 2 to 4 |
+| `duckdb/silver`, `duckdb/gold` | `SKIPPED ... image duckdb-silver:dev not built (make image)`, and the same for gold |
+| `spark/bronze`, `spark/silver` | `3 deselected`, `2 deselected`: `make test-integration` leaves them out, and nothing calls `make test-image` |
 
-### Observability in detail
+The end-to-end test does run these images, but only with the jobs of one pipeline.
 
-| | Exists | Missing |
+**Fix:** run these tests in the `image` job, where the image was just built. A missing image must fail
+there, not skip. The Rust images and `duckdb/bronze` only have `make smoke`, which CI does not call either.
+
+### O32: Dependabot runs that fail
+
+- **Helm charts:** every recent run on `main` ends in an error: `could not find protocol handler for: file`.
+  Each chart depends on our own library through `file://../common`, which Dependabot cannot read. It
+  still opened one update, so which updates are lost is not known.
+- **DuckDB in `duckdb/bronze`:** `dependency_file_not_resolvable`. The extensions need exactly the same
+  version as DuckDB, and Dependabot raises only one of them. So bronze stays on 2.0.0, while silver and
+  gold are on 2.0.1.
+
+**Fix:** move the DuckDB packages of bronze together, and group them in `.github/dependabot.yml`. For the
+charts, find a configuration that skips `common`; if there is none, write down what to check by hand.
+
+### O33: the scripts folder is not checked
+
+- `scripts/checkpoint.sh save` fails in a linked worktree, which is where parallel agents work:
+  `index file smaller than expected`. It copies `.git/index`, but there `.git` is a file.
+- No component of `ci/components.toml` covers `scripts/`, so CI never checks these two scripts.
+  ShellCheck finds no problem in them today.
+
+**Fix:** `git rev-parse --git-path index` in the script; the folder in the `ci` component, with ShellCheck
+and a test that saves from a linked worktree.
+
+### O34: documents that contradict the code
+
+| Where | It says | But |
 |---|---|---|
-| Pipelines | run history in Airflow; one JSON result line per job; on AWS, Airflow logs kept in S3 | alerts on failure or delay (no failure callback); metrics (`statsd` is off); freshness of tables |
-| CDC | `cdcctl check`; delay in the applier's log; a table of [what to watch and when to worry](../cdc/README.md#monitoring) | anything that watches it: every check is run by hand |
-| Kubernetes | health checks on most services, but not on the `cdc-applier` | metrics, dashboards, and logs of the services after a pod is gone |
-| AWS | in Terraform: logs of the EKS control plane, network and databases; detailed RDS metrics | alarms: none is defined |
-| Data | quality results in each job's log (O17) | history and trends |
+| `terraform/README.md`, first diagram | a pull request plans dev and prod | `.github/workflows/ci.yml` plans dev only |
+| `ci/README.md`, environment `aws-prod` | prevent self-review | with one maintainer nobody could approve a deployment |
+| `k8s/RUNTIME_CONTRACT.md`, `cdc-applier` | it writes `silver/*` and `_cdc/*` | the chart also writes a change log to `bronze/cdc`, and Terraform allows it |
+| `docs/CHECKLIST.md`, rows Kubernetes charts and End-to-end test | 8 charts; only keys are compared | there are more charts, and gold is compared by value. Correct them after #50, which edits the next row |
+| `airflow/docker-compose.yml` | – | `alpine:latest` is a moving tag; every other image has a version |
 
-**Proposal:** Prometheus, Grafana and Alertmanager on both kind and AWS, starting with four
-alerts: a pipeline failed, a pipeline is late, CDC is behind, and the PostgreSQL replication slot
-is growing. The last one can fill the source database's disk.
+### O35: Terraform ignores a misspelled setting
 
-## Proposals to discuss
+`stack` in `terraform/envs/aws-dev` and `aws-prod` has `type = any`. A misspelled key, such as
+`deletion_protecton`, is accepted, and `main.tf` then uses the default: it reads each key with
+`lookup(var.stack, ..., default)`.
 
-Nothing here is decided or built.
+**Fix:** a type that names every key, or a check that refuses unknown ones, with a test for a wrong key.
+It can be tested without AWS.
 
-### Column-level lineage
+### O36: pull requests wait for each other in CI
 
-The goal: from a column in a dashboard back to the source column, through silver and bronze.
+A full run has 74 jobs. Alone, the nightly run needed 18 minutes; a
+[push to `main`](https://github.com/JoaoHFerreira/data_stack/actions?query=branch%3Amain) while other pull
+requests were being tested needed 57.
 
-**Where it comes from.** The [silver spec](../processors/SILVER_JOB_SPEC.md) declares each step
-(`rename`, `cast`, `trim`, ...), so one generator can serve all three engines:
+**Fix:** fewer jobs, for example lint and unit tests of a component in one job, and images built once and
+shared by the end-to-end tests. Measure before and after. `ci-success` must still fail when any part
+fails, is cancelled or is missing.
 
-| In the job | Lineage |
-|---|---|
-| a column kept or renamed | direct, unchanged |
-| `cast`, `trim`, `uppercase`, `defaults` | direct, transformed |
-| `record_hash` | direct, from every column in the hash |
-| `filters`, `where`, `deduplicate`, rules that drop rows | indirect: they decide which rows stay |
+### O37: a new source column goes unnoticed
 
-The job alone is not enough. A job without `select` keeps every column, and the job's result line
-does not list them. Adding the output columns to the result line of both specs solves this, and
-is a contract change for all six processors. `filters`, `where` and `expression` rules are SQL text,
-and a bronze `query` can be any SQL; those need a SQL parser such as sqlglot. CDC needs its own
-mapping.
+A missing or badly typed column fails a job. A new one does not: batch jobs that read a whole table pass
+it on to silver, and CDC adds it by itself. If it holds personal data, nobody knows
+([data-quality.md](detailed-todo/data-quality.md#what-the-tables-need)).
 
-**Format.** [OpenLineage](https://openlineage.io/docs/spec/facets/dataset-facets/column_lineage_facet/),
-which has a column lineage facet and an
-[Airflow provider](https://airflow.apache.org/docs/apache-airflow-providers-openlineage/stable/index.html).
-The provider's minimum is Airflow 2.11.0, the version used here. It reports every task, but it
-cannot see inside our pods, so the columns must come from the generator.
+**Fix:** compare the columns that each run wrote, which the lineage branch records, with the table's
+definition, and report what is not described. The owner decides later whether that is a warning or a stop.
 
-**Tool that stores and shows it:**
+### O38: every night reads every table in full
 
-| | Columns from OpenLineage | Metabase | Notes |
-|---|---|---|---|
-| [DataHub](https://docs.datahub.com/docs/lineage/openlineage) | yes, documented | [tables; columns only for questions saved as models](https://docs.datahub.com/docs/generated/ingestion/sources/metabase) | also a catalog; a heavy installation |
-| [OpenMetadata](https://docs.open-metadata.org/v2.1.x/connectors/pipeline/openlineage) | not confirmed; its API accepts column lineage | [tables to dashboards](https://docs.open-metadata.org/v2.0.x/connectors/dashboard/metabase) | also a catalog; reads OpenLineage from Kafka or Kinesis, in beta |
-| [Marquez](https://github.com/MarquezProject/marquez/releases) | yes | none | light, but the latest release found is from October 2024 |
-| [Metabase itself](https://www.metabase.com/docs/latest/data-studio/dependency-graph) | no | its own questions and tables | only in the Pro and Enterprise plans |
+Every job of `commerce__lake_daily` rewrites its whole table. The bronze spec has no way to read only what
+changed since the last run. This is fine for the size of the simulator, not for a large table.
 
-**Recommendation:** try DataHub first and OpenMetadata second, on one pipeline. Either also
-covers the catalog of chapter 3. Because the events are OpenLineage, the choice can change later.
+**Fix:** a design first: how a job knows what changed, what happens to deleted rows, and how it starts
+again after a failure. Then both specs, three engines and the conformance suite together.
 
-### Query engine: Athena or ClickHouse
+### O39: no safe way to load a past day again
 
-| | Athena | ClickHouse |
-|---|---|---|
-| To operate | nothing | a database: upgrades, backups, memory; or a paid cloud service |
-| Cost | [per TB scanned, 10 MB minimum per query](https://aws.amazon.com/athena/pricing/) | fixed, also when idle |
-| Speed | seconds | well under a second on tables designed for it |
-| Our lake | reads Parquet, and [Delta read-only through Glue](https://docs.aws.amazon.com/athena/latest/ug/delta-lake-tables.html) | reads the lake, but is fastest on its own copy |
-| Metabase | [official driver](https://www.metabase.com/docs/latest/databases/connecting) | official driver |
-| On a laptop | **no** | yes |
+`catchup` is off and the jobs do not know which day they run for, so repeating a past day reads today's
+data. There is no written procedure.
 
-**Recommendation:** Athena, for a small or medium company with a few dashboards: no server to
-run, and almost no cost at low volume. ClickHouse is the better choice for many simultaneous users, or for
-dashboards inside a product that must answer at once; company size matters less than that.
+**Fix:** after O38, a tested command for one table and a range of days.
 
-Athena breaks the rule that a laptop and AWS behave the same. Trino on kind is the closest
-substitute, because Athena is built on it. Test that before deciding.
+### O40: security settings of the repository
+
+The repository is public, but has no `SECURITY.md` and private vulnerability reporting is off, so nobody
+knows where to report a weakness. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
+
+**Fix:** the owner turns on private reporting and security updates; a short `SECURITY.md` points to it.
 
 ## Questions for the owner
 
-1. License (O15): which one, or none on purpose?
-2. Is there one maintainer or several? It decides the rules of O9.
-3. Lineage: now, or after the first AWS deployment? The recommendation is after, together with
-   the catalog.
-4. Will dashboards serve a small team or many users? It decides between Athena and ClickHouse.
-5. Demo (O18): on a laptop, and with how much memory, or in the cloud?
+1. License (O15): Apache 2.0 or MIT? Recommended: Apache 2.0.
+2. Turn on private vulnerability reporting and Dependabot security updates (O40)? Recommended: yes.
+3. Turn on the protection of `main` (O9)? Recommended: yes.
+4. Where do alerts go: Slack, e-mail or a pager (O20)?
+5. Data quality (O17): the decisions in
+   [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides). Recommended: our own rules
+   before the write, dbt tests after it.
+6. Which personal columns stay, and does deleting a customer erase the data in the lake (O23)?
+7. Cascaded deletes in MySQL (O24): solve or accept?
+8. Portal: which GitHub identity opens its pull requests (step 10), and which sign-in does the company
+   use (step 13)?
+9. After its dashboards read gold, may Metabase lose its access to the source databases (O6)?
+10. Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of the gold
+    tables right?
+11. Is self-service for our own company, or a product to sell? See
+    [self-service.md](detailed-todo/self-service.md#what-the-owner-decides).
+12. Close pull request #4 (Spark 4.3)? Recommended: yes, its content is on `main`.

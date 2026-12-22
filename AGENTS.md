@@ -10,7 +10,7 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
 1. New to the repository: read [docs/architecture.md](docs/architecture.md) (flow, decisions,
    what does not exist yet, glossary). Then the open points in
    [docs/CHECKLIST.md](docs/CHECKLIST.md#open-points): pick or confirm your task there.
-   [docs/GAPS.md](docs/GAPS.md) has the evidence and proposed fix of O8 to O19; a fix removes
+   [docs/GAPS.md](docs/GAPS.md) has the evidence and proposed fix of the open points; a fix removes
    its section there.
    [docs/ROADMAP.md](docs/ROADMAP.md) lists future topics: do not start a chapter before the
    owner has discussed it.
@@ -52,6 +52,11 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   2. the task's row in docs/CHECKLIST.md is updated (open point, component status, limits);
      its build history is a record and is not extended;
   3. the component's `AGENTS.md` (and README.md if behaviour changed) is updated.
+- **Finish one, start the next.** When a gap is finished, start the next one of
+  [docs/GAPS.md](docs/GAPS.md#open-now) without asking, from the top of the list. Skip a gap that
+  waits for the owner or for something outside, and one that is already being built; say which
+  were skipped and why. This does not decide anything for the owner: their questions stay open
+  until they answer. Stop when only such gaps are left.
 - **Docs describe what exists.** Mark what is not built as such. Do not write numbers that go
   stale (test counts, dates of runs) or notes about one session. A label with parentheses in a
   Mermaid flowchart needs quotes and `<name>` must be `&lt;name&gt;`; sequence text cannot

@@ -8,7 +8,7 @@ Index of every document of the repository: [README.md](README.md).
 | Document | Role | Changed when |
 |----------|------|--------------|
 | [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, owner questions, decisions, build history | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
-| [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence and the proposed fix | a fix removes its section in the same pull request; it never holds status |
+| [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence, the proposed fix, the complexity, the model tier and the order | a fix removes its section in the same pull request; it never holds status |
 | [ROADMAP.md](ROADMAP.md) | lists future topics, not designs | a chapter is discussed with the owner first; its decisions are written there |
 | [architecture.md](architecture.md) | **explains** how the parts fit, the decisions and the glossary | when a decision or a part changes |
 | [business-rules.md](business-rules.md) | **defines** what the numbers in gold tables and dashboards mean; the only place for these definitions | the owner decides a rule; in the same pull request as the SQL and its tests |
@@ -23,7 +23,7 @@ build history, which is a record.
 ## Rules for every document here
 
 - **Describe what exists.** Mark what is not built as such. No numbers that go stale (test
-  counts, dates of runs), no notes about one session, no model names.
+  counts, dates of runs), no notes about one session, no model names. One exception: the model tiers of [GAPS.md](GAPS.md).
 - **Link, do not copy.** Point to the file that holds a rule, such as the root AGENTS.md or a
   component's AGENTS.md, instead of repeating it.
 - **Every document is reachable.** Each Markdown file in Git must be reached by links from the

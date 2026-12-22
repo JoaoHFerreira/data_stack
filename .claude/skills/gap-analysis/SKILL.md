@@ -73,8 +73,8 @@ start now, and which gaps edit the same files.
 ## 4. Record it (`review` only)
 
 - `docs/CHECKLIST.md` holds the status: one row per gap, with the next free `O` number.
-- `docs/GAPS.md` holds the evidence, the fix and the order of work, with the complexity but
-  without the model.
+- `docs/GAPS.md` holds the table of step 3 with complexity and model tier, the evidence, the fix and
+  the order of work. The owner reads it to choose the model of the next session.
 - Run `make check-docs`, and show the result to the owner. Commit, push or open a pull request
   only when asked.
 
@@ -102,5 +102,7 @@ tasks at a time; a higher number needs the owner's own words.
    update its row in `docs/CHECKLIST.md`.
 7. **Report** a table: gap, branch, result, checks, what was not tested, decision needed. Pushing,
    opening pull requests and merging each need the owner's request.
-8. **Merge one at a time.** All of them edit the same two documents, so update the next branch
+8. **Start the next.** When a gap is finished, start the next open one that waits for nothing
+   ([AGENTS.md](../../../AGENTS.md#rules)), and keep the number of agents the same.
+9. **Merge one at a time.** All of them edit the same two documents, so update the next branch
    from `main` after each merge.
