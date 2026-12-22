@@ -15,6 +15,25 @@ Values: [values.yaml](values.yaml) (documented defaults), [values-local.yaml](va
 [values.schema.json](values.schema.json) (unknown top-level keys are rejected).
 The values tables are in [k8s/README.md](../../README.md#values-reference).
 
+## Upgrade
+
+A newer Metabase migrates its application database when it starts, and **the older version cannot
+run on the migrated database**: the only way back is a backup taken before. The Deployment rolls
+pods one by one, which would run the old and the new version on one database, so stop Metabase
+first:
+
+1. `kubectl -n bi scale deployment/metabase --replicas=0`
+2. Back up the application database.
+   Local: `kubectl -n bi exec metabase-appdb-0 -- pg_dump -U metabase -Fc metabase > metabase.dump`.
+   EKS: take a snapshot of the RDS instance, or `pg_dump` its `metabase` database.
+3. Run `helm upgrade` with the values of the install, plus `--set replicas=1` where there are more,
+   so one pod migrates. When it is healthy, run it again without that setting.
+   With Terraform, the same override is `release_overrides`; check the running image afterwards.
+
+To go back, stop Metabase again, restore the backup into an empty database, and install the
+previous version of the chart. Do not rely on Metabase's `migrate down`
+([why](../../../metabase/README.md#upgrade)).
+
 ## Templates
 
 - `templates/metabase.yaml`: app DB (local), Service, Deployment, PDB, Ingress, NetworkPolicy

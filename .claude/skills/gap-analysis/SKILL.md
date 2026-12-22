@@ -17,7 +17,7 @@ Nothing given: do `table`, and offer the other two in one line.
 ## 1. Read where things stand
 
 1. `git fetch origin main`, and read these files from `origin/main`, not from an old branch:
-   `docs/CHECKLIST.md` (status, "Waiting for the owner", "Decisions"), `docs/GAPS.md`
+   `docs/CHECKLIST.md` (status, "Decisions"), `docs/QUESTIONS.md` (what waits for the owner), `docs/GAPS.md`
    (evidence and fixes) and `docs/ROADMAP.md`.
 2. List the open pull requests and the branches named `claude/gap-*`. A gap that already has one
    is in progress: show it so, and do not start it again.

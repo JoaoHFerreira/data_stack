@@ -260,6 +260,9 @@ images = []
 paths = [
   ".github/**",
   ".pre-commit-config.yaml",
+  # tests/test_metabase_version.py compares the Metabase files.
+  "metabase/**",
+  "k8s/charts/metabase/**",
   # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
   "k8s/charts/*/values*.yaml",
   "k8s/charts/*/templates/**",

@@ -23,15 +23,11 @@ branch already contains the ones above it, or edits the same files.
 
 | # | ID | What | Branch | Left to do | Complexity | Model |
 |---|---|---|---|---|---|---|
-| 1 | O30 | The screens of the data portal | `claude/data-portal-ui`, #50 | merge when green | Low | `haiku` |
-| 2 | O6 | Every gold column has a meaning and a check | `claude/gap-o6-1-table-definitions`, #52 | merge when green | Low | `haiku` |
-| 3 | O22 | The Kafka Connect image for Kubernetes is published | `claude/gap-o22-connect-image`, #54 | merge when green | Low | `haiku` |
-| 4 | O25 | One Metabase version in Compose and the chart | `claude/gap-o25-metabase-version`, #60 | merge when green, **not before 2026-12-22 21:29 UTC**: the release must be 7 days old | Low | `haiku` |
-| 5 | O30 | Portal step 1: the real tables of this repository | `claude/portal-1-files` | update from `main`, open the pull request | Medium | `sonnet` |
-| 6 | O26 | Lineage of batch bronze and silver, by column and row | `claude/gap-lineage-main` | update from `main`, open the pull request; its first cluster run is in CI | Medium | `sonnet` |
-| 7 | O18 | A demo of the whole platform: `make demo` | `claude/gap-o18-demo` | the same; then try it on a laptop and measure memory | Medium | `sonnet` |
-| 8 | O6 | Trino: SQL on gold, on a laptop | `claude/gap-o6-2-trino` | the same; Trino has never run inside the cluster test | High | `opus` |
-| 9 | O6 | A Metabase dashboard on gold | `claude/gap-o6-3-metabase-gold` | **unfinished**: all tests after its last merge, and the question asked through Metabase in the cluster test. Needs 4 and 8 | High | `opus` |
+| 1 | O30 | Portal step 1: the real tables of this repository | `claude/portal-1-files` | update from `main`, open the pull request | Medium | `sonnet` |
+| 2 | O26 | Lineage of batch bronze and silver, by column and row | `claude/gap-lineage-main` | update from `main`, open the pull request; its first cluster run is in CI | Medium | `sonnet` |
+| 3 | O18 | A demo of the whole platform: `make demo` | `claude/gap-o18-demo` | the same; then try it on a laptop and measure memory | Medium | `sonnet` |
+| 4 | O6 | Trino: SQL on gold, on a laptop | `claude/gap-o6-2-trino` | the same; Trino has never run inside the cluster test | High | `opus` |
+| 5 | O6 | A Metabase dashboard on gold | `claude/gap-o6-3-metabase-gold` | **unfinished**: all tests after its last merge, and the question asked through Metabase in the cluster test. Needs 4 | High | `opus` |
 
 ## Open now
 
@@ -44,16 +40,16 @@ These wait for no answer from the owner, unless the column says so. Easiest firs
 | [O31](#o31-image-tests-never-run-in-ci) | The tests of the processor images never run in CI | Medium | `sonnet` | nothing | CI for all the processors |
 | [O32](#o32-dependabot-runs-that-fail) | Dependabot runs fail for the Helm charts and for DuckDB | Medium | `sonnet` | nothing | the cause is in a tool we do not control |
 | [O35](#o35-terraform-ignores-a-misspelled-setting) | Terraform ignores a misspelled setting | Medium | `sonnet` | nothing | one variable that dev and prod share |
-| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of CDC tables | Medium | `sonnet` | row 6 above | one tool; needs the applier's job file understood |
-| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of gold tables | High | `opus` | rows 6 and 9 | reads any SQL; a wrong answer looks right |
+| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of CDC tables | Medium | `sonnet` | row 2 above | one tool; needs the applier's job file understood |
+| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of gold tables | High | `opus` | rows 2 and 5 | reads any SQL; a wrong answer looks right |
 | [O36](#o36-pull-requests-wait-for-each-other-in-ci) | Several pull requests at once make each other wait in CI | High | `opus` | O31 | a mistake here lets bad changes pass as green |
-| [O37](#o37-a-new-source-column-goes-unnoticed) | A new source column enters the lake unnoticed | High | `opus` | rows 5 and 6 | three engines, the definitions and CDC |
+| [O37](#o37-a-new-source-column-goes-unnoticed) | A new source column enters the lake unnoticed | High | `opus` | rows 1 and 2 | three engines, the definitions and CDC |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
 
 ## Waits for the owner
 
-The [question](#questions-for-the-owner) is in the last column. The model is for the work after the answer.
+The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). The model is for the work after the answer.
 
 | ID | Gap | Complexity | Model | Question |
 |---|---|---|---|---|
@@ -116,7 +112,7 @@ of silver, become gaps after the owner has discussed them.
 ```mermaid
 flowchart LR
   subgraph now [Five sessions can start now]
-    A[Finish first, 1 to 9]
+    A[Finish first, 1 to 5]
     B[O31 image tests]
     C[O32 Dependabot]
     D[O33, then O34]
@@ -132,8 +128,8 @@ flowchart LR
 |---|---|---|
 | Finish first | almost every folder | it merges, so the other sessions update from `main` before they open a pull request |
 | O31 | `.github/workflows/_component.yml`, `processors/*/*/Makefile` | not at the same time as O36, which edits the same workflows |
-| O32 | `.github/dependabot.yml`, `processors/duckdb/bronze/` | rows 5 and 6 of Finish first add one line to `dependabot.yml` |
-| O33, then O34 | `scripts/`, `ci/`; then documents | O34 edits `ci/README.md`, which row 7 also edits |
+| O32 | `.github/dependabot.yml`, `processors/duckdb/bronze/` | rows 1 and 2 of Finish first add one line to `dependabot.yml` |
+| O33, then O34 | `scripts/`, `ci/`; then documents | O34 edits `ci/README.md`, which row 3 also edits |
 | O35 | `terraform/envs/aws-*`, `terraform/modules/aws_stack/` | nothing |
 
 Every fix also edits this page and [CHECKLIST.md](CHECKLIST.md), so merge one at a time and update the
@@ -260,7 +256,7 @@ and a test that saves from a linked worktree.
 | `terraform/README.md`, first diagram | a pull request plans dev and prod | `.github/workflows/ci.yml` plans dev only |
 | `ci/README.md`, environment `aws-prod` | prevent self-review | with one maintainer nobody could approve a deployment |
 | `k8s/RUNTIME_CONTRACT.md`, `cdc-applier` | it writes `silver/*` and `_cdc/*` | the chart also writes a change log to `bronze/cdc`, and Terraform allows it |
-| `docs/CHECKLIST.md`, rows Kubernetes charts and End-to-end test | 8 charts; only keys are compared | there are more charts, and gold is compared by value. Correct them after #50, which edits the next row |
+| `docs/CHECKLIST.md`, rows Kubernetes charts and End-to-end test | 8 charts; only keys are compared | there are more charts, and gold is compared by value. |
 | `airflow/docker-compose.yml` | – | `alpine:latest` is a moving tag; every other image has a version |
 
 ### O35: Terraform ignores a misspelled setting
@@ -312,23 +308,3 @@ The repository is public, but has no `SECURITY.md` and private vulnerability rep
 knows where to report a weakness. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
 
 **Fix:** the owner turns on private reporting and security updates; a short `SECURITY.md` points to it.
-
-## Questions for the owner
-
-1. License (O15): Apache 2.0 or MIT? Recommended: Apache 2.0.
-2. Turn on private vulnerability reporting and Dependabot security updates (O40)? Recommended: yes.
-3. Turn on the protection of `main` (O9)? Recommended: yes.
-4. Where do alerts go: Slack, e-mail or a pager (O20)?
-5. Data quality (O17): the decisions in
-   [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides). Recommended: our own rules
-   before the write, dbt tests after it.
-6. Which personal columns stay, and does deleting a customer erase the data in the lake (O23)?
-7. Cascaded deletes in MySQL (O24): solve or accept?
-8. Portal: which GitHub identity opens its pull requests (step 10), and which sign-in does the company
-   use (step 13)?
-9. After its dashboards read gold, may Metabase lose its access to the source databases (O6)?
-10. Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of the gold
-    tables right?
-11. Is self-service for our own company, or a product to sell? See
-    [self-service.md](detailed-todo/self-service.md#what-the-owner-decides).
-12. Close pull request #4 (Spark 4.3)? Recommended: yes, its content is on `main`.

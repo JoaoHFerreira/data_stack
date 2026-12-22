@@ -12,17 +12,15 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 |---|---|---|---|
 | O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⏸ |
 | O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⏸ if MSK is used |
-| O6 | Query engine on the lake, and Metabase on gold | on a laptop: three branches to merge. On AWS: parked, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | 🟡 local half |
+| O6 | Query engine on the lake, and Metabase on gold | on a laptop: two branches to merge. On AWS: parked, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | 🟡 local half |
 | O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
 | O15 | No license | the owner's choice: Apache 2.0 or MIT | ⬜ |
 | O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
 | O18 | No demo of the whole platform | merge the branch; then try it on a laptop | 🟡 |
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
-| O22 | CD does not publish `cdc-connect-strimzi`, which the kafka chart needs on AWS | merge the branch | 🟡 |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
-| O25 | Metabase: a beta in the compose file, 0.56.10 in the chart | merge the branch, not before 2026-12-22 21:29 UTC | 🟡 |
 | O26 | No lineage of columns and rows | merge the branch (batch bronze and silver); then CDC and gold | 🟡 |
 | O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | merge the branch `claude/gap-o28-pipeline-image-tag`, then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
@@ -42,12 +40,7 @@ Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers
 
 ## Waiting for the owner
 
-| Question | Recommendation |
-|---|---|
-| Is there an AWS account for the dev environment? | needed for O1 and for the rest of roadmap chapter 1 |
-| Order of the roadmap chapters, and who uses the platform first | [ROADMAP.md](ROADMAP.md#to-decide) |
-| License, repository settings, alerts, data quality, personal data, gold definitions, portal, self-service | [GAPS.md](GAPS.md#questions-for-the-owner) |
-| Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
+Every open question, with a recommendation and a place for the answer: [QUESTIONS.md](QUESTIONS.md).
 
 ## Decisions
 
