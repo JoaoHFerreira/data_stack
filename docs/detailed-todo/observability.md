@@ -84,7 +84,7 @@ How the numbers were found:
 | Traces | requests cross several services. Our jobs are single processes that report one result |
 | Metrics for longer than 15 days | trends over months matter, for example for cost |
 | Memory and CPU of nodes and pods | pods are killed for memory, or the cluster is resized often |
-| Freshness and quality of tables | the quality results are stored in the lake (open point O17) |
+| Freshness and quality of tables | an exporter for the quality results, which are already stored in the lake |
 | An alarm for "the cluster itself is gone" | production depends on it: a monitor inside the cluster dies with the cluster |
 
 ## Steps
@@ -99,4 +99,4 @@ One pull request each.
       break a pipeline, an applier and a connector, wait for the alerts, repair them.
 - [ ] Send the alerts to people. The owner decides where: Slack, e-mail or a pager.
 - [ ] An outside check that notices when the cluster or Alertmanager is gone.
-- [ ] Alerts on the freshness and quality of tables, after the quality results are stored (O17).
+- [ ] Alerts on the freshness and quality of tables.

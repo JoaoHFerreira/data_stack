@@ -67,4 +67,5 @@ make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 - A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
 - One open point per PR; its description always has What, Why and Reference docs, and the
   change is recorded in the touched AGENTS.md (AGENTS.md, "Pull requests").
+- Finished a gap: start the next open one of docs/GAPS.md, except those that wait for the owner.
 - At most two tasks at a time; do not commit or push unless asked.
