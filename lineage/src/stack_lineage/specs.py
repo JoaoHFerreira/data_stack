@@ -46,6 +46,7 @@ BRONZE_KEYS = _keys(
 SILVER_KEYS = _keys(
     "version",
     "engine_options",
+    run_log=_keys("path"),
     source=_keys("path", "where", s3=_S3),
     transform=_keys(
         *("select", "exclude", "rename", "snake_case", "trim", "empty_to_null", "null_values"),

@@ -279,7 +279,11 @@ pub struct Job {
     pub quality: Quality,
     pub audit: Audit,
     pub target: Target,
+    /// Folder of the run records; uses `target.s3`.
+    pub run_log: Option<Location>,
     pub options: RustOptions,
+    /// The job as it was given.
+    pub document: Value,
 }
 
 // ------------------------------------------------------------------------ loading
@@ -577,6 +581,7 @@ pub fn parse_job(raw: &Value) -> Result<Job> {
             "quality",
             "audit",
             "target",
+            "run_log",
             "engine_options",
         ],
         &["version", "source", "target"],
@@ -592,7 +597,8 @@ pub fn parse_job(raw: &Value) -> Result<Job> {
     let audit = parse_audit(top.get("audit"))?;
     let target = parse_target(top.get("target"), deduplicate.as_ref())?;
     let options = parse_engine_options(top.get("engine_options"))?;
-    cross_checks(&source, &quality, &target)?;
+    let run_log = parse_run_log(top.get("run_log"), &target)?;
+    cross_checks(&source, &quality, &target, run_log.as_ref())?;
     Ok(Job {
         source,
         transform,
@@ -600,8 +606,24 @@ pub fn parse_job(raw: &Value) -> Result<Job> {
         quality,
         audit,
         target,
+        run_log,
         options,
+        document: raw.clone(),
     })
+}
+
+fn parse_run_log(value: Option<&Value>, target: &Target) -> Result<Option<Location>> {
+    if is_null(value) {
+        return Ok(None);
+    }
+    let data = mapping(value, "run_log", &["path"], &["path"])?;
+    let folder = location(&data["path"], "run_log.path")?;
+    if std::mem::discriminant(&folder) != std::mem::discriminant(&target.location) {
+        return Err(Error::invalid(
+            "run_log.path must be on the same storage as target.path (both s3:// or both local)",
+        ));
+    }
+    Ok(Some(folder))
 }
 
 fn parse_source(value: Option<&Value>) -> Result<Source> {
@@ -1411,7 +1433,12 @@ fn parse_engine_options(value: Option<&Value>) -> Result<RustOptions> {
     })
 }
 
-fn cross_checks(source: &Source, quality: &Quality, target: &Target) -> Result<()> {
+fn cross_checks(
+    source: &Source,
+    quality: &Quality,
+    target: &Target,
+    run_log: Option<&Location>,
+) -> Result<()> {
     let mut locations = vec![
         ("source.path", &source.location),
         ("target.path", &target.location),
@@ -1421,6 +1448,9 @@ fn cross_checks(source: &Source, quality: &Quality, target: &Target) -> Result<(
     }
     if let Some(r) = &quality.results {
         locations.push(("quality.results.path", &r.location));
+    }
+    if let Some(folder) = run_log {
+        locations.push(("run_log.path", folder));
     }
     for (i, (name_a, a)) in locations.iter().enumerate() {
         for (name_b, b) in &locations[i + 1..] {
@@ -1583,6 +1613,19 @@ mod tests {
         );
         assert!(invalid(&with("quality", json!({"rules": [{"type": "not_null", "columns": ["a"]}, {"type": "not_null", "columns": ["a"]}]}))).contains("duplicate"));
         assert!(invalid(&with("quality", json!({"max_rejected_ratio": 1.5}))).contains("between"));
+    }
+
+    #[test]
+    fn run_log_block() {
+        let run_log = |value: Value| with("run_log", value);
+        let parsed = parse_job(&run_log(json!({"path": "/lake/_runs/"}))).unwrap();
+        assert_eq!(parsed.run_log.unwrap().uri(), "/lake/_runs");
+        assert_eq!(parsed.document["run_log"], json!({"path": "/lake/_runs/"}));
+        assert!(parse_job(&run_log(Value::Null)).unwrap().run_log.is_none());
+        assert!(invalid(&run_log(json!({}))).contains("run_log.path is required"));
+        assert!(invalid(&run_log(json!({"path": "/r", "mode": "x"}))).contains("unknown key"));
+        assert!(invalid(&run_log(json!({"path": "/lake/s/runs"}))).contains("different locations"));
+        assert!(invalid(&run_log(json!({"path": "s3://b/runs"}))).contains("same storage"));
     }
 
     #[test]

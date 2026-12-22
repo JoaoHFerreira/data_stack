@@ -89,6 +89,39 @@ def input_column(field: pa.Field) -> InputColumn:
     return InputColumn(field.name, category, detail=str(arrow_type))
 
 
+# The type names of the result line that are not DuckDB's own; a type in neither place is "other".
+RESULT_TYPES = {
+    "integer": "int",
+    "uinteger": "uint",
+    "varchar": "string",
+    "blob": "binary",
+    "timestamp with time zone": "timestamp",
+}
+SAME_NAME_TYPES = frozenset(
+    (
+        "tinyint",
+        "smallint",
+        "bigint",
+        "utinyint",
+        "usmallint",
+        "ubigint",
+        "float",
+        "double",
+        "boolean",
+        "date",
+        "timestamp",
+    )
+)
+
+
+def result_type(duckdb_type: str) -> str:
+    """The type name of the result line (spec "Result") for a type as DuckDB prints it."""
+    name = duckdb_type.lower()
+    if name.startswith("decimal("):
+        return name if name.endswith(")") else "other"
+    return RESULT_TYPES.get(name) or (name if name in SAME_NAME_TYPES else "other")
+
+
 def _count_true(condition: str) -> str:
     return f"sum(CASE WHEN {condition} THEN 1 ELSE 0 END)"
 
@@ -390,12 +423,26 @@ class Pipeline:
         if target.mode == "error_if_exists":
             check_error_if_exists(storage)
         old = existing_files(storage) if target.mode in ("overwrite", "overwrite_partitions", "merge") else []
+        columns = [
+            {"name": name, "type": result_type(kind), "source": plan.source_of(name)}
+            for name, kind in self._described(output_sql)
+        ]
         result, rows_total, quarantine_result = self._write_new_files(
             plan, storage, output_sql, quarantine_sql
         )
         commit(storage, target.mode, old, result)
         self._commit_quarantine(quarantine_result)
-        return self._final_report(result, rows_total, quarantine_result)
+        report = self._final_report(result, rows_total, quarantine_result)
+        return {**report, "processed_at": self._processed_at(), "columns": columns}
+
+    def _processed_at(self) -> str | None:
+        if not self.job.audit.processed_at:
+            return None
+        return self.started_at.astimezone(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def _described(self, select: str) -> list[tuple[str, str]]:
+        """(name, DuckDB type) of each column of a SELECT, without running it."""
+        return [(row[0], row[1]) for row in self.sql(f"DESCRIBE {select}").fetchall()]
 
     def _write_new_files(
         self, plan: Plan, storage: Storage, output_sql: str, quarantine_sql: str
@@ -488,7 +535,7 @@ class Pipeline:
         job = self.job
         target = job.target
         self.sql(f"CREATE TEMP TABLE __s_out AS {output_sql}")
-        out_types = dict((r[0], r[1]) for r in self.sql("DESCRIBE __s_out").fetchall())
+        out_types = dict(self._described("SELECT * FROM __s_out"))
         names = list(out_types)
         files = storage.list_data_files() if storage.exists() else []
         if not files:
@@ -510,7 +557,7 @@ class Pipeline:
             for n in names
         )
         self.sql(f"CREATE TEMP TABLE __s_existing AS SELECT {select} FROM __s_existing_raw")
-        existing_types = dict((r[0], r[1]) for r in self.sql("DESCRIBE __s_existing").fetchall())
+        existing_types = dict(self._described("SELECT * FROM __s_existing"))
         mismatched = [
             f"{n} ({existing_types[n]} vs {out_types[n]})" for n in names if existing_types[n] != out_types[n]
         ]

@@ -34,6 +34,7 @@ processors/spark/silver/
 │   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
 │   ├── results.py             # COPY (engine-neutral): the file quality.results keeps of a run
+│   ├── run_log.py             # COPY (engine-neutral): the file run_log keeps of a run
 │   ├── sqlgen.py              # Spark SQL per step (port of duckdb sqlgen: cast/canonical template tables, DateTimeParseSql, SubnormalText) + portable_sql() bridge
 │   ├── session.py             # spark_conf() (pure, unit-tested) and build_session(); per-bucket S3A conf (S3ABucketSettings)
 │   ├── storage.py             # Hadoop FS over py4j: list (skip _/.), rename, delete, copy to/from local; pure data_files()

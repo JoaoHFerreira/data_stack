@@ -2,6 +2,7 @@
 
 import datetime as dt
 import hashlib
+import json
 from decimal import Decimal
 
 import pyarrow as pa
@@ -479,3 +480,67 @@ def test_results_that_cannot_be_stored(results_lake):
     assert result["error"].startswith("quality gate failed: 1 rejected row(s)")
     assert "its result could not be stored" in result["error"]
     assert len(result["quality"]) == 2
+
+
+def test_result_names_the_run_and_its_columns(lake):
+    src, dst, _ = lake
+    bronze(
+        src / "region=N", {"NumPedido": ["1", "2"], "raw": pa.array([1, 2], pa.uint8()), "Junk": ["x"] * 2}
+    )
+    transform = {"exclude": ["Junk"], "rename": {"NumPedido": "id"}, "cast": {"id": "decimal(9,2)"}}
+    spec = {"transform": transform, "audit": {"record_hash": True}}
+    code, result = run(job(src, dst, target={"partition_by": ["region"]}, **spec))
+    assert code == 0, result
+    assert [f"{c['name']} {c['type']} {c['source']}" for c in result["columns"]] == [
+        "id decimal(9,2) NumPedido",
+        "raw utinyint raw",
+        "region string region",
+        "_ingested_at timestamp _ingested_at",
+        "_source string _source",
+        "_silver_processed_at timestamp None",
+        "_record_hash string None",
+    ]
+    assert result["files"] == [f"region=N/part-00000-{result['run_id']}.parquet"]
+    stamp = read(dst).column("_silver_processed_at")[0].as_py()
+    assert result["processed_at"] == stamp.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    code, result = run(job(src, dst, audit={"processed_at": False}))
+    assert code == 0 and result["processed_at"] is None
+    assert "_silver_processed_at" not in [c["name"] for c in result["columns"]]
+    code, result = run(job(src, dst, transform={"select": ["nope"]}))
+    assert (code, result["status"], len(result["run_id"])) == (1, "error", 36)
+    assert "columns" not in result
+
+
+def records(where):
+    return {path.stem: json.loads(path.read_text()) for path in where.glob("*.json")}
+
+
+def test_run_log_keeps_a_record_of_each_good_or_failed_run(results_lake):
+    lake, where = results_lake
+    given = {**results_job(lake, None), "run_log": {"path": str(where)}}
+    given["target"]["partition_by"] = ["code"]
+    _, good = run(given)
+    del good["files"], good["quarantine"]["files"]  # a partition folder holds a value of a row
+    gated = {**results_job(lake, None, max_rejected_rows=0), "run_log": {"path": str(where)}}
+    code, failed = run(gated)
+    assert (code, failed["status"]) == (1, "failed")
+    expected = {good["run_id"]: {"job": given, "result": good}}
+    expected[failed["run_id"]] = {"job": gated, "result": failed}
+    assert records(where) == expected
+
+    # the text of any other error can quote a row
+    code, result = run({**given, "transform": {"select": ["nope"]}})
+    assert (code, result["status"]) == (1, "error")
+    assert records(where) == expected
+
+
+def test_run_log_that_cannot_be_written_is_only_a_warning(results_lake, caplog):
+    lake, where = results_lake
+    where.write_text("in the way")
+    code, result = run({**results_job(lake, None), "run_log": {"path": str(where)}})
+    assert (code, result["status"]) == (0, "ok")
+    assert "the run record could not be written" in caplog.text
+    gated = {**results_job(lake, None, max_rejected_rows=0), "run_log": {"path": str(where)}}
+    code, result = run(gated)
+    assert result["error"].endswith("max_rejected_rows 0")

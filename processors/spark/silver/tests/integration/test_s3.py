@@ -72,6 +72,7 @@ def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
             "quarantine": {"path": f"s3://{name}/quarantine/orders"},
             "results": {"path": f"s3://{name}/quality/silver", "run_id": "day-1"},
         },
+        "run_log": {"path": f"s3://{name}/_runs/silver/orders"},
         "target": {"path": f"s3://{name}/silver/orders", "mode": "merge", "s3": s3},
     }
     code, result, stderr = run_cli(job, aws_env)
@@ -101,6 +102,9 @@ def test_s3_overwrite_merge_quarantine(bucket, s3_endpoint, aws_env):
     assert len(results) == 1, "the same run_id: the second run replaces the result of the first"
     kept = [(r["rule"], r["violations"], r["rows_in"]) for r in results[0][1].to_pylist()]
     assert kept == [("cast_failed:order_id", 0, 2), ("cast_failed:amount", 0, 2)]
+    records = client.list_objects_v2(Bucket=name, Prefix="_runs/silver/orders/")["Contents"]
+    assert f"_runs/silver/orders/{result['run_id']}.json" in [r["Key"] for r in records]
+    assert len(records) == 2, "a record for each run"
 
 
 def test_s3_partitioned_overwrite(bucket, s3_endpoint, aws_env):
