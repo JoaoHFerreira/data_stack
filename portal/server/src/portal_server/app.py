@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -11,12 +12,10 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from portal_server.catalog import Json, read_catalog
+from portal_server.connections import Connection, add_connections
 from portal_server.pipelines import ReadError
 
 log = logging.getLogger("portal_server")
-
-#: What is connected: the steps of docs/detailed-todo/portal-connections.md.
-CONNECTED = ["files"]
 
 HEADERS = {
     "Cache-Control": "no-store",
@@ -29,7 +28,7 @@ HEADERS = {
 }
 
 
-def create_app(repository: Path, page: Path, hosts: list[str]) -> FastAPI:
+def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[Connection] = ()) -> FastAPI:
     app = FastAPI(title="Data portal", docs_url=None, redoc_url=None, openapi_url=None)
     # Without a sign-in only this computer may ask: another web site must not reach it under its own name.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
@@ -64,7 +63,11 @@ def create_app(repository: Path, page: Path, hosts: list[str]) -> FastAPI:
         content = read_catalog(repository)
         for problem in content["problems"]:
             log.warning("%s", problem)
-        return {"connected": CONNECTED, "version": _version(repository), **content}
+        return {"version": _version(repository), **add_connections(content, found)}
+
+    for connection in found:
+        if router := connection.routes():
+            app.include_router(router, prefix=f"/api/{connection.name}")
 
     return app
 

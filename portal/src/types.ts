@@ -108,9 +108,22 @@ export interface Term {
 }
 
 /** What the server reads: docs/detailed-todo/portal-connections.md has the steps. */
-export type Part = 'files' | 'lake' | 'quality' | 'airflow' | 'lineage' | 'trino' | 'github';
+export type Part =
+  | 'files'
+  | 'lake'
+  | 'quality'
+  | 'metabase'
+  | 'airflow'
+  | 'prometheus'
+  | 'lineage'
+  | 'trino'
+  | 'sources'
+  | 'github';
 export interface Catalog {
+  /** The tools that answered. */
   connected: Part[];
+  /** The tools that should answer and did not, and why, in words. */
+  away: Partial<Record<Part, string>>;
   /** The commit of the repository that was read. */
   version: string | null;
   tables: Table[];

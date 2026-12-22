@@ -38,7 +38,7 @@ addopts = "-ra --strict-markers"
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["src", "tests"]
+src = ["src", "tests", "integration"]
 
 [tool.ruff.lint]
 # docs/code-style.md
@@ -46,7 +46,7 @@ select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", 
 ignore = ["TRY003"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["PLR2004"]
+"{tests,integration}/**" = ["PLR2004"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

@@ -74,6 +74,8 @@ interface Portal {
   catalog: Catalog | null;
   /** Whether this part of the page has something to show. A sample has everything. */
   has: (part: Part) => boolean;
+  /** Why a tool that is connected cannot be read now. */
+  away: (part: Part) => string | undefined;
   terms: Term[];
   tables: Tables;
   apis: DataApi[];
@@ -156,6 +158,7 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
     return {
       catalog: null,
       has,
+      away: () => undefined,
       terms: TERMS,
       tables,
       apis,
@@ -175,6 +178,7 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
             ...sample,
             catalog,
             has: (part) => catalog.connected.includes(part),
+            away: (part) => catalog.away[part],
             terms: catalog.terms,
             tables: new Map(catalog.tables.map((table) => [table.id, table])),
             apis: [],

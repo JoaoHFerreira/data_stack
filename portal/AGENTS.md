@@ -17,7 +17,9 @@ portal/
 ├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog)
 ├── integration/                 # starts the server on this repository and opens every real table
 └── server/                      # Python: the page and GET /api/catalog
-    └── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, words.py, app.py
+    ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, words.py, app.py
+    │   └── connections/         # the tools of the platform, one module each; __init__.py has the rules
+    └── integration/             # each connection against its real tool, in a container (start_tool)
 ```
 
 ## Commands
@@ -26,7 +28,7 @@ portal/
 make -C portal serve                    # the real tables, http://localhost:8100
 make -C portal run                      # the sample, reloads while you edit
 make -C portal lint test-unit
-make -C portal test-integration         # needs no Docker and no network
+make -C portal test-integration         # needs Docker for the tools
 make -C portal format
 ```
 
@@ -44,15 +46,21 @@ make -C portal format
   notice on top (`SAMPLE_PAGES` in `src/App.tsx`). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
 - The server only reads, and only answers to its own name on this computer, until there is a sign-in.
+- A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
 - No secret in the portal, ever: it is a public file.
 
 ## How to extend
 
-- **A connection:** the next row of [portal-connections.md](../docs/detailed-todo/portal-connections.md). Add its
-  name to `CONNECTED` in `server/src/portal_server/app.py` and to `Part` in `src/types.ts`; the pages then show
-  what `has(...)` guards.
+- **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).
+  1. A module in `server/src/portal_server/connections/` with `connect(settings, repository)`, and `connect` in
+     `KNOWN`. `read(tables)` returns `Additions`; `routes()` is for what a page asks later, below `/api/<name>`.
+     The settings start with `PORTAL_<NAME>_` and are described at the top of the module.
+  2. Its name in `Part` in `src/types.ts`. The pages show what `has('<name>')` guards. Without it, `NoTool` says
+     that the tool is not connected, or why it cannot be read now (`AwayError`).
+  3. Tests: `server/tests/` with a copy of its answers, `server/integration/` with the real tool, and
+     `tests/connected.test.tsx` for the page, also with the tool away.
 - **A screen:** a file in `src/pages/`, a line in `PAGES` (longest route first) and in `MENU` in `src/App.tsx`.
 - **A form:** `Wizard` with one decision per step; `problem` says in words what is missing. Keep the draft
   with `useStored`, and let the address follow the choice (`go`).
@@ -61,6 +69,8 @@ make -C portal format
 
 ## Gotchas
 
+- A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
+  the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
 - CI takes the Node version in `.nvmrc` from the runner; the Makefile finds it.

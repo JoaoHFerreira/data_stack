@@ -5,6 +5,9 @@ PORTAL_PAGE        the built page (default: portal/dist/index.html in it)
 PORTAL_HOST        address to listen on (default 127.0.0.1: only this computer; there is no sign-in yet)
 PORTAL_PORT        default 8100
 PORTAL_NAMES       names under which it may be asked, with commas (default localhost,127.0.0.1)
+
+Each tool has settings of its own, at the top of its module in portal_server/connections. Without them the
+page says that the tool is not connected.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from pathlib import Path
 import uvicorn
 
 from portal_server.app import create_app
+from portal_server.connections import connections
 
 HERE = Path(__file__).resolve()
 DEPTH = 4  # portal/server/src/portal_server
@@ -27,7 +31,7 @@ def main() -> None:
     page = Path(os.environ.get("PORTAL_PAGE") or repository / "portal/dist/index.html")
     hosts = (os.environ.get("PORTAL_NAMES") or "localhost,127.0.0.1").split(",")
     uvicorn.run(
-        create_app(repository, page, hosts),
+        create_app(repository, page, hosts, connections(os.environ, repository)),
         host=os.environ.get("PORTAL_HOST") or "127.0.0.1",
         port=int(os.environ.get("PORTAL_PORT") or 8100),
         log_level="warning",
