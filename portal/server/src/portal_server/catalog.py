@@ -35,7 +35,7 @@ def read_catalog(root: Path) -> Json:
     tables: dict[str, Json] = {}
     for job in jobs.found:
         for source in job.sources:
-            tables.setdefault(source.id, _source(source, job))
+            tables.setdefault(source.id, source_table(source))
         if job.target.id in tables:
             problems.append(f"{job.file}: {_path(job.target)} is written by two jobs")
             continue
@@ -76,7 +76,7 @@ def _path(dataset: Dataset) -> str:
     return f"{dataset.layer}/{dataset.domain}/{dataset.name}"
 
 
-def _source(source: SourceTable, job: Job) -> Json:
+def source_table(source: SourceTable) -> Json:
     system = f"{source.system}, database {source.database}"
     return {
         "id": source.id,

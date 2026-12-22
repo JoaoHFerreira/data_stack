@@ -24,7 +24,7 @@ const ORDER: Record<Role, Task[]> = {
 export function Home() {
   const { tables, apis, role, requests, has, catalog } = usePortal();
   const [text, setText] = useState('');
-  const all = [...tables.values()];
+  const all = [...tables.values()].filter((table) => !table.notBroughtIn);
   const trouble = all.filter(
     (table) => ['late', 'broken'].includes(health(table)) && table.layer !== 'bronze',
   );

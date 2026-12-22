@@ -16,6 +16,7 @@ import {
   SelectField,
   TextField,
 } from '../ui/parts';
+import { AwayDatabases, SourceColumnsNote } from '../ui/Sources';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -134,6 +135,7 @@ export function TablePage({ id }: { id: string }) {
         <Empty>
           This table does not exist. <a href="#data">See all data</a>
         </Empty>
+        {id.startsWith('source-') && <AwayDatabases />}
       </div>
     );
   }
@@ -294,7 +296,10 @@ export function TablePage({ id }: { id: string }) {
 
       <section>
         <h2>Columns</h2>
-        {table.columns.length === 0 && <p>The list of columns is not connected yet.</p>}
+        {table.layer === 'source' && <SourceColumnsNote table={table} />}
+        {table.layer !== 'source' && table.columns.length === 0 && (
+          <p>The list of columns is not connected yet.</p>
+        )}
         <table className="stack" hidden={table.columns.length === 0}>
           <thead>
             <tr>
@@ -312,6 +317,7 @@ export function TablePage({ id }: { id: string }) {
                   {column.personal && (
                     <span className="lock">{column.masked ? 'Personal, masked' : 'Personal'}</span>
                   )}
+                  {column.soundsPersonal && <span className="lock">Sounds personal</span>}
                 </td>
                 <td data-l="What it means">{column.meaning || '–'}</td>
                 {traced && (

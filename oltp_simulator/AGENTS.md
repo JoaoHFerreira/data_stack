@@ -31,8 +31,8 @@ oltp_simulator/
 ├── .env.example                  placeholder credentials for compose (copy to .env)
 ├── .gitignore                    ignores .env, venvs, caches, build output
 ├── config/simulator.yaml         default config, the same as config.DEFAULT_CONFIG (a unit test checks this)
-├── docker/postgres/initdb/01-roles.sh  creates `debezium` (REPLICATION) and `bronze_reader` roles
-├── docker/mysql/initdb/01-users.sh     creates `debezium` (replication grants) and `bronze_reader` users
+├── docker/postgres/initdb/01-roles.sh  creates `debezium` (REPLICATION), `bronze_reader` and `catalog_reader` roles
+├── docker/mysql/initdb/01-users.sh     creates `debezium` (replication grants), `bronze_reader` and `catalog_reader` users
 ├── src/oltp_simulator/
 │   ├── __init__.py               version
 │   ├── __main__.py               `python -m oltp_simulator`
@@ -167,6 +167,10 @@ uv run oltp-sim stats --check             # row counts + cross-db invariants
   MySQL codes 2003/2006/2013/2014/2055/4031 and PG SQLSTATE classes 08/57P.
 - `LOAD DATA LOCAL INFILE` needs `local_infile=ON` on the server. Otherwise the loader falls back to batched INSERTs.
 - Docker init scripts only run on an empty volume. Use `docker compose down -v` after changing them.
+- `catalog_reader` is the user of the data portal: it sees names of tables and columns and may read no row. Never add it
+  to `grant_select_to`. In MySQL only `REFERENCES` (or a right on the data itself) shows columns in
+  `information_schema`; `SHOW VIEW` and `TRIGGER` show only the names of tables. `portal/server/integration/test_sources.py`
+  runs both init scripts and proves what is refused.
 - Drop the Debezium replication slot before `schema drop`, or the PG drop will block or fail.
 - Docker build behind the agent TLS proxy fails with CERTIFICATE_VERIFY_FAILED unless you pass the CA as the
   `extra_ca` BuildKit secret. Never disable verification.

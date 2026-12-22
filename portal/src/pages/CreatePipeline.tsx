@@ -11,13 +11,24 @@ import {
   suggestRules,
   tableId,
 } from '../lib/pipeline';
+import {
+  type Answer,
+  broughtIn,
+  databaseTables,
+  decided,
+  rulesFor,
+  rulesThatStartOff,
+  toPrivacy,
+} from '../lib/sources';
 import { DOMAINS, TEAMS } from '../samples/catalog';
 import { SAMPLE_ROWS } from '../samples/rows';
 import { SOURCES, type SourceTable } from '../samples/sources';
 import { go, usePortal, useStored } from '../state';
-import { REFRESHES, type Refresh, type Row, type Rule } from '../types';
+import { REFRESHES, type Refresh, type Row, type Rule, type Table } from '../types';
 import { count } from '../ui/format';
+import { NoTool } from '../ui/NoTool';
 import { DataTable, SelectField, TextField, Tick } from '../ui/parts';
+import { ChooseColumns, ChooseTable } from '../ui/Sources';
 import { Wizard } from '../ui/Wizard';
 
 const MAX_FILE = 1_000_000;
@@ -27,7 +38,9 @@ interface Draft {
   source: string;
   file: { source: SourceTable; rows: Row[] } | null;
   /** Only personal columns need an answer; other columns are kept unless somebody leaves them out. */
-  privacy: Record<string, Privacy>;
+  privacy: Record<string, Answer>;
+  /** For a table of a database: somebody looked at every column. */
+  looked?: boolean;
   off: Rule[];
   refresh: Refresh;
   readyBy: string;
@@ -45,26 +58,68 @@ const EMPTY: Draft = {
   owner: '',
   meaning: '',
 };
-const fromSource = (name: string): Draft => {
-  const source = SOURCES.find((item) => item.name === name);
-  return { ...EMPTY, source: name, owner: source?.owner ?? '', meaning: source?.meaning ?? '' };
-};
+const fromSource = (source: SourceTable, off: Rule[] = []): Draft => ({
+  ...EMPTY,
+  off,
+  source: source.name,
+  owner: source.owner,
+  meaning: source.meaning,
+});
+
+/** What we know without a look at the rows: which columns arrive, and as what. */
+const ColumnsPreview = ({ source, clean, open }: { source: SourceTable; clean: Table; open: string[] }) => (
+  <>
+    <ol className="mini">
+      <li className="source">{source.system}</li>
+      <li className="bronze">Raw copy</li>
+      <li className="silver">Clean</li>
+    </ol>
+    <ul className="summary">
+      {clean.columns.map((column) => (
+        <li key={column.name}>
+          <code>{column.name}</code> <small>{column.stored}</small>{' '}
+          {open.includes(column.name) && <span className="lock">Sounds personal: you decide</span>}
+          {column.personal && (
+            <span className="lock">{column.masked ? 'Personal, masked' : 'Personal, readable'}</span>
+          )}
+        </li>
+      ))}
+    </ul>
+    <p className="quiet">The portal reads only the names of a database, so there are no rows to show.</p>
+  </>
+);
 
 export function CreatePipeline({ start }: { start: string }) {
-  const { tables, send } = usePortal();
-  const wanted = tables.get(start)?.name ?? '';
-  const [saved, setDraft] = useStored<Draft>('draft-pipeline', EMPTY);
+  const { tables, send, catalog } = usePortal();
+  // With the real catalog the tables are those of the source databases, and nothing is known about their rows.
+  const real = catalog !== null;
+  const sources = real ? databaseTables(tables) : SOURCES;
+  const begin = (source: SourceTable) => fromSource(source, real ? rulesThatStartOff(source.columns) : []);
+  const wanted = sources.find(({ name }) => name === (real ? start : tables.get(start)?.name));
+  const [saved, setDraft] = useStored<Draft>(real ? 'draft-database' : 'draft-pipeline', EMPTY);
   // A link to another table starts a new draft; the same link continues the old one.
-  const draft = wanted && saved.source !== wanted ? fromSource(wanted) : saved;
+  const draft = wanted && saved.source !== wanted.name ? begin(wanted) : saved;
   const [fileProblem, setFileProblem] = useState('');
   const change = (part: Partial<Draft>) => setDraft({ ...draft, ...part });
 
-  const source = draft.file?.source ?? SOURCES.find((item) => item.name === draft.source);
-  const stored = draft.file?.rows ?? SAMPLE_ROWS[draft.source] ?? [];
-  const existing = source && tables.get(tableId('silver', source.name));
+  const fromDatabase = real && !draft.file;
+  const chosen = draft.file?.source ?? sources.find((item) => item.name === draft.source);
+  const source =
+    chosen && fromDatabase
+      ? {
+          ...chosen,
+          columns: chosen.columns.map((column) => decided(column, draft.privacy[column.name])),
+        }
+      : chosen;
+  const privacy = toPrivacy(draft.privacy);
+  const stored = draft.file?.rows ?? (real ? [] : SAMPLE_ROWS[draft.source]) ?? [];
+  const existing =
+    source && (fromDatabase ? broughtIn(source.name, tables) : tables.get(tableId('silver', source.name)));
   const kept = source?.columns.filter((column) => draft.privacy[column.name] !== 'leave out') ?? [];
-  const undecided = kept.filter((column) => column.personal && !draft.privacy[column.name]);
-  const suggested = suggestRules(kept);
+  const undecided = kept.filter(
+    (column) => (column.personal || column.soundsPersonal) && !draft.privacy[column.name],
+  );
+  const suggested = fromDatabase ? rulesFor(kept) : suggestRules(kept);
   const rules = suggested.filter((rule) => !draft.off.some((off) => sameRule(off, rule)));
   const { kept: good, aside } = applyRules(stored, rules);
   const titleOf = (name: string) => source?.columns.find((column) => column.name === name)?.title ?? name;
@@ -75,7 +130,7 @@ export function CreatePipeline({ start }: { start: string }) {
         {
           ...draft,
           rules,
-          privacy: { ...Object.fromEntries(undecided.map((c) => [c.name, 'mask'])), ...draft.privacy },
+          privacy: { ...Object.fromEntries(undecided.map((c) => [c.name, 'mask'])), ...privacy },
         },
         draft.file?.rows,
       )
@@ -100,7 +155,7 @@ export function CreatePipeline({ start }: { start: string }) {
   const submit = () => {
     if (!source) return;
     const personal = kept.filter((column) => column.personal);
-    const readable = personal.filter((column) => draft.privacy[column.name] === 'keep');
+    const readable = personal.filter((column) => privacy[column.name] === 'keep');
     const made = draft.file
       ? [sourceTable({ ...source, owner: draft.owner, domain }, draft.file.rows), ...built]
       : built;
@@ -119,15 +174,16 @@ export function CreatePipeline({ start }: { start: string }) {
         { text: 'It says what the data means', ok: true },
         { text: 'Personal data is masked or left out', ok: readable.length === 0 },
       ],
-      tables: made,
+      // The request goes to the sample, and a real table has no place there.
+      ...(!fromDatabase && { tables: made }),
     });
     setDraft(EMPTY);
   };
 
-  const missing = SOURCES.filter((item) => !tables.has(tableId('silver', item.name)));
+  const missing = (real ? [] : SOURCES).filter((item) => !tables.has(tableId('silver', item.name)));
   const here = [...tables.values()].filter((table) => table.layer === 'silver');
   const systems = [...new Set(missing.map((item) => item.system))];
-  return (
+  const wizard = (
     <Wizard
       title="Bring data in"
       intro="A pipeline copies a table, cleans it and keeps it up to date."
@@ -137,7 +193,7 @@ export function CreatePipeline({ start }: { start: string }) {
         setDraft(EMPTY);
         go('create-pipeline');
       }}
-      sendLabel="Send for approval"
+      sendLabel={real ? 'Add to the sample requests' : 'Send for approval'}
       onSend={submit}
       previewTitle="What you will get"
       steps={[
@@ -149,6 +205,16 @@ export function CreatePipeline({ start }: { start: string }) {
               `${source.title} is already ${existing.requested ? 'requested' : 'in the platform'}. Choose another one.`),
           body: (
             <>
+              {real && (
+                <ChooseTable
+                  sources={sources}
+                  chosen={draft.file ? '' : draft.source}
+                  onChoose={(item) => {
+                    setDraft(begin(item));
+                    go(`create-pipeline-${item.name}`);
+                  }}
+                />
+              )}
               {systems.map((system) => (
                 <fieldset key={system} className="options">
                   <legend>{system}</legend>
@@ -161,7 +227,7 @@ export function CreatePipeline({ start }: { start: string }) {
                           name="source"
                           checked={!draft.file && draft.source === item.name}
                           onChange={() => {
-                            setDraft(fromSource(item.name));
+                            setDraft(begin(item));
                             // The address follows the choice, so that a link and the screen never disagree.
                             go(`create-pipeline-${tableId('source', item.name)}`);
                           }}
@@ -172,18 +238,20 @@ export function CreatePipeline({ start }: { start: string }) {
                     ))}
                 </fieldset>
               ))}
-              {missing.length === 0 && <p>Every table of our systems is here already.</p>}
-              <div className="options">
-                <details>
-                  <summary>Already in the platform ({here.length})</summary>
-                  {here.map((table) => (
-                    <p key={table.id}>
-                      <a href={`#table-${table.id}`}>{table.title}</a>
-                      <small>{table.requested ? 'Requested' : table.owner}</small>
-                    </p>
-                  ))}
-                </details>
-              </div>
+              {!real && missing.length === 0 && <p>Every table of our systems is here already.</p>}
+              {!real && (
+                <div className="options">
+                  <details>
+                    <summary>Already in the platform ({here.length})</summary>
+                    {here.map((table) => (
+                      <p key={table.id}>
+                        <a href={`#table-${table.id}`}>{table.title}</a>
+                        <small>{table.requested ? 'Requested' : table.owner}</small>
+                      </p>
+                    ))}
+                  </details>
+                </div>
+              )}
               <div className="upload">
                 <label htmlFor="pipeline-file">Or choose a CSV file from your computer</label>
                 <input id="pipeline-file" type="file" accept=".csv,text/csv" onChange={upload} />
@@ -209,40 +277,58 @@ export function CreatePipeline({ start }: { start: string }) {
           problem:
             (kept.length === 0 && 'Keep at least one column.') ||
             (undecided.length > 0 &&
-              `Decide what happens with ${undecided.map((c) => c.title).join(', ')}. It is personal data.`),
-          body: (
-            <>
-              <p>Keep what you need. Mask personal data if you only need to count or group.</p>
-              {source?.columns.map((column) => {
-                const choice = draft.privacy[column.name] ?? (column.personal ? '' : 'keep');
-                return (
-                  <div key={column.name} className="column">
-                    <SelectField<Privacy>
-                      label={column.title}
-                      value={choice}
-                      empty={column.personal ? 'Choose…' : undefined}
-                      hint={column.personal ? 'Personal data' : column.meaning}
-                      options={[
-                        ...(column.personal ? [{ value: 'mask', label: 'Mask it (a•••)' } as const] : []),
-                        {
-                          value: 'keep',
-                          label: column.personal ? 'Keep it readable, with access control' : 'Keep',
-                        },
-                        { value: 'leave out', label: 'Leave out' },
-                      ]}
-                      onChange={(value) => change({ privacy: { ...draft.privacy, [column.name]: value } })}
-                    />
-                  </div>
-                );
-              })}
-            </>
-          ),
+              `Decide what happens with ${undecided.map((c) => c.title).join(', ')}. It ${fromDatabase ? 'may be' : 'is'} personal data.`) ||
+            (fromDatabase && !draft.looked && 'Look at every column, and say so below the list.'),
+          body:
+            fromDatabase && source ? (
+              <ChooseColumns
+                source={source}
+                answers={draft.privacy}
+                onAnswer={(name, answer) =>
+                  change({ privacy: { ...draft.privacy, [name]: answer }, looked: false })
+                }
+                looked={draft.looked ?? false}
+                onLooked={(looked) => change({ looked })}
+              />
+            ) : (
+              <>
+                <p>Keep what you need. Mask personal data if you only need to count or group.</p>
+                {source?.columns.map((column) => {
+                  const choice = privacy[column.name] ?? (column.personal ? '' : 'keep');
+                  return (
+                    <div key={column.name} className="column">
+                      <SelectField<Privacy>
+                        label={column.title}
+                        value={choice}
+                        empty={column.personal ? 'Choose…' : undefined}
+                        hint={column.personal ? 'Personal data' : column.meaning}
+                        options={[
+                          ...(column.personal ? [{ value: 'mask', label: 'Mask it (a•••)' } as const] : []),
+                          {
+                            value: 'keep',
+                            label: column.personal ? 'Keep it readable, with access control' : 'Keep',
+                          },
+                          { value: 'leave out', label: 'Leave out' },
+                        ]}
+                        onChange={(value) => change({ privacy: { ...draft.privacy, [column.name]: value } })}
+                      />
+                    </div>
+                  );
+                })}
+              </>
+            ),
         },
         {
           title: 'Rules',
           body: (
             <>
               <p>Rows that break a rule are set aside for the owner to see. They are not deleted.</p>
+              {fromDatabase && (
+                <p>
+                  These rules come from the names and types. The portal does not see the rows of a database,
+                  so it cannot say how many break one.
+                </p>
+              )}
               {suggested.map((rule) => {
                 const index = rules.findIndex((item) => sameRule(item, rule));
                 const bad = aside[index] ?? 0;
@@ -256,7 +342,13 @@ export function CreatePipeline({ start }: { start: string }) {
                       })
                     }
                     note={
-                      index < 0 ? 'Off' : bad ? `${count(bad, 'row')} set aside now` : 'All rows pass now'
+                      index < 0
+                        ? 'Off'
+                        : fromDatabase
+                          ? 'On'
+                          : bad
+                            ? `${count(bad, 'row')} set aside now`
+                            : 'All rows pass now'
                     }
                   >
                     {ruleText(rule, titleOf)}
@@ -313,10 +405,18 @@ export function CreatePipeline({ start }: { start: string }) {
           title: 'Send',
           body: (
             <>
-              <p>
-                {draft.owner} gets this request and decides. You can follow it under Requests. When it is
-                ready, the table appears under Data.
-              </p>
+              {real && (
+                <NoTool part="github">
+                  sending. Nobody receives this request. It goes to the sample requests in this browser, so
+                  that you can see what happens later.
+                </NoTool>
+              )}
+              {!real && (
+                <p>
+                  {draft.owner} gets this request and decides. You can follow it under Requests. When it is
+                  ready, the table appears under Data.
+                </p>
+              )}
               <ul className="summary">
                 <li>
                   <b>{source?.title}</b> from {source?.system}
@@ -328,7 +428,8 @@ export function CreatePipeline({ start }: { start: string }) {
                     `, ${source.columns.length - kept.length} left out`}
                 </li>
                 <li>
-                  {count(rules.length, 'rule')}, {count(stored.length - good.length, 'row')} set aside today
+                  {count(rules.length, 'rule')}
+                  {!fromDatabase && `, ${count(stored.length - good.length, 'row')} set aside today`}
                 </li>
                 <li>
                   {draft.refresh}
@@ -341,7 +442,9 @@ export function CreatePipeline({ start }: { start: string }) {
         },
       ]}
       preview={
-        source && clean && !existing ? (
+        source && clean && !existing && fromDatabase ? (
+          <ColumnsPreview source={source} clean={clean} open={undecided.map((column) => column.name)} />
+        ) : source && clean && !existing ? (
           <>
             <ol className="mini">
               <li className="source">
@@ -363,9 +466,19 @@ export function CreatePipeline({ start }: { start: string }) {
             />
           </>
         ) : (
-          <p>Choose a table and its rows appear here.</p>
+          <p>Choose a table and its {real ? 'columns' : 'rows'} appear here.</p>
         )
       }
     />
+  );
+  if (!real) return wizard;
+  return (
+    <>
+      <p className="sample" role="note">
+        <strong>Partly real.</strong> The tables and columns of the company systems are real, and so is a file
+        that you choose. The teams are invented, and nobody receives what you send.
+      </p>
+      {wizard}
+    </>
   );
 }

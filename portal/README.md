@@ -38,6 +38,56 @@ password. What the page cannot know yet, it says: rows, freshness and the result
 connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
+### Source databases
+
+Only the names: every table and column of the PostgreSQL and MySQL databases of the company, their types, keys
+and comments, also of tables that nobody brought in yet. Never a row, a number of rows, a size or a default
+value. "Sounds personal" is a guess from the name of a column; a person decides.
+
+| Setting | Meaning |
+|---|---|
+| `PORTAL_SOURCES` | the databases, with commas between them: `postgres://user@host:port/database` or `mysql://user@host:port/database`. Without it, bringing data in stays a sample |
+| `PORTAL_SOURCES_PASSWORD` | the password of the user. For one database only: `PORTAL_SOURCES_<DATABASE>_PASSWORD` |
+
+With `?ca=/path/ca.pem` behind an address, the portal only talks to a server that this certificate vouches for.
+Use it for every database outside your computer. A database that does not answer is named on the page, and the
+others are still there.
+
+**The user.** The administrator of a real database creates `catalog_reader`; the simulator has it already.
+PostgreSQL shows the names of all tables to every user that can connect, so it gets nothing else:
+
+```sql
+CREATE ROLE catalog_reader LOGIN PASSWORD '<password>' CONNECTION LIMIT 10;
+GRANT CONNECT ON DATABASE "<database>" TO catalog_reader;
+```
+
+MySQL shows a column only to a user with a right on it. `REFERENCES` is the smallest one: `SHOW VIEW` shows
+the tables without their columns, and `SELECT` would show the rows.
+
+```sql
+CREATE USER 'catalog_reader'@'%' IDENTIFIED BY '<password>' WITH MAX_USER_CONNECTIONS 10;
+GRANT REFERENCES ON `<database>`.* TO 'catalog_reader'@'%';
+```
+
+What the databases still show to this user, although the portal never asks for it:
+
+- PostgreSQL: estimated numbers of rows, sizes and default values, and everything that was given to `PUBLIC`.
+- MySQL: the same estimates and default values. Also a **histogram**, if somebody made one with
+  `ANALYZE TABLE ... UPDATE HISTOGRAM`: it holds values of the column. If
+  `SELECT table_name, column_name FROM information_schema.column_statistics` lists a personal column, give the
+  right table by table (``GRANT REFERENCES ON `<database>`.`<table>` ``) and leave that table out.
+
+Try it with the simulator (Docker; [its README](../oltp_simulator/README.md) has the rest):
+
+```bash
+cd oltp_simulator && cp .env.example .env
+docker compose --profile seed run --rm seed
+export PORTAL_SOURCES=postgres://catalog_reader@localhost:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
+PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
+```
+
+Then open "Bring data in": Addresses, Product prices, Suppliers and the purchase orders are not in the platform yet.
+
 ## The screens
 
 | Screen | What a person does there |

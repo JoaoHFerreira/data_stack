@@ -54,7 +54,9 @@ class Connection(Protocol):
 
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
-KNOWN: tuple[Connect, ...] = ()
+from portal_server.connections import sources  # noqa: E402 - a tool needs the names above
+
+KNOWN: tuple[Connect, ...] = (sources.connect,)
 
 
 def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:

@@ -73,4 +73,10 @@ make -C portal format
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
+- Source databases (`connections/sources.py`): `information_schema` of PostgreSQL shows only tables that the user has a
+  right on, `pg_catalog` shows all; in MySQL only `REFERENCES` shows columns without giving rows. A table that no pipeline
+  reads is in `sourceTables`, not in `tables`, and has `notBroughtIn`: Home and Lineage leave it out. `soundsPersonal`
+  is a proposal; only a person sets `personal`. The integration test runs the SQL of the README: keep both the same.
+- "Bring data in" is partly real with that connection: it is not inside `SampleWorld`, and says itself what is real. Its
+  requests still go to the sample, without tables. The CSV way is the same in both.
 - CI takes the Node version in `.nvmrc` from the runner; the Makefile finds it.

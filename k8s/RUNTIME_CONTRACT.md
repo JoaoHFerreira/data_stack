@@ -157,10 +157,12 @@ the `oltp-simulator` StatefulSets; in AWS the `oltp-simulator` chart renders the
 | `db-commerce-oltp`, `db-operations-oltp` | `oltp` | `sources` | owner of the schemas (simulator) |
 | `db-commerce-bronze-reader`, `db-operations-bronze-reader` | `bronze_reader` | `data-pipelines`, `bi`, `sources` | `SELECT` on the source schemas |
 | `db-commerce-debezium`, `db-operations-debezium` | `debezium` | `cdc`, `sources` | Postgres: `REPLICATION` (RDS: `rds_replication`) + `SELECT`; MySQL: `SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT, LOCK TABLES` |
+| `db-commerce-catalog-reader`, `db-operations-catalog-reader` | `catalog_reader` | `sources` | names and types of tables and columns, no row: Postgres `CONNECT`, MySQL `REFERENCES`. For the data portal, which does not run in the cluster yet. Optional: without the Secret the user is not created |
 | `db-commerce-admin`, `db-operations-admin` | `postgres` / `root` (RDS master) | `sources` | used only by the `oltp-db-bootstrap-*` Jobs that create the users above (the `sources` copies of the other Secrets give them the passwords) |
 
 Locally the `oltp-simulator` chart creates all of them (development passwords); in AWS
-Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager), and the chart is
+Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager) except
+`db-*-catalog-reader`, and the chart is
 installed with `credentials.create=false`.
 
 ## 6. Kafka and CDC

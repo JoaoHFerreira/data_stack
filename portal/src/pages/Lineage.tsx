@@ -7,7 +7,9 @@ import { Graph } from '../ui/Graph';
 import { Tick } from '../ui/parts';
 
 export function Lineage({ id }: { id: string }) {
-  const { tables, apis, has } = usePortal();
+  const { tables: known, apis, has } = usePortal();
+  // A table that nobody brought in has no line to any other: only shown when somebody asks for it.
+  const tables = new Map([...known].filter(([key, item]) => !item.notBroughtIn || key === id));
   const [onlyRelated, setOnlyRelated] = useState(false);
   const [choice, setChoice] = useState({ id: '', column: '' });
   const table = tables.get(id);

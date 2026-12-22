@@ -1,6 +1,6 @@
 # oltp-simulator chart
 
-Source databases of RUNTIME_CONTRACT.md section 5: Postgres 16 `commerce` (wal_level=logical) and MySQL 8.0 `operations` (ROW/FULL binlog, GTID), or `ExternalName` Services to RDS; `db-*` ConfigMaps and Secrets in the consumer namespaces; hook Jobs creating the users `oltp`, `bronze_reader`, `debezium` and the Debezium signal/heartbeat tables; the seed Job (`seed --apply-schema --if-empty`) and the `simulate` workload (oltp_simulator/README.md, Deployment requirements).
+Source databases of RUNTIME_CONTRACT.md section 5: Postgres 16 `commerce` (wal_level=logical) and MySQL 8.0 `operations` (ROW/FULL binlog, GTID), or `ExternalName` Services to RDS; `db-*` ConfigMaps and Secrets in the consumer namespaces; hook Jobs creating the users `oltp`, `bronze_reader`, `debezium`, `catalog_reader` and the Debezium signal/heartbeat tables; the seed Job (`seed --apply-schema --if-empty`) and the `simulate` workload (oltp_simulator/README.md, Deployment requirements).
 
 Part of [k8s/](../../README.md); names follow [RUNTIME_CONTRACT.md](../../RUNTIME_CONTRACT.md).
 

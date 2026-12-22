@@ -19,6 +19,8 @@ export interface Column {
   meaning: string;
   key?: boolean;
   personal?: boolean;
+  /** Only its name says so: a proposal, until a person decides. */
+  soundsPersonal?: boolean;
   /** Personal, and stored so that nobody can be recognised. */
   masked?: boolean;
   /** The columns it is made from, one step back. */
@@ -99,6 +101,8 @@ export interface Table {
   sql?: string;
   /** False: nobody has written down what it means yet. */
   described?: boolean;
+  /** A table of a source database that no pipeline reads. */
+  notBroughtIn?: boolean;
 }
 
 export interface Term {
@@ -130,6 +134,10 @@ export interface Catalog {
   terms: Term[];
   /** Files that could not be read. */
   problems: string[];
+  /** The source databases, named like `system` of their tables. `away`: why one cannot be read now. */
+  databases?: { system: string; away?: string }[];
+  /** Their tables that no pipeline reads. */
+  sourceTables?: Table[];
 }
 
 export interface DataApi {
