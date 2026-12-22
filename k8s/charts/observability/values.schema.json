@@ -57,7 +57,22 @@
           "type": "object"
         },
         "scrapeInterval": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^((1[5-9]|[2-9][0-9]|[1-9][0-9]{2,})s|[1-9][0-9]*m)$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "alerts": {
+      "type": "object",
+      "properties": {
+        "for": {
+          "type": "string",
+          "pattern": "^[0-9]+[smh]$"
+        },
+        "window": {
+          "type": "string",
+          "pattern": "^[0-9]+[smh]$"
         }
       },
       "additionalProperties": false
