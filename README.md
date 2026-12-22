@@ -160,6 +160,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |
 | OLTP simulator | [oltp_simulator/README.md](oltp_simulator/README.md) | [AGENTS.md](oltp_simulator/AGENTS.md) |
+| Processors | [processors/README.md](processors/README.md) | [AGENTS.md](processors/AGENTS.md) |
 | Bronze spec | [processors/BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md) | |
 | Silver spec | [processors/SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md) | |
 | DuckDB bronze / silver | [bronze](processors/duckdb/bronze/README.md) · [silver](processors/duckdb/silver/README.md) | [bronze](processors/duckdb/bronze/AGENTS.md) · [silver](processors/duckdb/silver/AGENTS.md) |
@@ -171,3 +172,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Kubernetes | [k8s/README.md](k8s/README.md), [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) | [AGENTS.md](k8s/AGENTS.md) |
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
+| Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
+| DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |
+| Developer scripts | [scripts/README.md](scripts/README.md) | [AGENTS.md](scripts/AGENTS.md) |
+| Metabase (Compose) | [metabase/README.md](metabase/README.md) | [AGENTS.md](metabase/AGENTS.md) |

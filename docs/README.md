@@ -18,7 +18,6 @@ that every link in this index and in the others works.
 | What is open, and who has to decide? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, owner questions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
-| How did the project start? | [ProjectPlan.md](../ProjectPlan.md) (a short early note: Kaggle as the first data source) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 
 ## Work on a component
@@ -33,6 +32,7 @@ invariants and gotchas. The rules every component follows are in
 | Conventions | What `make` targets must every component have? | [component-contract.md](component-contract.md) |
 | Conventions | How is Python written here? | [code-style.md](code-style.md) |
 | OLTP simulator | What are the two source databases and how is the workload run? | [README](../oltp_simulator/README.md), [AGENTS](../oltp_simulator/AGENTS.md) |
+| Processors | Which engine and which layer is in which folder? | [README](../processors/README.md), [AGENTS](../processors/AGENTS.md) |
 | Bronze processors | What must every bronze engine do, identically? | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) |
 | Silver processors | What must every silver engine do, identically? | [SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md) |
 | DuckDB bronze | How do I run and change the DuckDB bronze job? | [README](../processors/duckdb/bronze/README.md), [AGENTS](../processors/duckdb/bronze/AGENTS.md) |
@@ -53,7 +53,9 @@ invariants and gotchas. The rules every component follows are in
 | Airflow | How are pipelines written as YAML, and what is the reference? | [README](../airflow/README.md) |
 | Airflow | How do I go from a processing script to a scheduled pipeline? | [DAG_DEVELOPMENT_GUIDE.md](../airflow/DAG_DEVELOPMENT_GUIDE.md) |
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
-| Kaggle CLI | How do I run the Kaggle downloader? | [README](../README.md#quickstart) (in the root README), [CLAUDE.md](../CLAUDE.md) (commands) |
+| Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
+| Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
+| Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |
 
 ## Contracts and names
 
@@ -90,6 +92,7 @@ change that touches every implementation in the same pull request.
 | Question | Document |
 |----------|----------|
 | What infrastructure exists on AWS and locally, and how is it applied? | [terraform/README.md](../terraform/README.md) |
+| Which environment is which, and what must I check before an apply? | [terraform/envs/README.md](../terraform/envs/README.md), [AGENTS](../terraform/envs/AGENTS.md) |
 | What are the rules for changing Terraform? | [terraform/AGENTS.md](../terraform/AGENTS.md) |
 
 | Module | For people | For agents |
@@ -132,5 +135,6 @@ change that touches every implementation in the same pull request.
 
 | Question | Document |
 |----------|----------|
+| How do I look for gaps, rank them and run several at once with Claude Code? | [gap-analysis skill](../.claude/skills/gap-analysis/SKILL.md) |
 | Which document tracks status, and which only explains? | [docs/AGENTS.md](AGENTS.md) |
 | How is a new component documented? | [component-contract.md](component-contract.md) and [ci/README.md](../ci/README.md#adding-a-component) |

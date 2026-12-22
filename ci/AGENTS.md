@@ -23,7 +23,7 @@ ci/
 ├── rulesets/release-tags.json # tags */v* immutable
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
-│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component, Mermaid pitfalls
+│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, Mermaid pitfalls
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags

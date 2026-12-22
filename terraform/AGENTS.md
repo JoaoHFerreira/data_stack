@@ -9,6 +9,7 @@ MSK, IAM/IRSA, Secrets Manager, GitHub OIDC CI roles, state backend) and a local
 the same shape (kind + MinIO). Kubernetes workloads are the Helm charts of `../k8s/charts`,
 installed by the `platform` module. The names shared with the charts and pipelines are fixed
 by [`../k8s/RUNTIME_CONTRACT.md`](../k8s/RUNTIME_CONTRACT.md).
+Before editing `envs/`, read [envs/AGENTS.md](envs/AGENTS.md).
 
 Each module has its own `AGENTS.md`: [aws_stack](modules/aws_stack/AGENTS.md), [network](modules/network/AGENTS.md),
 [eks](modules/eks/AGENTS.md), [lake](modules/lake/AGENTS.md), [registry](modules/registry/AGENTS.md),
