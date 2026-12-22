@@ -54,7 +54,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `ListBucket` |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold / marts (reserved) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |

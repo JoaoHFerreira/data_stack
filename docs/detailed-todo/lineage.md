@@ -177,9 +177,9 @@ needs no contract change.
 
 | # | Step | Useful for | Still wrong or missing after it |
 |---|---|---|---|
-| 1 | silver spec: `run_id`, `processed_at`, `columns`; three engines and the suite | the log names the run and the columns | lost with the log |
+| 1 (done) | silver spec: `run_id`, `processed_at`, `columns`; three engines and the suite | the log names the run and the columns | lost with the log |
 | 2 (done) | bronze spec: `run_id`, `ingested_at`, `columns`; three engines | the same for bronze | the same |
-| 3 (bronze done) | `run_log` (or O17's mechanism) in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; check first that no engine's error text quotes a row's value |
+| 3 (done) | `run_log` in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; runs that end with an error leave no record |
 | 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
 | 5 (done) | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
 | 6 | CDC in the tool | all of silver | nothing after silver |
@@ -239,7 +239,8 @@ the unsigned `utinyint`, `usmallint`, `uint`, `ubigint`, and `other`.
              {"name": "_silver_processed_at", "type": "timestamp", "source": null}]}
 ```
 
-All keys are on `ok` lines; silver puts `run_id` on `failed` and `error` lines too.
+All keys are on `ok` lines; silver puts `run_id` on `failed` and `error` lines too, with
+`started_at` and `finished_at`.
 
 ### Job file: where to keep the result
 
@@ -251,9 +252,9 @@ run_log:
 ```
 
 When it is set, the job writes `<path>/<run_id>.json` with `{"job": <the job>, "result": <the
-result line without `files`>}` after the target is written. Silver also writes it for a `failed` or `error` run;
-bronze only for a good one, because its spec defines no result line for a failure, and because the
-error text of a database can quote a row. For the same reason the
+result line without `files`>}` after the target is written. Silver also writes it for a run that a quality gate
+stopped (`failed`). A run that ends with an error leaves none in either layer, because the error text of
+a database or an engine can quote a row. For the same reason the
 record leaves out `files`: the folder of a hive partition holds a value of a row. The path must be on
 the same kind of storage as `target.path`, whose settings it uses, and outside it, where `overwrite`
 would delete the records. If only this write
@@ -262,10 +263,10 @@ holds no passwords, by the rules of both specs. The pipeline puts Airflow's `{{ 
 which ties the record to the DAG run without a new key. Older images refuse a job with an unknown
 key (exit 2), so the new images must be deployed before a pipeline uses `run_log`.
 
-**If the task that stores silver quality results (O17) settles on another block name or place,
-lineage uses that one**, and bronze gets the same block. Two mechanisms for one result line would
-be a mistake. Lineage needs only three things from it: the whole result line, the job, and one
-record per run that later runs do not overwrite.
+**Why this is not the block that stores silver quality results.** `quality.results` is a table with one
+row per rule, and a retry of a task replaces its file. Lineage needs the job, the whole result
+line, and one record per attempt that later runs do not overwrite. Its `run_id` is the DAG
+run of Airflow, not the UUID of the job; the record holds both, inside `job` and `result`.
 
 ### Why no run column on the rows
 

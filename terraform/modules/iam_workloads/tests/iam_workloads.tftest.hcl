@@ -78,6 +78,11 @@ run "silver_runner_reads_bronze_writes_silver_quarantine_and_quality" {
   }
 
   assert {
+    condition     = one([for s in jsondecode(output.policies["silver-runner"]).Statement : s.Resource if s.Sid == "AppendObjects"]) == ["arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/_runs/silver/*"]
+    error_message = "silver-runner may add run records under _runs/silver/, and not delete them"
+  }
+
+  assert {
     condition     = contains(one([for s in jsondecode(output.policies["silver-runner"]).Statement : s.Resource if s.Sid == "ReadObjects"]), "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/bronze/*")
     error_message = "silver-runner must read bronze/"
   }

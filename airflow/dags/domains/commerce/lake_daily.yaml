@@ -34,8 +34,8 @@
 # run_id makes a retried task replace its own file. How to query it: airflow/README.md,
 # "Quality results".
 #
-# Each bronze run keeps its job and its result line, which names the run and its columns, in
-# s3://<lake>/_runs/bronze/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
+# Each run of a job keeps the job and its result line, which names the run and its columns, in
+# s3://<lake>/_runs/<layer>/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
 # stack-lineage reads them, and follows a column or a row back to its source: airflow/README.md,
 # "Where a column or a row comes from".
 #
@@ -165,7 +165,8 @@ tasks:
                          "run_id": "{{ run_id }}"}},
          "audit": {"record_hash": true},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/products",
-                    "mode": "overwrite"}}
+                    "mode": "overwrite"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/products/{{ ts_nodash }}"}}
 
   - task_id: silver_warehouses
     operator: kubernetes_pod
@@ -188,7 +189,8 @@ tasks:
              "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
                          "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/warehouses",
-                    "mode": "overwrite"}}
+                    "mode": "overwrite"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/warehouses/{{ ts_nodash }}"}}
 
   - task_id: silver_orders
     operator: kubernetes_pod
@@ -222,6 +224,7 @@ tasks:
          "audit": {"record_hash": true},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/orders",
                     "mode": "overwrite", "compression": "zstd"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/orders/{{ ts_nodash }}"},
          "engine_options": {"spark": {"shuffle_partitions": 8}}}
 
   - task_id: silver_shipment_events
@@ -251,7 +254,8 @@ tasks:
              "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/silver",
                          "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipment_events",
-                    "mode": "overwrite", "compression": "zstd"}}
+                    "mode": "overwrite", "compression": "zstd"},
+         "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/shipment_events/{{ ts_nodash }}"}}
 
   - task_id: silver_done
     operator: empty

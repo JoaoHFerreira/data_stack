@@ -29,6 +29,7 @@ SILVER_KEYS = {
     "quality",
     "audit",
     "target",
+    "run_log",
     "engine_options",
 }
 TS_NODASH = "20261221T021700"
@@ -107,15 +108,15 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
             assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
 
 
-def test_lake_daily_keeps_a_record_of_every_bronze_run():
+def test_lake_daily_keeps_a_record_of_every_run():
     """Per table and DAG run, outside the table: overwrite must not delete it."""
     jobs = [job for _, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))]
-    bronze = [job for job in jobs if "table" in job["source"]]
 
-    assert len(bronze) == 4
-    for job in bronze:
-        table = job["target"]["path"].removeprefix("s3://lake/bronze/")
-        assert job["run_log"] == {"path": f"s3://lake/_runs/bronze/{table}/{TS_NODASH}"}
+    assert len(jobs) == 8
+    for job in jobs:
+        table = job["target"]["path"].removeprefix("s3://lake/")
+        assert table.startswith(("bronze/", "silver/"))
+        assert job["run_log"] == {"path": f"s3://lake/_runs/{table}/{TS_NODASH}"}
 
 
 def test_lake_daily_quarantines_rejected_rows():
