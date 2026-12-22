@@ -160,8 +160,8 @@ def _kubernetes_pod(task_id: str, dag: DAG, **kwargs: Any) -> BaseOperator:
             host_path_type: DirectoryOrCreate # optional
             read_only: false                  # optional
         secrets:                    # Kubernetes secrets -> Secret objects
-          - {secret: kaggle, key: username, env: KAGGLE_USERNAME}  # one key as an env var
-          - {secret: kaggle}                                       # every key as env vars
+          - {secret: api, key: username, env: API_USERNAME}        # one key as an env var
+          - {secret: api}                                          # every key as env vars
           - {secret: certs, mount_path: /etc/certs}                # mounted as files
         env_from:                   # every key of a ConfigMap or Secret as env vars
           - {config_map: lake-config}

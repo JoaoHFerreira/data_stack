@@ -1,4 +1,4 @@
-"""The example pipelines of airflow/dags/domains/ (commerce, kaggle) and the factory
+"""The example pipelines of airflow/dags/domains/ (commerce) and the factory
 features they rely on: max_active_runs, config_map volumes, default security contexts.
 
 The first half needs no Airflow (YAML and job-spec checks); the second builds the DAGs
@@ -188,9 +188,6 @@ def test_example_dags_build(airflow_builder):
     (volume,) = task.volumes
     assert (volume.name, volume.config_map.name) == ("jobs", "cdc-applier-jobs")
     assert [(m.mount_path, m.read_only) for m in task.volume_mounts] == [("/jobs", True)]
-
-    kaggle = dags["kaggle__dataset_ingestion"].get_task("download_dataset")
-    assert kaggle.security_context == {} and kaggle.container_security_context is None
 
 
 def test_job_json_renders_with_airflow_jinja(airflow_builder):

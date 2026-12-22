@@ -30,7 +30,7 @@ into them). Terraform must install `pipeline-runtime` first.
 
 `baseline` is enforced (not `restricted`): the DAG factory now gives every
 `kubernetes_pod` task a restricted-compliant security context by default (opt-out
-`security_context: {}`), but pipelines that opt out (e.g. the root Kaggle image) still need
+`security_context: {}`), but pipelines that opt out (e.g. an image that runs as root) still need
 `baseline`; every pod of *our* charts is
 already `restricted`-compliant (see `k8s/README.md`, Security model).
 
@@ -97,7 +97,7 @@ loads them with `env_from` and the standard SDK variables just work.
 |-----|----------------------|-----|---------|
 | `DATA_STACK_ENV` | `local` | `dev` / `prod` | informative only (logs, metrics); never branch on it |
 | `LAKE_BUCKET` | `lake` | `<name_prefix>-lake-<hash>` (Terraform adds a short hash so the name is globally unique; read it from Terraform output `lake_bucket`) | the lake bucket |
-| `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files (e.g. Kaggle) |
+| `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer |

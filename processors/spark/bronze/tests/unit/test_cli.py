@@ -111,7 +111,7 @@ def test_result_line_format():
     started = dt.datetime(2025, 8, 30, 22, 17, 32, 123456, tzinfo=dt.UTC)
     result = RunResult(
         rows=891,
-        target="s3://lake/bronze/kaggle/titanic",
+        target="s3://lake/bronze/commerce/orders",
         files=["part-00000-u.parquet"],
         started_at=started,
         finished_at=started + dt.timedelta(seconds=3),
@@ -122,7 +122,7 @@ def test_result_line_format():
         "engine": "spark",
         "layer": "bronze",
         "rows": 891,
-        "target": "s3://lake/bronze/kaggle/titanic",
+        "target": "s3://lake/bronze/commerce/orders",
         "files": ["part-00000-u.parquet"],
         "started_at": "2025-08-30T22:17:32Z",
         "finished_at": "2025-08-30T22:17:35Z",

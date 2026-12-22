@@ -24,7 +24,7 @@ Logs go to stderr. On success the **last line of stdout** is a single JSON objec
 
 ```json
 {"status": "ok", "engine": "duckdb", "layer": "bronze", "rows": 891,
- "target": "s3://lake/bronze/kaggle/titanic", "files": ["part-00000-<uuid>.parquet"],
+ "target": "s3://lake/bronze/commerce/orders", "files": ["part-00000-<uuid>.parquet"],
  "started_at": "2025-08-30T22:17:32Z", "finished_at": "2025-08-30T22:17:35Z"}
 ```
 

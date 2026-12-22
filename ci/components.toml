@@ -50,18 +50,7 @@ paths = [
 # Groups: path sets for jobs that are not contract components (output `groups`).
 # ---------------------------------------------------------------------------------------
 
-[groups.root-python]
-description = "Root Python project (src/, tests/, main.py) - not a contract component"
-paths = [
-  "src/**",
-  "tests/**",
-  "!tests/dag_factory/**",
-  "main.py",
-  "pyproject.toml",
-  "uv.lock",
-  ".python-version",
-  "!**/*.md",
-]
+# None today: e.g. [groups.<name>] with description and paths.
 
 # ---------------------------------------------------------------------------------------
 # Processors

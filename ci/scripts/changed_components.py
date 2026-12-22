@@ -19,7 +19,7 @@ Outputs (printed as JSON on stdout; key=value lines in $GITHUB_OUTPUT):
     matrix      {"include": [<component matrix entry>, ...]}  (affected and present)
     names       ["duckdb-bronze", ...]
     any         "true" when at least one component is affected
-    groups      ["root-python", ...]
+    groups      names of the affected [groups.*] path sets, as a JSON list
     images      ["duckdb-bronze", ...]   images of the affected components
     missing     registered components whose folder does not exist (skipped)
     reason      why: "diff", "run_all: <file>", "all: <why>"

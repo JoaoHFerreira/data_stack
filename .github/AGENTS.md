@@ -7,7 +7,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 ```
 .github/
 ├── workflows/
-│   ├── ci.yml            # entry: docs; changes -> component (matrix) / airflow / root-python / terraform-plan -> ci-success
+│   ├── ci.yml            # entry: docs; changes -> component (matrix) / airflow / terraform-plan -> ci-success
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment

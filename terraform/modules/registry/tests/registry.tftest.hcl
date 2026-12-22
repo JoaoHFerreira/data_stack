@@ -11,7 +11,7 @@ run "one_immutable_scanned_encrypted_repository_per_image" {
   command = apply
 
   assert {
-    condition     = length(aws_ecr_repository.this) == 11 && contains(keys(aws_ecr_repository.this), "cdc-applier") && aws_ecr_repository.this["duckdb-bronze"].name == "data-stack-dev/duckdb-bronze"
+    condition     = length(aws_ecr_repository.this) == 10 && contains(keys(aws_ecr_repository.this), "cdc-applier") && aws_ecr_repository.this["duckdb-bronze"].name == "data-stack-dev/duckdb-bronze"
     error_message = "repositories must be named <project>-<env>/<image>"
   }
 
