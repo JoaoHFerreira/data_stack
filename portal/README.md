@@ -33,8 +33,8 @@ flowchart LR
     S["portal/server<br/>GET /api/catalog"] --> W["the page"]
 ```
 
-The server reads the files again on each visit, and changes nothing. It runs no pipeline and needs no
-password. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
+The server reads the files again on each visit, and changes nothing. It runs no pipeline. The files
+need no password; the tools below that need one say so. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
 are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
@@ -181,6 +181,88 @@ On a laptop with the platform on kind and the observability chart installed:
 ```bash
 kubectl -n observability port-forward svc/observability-prometheus 9090 &
 PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
+```
+
+### Metabase
+
+The page of a table lists the dashboards that read it, and each one opens in Metabase. The names come from the
+files of [analytics/dashboards](../analytics/dashboards/), so they show without Metabase. The link is found by the
+name of the dashboard in the collection *From Git*: its id differs from one Metabase to another, so nothing is
+written down. A dashboard that Metabase does not have there is shown without a link, and no link is ever made up.
+Home and Create do not show dashboards: there is no sample for them.
+
+| Setting | |
+|---|---|
+| `PORTAL_METABASE_URL` | address of Metabase that the server uses. Without it: not connected |
+| `PORTAL_METABASE_BROWSER_URL` | optional: address of Metabase for the person's browser. Default: the same as the one above |
+| `PORTAL_METABASE_API_KEY` | an API key of a group that may only view the collection *From Git* |
+
+Rights: the portal only sends `GET /api/search`. The key needs a group that can only view *From Git*. A new
+Metabase lets the group *All Users* change everything, and every user is in it, so first set *All Users* to
+*View* on *From Git*, then give the group *View* on it, and create the API key for that group. The integration test
+checks that such a key reads a dashboard and cannot rename one.
+
+On a laptop with the platform on kind and the Metabase chart installed:
+
+```bash
+kubectl -n bi port-forward svc/metabase 3000:80 &
+PORTAL_METABASE_URL=http://localhost:3000 PORTAL_METABASE_API_KEY=<the key> make -C portal serve
+```
+
+### Trino
+
+A gold table has "Ask this table": choose numbers, splits and filters, and Trino answers from the real files.
+**Explain** goes from one number to the rows of the table it was added up from, and says what the number is made of
+(net = gross - discount - refund) when the SQL of the table proves it and the numbers fit.
+
+- Only numbers that may be added up are offered. The server follows the SQL of the table back to its `sum` and `count`;
+  an average is not one of them. Money needs a split by currency, or one currency.
+- The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
+- The rows behind a gold row are in the clean tables. They are not in Trino, because some hold personal data and
+  [who may ask them](../docs/detailed-todo/query-engine.md#what-the-owner-decides) is not decided. The page says so.
+  "Combine tables" needs them too, so it still works with the sample.
+
+| Setting | |
+|---|---|
+| `PORTAL_TRINO_URL` | address of Trino. Without it: not connected |
+
+Rights: the user `portal` of the [chart](../k8s/charts/trino/README.md#who-may-do-what) reads gold and nothing else.
+Trino stops its queries after 30 seconds or 100 MB, and runs three at the same time. The server shows at most 1,000
+rows of a result and 50 rows behind a number, and stops the query when the person leaves or changes the question.
+
+On a laptop with the platform on kind, the trino chart installed and one finished run of `commerce__lake_daily`:
+
+```bash
+kubectl -n bi port-forward svc/trino 8080 &
+PORTAL_TRINO_URL=http://localhost:8080 make -C portal serve
+```
+
+### Airflow
+
+One table shows the last run of the pipeline that makes it: when it started, how long it took, and whether the step
+of this table succeeded, runs, failed, waits to try again, or was not made because a step before it failed. Home
+shows the pipelines that failed, run now or did not start on time, and those that are switched off. The alarms of
+Prometheus say that something is wrong; this part says which step, and which tables were not made. All times are UTC.
+A run says nothing about the age of the data: that comes from the lake. A live (CDC) table has no pipeline in
+Airflow, and the page says so.
+
+| Setting | |
+|---|---|
+| `PORTAL_AIRFLOW_URL` | address of the webserver. Without it: not connected |
+| `PORTAL_AIRFLOW_USER` | default `portal` |
+| `PORTAL_AIRFLOW_PASSWORD` | password of that user, from the Secret `airflow-portal-reader` |
+
+Rights: the user reads DAGs, runs and task instances, and cannot start or change anything. The
+[airflow chart](../k8s/charts/airflow/README.md#the-user-of-the-data-portal) makes it, and says what else changes when
+it is switched on. A visit makes a few requests, for a limited number of pipelines and seconds.
+
+On a laptop with the platform on kind:
+
+```bash
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080 &
+export PORTAL_AIRFLOW_URL=http://localhost:8080
+export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-reader -o jsonpath='{.data.password}' | base64 -d)"
+make -C portal serve
 ```
 
 ## The screens

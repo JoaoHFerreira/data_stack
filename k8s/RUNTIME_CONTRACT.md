@@ -119,7 +119,8 @@ Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<lay
 records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. The prefix `_catalog`
 holds Trino's list of tables (local only): Trino writes it, nothing else reads it, and it is made again from Git.
 **A table name in SQL** is `<layer>_<domain>.<table>` for the folder `<layer>/<domain>/<table>`: `gold/commerce/daily_sales`
-is `gold_commerce.daily_sales`. A layer may live in
+is `gold_commerce.daily_sales`. **User names in Trino** (local only, no password): `catalog-register` changes the list of
+tables, `portal` reads gold with limits, any other name reads. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 
@@ -194,6 +195,7 @@ installed with `credentials.create=false`.
 | ConfigMap `column-check` (namespace `data-pipelines`, by `pipeline-runtime`) | `check_columns.py` and `tables.json`, made from [analytics/](../analytics/README.md#columns-that-nobody-described): a pipeline mounts it and runs the script in the image `duckdb-silver` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
+| User of the data portal | Secret `airflow-portal-reader` (`username`, `password`): it reads DAGs, runs and tasks over `/api/v1` with a password, and nothing else. Only with `portalReader.enabled` (local); then the API takes the password of every Airflow user ([why](charts/airflow/README.md#the-user-of-the-data-portal)) |
 
 ## 8. Images
 
@@ -245,6 +247,7 @@ latter.
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
+| `airflow-portal-reader` Secret and user (optional) | `airflow` chart | off; by hand when somebody switches it on |
 | Secret with the Alertmanager receiver (optional) | by hand | by hand |
 
 ## 11. Example pipeline task

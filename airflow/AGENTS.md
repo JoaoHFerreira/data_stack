@@ -17,6 +17,7 @@ airflow/
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
+├── jobs/portal_reader.py          # makes the user with which the data portal reads runs; the airflow chart runs it
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
@@ -130,6 +131,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
   least `start_date`, `tags` and `default_args.owner`.
+- **The user of the portal** (`jobs/portal_reader.py`): the chart holds a link to it and runs it as a Job
+  ([k8s/charts/airflow](../k8s/charts/airflow/README.md#the-user-of-the-data-portal)). `READS` is the whole list of
+  its rights. A right added there is an exposure: ask the owner. Its test, with the real Airflow, is
+  `portal/server/integration/test_airflow.py`. It calls the security manager of the FAB provider, so a new major
+  version of Airflow needs a look at it.
 - **Add an operator type**: builder + `@OperatorFactory.register("name")` in
   `operator_factory.py`; a test in `test_builder.py`; update
   `test_registry_lists_every_operator_type`; document it in README.md's operator table.
