@@ -142,7 +142,7 @@ describe('bring data in, with the source databases', () => {
     await user.click(screen.getByRole('button', { name: 'Add to the sample requests' }));
     expect(screen.getByRole('note').textContent).toContain('Sample.');
     const request = screen.getByText('Pipeline for People').closest('details') as HTMLElement;
-    expect(request.textContent).toContain('2 columns, 2 rules');
+    expect(request.textContent).toContain('2 columns, 3 rules');
     expect(within(request).queryByRole('link'), 'the real table is not mixed into the sample').toBeNull();
   });
 

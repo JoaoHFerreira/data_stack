@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from portal_server.connections import Connection, lineage, sources
+from portal_server.connections import Connection, lineage, prometheus, sources
 
 Connect = Callable[[Mapping[str, str], Path], Connection | None]
 # The databases first: they know every column, and its place.
-KNOWN: tuple[Connect, ...] = (sources.connect, lineage.connect)
+KNOWN: tuple[Connect, ...] = (sources.connect, prometheus.connect, lineage.connect)
 
 
 def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:
