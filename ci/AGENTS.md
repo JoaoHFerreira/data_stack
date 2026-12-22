@@ -28,11 +28,11 @@ ci/
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
-│   ├── ci_success.py          # aggregates toJSON(needs) into the single required check
+│   ├── ci_success.py          # aggregates toJSON(needs) into the single required check; a skipped job needs a reason
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check; outputs registry and tag
-│   ├── last-published.sh      # commit of the last successful CD run: CD builds what changed since then
+│   ├── last-successful-run.sh # commit of the last successful push run of a workflow: CI on main and CD start from there
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
 │   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
@@ -50,6 +50,7 @@ ci/
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_metabase_version.py  # Compose file and chart run one fixed Metabase tag
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
+    ├── test_ci_strict.py      # ci.yml and _component.yml cannot pass a part that did not run; weaker copies must be found
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
     └── test_test_services_docker.py  # real Docker (make test-integration only)
 ```
@@ -70,7 +71,9 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
    component-specific commands in YAML. Component knowledge lives in `components.toml`.
 2. **Scripts use the standard library** (Python >= 3.11, bash 3.2+): they run on a bare
    runner before any setup. Tests may use dev dependencies.
-3. **`ci-success` needs every job of ci.yml** (`test_ci_success_needs_every_job`).
+3. **`ci-success` needs every job of ci.yml**, and each job that can be skipped has a rule there (`--expect`:
+   only when the change does not affect it). `test_ci_strict.py` holds these rules and the conditions of the
+   steps: change it only together with a reason, and add the new way to go wrong to `BROKEN`.
 4. **No static cloud keys.** AWS only through OIDC roles `data-stack-<env>-gha-*`.
 5. **Every remote action pinned to a full SHA with `# vX.Y.Z`**; every job has
    `timeout-minutes` and explicit `permissions`; no `${{ }}` inside `run:` (use `env:`).
@@ -99,13 +102,18 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 
 ## Gotchas
 
-- GitHub cancels a queued CD run when a newer push arrives, and a failed run publishes only part. So CD compares
-  with the last successful run (`last-published.sh`), never with the previous push.
+- GitHub cancels a queued run on `main` when a newer push arrives, and a failed run covers only part. So CI and CD
+  compare with their last successful run (`last-successful-run.sh`), never with the previous push. After a red run
+  on `main`, the next one therefore repeats its components until one is green.
 - GHCR can answer `unknown blob` when several images are pushed at the same time (one image per run, seen twice).
   `publish-images.sh` retries; a push that never succeeds still fails the job and reports nothing to attest.
-- `silver-conformance` builds the engines of other folders. `rust_workspace` names the Cargo workspace, passed to its
-  `test-integration` job only: rust-cache keys on job name + lockfile, so its lint job would save an empty cache
-  under the key of `rust-silver / lint`.
+- `silver-conformance` builds the engines of other folders. `rust_workspace` names the Cargo workspace. rust-cache keys
+  on job name + lockfile, which are the same as for `rust-silver`, so `setup-rust` adds the component's folder.
+- One job for lint, unit and integration tests: the account runs 20 jobs at a time and a full run has more. Three jobs
+  per component installed everything three times. Holding the `e2e` tests back until the `image` jobs are done,
+  to share the images, saves one Rust build but makes each run take longer (estimated from measured job times).
+- The `docker` toolchain removes the SDKs of the runner only when less than 50 GB are free: it takes one to three
+  minutes, and the runners have had far more. A kind job without disk: look at `Free disk space` in its log.
 - `ci` also runs for `metabase/**` and `k8s/charts/metabase/**`, so a pull request that changes the Metabase
   version in one place fails.
 - Dependabot blocks hosts it does not know and says only "no update" in a run that may be green. `ci` runs for

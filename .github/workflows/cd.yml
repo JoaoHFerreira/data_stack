@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # last-published.sh
+      actions: read # last-successful-run.sh
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}
       names: ${{ steps.detect.outputs.names }}
@@ -44,7 +44,7 @@ jobs:
           COMPONENTS: ${{ inputs.components }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(ci/scripts/last-published.sh)"
+          base="$(ci/scripts/last-successful-run.sh cd.yml)"
           if [[ -n "${COMPONENTS:-}" ]]; then
             args=(--all --only "$COMPONENTS")
           elif [[ -n "$base" && "$GITHUB_EVENT_NAME" == push ]]; then

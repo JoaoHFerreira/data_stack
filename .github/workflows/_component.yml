@@ -1,4 +1,4 @@
-# Reusable: the four contract targets of ONE component (docs/component-contract.md).
+# Reusable: the contract targets of ONE component (docs/component-contract.md), in two jobs: `test` and `image`.
 # Called by ci.yml once per affected component (matrix from ci/components.toml).
 name: component
 
@@ -40,72 +40,73 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: lint
+  # One job for the three test targets: each job of a component starts a machine and installs the toolchains
+  # again, and only 20 jobs of the account run at a time.
+  test:
+    name: test
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 150 # more than all steps together: each target has its own limit below
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-component
+        id: setup
         with:
           path: ${{ inputs.path }}
           toolchains: ${{ inputs.toolchains }}
           java-version: ${{ inputs.java-version }}
+          rust-workspace: ${{ inputs.rust-workspace }}
       - name: make lint
+        id: lint
+        timeout-minutes: 20
         run: make -C "$COMPONENT_PATH" lint
         env:
           COMPONENT_PATH: ${{ inputs.path }}
-
-  test-unit:
-    name: test-unit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-component
-        with:
-          path: ${{ inputs.path }}
-          toolchains: ${{ inputs.toolchains }}
-          java-version: ${{ inputs.java-version }}
+      # Also after a failed lint, so that one run shows both. The job stays red.
       - name: make test-unit
+        id: test-unit
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 30
         run: make -C "$COMPONENT_PATH" test-unit
         env:
           COMPONENT_PATH: ${{ inputs.path }}
-
-  test-integration:
-    name: test-integration
-    runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.integration-timeout-minutes }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-component
-        with:
-          path: ${{ inputs.path }}
-          toolchains: ${{ inputs.toolchains }}
-          java-version: ${{ inputs.java-version }}
-          # Only here: the cache key is the job name plus the workspace's lockfile, so a lint job that
-          # compiles nothing would save an empty cache under the key of the engine's own lint job.
-          rust-workspace: ${{ inputs.rust-workspace }}
+      # From here on only when lint and unit tests passed. The services start after the unit tests, which
+      # must not need them.
       - if: inputs.services != '[]'
+        id: services
         uses: ./.github/actions/start-test-services
         with:
           services: ${{ join(fromJSON(inputs.services), ' ') }}
       - name: make test-integration
+        id: test-integration
+        timeout-minutes: ${{ inputs.integration-timeout-minutes }}
         run: make -C "$COMPONENT_PATH" test-integration
         env:
           COMPONENT_PATH: ${{ inputs.path }}
       - name: Service logs
-        if: failure() && inputs.services != '[]'
+        if: failure() && inputs.services != '[]' && steps.services.outcome != 'skipped'
         run: ci/scripts/test-services.sh logs
       - name: Stop services
-        if: always() && inputs.services != '[]'
+        if: always() && inputs.services != '[]' && steps.services.outcome != 'skipped'
         run: ci/scripts/test-services.sh down
+      # The check is called `<component> / test`: say on the page of the run which target it was.
+      - name: Which target failed
+        if: failure()
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          OUTCOMES: >-
+            lint=${{ steps.lint.outcome }}
+            test-unit=${{ steps.test-unit.outcome }}
+            test-integration=${{ steps.test-integration.outcome }}
+        run: |
+          for outcome in $OUTCOMES; do
+            target="${outcome%%=*}"
+            case "${outcome#*=}" in
+              failure) echo "::error title=${target} failed::make -C ${COMPONENT_PATH} ${target}" ;;
+              skipped) echo "::notice title=${target} did not run::${COMPONENT_PATH}: an earlier step failed" ;;
+            esac
+          done
 
   image:
     name: image
