@@ -103,6 +103,24 @@ def test_lake_daily_uses_every_engine_with_valid_job_specs():
             assert job["target"]["path"] == job["source"]["path"].replace("/bronze/", "/silver/")
 
 
+def test_lake_daily_quarantines_rejected_rows():
+    jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+
+    for task_id, job in jobs.items():
+        quality = job.get("quality", {})
+        actions = {rule.get("action", "fail") for rule in quality.get("rules", [])}
+        actions.add(quality.get("on_cast_error", "fail"))
+        assert "drop" not in actions, f"{task_id} would lose rows"
+        if "quarantine" not in actions:
+            continue
+        # Outside silver, one dataset per table, replaced by each run like the table itself.
+        table = job["target"]["path"].removeprefix("s3://lake/silver/")
+        assert quality["quarantine"] == {
+            "path": f"s3://lake/quarantine/{table}",
+            "mode": "overwrite",
+        }, task_id
+
+
 def test_cdc_pipelines_mount_the_chart_job_files_and_start_paused():
     for name, flag in (("cdc_apply", "--once"), ("cdc_maintenance", "--maintenance")):
         spec = load_pipeline(COMMERCE / f"{name}.yaml")
@@ -181,9 +199,8 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
     class Var:
         @staticmethod
         def get(name, default=None):
-            return {"lake_bronze_uri": "s3://my-lake/bronze", "lake_silver_uri": "s3://my-lake/silver"}.get(
-                name, default
-            )
+            layers = ("bronze", "silver", "quarantine")
+            return {f"lake_{layer}_uri": f"s3://my-lake/{layer}" for layer in layers}.get(name, default)
 
     env = jinja2.Environment(undefined=jinja2.StrictUndefined)
     for task in dag.tasks:
@@ -193,6 +210,7 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
         assert image.endswith(":dev")
         job = json.loads(env.from_string(task.arguments[1]).render(var={"value": Var}))
         assert "s3://my-lake/" in json.dumps(job)
+        assert "s3://lake/" not in json.dumps(job), "every lake path comes from a Variable"
 
 
 def test_security_context_defaults_can_be_overridden(airflow_builder, domains):
