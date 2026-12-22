@@ -45,6 +45,12 @@ export function ComesFrom({ table, column, tables }: Omit<Step, 'ref'> & { table
   );
 }
 
+/** Why there may be more columns than the page lists. */
+export const MoreColumns = ({ table }: { table: Table }) =>
+  table.columnsUnknown ? (
+    <p className="notice">Not every column is listed, because {table.columnsUnknown}.</p>
+  ) : null;
+
 /** The columns that give no value, but decide which rows are there. */
 export function RowDeciders({ table, tables }: { table: Table; tables: Tables }) {
   const { rowDeciders, rowsUnknown } = table;
@@ -55,7 +61,13 @@ export function RowDeciders({ table, tables }: { table: Table; tables: Tables })
   return (
     <details>
       <summary>Which rows are here</summary>
-      {rowDeciders.length === 0 && !rowsUnknown && <p>Every row that comes in stays.</p>}
+      {rowDeciders.length === 0 && !rowsUnknown && (
+        <p>
+          {table.madeBy?.engine === 'cdc'
+            ? 'Every row of the company system. When a row is changed or deleted there, it is changed, taken out or marked as deleted here.'
+            : 'Every row that comes in stays.'}
+        </p>
+      )}
       <ul>
         {rowDeciders.map(({ column, why }) => (
           <li key={`${column} ${why}`}>
@@ -72,13 +84,12 @@ export function RowDeciders({ table, tables }: { table: Table; tables: Tables })
 
 /** The whole way of one real column, back to the source system, and what uses it. */
 export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }) {
-  const [id] = splitRef(column);
   const { after } = traceColumn(column, tables, []);
   const changes = [...new Set([...after].map((ref) => splitRef(ref)[0]))];
   const decides = [...tables.values()].filter((table) =>
     table.rowDeciders?.some((decider) => decider.column === column || after.has(decider.column)),
   );
-  const unsure = mayUse(id, tables);
+  const unsure = mayUse(column, tables);
   return (
     <div className="notice" role="status">
       <ul>

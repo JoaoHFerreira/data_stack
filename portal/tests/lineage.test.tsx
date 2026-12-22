@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
+import { mayUse } from '../src/lib/lineage';
 import { PortalProvider } from '../src/state';
 import type { Catalog, Column, Table } from '../src/types';
 
@@ -61,6 +62,18 @@ const CATALOG: Catalog = {
       columns: [column('orders', { generated: true }), column('_gold_processed_at', { generated: true })],
     }),
   ],
+};
+
+const LIVE = table('silver-live-orders', 'silver', 'Live orders', {
+  inputs: ['source-shop-orders'],
+  madeBy: { pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
+  rowDeciders: [],
+  columnsUnknown: 'only the lake says which ones have arrived',
+});
+const withLive = (more: Partial<Table> = {}): Catalog => {
+  const [system, clean] = CATALOG.tables as [Table, Table];
+  const columns = [...system.columns, column('note', { seenByLineage: true })];
+  return { ...CATALOG, tables: [{ ...system, columns }, clean, { ...LIVE, ...more }] };
 };
 
 async function open(route: string, catalog = CATALOG) {
@@ -130,6 +143,38 @@ describe('lineage with the real tables', () => {
     cleanup();
     await open('table-gold-shop-sales');
     expect(text()).toContain('Which rows are here: we cannot tell');
+  });
+
+  it('does not claim that nothing uses a column which a live table may have', async () => {
+    await open('lineage-source-shop-orders', withLive());
+    const maybe = await choose('note');
+    expect(maybe).toContain('We cannot tell whether anything uses it');
+    expect(maybe).toContain('Live orders');
+    cleanup();
+    // The lake has named its columns: the live table has `total` and no `note`.
+    const columns = [column('total', { from: ['source-shop-orders.total'], how: 'unchanged' })];
+    await open('lineage-source-shop-orders', withLive({ columnsUnknown: undefined, columns }));
+    expect(await choose('total')).toContain('Clean: Live orders total');
+    expect(await choose('note')).not.toContain('Live orders');
+  });
+
+  it('does not doubt a copy that it can follow, when the table has columns that nobody named', async () => {
+    const columns = [column('total', { from: ['source-shop-orders.total'], how: 'unchanged' })];
+    const { tables } = withLive({ columns });
+    const known = new Map(tables.map((item) => [item.id, item]));
+    expect(mayUse('source-shop-orders.total', known).map(({ id }) => id)).toEqual(['silver-shop-orders']);
+    expect(mayUse('source-shop-orders.note', known).map(({ id }) => id)).toContain('silver-live-orders');
+  });
+
+  it('says why the columns of a live table are not listed, and that its rows follow the system', async () => {
+    for (const route of ['table-silver-live-orders', 'lineage-silver-live-orders']) {
+      await open(route, withLive());
+      expect(text()).toContain('Not every column is listed, because only the lake says which ones');
+      expect(text()).toContain('taken out or marked as deleted here');
+      expect(text()).not.toContain('Every row that comes in stays');
+      expect(text()).not.toContain('not connected yet');
+      cleanup();
+    }
   });
 
   it('says when the tool cannot be read, and shows no origin', async () => {

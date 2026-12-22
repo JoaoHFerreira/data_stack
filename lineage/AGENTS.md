@@ -49,9 +49,10 @@ silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it af
 ## Used as a library
 
 The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
-`PipelineReader` (bronze, batch silver and gold), `LineageCatalog` (`find_dataset`, `output`, `trace`), the
-types of `model.py` and `LineageError`. CDC tables are not read there yet: `read_cdc_jobs(values,
-read_connectors(kafka_values))` gives more `JobRun`s for the same `LineageCatalog`. It also puts some
+`PipelineReader` (bronze, batch silver and gold), `read_cdc_jobs` with `read_connectors` (CDC), `LineageCatalog`
+(`find_dataset`, `output`, `trace`), the types of `model.py` and `LineageError`. Its `read_columns` gives the
+columns of the definitions in `analytics/tables`, and it asks for a column with `exists=True` when a definition or
+the lake has it: `other_column` must then be right for every name, the reserved ones too. It also puts some
 reasons and transformation descriptions into plain words by their text, so after a change to them or to
 those names run `make -C portal test-unit test-integration`. A change in `src/` or `pyproject.toml` makes CI
 test the portal too.

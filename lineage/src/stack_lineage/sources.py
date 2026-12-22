@@ -69,9 +69,9 @@ def read_cdc_jobs(path: Path, connectors: Iterable[Connector] = ()) -> list[JobR
     content = _load_yaml(path)
     if not isinstance(content, dict) or not (isinstance(content.get("jobs"), dict) or "tables" in content):
         raise LineageError(f"{path} is neither a job of the CDC applier nor the values of its chart")
-    jobs = (
-        {"": content} if "tables" in content else {f".{n}": j.get("spec") for n, j in content["jobs"].items()}
-    )
+    jobs: dict[str, Any] = {"": content}
+    if "tables" not in content:
+        jobs = {f".{name}": (job or {}).get("spec") for name, job in content["jobs"].items()}
     find_source = TopicTables(connectors)
     return [run for name, raw in jobs.items() for run in _cdc_tables(f"{path}{name}", raw, find_source)]
 

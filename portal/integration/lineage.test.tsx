@@ -29,25 +29,48 @@ async function open(route: string) {
 }
 const text = () => screen.getByRole('main').textContent ?? '';
 
+async function choose(name: string) {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  await act(() => userEvent.setup().selectOptions(screen.getByLabelText('Column'), name));
+  return screen.getByRole('status').textContent ?? '';
+}
+
 it('follows the grand total of the orders back to the shop, on the page', async () => {
   await open('lineage-silver-commerce-orders');
-  const column = screen.getByLabelText('Column');
-  await act(async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    await userEvent.setup().selectOptions(column, 'grand_total');
-  });
-  const answer = screen.getByRole('status').textContent ?? '';
+  const answer = await choose('grand_total');
   expect(answer).toContain('Clean: Orders grand_total comes from Raw copy: Orders grand_total');
   expect(answer).toContain('changed to the type decimal(12,2)');
   expect(answer).toContain('Company systems: Orders grand_total: unchanged');
   expect(answer).toContain('Starts in PostgreSQL, database commerce');
-  // Gold is not followed: nobody may say that nothing uses the column.
-  expect(answer).toContain('We cannot tell whether');
-  expect(answer).not.toContain('Nothing uses it');
+  // Every table after it is followed: the queries of gold use the parts of the total, not the total.
+  expect(answer).toContain('Nothing uses it after this.');
 });
 
-it('shows the same on the page of the table', async () => {
+it('follows the sales of a day back through the clean orders', async () => {
+  await open('lineage-gold-commerce-daily-sales');
+  const answer = await choose('gross_amount');
+  expect(answer).not.toContain('We cannot tell');
+  expect(answer).toContain('Clean: Orders subtotal comes from Raw copy: Orders subtotal');
+  expect(answer).toContain('Company systems: Orders subtotal: unchanged');
+});
+
+it('does not forget the live table that may have the same column', async () => {
+  await open('lineage-source-commerce-sales-orders');
+  const answer = await choose('subtotal');
+  expect(answer).toContain('Ready to use: Daily sales');
+  expect(answer).toMatch(/We cannot tell whether anything else uses it.*Clean: Orders \(live\)/);
+  expect(answer).not.toContain('Raw copy: Orders.');
+});
+
+it('says on the page of a table what cannot be known', async () => {
   await open('table-silver-commerce-orders');
-  expect(text()).toContain('We cannot tell, because the job does not list the columns it keeps');
+  expect(text()).toContain(
+    'We cannot tell, because it is made from every column, and not all of them are known',
+  );
   expect(text()).toContain('a row that breaks the check range:grand_total is set aside');
+  cleanup();
+  await open('table-silver-sales-orders');
+  expect(text()).toContain(
+    'Not every column is listed, because every column of the company system is copied',
+  );
 });

@@ -147,6 +147,8 @@ def read_connectors(path: Path) -> list[Connector]:
         folder = path.resolve().parent / "files" / "connectors"
         renderer = _InstanceRenderer(folder)
         items = content["connectors"].get("items") or []
+        if not all(isinstance(item, Mapping) and "instance" in item for item in items):
+            raise LineageError(f"{path} has a connector without `instance`")
         return [
             renderer.render(folder / "instances" / item["instance"], item.get("vars"), item.get("config"))
             for item in items

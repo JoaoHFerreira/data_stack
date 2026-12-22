@@ -6,7 +6,7 @@ import type { Table } from '../types';
 import { count, LAYERS, show, toCsv } from '../ui/format';
 import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
-import { ComesFrom, RowDeciders } from '../ui/Origin';
+import { ComesFrom, MoreColumns, RowDeciders } from '../ui/Origin';
 import {
   Bars,
   Code,
@@ -303,10 +303,11 @@ export function TablePage({ id }: { id: string }) {
       <section>
         <h2>Columns</h2>
         {table.layer === 'source' && <SourceColumnsNote table={table} />}
-        {table.layer !== 'source' && table.columns.length === 0 && (
+        <MoreColumns table={table} />
+        {table.layer !== 'source' && table.columns.length === 0 && !table.columnsUnknown && (
           <p>The list of columns is not connected yet.</p>
         )}
-        {onlySeen && (table.layer === 'source' || !has('lake')) && (
+        {onlySeen && !table.columnsUnknown && (table.layer === 'source' || !has('lake')) && (
           <p className="notice">Only the columns that other tables use are listed. There may be more.</p>
         )}
         <table className="stack" hidden={table.columns.length === 0}>

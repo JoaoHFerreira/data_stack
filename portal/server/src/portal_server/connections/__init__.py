@@ -47,7 +47,11 @@ class Connection(Protocol):
     """One of `Part` in portal/src/types.ts."""
 
     def read(self, tables: Sequence[Json]) -> Additions:
-        """Called on each visit, with the tables of the repository. Do not change them."""
+        """Called on each visit, with the tables of the repository. Do not change them.
+
+        A connection with `after_others = True` gets them with what the other tools found. It is asked when
+        those are done, so it must be quick.
+        """
 
     def routes(self) -> APIRouter | None:
         """More questions that the page may ask, below /api/<name>."""
@@ -55,13 +59,21 @@ class Connection(Protocol):
 
 def add_connections(content: Json, found: Sequence[Connection], limit: float = LIMIT) -> Json:
     """The catalog with everything that the tools know, which ones answered, and why the others did not."""
-    connected, away = ["files"], {}
+    result = {**content, "tables": [dict(table) for table in content["tables"]], "connected": ["files"]}
+    result["away"] = {}
+    last = [connection for connection in found if getattr(connection, "after_others", False)]
+    for some in ([connection for connection in found if connection not in last], last):
+        _ask(result, some, limit)
+    return result
+
+
+def _ask(result: Json, found: Sequence[Connection], limit: float) -> None:
     pool = ThreadPoolExecutor(max_workers=max(len(found), 1), thread_name_prefix="connection")
-    asked = [(connection.name, pool.submit(connection.read, content["tables"])) for connection in found]
+    asked = [(connection.name, pool.submit(connection.read, result["tables"])) for connection in found]
     wait([answer for _, answer in asked], timeout=limit)
     pool.shutdown(wait=False, cancel_futures=True)
-    tables = {table["id"]: dict(table) for table in content["tables"]}
-    extra: Json = {}
+    tables = {table["id"]: dict(table) for table in result["tables"]}
+    away, extra = result["away"], Json()
     for name, answer in asked:
         if not answer.done():
             away[name] = "It does not answer in time."
@@ -71,9 +83,12 @@ def add_connections(content: Json, found: Sequence[Connection], limit: float = L
             log.error("%s: unexpected answer", name, exc_info=error)
             away[name] = "Its answer cannot be understood. The log of the portal says why."
         else:
-            connected.append(name)
+            result["connected"].append(name)
             _merge(tables, extra, answer.result())
-    return {**extra, **content, "tables": list(tables.values()), "connected": connected, "away": away}
+    # What the files say wins, and a tool that is still working keeps the list that it was given.
+    result["tables"] = list(tables.values())
+    for key, value in extra.items():
+        result.setdefault(key, value)
 
 
 def _merge(tables: dict[str, Json], extra: Json, additions: Additions) -> None:

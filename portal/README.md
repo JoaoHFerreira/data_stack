@@ -136,15 +136,27 @@ above and open a silver table: **Checks** has the result of each rule and the 14
 
 One table says per column where it comes from and how it was changed, and which columns only decide which rows
 are there. Lineage follows one column back to the company system. The answers are those of
-[stack-lineage](../lineage/README.md), which the server uses as a library. It reads the pipeline files only, so
+[stack-lineage](../lineage/README.md), which the server uses as a library. It reads files of this repository, so
 it is always on: no settings, no rights, no lake.
 
-The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
-the page says "We cannot tell, because ..." with the reason. Live (CDC) tables are not followed yet,
-and the page never says that nothing uses a column when such a table may. Run records and the files of the
-lake would answer more: lineage does not use them yet.
+| Tables | Followed with |
+|---|---|
+| raw, clean and ready, made by a pipeline | the pipeline files and the SQL of gold |
+| clean and live (CDC) | the jobs of the [cdc-applier chart](../k8s/charts/cdc-applier/values.yaml), and the connectors that the [kafka chart](../k8s/charts/kafka/values.yaml) installs |
 
-To try it: `make -C portal serve`, open Lineage, choose the clean table Orders and the column Grand total.
+Many jobs copy every column without naming one. Which columns a table has then comes from its
+[definition](../analytics/README.md), which must have all of them, or from the lake, when it is connected. If a
+definition is wrong, the answer can be too; a job reports each night
+[where the lake differs](../analytics/README.md#columns-that-nobody-described).
+
+What nobody can tell is said, with the reason: "We cannot tell, because ..." at a column, and "Not every column is
+listed, because ..." at a table. The live tables have no definition, so without the lake their columns are not
+listed. The columns of the database are not used in their place: a new column arrives in a live table with the
+first change of a row, and one that was removed from the database stays there. The page never says that nothing
+uses a column when such a table may. Run records would answer more, such as the columns behind `_record_hash`:
+lineage does not use them yet.
+
+To try it: `make -C portal serve`, open Lineage, choose Daily sales and the column Gross amount.
 
 ### Prometheus
 

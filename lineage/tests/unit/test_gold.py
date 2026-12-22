@@ -17,7 +17,7 @@ from stack_lineage.model import Column, Dataset, OutputLineage
 from stack_lineage.openlineage import job_event
 from stack_lineage.query import DUCKDB, QueryLineage, resolve_query
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
-from stack_lineage.specs import GoldJob, parse_job
+from stack_lineage.specs import GoldJob, lake_dataset, parse_job
 
 from .test_events import validate
 
@@ -406,6 +406,15 @@ def test_the_columns_of_silver_can_come_from_the_job_that_writes_it() -> None:
 def test_silver_answers_for_a_column_that_gold_reads(column: str, reason: str) -> None:
     catalog = catalog_of(silver_job(), gold_job(f"SELECT {column} AS x FROM orders"))
     assert reason in reason_of(catalog, "x") if reason else reason_of(catalog, "x") == ""
+
+
+@pytest.mark.parametrize("column", ["_record_hash", "_silver_processed_at", "_source"])
+def test_a_column_that_only_the_silver_job_could_add_is_no_copy(column: str) -> None:
+    """The names are reserved: when the job does not say how it makes one, bronze did not give it."""
+    silver = silver_job()
+    silver["audit"] = {"keep_lineage": False, "processed_at": False, "record_hash": column == "_record_hash"}
+    trace = catalog_of(silver).trace(lake_dataset("s3://lake/silver/shop/orders"), column, exists=True)
+    assert trace.parents == [] and trace.unknown
 
 
 def test_silver_does_not_answer_for_a_name_that_differs_only_in_capitals() -> None:

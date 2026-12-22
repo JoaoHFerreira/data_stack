@@ -50,6 +50,10 @@ make -C portal format
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
   shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
+- Lineage is asked after the other tools (`after_others`), because the lake names the columns that nobody has
+  described. Which columns a table has: its definition or the lake, never the source database, which is no proof for a
+  live table. Without either, the table has `columnsUnknown`, and `mayUse` in `src/lib/lineage.ts` keeps it in doubt.
+- A reason of the tool that is not in plain words gets a line in `PLAIN` in `connections/lineage.py`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.

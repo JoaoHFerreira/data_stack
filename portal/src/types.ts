@@ -130,6 +130,8 @@ export interface Table {
   noResults?: string;
   /** Why lineage has no answer for this table. */
   lineage?: string;
+  /** Why it may have more columns than the ones listed. */
+  columnsUnknown?: string;
   /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */
   rowDeciders?: { column: Ref; why: string }[];
   /** Why there may be more of them. */

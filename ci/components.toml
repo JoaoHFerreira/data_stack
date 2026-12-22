@@ -297,6 +297,9 @@ paths = [
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
     "k8s/charts/cdc-applier/values.yaml",
+    # The connectors that are installed, and their templates: the lineage of the live tables.
+    "k8s/charts/kafka/files/connectors/**",
+    "k8s/charts/kafka/values.yaml",
     # The user that sees only the names of the tables, tested against the real schema.
     "oltp_simulator/docker/**",
     "oltp_simulator/src/oltp_simulator/schema/**",

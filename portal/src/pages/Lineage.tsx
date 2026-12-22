@@ -5,7 +5,7 @@ import { go, usePortal } from '../state';
 import { LAYER_ORDER, LAYERS } from '../ui/format';
 import { Graph } from '../ui/Graph';
 import { NoTool } from '../ui/NoTool';
-import { ColumnAnswer, RowDeciders } from '../ui/Origin';
+import { ColumnAnswer, MoreColumns, RowDeciders } from '../ui/Origin';
 import { Tick } from '../ui/parts';
 
 export function Lineage({ id }: { id: string }) {
@@ -35,7 +35,7 @@ export function Lineage({ id }: { id: string }) {
           ...chainBefore(ref, tables)
             .filter((step) => whyUnknown(step.table, step.column))
             .flatMap((step) => [step.table.id, ...traceTable(step.table.id, tables, apis).before]),
-          ...mayUse(id, tables).map((other) => other.id),
+          ...mayUse(ref, tables).map((other) => other.id),
         ]
       : [],
   );
@@ -116,6 +116,7 @@ export function Lineage({ id }: { id: string }) {
             : 'Nothing uses it after this.'}
         </p>
       )}
+      {table && real && has('lineage') && <MoreColumns table={table} />}
       {table && real && has('lineage') && <RowDeciders table={table} tables={tables} />}
       <Graph
         tables={tables}

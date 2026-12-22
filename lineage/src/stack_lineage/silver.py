@@ -114,6 +114,8 @@ class SilverLineage:
 def _other_column(job: SilverJob, mapping: ColumnMapping, name: str) -> tuple[InputField, ...] | None:
     """A column that the job does not name, asked for by a job that reads it."""
     named = {*mapping.sources, *job.rename, *job.rename.values(), *job.exclude}
+    if name in (PROCESSED_AT, RECORD_HASH) or (name in BRONZE_METADATA and not job.keeps_lineage):
+        return None  # reserved: only the job itself could have written it
     if any(name != other and name.lower() == other.lower() for other in named):
         return None  # a gold query ignores capitals, so it can mean that column
     try:

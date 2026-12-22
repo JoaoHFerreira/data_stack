@@ -82,6 +82,9 @@ def test_without_the_delta_table_only_the_columns_that_the_job_names_are_known()
     assert gap.column is None and "--read-lake" in gap.reason
     (hard,) = lineage(cdc_job(), connector())
     assert "_deleted" not in hard.columns
+    assert hard.other_column is not None
+    assert [found.column for found in hard.other_column("name") or ()] == ["name"]
+    assert hard.other_column("_deleted") == ()  # from a time with soft deletes: the applier made it
 
 
 @pytest.mark.parametrize(
@@ -233,6 +236,13 @@ def test_wrong_files_are_refused(tmp_path: Path) -> None:
     empty.write_text("# nothing\n")
     with pytest.raises(LineageError, match="no TEMPLATE"):
         read_connectors(empty)
+    values = tmp_path / "values.yaml"
+    for item in ("{name: x}", "live/x.env"):
+        values.write_text(f"connectors: {{items: [{item}]}}")
+        with pytest.raises(LineageError, match="without `instance`"):
+            read_connectors(values)
+    values.write_text("jobs: {sales: null}")
+    assert [run.job for run in read_cdc_jobs(values)] == [None]
 
 
 def test_rows_of_a_cdc_or_gold_table_are_refused_with_the_reason(capsys: pytest.CaptureFixture[str]) -> None:

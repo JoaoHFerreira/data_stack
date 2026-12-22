@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from stack_lineage.model import Transformation
 
 from portal_server.catalog import read_catalog
-from portal_server.connections import AwayError, add_connections
+from portal_server.connections import Additions, AwayError, add_connections
 from portal_server.connections.known import connections
 from portal_server.connections.lineage import Lineage, _how, connect
 
@@ -19,13 +21,52 @@ def complete_jobs(repository):
     text = text.replace('{"inputs": {', '{"version": 1, "inputs": {')
     text = text.replace('"database": "shop",', '"database": "shop", "host": "db",')
     path.write_text(text)
-
-
-def catalog(root):
-    return add_connections(read_catalog(root), [connect({}, root)])
+    applier = repository / APPLIER
+    spec = "spec:\n      version: 1\n      kafka: {bootstrap_servers: 'k:9092', group_id: g}\n      source: "
+    first, second = applier.read_text().split("spec:")[1:]
+    start = applier.read_text().split("spec:")[0]
+    applier.write_text(f"{start}{spec}{{connector: postgres}}{first}{spec}{{connector: mysql}}{second}")
+    # Only the shop has a connector that is installed: the one of the stock is only a file.
+    templates = repository / "k8s/charts/kafka/files/connectors/templates"
+    templates.mkdir(parents=True)
+    (templates / "postgres.defaults.env").write_text("DB_HOST=db\n")
+    (templates / "postgres.json").write_text(json.dumps({"name": "shop", "config": CONNECTOR}))
+    (templates.parent / "instances").symlink_to(repository / "cdc/connectors/instances")
+    (repository / KAFKA).write_text("connectors: {items: [{instance: live/shop.env}]}\n")
 
 
 PIPELINE = "airflow/dags/domains/shop/daily.yaml"
+APPLIER = "k8s/charts/cdc-applier/values.yaml"
+KAFKA = "k8s/charts/kafka/values.yaml"
+DEFINITIONS = "analytics/tables/silver"
+CONNECTOR = {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "topic.prefix": "cdc.{{DOMAIN}}.{{SOURCE_NAME}}",
+    "table.include.list": "sales.orders",
+    "database.hostname": "{{DB_HOST}}",
+    "database.dbname": "{{DB_NAME}}",
+}
+
+
+class Lake:
+    """What the lake says about the live orders: all their columns, one with the name of an old setting."""
+
+    name = "lake"
+
+    def read(self, _tables):
+        columns = {name: {"stored": "string"} for name in ("town", "_cdc_op", "_deleted")}
+        return Additions({"silver-live-orders": {"lake": {"format": "delta"}, "columns": columns}})
+
+
+def catalog(root, *tools):
+    return add_connections(read_catalog(root), [connect({}, root), *tools])
+
+
+def copy_without_names(repository):
+    path = repository / PIPELINE
+    text = path.read_text()
+    start, end = text.index("WITH new AS"), text.index("{%- endset %}")
+    path.write_text(f"{text[:start]}SELECT * FROM sales.orders{text[end:]}")
 
 
 def table(content, table_id):
@@ -67,12 +108,82 @@ def test_the_columns_that_decide_the_rows(repository):
     assert (column, "rows with the same value are kept once") in deciders
 
 
-def test_a_table_the_tool_does_not_follow_says_so(repository):
+def test_a_live_table_without_the_lake_says_why_its_columns_are_not_known(repository):
+    found = table(catalog(repository), "silver-live-orders")
+    assert "lineage" not in found
+    assert found["columns"] == []
+    assert found["columnsUnknown"] == (
+        "every column of the company system is copied under its own name, "
+        "and only the lake says which ones have arrived"
+    )
+
+
+def test_a_live_table_is_followed_with_the_columns_of_the_lake(repository):
+    content = catalog(repository, Lake())
+    assert "columnsUnknown" not in table(content, "silver-live-orders")
+    live = columns(content, "silver-live-orders")
+    assert (live["town"]["from"], live["town"]["how"]) == (["source-shop-sales-orders.town"], "unchanged")
+    assert live["_cdc_op"]["generated"] and live["_deleted"]["generated"]
+    assert columns(content, "source-shop-sales-orders")["town"]["seenByLineage"]
+
+
+def test_a_live_table_is_followed_with_its_definition(repository):
+    path = repository / DEFINITIONS / "live/orders.yaml"
+    path.parent.mkdir()
+    path.write_text((repository / DEFINITIONS / "shop/orders.yaml").read_text())
+    content = catalog(repository)
+    assert columns(content, "silver-live-orders")["town"]["from"] == ["source-shop-sales-orders.town"]
+    assert "columnsUnknown" not in table(content, "silver-live-orders")
+
+
+def test_a_live_table_without_a_known_connector_is_not_followed(repository):
+    reason = table(catalog(repository), "silver-live-stock")["columnsUnknown"]
+    assert "its connector is not given" in reason
+    (repository / KAFKA).unlink()
+    found = table(catalog(repository), "silver-live-orders")
+    assert "columnsUnknown" not in found
+    assert "cannot read k8s/charts/kafka/values.yaml" in found["lineage"]
+    assert str(repository) not in found["lineage"]
+
+
+def test_a_live_job_that_cannot_be_read_is_named(repository):
+    path = repository / APPLIER
+    path.write_text(path.read_text().replace("group_id: g", "group_id: g, mirror: x", 1))
     content = catalog(repository)
     found = table(content, "silver-live-orders")
-    assert found["lineage"] == "the lineage tool does not follow this table"
-    assert "rowDeciders" not in found
-    assert all(not column["from"] for column in found["columns"])
+    assert found["lineage"].startswith("the lineage tool does not follow this table; it cannot read")
+    assert "mirror" in found["lineage"] and str(repository) not in found["lineage"]
+    assert "lineage" not in table(content, "silver-live-stock")
+
+
+def test_the_definition_says_which_columns_a_job_copies_without_naming_them(repository):
+    copy_without_names(repository)
+    content = catalog(repository)
+    assert columns(content, "silver-shop-orders")["town"]["from"] == ["bronze-shop-orders.town"]
+    assert columns(content, "bronze-shop-orders")["town"]["from"] == ["source-shop-sales-orders.town"]
+    # Nobody has described bronze: it may have more columns than the ones that silver reads.
+    reason = table(content, "bronze-shop-orders")["columnsUnknown"]
+    assert reason.startswith("the job does not name every column")
+
+
+def test_a_described_column_that_the_lake_does_not_have_is_not_followed(repository):
+    copy_without_names(repository)
+    news = {"lake": {"format": "parquet"}, "columns": {"town": {"missing": True}}}
+    lake = Lake()
+    lake.read = lambda _tables: Additions({"silver-shop-orders": news})
+    clean = columns(catalog(repository, lake), "silver-shop-orders")
+    assert (clean["town"]["from"], clean["town"]["unknown"]) == ([], "it is not in the files of the lake")
+    assert clean["order_id"]["from"] == ["bronze-shop-orders.order_id"]
+
+
+def test_the_definition_answers_for_a_star_in_gold(repository):
+    copy_without_names(repository)
+    query = "SELECT kind AS town, count(*) AS orders FROM (SELECT *, town AS kind FROM orders) GROUP BY 1\n"
+    (repository / "airflow/dags/domains/shop/gold/orders_per_town.sql").write_text(query)
+    town = columns(catalog(repository), "gold-shop-orders-per-town")["town"]
+    assert town["from"] == ["silver-shop-orders.town"]
+    (repository / DEFINITIONS / "shop/orders.yaml").unlink()
+    assert "`kind` may have" in columns(catalog(repository), "gold-shop-orders-per-town")["town"]["unknown"]
 
 
 def test_a_gold_table_is_followed(repository):

@@ -92,6 +92,8 @@ class CdcLineage:
 
     @staticmethod
     def _copy_of(table: Dataset | None, name: str) -> tuple[InputField, ...] | None:
+        if name in CDC_METADATA:
+            return ()  # reserved: the source cannot have it
         return None if table is None else (InputField(table, name, _COPIED),)
 
     def _missing_rows(self) -> tuple[str, ...]:
