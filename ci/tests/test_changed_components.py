@@ -3,7 +3,8 @@ import subprocess
 
 import changed_components as cc
 import pytest
-from registry import parse
+from conftest import ROOT
+from registry import load, parse
 
 REG = parse(
     {
@@ -52,6 +53,13 @@ def test_reincluded_spec(root):
 
 def test_dependents_are_added(root):
     assert names(["p/silver/x.rs"], root) == ["silver", "conf"]
+
+
+@pytest.mark.parametrize("engine", ["duckdb", "spark", "rust"])
+def test_a_silver_engine_change_runs_the_conformance_suite(engine):
+    """On the real registry: the suite is the only check that the engines agree."""
+    result = cc.ChangeDetector(load(), ROOT).detect([f"processors/{engine}/silver/src/x"])
+    assert {f"{engine}-silver", "silver-conformance"} <= set(result.components)
 
 
 def test_run_all(root):

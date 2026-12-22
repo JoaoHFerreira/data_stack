@@ -28,6 +28,10 @@ on:
       java-version:
         type: string
         default: "17"
+      rust-workspace:
+        description: Cargo workspace that test-integration builds (empty = path).
+        type: string
+        default: ""
       integration-timeout-minutes:
         type: number
         default: 30
@@ -85,6 +89,9 @@ jobs:
           path: ${{ inputs.path }}
           toolchains: ${{ inputs.toolchains }}
           java-version: ${{ inputs.java-version }}
+          # Only here: the cache key is the job name plus the workspace's lockfile, so a lint job that
+          # compiles nothing would save an empty cache under the key of the engine's own lint job.
+          rust-workspace: ${{ inputs.rust-workspace }}
       - if: inputs.services != '[]'
         uses: ./.github/actions/start-test-services
         with:

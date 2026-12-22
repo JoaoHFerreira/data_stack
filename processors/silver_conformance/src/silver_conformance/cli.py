@@ -5,7 +5,8 @@
     silver-conformance golden --engine duckdb [--case NAME ...]
 
 `run` exits 1 when an engine differs from a golden file (cases marked xfail for that engine are
-reported but do not fail), 0 otherwise. Missing engines are skipped with the reason.
+reported but do not fail) or a requested engine is missing, 0 otherwise. Engines are requested by
+--engines, $ENGINES or CI (all of them); any other missing engine is skipped with the reason.
 """
 
 from __future__ import annotations
@@ -68,18 +69,20 @@ def write_golden(engine_name: str, case_names: list[str] | None) -> int:
 class ConformanceReport:
     """Prints OK / XFAIL / FAIL per engine and case; `failed` is set by an unexpected difference."""
 
-    def __init__(self, case_names: list[str] | None, show_documents: bool) -> None:
+    def __init__(self, case_names: list[str] | None, show_documents: bool, required: bool) -> None:
         self.case_names = case_names
         self.show_documents = show_documents
+        self.required = required
         self.failed = False
 
     def run_engine(self, name: str) -> None:
         eng, why = engines.resolve(name)
         if eng is None:
-            print(f"SKIP {name}: {why}")
+            print(f"{'FAIL' if self.required else 'SKIP'} {name}: {why}")
+            self.failed |= self.required
             return
         # Case names are checked only once an engine is available, so a run whose engines are all
-        # missing still reports every SKIP (the CLI's long-standing behaviour).
+        # missing still reports each of them (the CLI's long-standing behaviour).
         for case in _cases(self.case_names):
             self.run_case(name, eng, case)
 
@@ -112,7 +115,9 @@ class ConformanceReport:
 
 def report(engine_names: str | None, case_names: list[str] | None, show_documents: bool) -> int:
     names = engine_names.split(",") if engine_names else engines.selected()
-    conformance = ConformanceReport(case_names, show_documents)
+    conformance = ConformanceReport(
+        case_names, show_documents, required=bool(engine_names) or engines.required()
+    )
     for name in names:
         conformance.run_engine(name)
     return 1 if conformance.failed else 0

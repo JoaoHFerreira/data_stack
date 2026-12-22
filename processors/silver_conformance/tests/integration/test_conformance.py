@@ -18,6 +18,8 @@ def _engine(name: str) -> engines.Engine:
         _RESOLVED[name] = engines.resolve(name)
     eng, why = _RESOLVED[name]
     if eng is None:
+        if engines.required():
+            pytest.fail(f"engine {name} was requested but is missing: {why}", pytrace=False)
         pytest.skip(f"engine {name} skipped: {why}")
     return eng
 

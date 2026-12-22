@@ -11,21 +11,22 @@ each engine compared with reviewed golden files (result lines, Parquet schemas, 
 quarantine rows, `_record_hash`). It never changes an engine: a divergence becomes an
 `xfail(strict=True)` with a reason, and is reported to the engine's owner.
 
-**CI does not run the engines yet** (O8 in [docs/GAPS.md](../../docs/GAPS.md)): its job is green
-with every case skipped. After changing an engine, run `make test-integration` with the engines
-installed and check that the result says `passed`, not `skipped`.
+CI builds the three engines and runs every case on each of them; a change to a silver engine runs
+this suite too (`depends_on` in [ci/components.toml](../../ci/components.toml)). After changing an
+engine, run `make engines` and `make test-integration` with `ENGINES=<engine>`: without `ENGINES` a
+missing engine is only skipped locally.
 
 ## Layout
 
 ```
 processors/silver_conformance/
-├── Makefile                     # lint, test-unit, test-integration (ENGINES=), report, golden, image (no-op), clean
+├── Makefile                     # lint, test-unit, test-integration (ENGINES=), engines, report, golden, image (no-op), clean
 ├── pyproject.toml / uv.lock     # pyarrow==26.0.1 (same pin as the engines); dev: pytest ruff mypy; ruff rules
 ├── .flake8                      # CCR001 / ECE001 limits (docs/code-style.md; flake8 pinned in the Makefile)
 ├── golden/<case>.json           # expected normalised document per case (+ <case>.<engine>.json variants)
 ├── src/silver_conformance/
 │   ├── canon.py                 # canonical text (_CANONICAL_TEXT table), record_hash, DatasetReader/read_dataset, read_results, normalise_result
-│   ├── engines.py               # Engine (command, run), parse_result_line; local CLI or docker image; ENGINES; skip reasons
+│   ├── engines.py               # Engine (command, run), parse_result_line; local CLI or docker image; ENGINES; required()
 │   ├── cases.py                 # ValueAllowance.matches/note; fixtures (pyarrow), jobs (@B/@S/@Q/@R placeholders), allowances, xfails
 │   ├── runner.py                # run_case -> document; hash self-check; allowances; diff; golden I/O
 │   └── cli.py                   # silver-conformance list | run (ConformanceReport) | golden
@@ -40,6 +41,7 @@ processors/silver_conformance/
 export UV_PROJECT_ENVIRONMENT=/tmp/<scratch>/conf-venv   # optional
 make lint                           # ruff (docs/code-style.md rules) + flake8 CCR001/ECE001 + mypy
 make test-unit                      # < 1 s
+make engines                        # build the engines in their folders; ENGINES= for some
 make test-integration               # ENGINES=duckdb,spark,rust (default all); CONFORMANCE_RUNNER=local|docker
 make report ENGINES=rust CASES="casts_strings mode_merge"   # human-readable OK/FAIL/XFAIL + differences
 make golden [CASES=...] [GOLDEN_ENGINE=duckdb]               # then review `git diff golden/`
@@ -74,8 +76,10 @@ export RUST_SILVER_CMD=$CARGO_TARGET_DIR/debug/rust-silver   # cargo build in pr
    engines). Each run of a multi-run case gets a fresh bronze; target and quarantine stay.
 5. Comparison is order-insensitive for rows and files, sensitive to everything else
    (column order, types, nullability, counts, rule order in `quality`).
-6. `make test-unit` needs no engine; `make test-integration` skips (never fails) a missing
-   engine, with the reason.
+6. `make test-unit` needs no engine. A missing engine **fails** `make test-integration` in CI and
+   when `ENGINES` names it (`engines.required`); only an engine nobody asked for is skipped. The
+   suite was once green in CI with every case skipped.
+7. `make engines` builds exactly where `engines.py` looks: change both together.
 
 ## How to extend
 
@@ -84,7 +88,8 @@ export RUST_SILVER_CMD=$CARGO_TARGET_DIR/debug/rust-silver   # cargo build in pr
   `make report CASES=<name>` on every engine.
 - **New spec feature**: add a case per behaviour (and failure path) once the engines
   implement it; until an engine does, xfail it there with the reason.
-- **New engine**: add it to `engines.ENGINES` and `_local`/`_docker` discovery.
+- **New engine**: add it to `engines.ENGINES`, `_local`/`_docker` discovery, `ALL_ENGINES` and an
+  `engine-<name>` target in the Makefile, and `depends_on` in `ci/components.toml`.
 - When a divergence is fixed in an engine, the strict xfail turns into a failure (XPASS):
   delete the entry from `Case.xfail`.
 
@@ -112,4 +117,8 @@ report), `PLR2004` in tests only. Fix new findings by refactoring, not by adding
 - Partitioned outputs: partition columns are not in the files, so the hash self-check needs
   the hashed column order: `audit.record_hash_columns`, or `Case.hash_columns`.
 - `pyarrow` decimal(38, s) needs a high-precision `decimal.Context` (see `canon._DEC_CTX`).
-- The rust binary in a debug build is fine (each job is tiny).
+- The rust binary in a debug build is fine (each job is tiny). A release build in the same target
+  folder wins over it, also when it is older.
+- CI caches the Rust build (`rust_workspace` in `ci/components.toml`). The cache key is the job name
+  and the lockfile, so this suite shares it with `rust-silver / test-integration`; both build the
+  debug profile. With another profile here, give it its own key.
