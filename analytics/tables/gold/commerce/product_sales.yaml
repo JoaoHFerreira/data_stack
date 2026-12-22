@@ -1,0 +1,41 @@
+# Table gold_commerce.product_sales, files in gold/commerce/product_sales. Format: analytics/README.md.
+description: Units and item amounts of each product and UTC day. Shipping, tax, coupons and refunds are not in it.
+owner: data-team
+keys: [day, currency, product_id]
+columns:
+  - name: day
+    type: date
+    description: UTC day the order was placed
+  - name: currency
+    type: varchar
+    description: Currency of every amount in the row
+  - name: product_id
+    type: bigint
+    description: Product in the commerce database
+  - name: sku
+    type: varchar
+    description: Code of the product; empty when the product is not in silver yet
+  - name: product_name
+    type: varchar
+    description: Name of the product today
+  - name: category
+    type: varchar
+    description: Category of the product today, also for old sales
+  - name: parent_category
+    type: varchar
+    description: Category above it; empty for a top category
+  - name: units
+    type: bigint
+    description: Units ordered
+  - name: item_gross_amount
+    type: decimal(18,2)
+    description: Units times unit price
+  - name: item_discount_amount
+    type: decimal(18,2)
+    description: Discounts on those items
+  - name: item_net_amount
+    type: decimal(18,2)
+    description: Item gross minus item discount
+  - name: _gold_processed_at
+    type: timestamp
+    description: Start of the run that wrote the table (UTC)

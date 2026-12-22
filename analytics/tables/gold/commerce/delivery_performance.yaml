@@ -1,0 +1,41 @@
+# Table gold_commerce.delivery_performance, files in gold/commerce/delivery_performance. Format: analytics/README.md.
+description: Shipments and delivery times of each UTC month, warehouse and carrier. The last months still change.
+owner: data-team
+keys: [month, warehouse_id, carrier]
+columns:
+  - name: month
+    type: date
+    description: First day of the UTC month in which the shipments left the warehouse
+  - name: warehouse_id
+    type: bigint
+    description: Warehouse in the operations database
+  - name: carrier
+    type: varchar
+    description: Company that delivers
+  - name: warehouse_code
+    type: varchar
+    description: Short code of the warehouse
+  - name: warehouse_name
+    type: varchar
+    description: Name of the warehouse
+  - name: shipments
+    type: bigint
+    description: Shipments that left in that month
+  - name: delivered
+    type: bigint
+    description: Those of them that have arrived
+  - name: on_time
+    type: bigint
+    description: Arrived on or before the estimated day
+  - name: late
+    type: bigint
+    description: Arrived after the estimated day; an overdue shipment on its way is not in it
+  - name: days_to_deliver_avg
+    type: double
+    description: Average days from leaving to arriving; empty while none has arrived
+  - name: days_to_deliver_p95
+    type: double
+    description: 95% of the shipments took at most this many days
+  - name: _gold_processed_at
+    type: timestamp
+    description: Start of the run that wrote the table (UTC)

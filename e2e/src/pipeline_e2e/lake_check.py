@@ -1,6 +1,7 @@
 """Compare the lake with the source tables: bronze and silver key by key, gold measure by measure.
 
-It also checks the stored quality results of the silver jobs."""
+It also compares the columns of gold with the table definitions, and checks the stored quality results
+of the silver jobs."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import pyarrow.dataset as ds
 import pymysql
 from pyarrow.fs import S3FileSystem
 
+from pipeline_e2e.columns import Columns, compare_columns, written_columns
 from pipeline_e2e.datasets import DATASETS, Dataset, key_differences, results_problem
 from pipeline_e2e.gold_check import Row, compare_gold
 
@@ -86,6 +88,9 @@ class Lake:
     def gold(self, name: str) -> list[Row]:
         return self._dataset("gold", name).to_table().to_pylist()
 
+    def gold_columns(self, name: str) -> Columns:
+        return written_columns(self._dataset("gold", name).schema)
+
     def _dataset(self, layer: str, name: str) -> ds.Dataset:
         return ds.dataset(f"{self._bucket}/{layer}/commerce/{name}", filesystem=self._files, format="parquet")
 
@@ -94,8 +99,9 @@ class Lake:
 class LayerResult:
     dataset: str
     layer: str
-    rows: int
+    count: int
     problem: str | None
+    counted: str = "rows"
 
 
 def compare_layers(source: KeySource, lake: KeyLake) -> Iterator[LayerResult]:
@@ -131,8 +137,12 @@ def check_lake() -> bool:
     results = [
         *compare_layers(source, lake),
         *(LayerResult(name, "gold", rows, problem) for name, rows, problem in compare_gold(source, lake)),
+        *(
+            LayerResult(name, "gold definition", columns, problem, "columns")
+            for name, columns, problem in compare_columns(lake)
+        ),
         _check_results(lake),
     ]
     for result in results:
-        print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.rows} rows'}")
+        print(f"{result.layer}/{result.dataset}: {result.problem or f'ok, {result.count} {result.counted}'}")
     return not any(result.problem for result in results)
