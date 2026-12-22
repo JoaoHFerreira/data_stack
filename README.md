@@ -13,6 +13,8 @@ S3 + RDS + MSK) with the same pipelines:
 - **Silver**: curation (rename, clean, cast, filter, deduplicate, quality rules,
   quarantine, audit hash) with one job spec and the same three engines, checked against
   each other by a conformance suite.
+- **Gold**: small tables of totals, each built by one SQL query with DuckDB: sales per day, sales
+  per product, delivery times. What the numbers mean: [docs/business-rules.md](docs/business-rules.md).
 - **Orchestration**: Airflow, whose DAGs are generated from YAML and only start processor
   images as Kubernetes pods.
 - **Platform**: Helm charts (`k8s/`), Terraform for AWS and for the local kind cluster
@@ -33,6 +35,7 @@ flowchart LR
   subgraph batch["Batch: processors/"]
     BZ["bronze job<br/>DuckDB, Spark or Rust"]
     SL["silver job<br/>DuckDB, Spark or Rust"]
+    GL["gold job<br/>DuckDB"]
   end
 
   subgraph stream["CDC: cdc/"]
@@ -42,9 +45,11 @@ flowchart LR
   subgraph lake["Lake: S3 on AWS, MinIO locally"]
     BR[(bronze<br/>Parquet)]
     SV[(silver<br/>Parquet from jobs<br/>Delta from CDC)]
+    GD[(gold<br/>Parquet)]
   end
 
   sources -->|snapshot or query| BZ --> BR --> SL --> SV
+  SV -->|Parquet tables only| GL --> GD
   sources -->|WAL / binlog| DBZ
   AP --> SV
   AF{{"Airflow: airflow/<br/>DAGs from YAML"}} -.->|starts pods| batch
@@ -56,10 +61,10 @@ by the Helm charts in `k8s/`, which Terraform (`terraform/`) applies and GitHub 
 (`.github/`, `ci/`) tests, publishes and deploys. The `cdc-applier` normally runs
 continuously; Airflow can run it with `--once` instead.
 
-**Not built yet:** a gold layer (its prefix and service account are only reserved) and a
-query engine on the lake, so Metabase connects to the source databases, not to silver.
+**Not built yet:** a query engine on the lake, so Metabase connects to the source databases, not to
+the gold tables.
 
-The full walk-through, with one order followed from the database to silver, and the
+The full walk-through, with one order followed from the database to gold, and the
 glossary: **[docs/architecture.md](docs/architecture.md)**.
 
 Every processor and service runs as a container in Kubernetes. The names that pipelines
@@ -69,8 +74,9 @@ the values behind them differ.
 
 ## Choosing an engine
 
-All three engines of a layer accept the same job file and produce the same rows, column
-names and types ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md),
+This is about bronze and silver; gold runs on DuckDB only
+([GOLD_JOB_SPEC.md](processors/GOLD_JOB_SPEC.md)). All three engines of a layer accept the same job
+file and produce the same rows, column names and types ([BRONZE_JOB_SPEC.md](processors/BRONZE_JOB_SPEC.md),
 [SILVER_JOB_SPEC.md](processors/SILVER_JOB_SPEC.md)), so switching engine is changing the
 `image:` of a task.
 
@@ -123,7 +129,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 
 | DAG | What |
 |-----|------|
-| `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine |
+| `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine. The same for the other tables that gold reads (`categories`, `order_items`, `refunds`, `shipments`), and then the three gold tables ([what is in each layer](processors/README.md#what-is-in-each-layer)) |
 | `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
 | `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum) |
 
@@ -145,11 +151,11 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── airflow/                  DAG factory (YAML -> DAGs), domains/, compose stack
 ├── k8s/                      Helm charts + RUNTIME_CONTRACT.md
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
-├── e2e/                      end-to-end test: a real pipeline on kind, database to silver
+├── e2e/                      end-to-end test: a real pipeline on kind, database to gold
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
-├── docs/                     architecture.md, ROADMAP.md, CHECKLIST.md, GAPS.md, component-contract.md, code-style.md
+├── docs/                     architecture.md, business-rules.md, ROADMAP.md, CHECKLIST.md, GAPS.md, component-contract.md, code-style.md
 └── Makefile                  delegates lint/test-unit/test-integration/image/clean
 ```
 

@@ -25,7 +25,9 @@ and Cargo targets outside the repository (`UV_PROJECT_ENVIRONMENT`, `CARGO_TARGE
 3. An engine adds tuning only under its own `engine_options` entry. Other unknown keys are an
    error.
 4. Credentials never go in a job file.
-5. Image names are `<engine>-<layer>` and are part of
+5. Gold follows [docs/business-rules.md](../docs/business-rules.md); a rule there changes only with the
+   owner.
+6. Image names are `<engine>-<layer>` and are part of
    [RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md).
 
 ## Gotchas

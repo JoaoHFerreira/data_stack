@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A data platform that runs locally (kind + MinIO) and on AWS (EKS + S3 + RDS) with the same
 pipelines: simulated OLTP sources → bronze extraction (DuckDB / Spark / Rust) and CDC
 (Debezium + Delta applier) → S3 lake → silver curation (DuckDB / Spark / Rust) →
-orchestration by Airflow on Kubernetes, with Helm charts, Terraform and GitHub Actions.
+gold tables (DuckDB). Airflow on Kubernetes orchestrates it, with Helm charts, Terraform and GitHub
+Actions.
 
 Start with [docs/architecture.md](docs/architecture.md) (flow, decisions, glossary, what does
 not exist yet) and [README.md](README.md) (diagram, engine guide, quickstart, doc map),
