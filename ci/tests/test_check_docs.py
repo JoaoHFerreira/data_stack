@@ -61,6 +61,12 @@ def test_reports_each_problem(repo, changed, expected):
     assert repo(**changed) == [expected]
 
 
+def test_a_documented_folder_needs_both_pages(repo):
+    readme = GOOD_README + "[scripts](scripts/AGENTS.md)\n"
+    problems = repo(**{"scripts__run.sh": "", "scripts__AGENTS.md": "", "README.md": readme})
+    assert problems == ["scripts/README.md: missing"]
+
+
 @pytest.mark.parametrize(
     ("diagram", "count"),
     [
