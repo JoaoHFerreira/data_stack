@@ -577,6 +577,7 @@ pull request.
 | [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | ready | |
 | [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | ready | |
 | [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | ready | |
+| [Portal 6](#portal-6-what-is-broken-now) | What is broken now | ready; not tried on a cluster | |
 | O6 | A dashboard on gold in Metabase | being built | |
 | O26 | Lineage of live and gold tables | being built | |
 | O36 | Pull requests wait less for each other | being built | |
@@ -585,7 +586,6 @@ pull request.
 | Portal 3 | Quality results | being built | |
 | Portal 4 | Links to dashboards | after O6 | |
 | Portal 5 | Airflow, only reading | being built | |
-| Portal 6 | Alerts | being built | |
 | Portal 8 | SQL through Trino | being built | |
 | Portal 9 | Tables of the source databases | being built | |
 
@@ -770,6 +770,35 @@ Open <http://localhost:8100/#lineage-silver-commerce-orders> and choose the colu
 **Not checked.** Many columns say "we cannot tell", because the pipelines do not name them. The lake knows them: that is a next step.
 
 **Decide.** *Yes*: keep it. *No*: say what confuses you.
+
+### Portal 6: What is broken now
+
+*Trust*
+
+**Before.** The alerts of the platform were visible only in Prometheus, in technical words.
+
+**Now.** *Home* says what each alarm means for the data, since when, and what to do. Each live table shows how far it is behind. What
+Prometheus cannot see is called unknown: silence is not good news.
+
+**Try it yourself.** Without a cluster, with an empty Prometheus:
+
+```bash
+docker run -d --name portal-demo-prom -p 127.0.0.1:9090:9090 prom/prometheus:v3.17.0
+PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
+```
+
+*Home* says "No alarm fires, but not everything can be seen". Then run `docker stop portal-demo-prom` in a second terminal and load
+the page again: this part says that Prometheus does not answer, and the rest still works. `docker rm -f portal-demo-prom` cleans up.
+
+**How to judge.**
+- Would you know what to do when an alarm shows, without asking an engineer?
+
+**Checked.** With a real Prometheus, our real alert rules and invented numbers: a failed pipeline and a late table show up. Attempts
+to change Prometheus are refused.
+
+**Not checked.** The portal next to the installed chart: no cluster starts on this machine.
+
+**Decide.** *Yes*: keep it. *No*: alarms stay for engineers.
 
 ### Add a card
 
