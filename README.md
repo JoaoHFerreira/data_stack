@@ -154,6 +154,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
 │                             the alerts in e2e/observability
 ├── lineage/                  where a column or a row comes from (command line tool)
+├── portal/                   self-service data portal: user interface with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
 ├── scripts/                  dev-services.sh, checkpoint.sh
@@ -186,6 +187,7 @@ Every document of the repository, grouped by what you want to do: [docs/README.m
 | Terraform | [terraform/README.md](terraform/README.md) | [AGENTS.md](terraform/AGENTS.md) |
 | End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) · [alerts](e2e/observability/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) · [alerts](e2e/observability/AGENTS.md) |
 | Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
+| Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
 | DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |

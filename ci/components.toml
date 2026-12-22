@@ -258,6 +258,13 @@ images = []
 # Its kind test installs the charts, so a chart change can break it.
 depends_on = ["k8s"]
 
+[components.portal]
+path = "portal"
+description = "Self-service data portal: the user interface, with sample data"
+toolchains = []
+services = []
+images = []
+
 [components.ci]
 path = "ci"
 description = "CI/CD itself: workflow linters (actionlint, zizmor, yamllint, shellcheck) and script tests"
