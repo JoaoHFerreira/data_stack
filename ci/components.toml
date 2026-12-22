@@ -234,7 +234,8 @@ images = []
 paths = [
   ".github/**",
   ".pre-commit-config.yaml",
-  # tests/test_image_names.py: the images that charts and Terraform name are the ones CI builds.
+  # tests/test_image_names.py: charts, pipelines and Terraform name the images that CD publishes.
+  "airflow/dags/domains/**/*.yaml",
   "k8s/charts/*/values*.yaml",
   "k8s/charts/*/templates/**",
   "terraform/modules/platform/main.tf",

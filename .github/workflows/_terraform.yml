@@ -18,11 +18,11 @@ on:
         type: string
         default: plan
       image-tag:
-        description: Tag every chart deploys (the commit SHA). Empty keeps the charts' default.
+        description: Tag of every image of the deployment, charts and pipelines (the commit SHA). Required to apply.
         type: string
         default: ""
       source-tag:
-        description: GHCR tag to promote for images not built at image-tag (main, latest).
+        description: GHCR tag to promote for images not built at image-tag. The same as image-tag, no substitute.
         type: string
         default: main
 
@@ -100,13 +100,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-terraform
       - uses: ./.github/actions/setup-helm-tools
-      - if: inputs.image-tag != ''
-        name: Promote images into the environment's ECR
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/data-stack-${{ inputs.environment }}-gha-ecr-push
           aws-region: ${{ env.AWS_REGION }}
-      - if: inputs.image-tag != ''
+      - name: Promote images into the environment's ECR (stops when one is missing)
         run: |
           aws ecr get-login-password | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin

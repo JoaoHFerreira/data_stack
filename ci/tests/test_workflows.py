@@ -63,6 +63,15 @@ def test_deploys_are_never_cancelled():
     assert apply["environment"]["name"].startswith("aws-")
 
 
+def test_a_deployment_always_has_an_image_tag():
+    """Without one the charts and pipelines ask for the placeholder tags of the values files."""
+    manual = load(GITHUB / "workflows" / "deploy.yml")["on"]["workflow_dispatch"]
+    assert manual["inputs"]["image-tag"]["required"] == "true"
+    steps = load(GITHUB / "workflows" / "_terraform.yml")["jobs"]["apply"]["steps"]
+    promote = next(step for step in steps if "promote-images.sh" in step.get("run", ""))
+    assert "if" not in promote  # the script refuses an empty tag
+
+
 def test_ci_success_needs_every_job():
     jobs = load(GITHUB / "workflows" / "ci.yml")["jobs"]
     others = set(jobs) - {"ci-success"}

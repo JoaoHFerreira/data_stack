@@ -4,7 +4,7 @@ global: {environment: local}
 
 runtime:
   imageRegistry: ""                    # DAG_FACTORY_IMAGE_REGISTRY (ECR prefix in AWS)
-  imageTag: dev                        # Airflow Variable data_stack_image_tag used by the example DAGs
+  imageTag: dev                        # Airflow Variable data_stack_image_tag: the tag of every image in the pipelines
   podNamespace: data-pipelines         # kubernetes_default connection namespace
   lake:
     bucket: lake

@@ -150,7 +150,8 @@ make -C ../../../k8s deps                          # chart dependencies (airflow
 
 # first apply only: the cluster must exist before the helm/kubernetes providers connect
 terraform apply -var enable_platform=false
-terraform apply                                    # charts + Secrets
+# charts + Secrets: let CD deploy (it copies the images into ECR), or by hand with a commit whose images are there
+terraform apply -var image_tag=<commit SHA>
 aws eks update-kubeconfig --name "$(terraform output -raw cluster_name)"
 ```
 

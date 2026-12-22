@@ -306,7 +306,8 @@ The two security-context defaults make processor pods pass Pod Security `restric
 (images run as a numeric non-root USER); they also apply when `default_args` does not set
 them. Examples using all of this: [`dags/domains/commerce/`](dags/domains/commerce/).
 
-**Images** are written without a registry (`duckdb-bronze:1.0`); the factory prepends
+**Images** are written without a registry (`duckdb-bronze:1.0`; in `dags/domains/` the tag is always the Variable
+`data_stack_image_tag`, because a deployment has every image under one tag); the factory prepends
 `$DAG_FACTORY_IMAGE_REGISTRY` (empty locally for kind, the ECR or GHCR registry in the
 cloud). An image that already names a registry (contains `/`) is left as is.
 

@@ -46,7 +46,7 @@ variable "image_registry" {
 }
 
 variable "image_tag" {
-  description = "Tag of our images (oltp-simulator, cdc-applier, cdc-connect-strimzi). null: the tag in the chart's values-<target>.yaml."
+  description = "One tag for every image of ours, those of the charts and those of the pipelines. null: the tag in each chart's values."
   type        = string
   default     = null
 }
@@ -114,10 +114,4 @@ variable "secrets_ready" {
   description = "k8s_secrets output ready (aws): releases that read db-*/airflow/metabase Secrets wait for it. \"none\" locally (charts create their own)."
   type        = string
   default     = "none"
-}
-
-variable "image_tags" {
-  description = "Per-image tag overrides, e.g. { cdc-applier = \"1.2.0\" } (release tags <component>/vX.Y.Z). Falls back to image_tag."
-  type        = map(string)
-  default     = {}
 }

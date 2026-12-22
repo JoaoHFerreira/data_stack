@@ -1,7 +1,7 @@
-"""Every image of ours that a chart or Terraform names must be one that CI builds and publishes.
+"""Every image of ours that a chart, a pipeline or Terraform names must be one that CD publishes.
 
-A name that only the deployment knows is never built: the pod cannot start, and nothing says so
-before the first deployment.
+A name that no component builds, or a tag that no deployment creates: the pod cannot start, and
+nothing says so before the first deployment.
 """
 
 import re
@@ -13,6 +13,9 @@ from conftest import ROOT
 from registry import load
 
 CHARTS = ROOT / "k8s/charts"
+PIPELINES = ROOT / "airflow/dags/domains"
+# The Airflow Variable with the tag that was deployed.
+DEPLOYED_TAG = "{{ var.value.get('data_stack_image_tag', 'dev') }}"
 PLATFORM = ROOT / "terraform/modules/platform/main.tf"
 REGISTRY_VARIABLES = ROOT / "terraform/modules/registry/variables.tf"
 RUNTIME_CONTRACT = ROOT / "k8s/RUNTIME_CONTRACT.md"
@@ -58,11 +61,22 @@ def chart_images(chart):
     return {name for name in map(our_image, found) if name}
 
 
-def quoted_names(file, block):
-    """The strings of the list that the regular expression `block` captures in a Terraform file."""
-    match = re.search(block, file.read_text(), re.S)
-    assert match, f"{file.relative_to(ROOT)}: the list of images is written in another way; update this test"
-    return set(re.findall(r'"([^"]+)"', match[1]))
+def captured(file, pattern):
+    """What the group of `pattern` matches in a Terraform file."""
+    match = re.search(pattern, file.read_text(), re.S | re.M)
+    assert match, f"{file.relative_to(ROOT)} is written in another way; update this test ({pattern})"
+    return match[1]
+
+
+def terraform_values(chart):
+    """The expression in the platform module that computes the values of a chart."""
+    release = captured(PLATFORM, rf'^    [^#\n]*?([\w-]+) *= "{re.escape(chart.name)}"')
+    return captured(PLATFORM, rf"^  computed = \{{.*?^    {release} += (.*?)(?=^    \S|^  \}})")
+
+
+def takes_the_deployed_tag(chart):
+    """It runs an image of ours, or gives the pipelines the tag of theirs."""
+    return bool(chart_images(chart)) or "imageTag:" in (chart / "values.yaml").read_text()
 
 
 def charts():
@@ -106,15 +120,28 @@ def test_ci_publishes_the_images_of_the_charts(chart):
 
 
 def test_terraform_creates_a_repository_for_every_published_image():
-    repositories = quoted_names(REGISTRY_VARIABLES, r'variable "images" \{.*?default\s*=\s*\[(.*?)\]')
-    assert repositories == PUBLISHED
+    names = captured(REGISTRY_VARIABLES, r'variable "images" \{.*?default\s*=\s*\[(.*?)\]')
+    assert set(re.findall(r'"([^"]+)"', names)) == PUBLISHED
 
 
-def test_terraform_pins_the_tag_of_every_image_it_deploys():
-    """An image that is not in this list keeps the placeholder tag of the chart's values."""
-    pinned = quoted_names(PLATFORM, r"tags = \{\s*for name in \[(.*?)\]")
-    deployed = {name for chart in charts() if chart.name not in NOT_DEPLOYED for name in chart_images(chart)}
-    assert pinned == deployed
+@pytest.mark.parametrize(
+    "chart",
+    [chart for chart in charts() if chart.name not in NOT_DEPLOYED and takes_the_deployed_tag(chart)],
+    ids=lambda chart: chart.name,
+)
+def test_terraform_passes_the_deployed_tag(chart):
+    """Otherwise the chart keeps the tag of its values file, which no deployment creates."""
+    assert re.search(r"local\.(pipeline_)?image_values\b", terraform_values(chart)), (
+        f"modules/platform does not pass image_tag to the chart {chart.name}"
+    )
+
+
+@pytest.mark.parametrize("pipeline", sorted(PIPELINES.rglob("*.yaml")), ids=lambda file: file.stem)
+def test_pipelines_run_published_images_with_the_deployed_tag(pipeline):
+    for reference in references(yaml.safe_load(pipeline.read_text())):
+        name, _, tag = reference.partition(":")
+        assert name in PUBLISHED, f"{reference}: CI does not build it (ci/components.toml)"
+        assert tag == DEPLOYED_TAG, f"{reference}: a deployment only has images under its own tag"
 
 
 def test_runtime_contract_names_every_published_image():

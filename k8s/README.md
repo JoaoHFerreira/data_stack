@@ -205,6 +205,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `runtime.imageRegistry` | `""` | `DAG_FACTORY_IMAGE_REGISTRY` |
+| `runtime.imageTag` | `dev` | Variable `data_stack_image_tag`: the tag of every image in the pipelines; Terraform sets the deployed one |
 | `runtime.podNamespace` | `data-pipelines` | `kubernetes_default` namespace |
 | `runtime.lake.*` | bucket `lake` | `AIRFLOW_VAR_LAKE_*` |
 | `runtime.logs.*` | `s3://<bucket>/airflow-logs` | remote logging; keys only locally |

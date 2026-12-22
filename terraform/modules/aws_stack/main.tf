@@ -143,7 +143,6 @@ module "platform" {
   charts_dir     = var.charts_dir
   image_registry = module.registry.image_registry
   image_tag      = var.image_tag
-  image_tags     = var.image_tags
   lake           = { bucket = module.lake.bucket_name, region = data.aws_region.current.region }
   role_arns      = module.iam_workloads.role_arns
   databases = {

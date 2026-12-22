@@ -68,15 +68,17 @@ run "computed_values_carry_terraform_outputs" {
   }
 }
 
-run "image_tags_win_over_image_tag" {
+run "charts_and_pipelines_run_the_deployed_tag" {
   command = apply
-  variables {
-    image_tags = { cdc-connect-strimzi = "2.0.0" }
+
+  assert {
+    condition     = output.computed_values.oltp.image.tag == "1.2.3" && output.computed_values["cdc-applier"].image.tag == "1.2.3"
+    error_message = "the charts run the tag that was deployed"
   }
 
   assert {
-    condition     = output.computed_values.kafka.connect.image.tag == "2.0.0" && output.computed_values["cdc-applier"].image.tag == "1.2.3"
-    error_message = "a tag of one image changes that image only"
+    condition     = output.computed_values.airflow.runtime.imageTag == "1.2.3" && output.computed_values.airflow.runtime.imageRegistry == var.image_registry
+    error_message = "the pipelines ask for the tag that was deployed, from ECR"
   }
 }
 
@@ -87,7 +89,7 @@ run "without_a_tag_the_charts_keep_theirs" {
   }
 
   assert {
-    condition     = !contains(keys(output.computed_values.kafka.connect), "image") && !contains(keys(output.computed_values["cdc-applier"]), "image")
+    condition     = !contains(keys(output.computed_values.kafka.connect), "image") && !contains(keys(output.computed_values["cdc-applier"]), "image") && !contains(keys(output.computed_values.airflow.runtime), "imageTag")
     error_message = "no invented tag: one that was never published cannot be pulled"
   }
 }

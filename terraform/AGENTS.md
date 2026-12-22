@@ -112,8 +112,10 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 - **Add a resource**: tags, naming, encryption; an assertion for its security property.
 - **Add a runtime role**: an entry in `aws_stack` `workloads` (and the iam_workloads default)
   + the SA in the contract/chart + a test.
-- **Add an image**: `registry` `images` default (+ ECR push role covers `<prefix>/*`); if a chart runs it, also
-  `tags` in `platform`, or it keeps the placeholder tag. `make -C ci test-unit` checks both lists.
+- **Add an image**: `registry` `images` default (+ ECR push role covers `<prefix>/*`); if a chart runs it,
+  merge `local.image_values` into that chart's values in `platform`, or it keeps the placeholder tag.
+  `make -C ci test-unit` checks both. On a running environment the repository must exist before the deployment:
+  [ci/README.md](../ci/README.md#first-deployment-and-new-images).
 - **Add an env**: copy `envs/aws-dev` (all `.tf` files), new tfvars + backend key `<env>/...`,
   add the env to bootstrap `environments` (CI roles), extend the `validate` diff in the Makefile.
 - **Bump a provider**: `scripts/versions.env` + constraints, `make lock` (and the mirror offline).

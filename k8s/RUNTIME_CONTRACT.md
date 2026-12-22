@@ -177,6 +177,7 @@ installed with `credentials.create=false`.
 | `AIRFLOW_CONN_KUBERNETES_DEFAULT` | `{"conn_type": "kubernetes", "extra": {"in_cluster": true, "namespace": "data-pipelines"}}` |
 | `DAG_FACTORY_IMAGE_REGISTRY` | empty locally (images loaded with `kind load`), `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>` in AWS |
 | Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri`, `lake_quality_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
+| Airflow Variable `data_stack_image_tag` | tag of every image in the pipelines: the deployed commit in AWS (Terraform `image_tag`), `dev` locally |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
 
@@ -189,7 +190,8 @@ Reference: `<registry>/<image>:<tag>`, or `<image>:<tag>` when the registry is e
 (outside Kubernetes), `cdc-connect-strimzi` (Kafka Connect in Kubernetes), `oltp-simulator`. In AWS the registry is the ECR prefix
 `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>`, one ECR repository per image name.
 Every chart takes `global.imageRegistry` (same value as `DAG_FACTORY_IMAGE_REGISTRY`) and
-`image.tag` (`connect.image.tag` in the `kafka` chart); pipelines name images without a registry (`duckdb-bronze:1.0.0`).
+`image.tag` (`connect.image.tag` in the `kafka` chart); pipelines name images without a
+registry and with the deployed tag: `duckdb-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}`.
 CI publishes exactly these names: a test in `ci/` compares this list, `ci/components.toml`, the charts and Terraform.
 
 ## 9. Labels and annotations

@@ -34,7 +34,7 @@ ci/
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check
 │   ├── last-published.sh      # commit of the last successful CD run: CD builds what changed since then
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
-│   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
+│   ├── promote-images.sh      # copy every GHCR image by digest into an env's ECR; stops when one is missing
 │   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
 │   ├── plan-comment.js        # upsert the terraform plan PR comment (github-script)
 │   ├── smoke-test.sh          # post-deploy: rollouts + optional DAG run
@@ -45,7 +45,7 @@ ci/
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
-    ├── test_image_names.py    # images of the charts, Terraform, RUNTIME_CONTRACT.md and `make image` = `images` in components.toml
+    ├── test_image_names.py    # images of charts, pipelines, Terraform, RUNTIME_CONTRACT.md and `make image` = `images` in components.toml; their tag is the deployed one
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
@@ -72,8 +72,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 4. **No static cloud keys.** AWS only through OIDC roles `data-stack-<env>-gha-*`.
 5. **Every remote action pinned to a full SHA with `# vX.Y.Z`**; every job has
    `timeout-minutes` and explicit `permissions`; no `${{ }}` inside `run:` (use `env:`).
-6. **Deploys converge**: one tag (commit SHA) for all images; never deploy only the
-   images of one run.
+6. **Deploys converge**: one tag (commit SHA) for all images, in charts and pipelines; never deploy only the
+   images of one run, no tag for one image alone, and no deployment without every image.
 7. Release builds never use a build cache.
 8. Python in `scripts/` and `tests/` follows [docs/code-style.md](../docs/code-style.md):
    ruff config in `ci/pyproject.toml` (plus `RUF`, `PTH`), flake8 in `ci/.flake8`.
@@ -109,7 +109,7 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
   or `e2e/scripts/kind-lib.sh` change runs both.
-- `ci` also runs when chart values, chart templates or Terraform's image lists change: `test_image_names.py` reads them.
+- `ci` also runs when chart values, chart templates, pipelines or Terraform's image lists change: `test_image_names.py` reads them.
   An image name without a registry counts as ours, so a chart must give a third-party image its registry.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a

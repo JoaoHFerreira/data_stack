@@ -17,14 +17,11 @@ locals {
     { environment = var.environment },
     var.image_registry == "" ? {} : { imageRegistry = var.image_registry },
   )
-  # Per-image tag: image_tags[<image>] wins over image_tag; null keeps the tag of the chart's values.
-  tags = {
-    for name in ["oltp-simulator", "cdc-applier", "cdc-connect-strimzi"] :
-    name => lookup(var.image_tags, name, var.image_tag)
-  }
-  image_values = {
-    for name, tag in local.tags : name => tag == null ? {} : { image = { tag = tag } }
-  }
+  # One tag for every image of ours: a deploy puts them all in the registry under it. null keeps
+  # the tag of the chart's values.
+  image_values = var.image_tag == null ? {} : { image = { tag = var.image_tag } }
+  # Airflow gives it to the pipelines (Variable data_stack_image_tag).
+  pipeline_image_values = var.image_tag == null ? {} : { imageTag = var.image_tag }
 
   # The applier job specs name the local bucket (s3://lake/...) and the in-cluster Kafka:
   # rewrite them for this environment (k8s asked Terraform to override the bucket names).
@@ -53,22 +50,25 @@ locals {
       serviceAccounts = { for k in ["bronze-runner", "silver-runner", "gold-runner", "cdc-applier", "oltp-simulator", "metabase"] : k => { roleArn = lookup(var.role_arns, k, "") } }
     }
     minio = { global = { environment = var.environment } }
-    oltp = merge({ global = local.global }, local.image_values["oltp-simulator"], var.databases == null ? {} : {
+    oltp = merge({ global = local.global }, local.image_values, var.databases == null ? {} : {
       postgres = { enabled = false, external = { host = var.databases.commerce_host } }
       mysql    = { enabled = false, external = { host = var.databases.operations_host } }
     })
     kafka = merge({ global = local.global }, var.kafka == null ? {} : {
       external = { enabled = true, bootstrapServers = var.kafka.bootstrap_servers, securityProtocol = var.kafka.security_protocol }
       }, {
-      connect = merge({ metrics = { enabled = local.on.observability } }, local.image_values["cdc-connect-strimzi"])
+      connect = merge({ metrics = { enabled = local.on.observability } }, local.image_values)
     })
     cdc-applier = merge(
       { global = local.global, jobs = local.applier_jobs, metrics = { enabled = local.on.observability } },
-      local.image_values["cdc-applier"],
+      local.image_values,
     )
     airflow = {
-      global  = { environment = var.environment }
-      runtime = { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } }
+      global = { environment = var.environment }
+      runtime = merge(
+        { imageRegistry = var.image_registry, lake = { bucket = var.lake.bucket, region = var.lake.region } },
+        local.pipeline_image_values,
+      )
       airflow = local.airflow_sa
     }
     metabase = { global = { environment = var.environment } }

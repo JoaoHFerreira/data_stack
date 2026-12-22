@@ -37,7 +37,6 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `releases` | Releases to install (platform module). | `any` | `{}` |
 | `release_overrides` | Extra values per release (platform module). | `any` | `{}` |
 | `charts_dir` | k8s charts directory (null: <repo>/k8s/charts). | `string` | `null` |
-| `image_tags` | Per-image tag overrides, e.g. { cdc-applier = "1.2.0" } (release tags <component>/vX.Y.Z). Falls back to image_tag. | `map(string)` | `{}` |
 
 ## Outputs
 

@@ -1,6 +1,6 @@
 # Manual deploy / rollback: apply terraform/envs/aws-<environment> with an image tag that
-# already exists in GHCR (a commit SHA from main, or a released version). aws-prod waits
-# for its required reviewers.
+# was deployed there before: the SHA of a commit of main. A version (1.4.0) is not enough, it
+# exists only for the images of one component. aws-prod waits for its required reviewers.
 name: Deploy
 
 on:
@@ -12,9 +12,9 @@ on:
         options: [dev, prod]
         required: true
       image-tag:
-        description: Image tag to deploy (commit SHA or version); empty = chart defaults
+        description: Image tag to deploy, the full SHA of a commit deployed before
         type: string
-        default: ""
+        required: true
 
 permissions: {}
 

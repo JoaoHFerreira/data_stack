@@ -124,11 +124,12 @@ The pipelines do not change. What changes:
 | Local | Cloud |
 |-------|-------|
 | `kubernetes_default`: `{"kube_config_path": "/home/airflow/.kube/config"}` | `{"in_cluster": true, "namespace": "data"}` when Airflow runs in the cluster |
-| `kind load docker-image` | push to a registry; image names like `ghcr.io/org/duckdb-bronze:1.2.0` |
+| `kind load docker-image` | CD publishes the images; the registry comes from `DAG_FACTORY_IMAGE_REGISTRY` |
 | `image_pull_policy: Never` | remove it (or put it in a local-only domain default) |
 | `host_path` volumes | object storage (S3) or `pvc` volumes |
 
-Pin image tags in production pipelines rather than `latest`, so a run is reproducible.
+Before you merge a pipeline, write its image tag as `{{ var.value.get('data_stack_image_tag', 'dev') }}`: `dev`
+locally, the deployed commit in the cloud. A deployment has images under no other tag.
 
 ## Troubleshooting
 

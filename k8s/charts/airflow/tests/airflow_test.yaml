@@ -17,6 +17,19 @@ tests:
       - hasDocuments: {count: 1}
       - equal: {path: data.DAG_FACTORY_IMAGE_REGISTRY, value: 111111111111.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev}
       - equal: {path: data.AIRFLOW_CONN_AWS_LOGS, value: '{"conn_type":"aws","extra":{"region_name":"us-east-1"}}'}
+  - it: pipelines run the tag that Terraform sets
+    template: templates/runtime-env.yaml
+    values: [../values-aws.yaml]
+    set: {runtime.imageTag: 0a1b2c3}
+    asserts:
+      - equal: {path: data.AIRFLOW_VAR_DATA_STACK_IMAGE_TAG, value: 0a1b2c3}
+  - it: pipelines run the images loaded into kind
+    template: templates/runtime-env.yaml
+    values: [../values-local.yaml]
+    documentIndex: 0
+    asserts:
+      - equal: {path: data.AIRFLOW_VAR_DATA_STACK_IMAGE_TAG, value: dev}
+      - equal: {path: data.DAG_FACTORY_IMAGE_REGISTRY, value: ""}
   - it: local logs connection uses MinIO keys in a Secret
     template: templates/runtime-env.yaml
     values: [../values-local.yaml]

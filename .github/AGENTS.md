@@ -61,5 +61,7 @@ make -C ci lint test-unit
 - `services:` is not used: service containers cannot take server arguments (WAL/GTID flags).
 - `vars[format('AWS_{0}_ACCOUNT_ID', inputs.environment)]` relies on case-insensitive lookup.
 - Fork PRs get no terraform plan (no OIDC token for forks).
+- `_terraform.yml` with `mode: apply` needs an `image-tag`: without one the charts would ask for the placeholder tags of
+  their values files, so the copy step stops.
 - Images reach ECR through deploy-time promotion on main, not from tag workflows. The ECR push
   role also trusts release tags (`refs/tags/v*`, `refs/tags/*/v*`).

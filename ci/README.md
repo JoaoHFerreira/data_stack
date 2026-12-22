@@ -53,15 +53,31 @@ flowchart LR
     S --> GR[GitHub Release + SBOM assets]
 ```
 
-Deployments pin **one tag for every chart: the commit SHA** (`-var image_tag=<sha>` of
-`terraform/envs/aws-<env>`, which installs the Helm releases). To deploy a released
-version of one image, set `IMAGE_TAGS_JSON` (e.g. `{"cdc-applier":"1.2.0"}`), which becomes
-`-var image_tags=…` and wins over `image_tag` for that image. Before applying, the deploy
+Deployments use **one tag for every image: the commit SHA** (`-var image_tag=<sha>` of
+`terraform/envs/aws-<env>`, which installs the Helm releases). The charts get it, and the pipelines
+too: Airflow has it as the Variable `data_stack_image_tag`. Before applying, the deploy
 job copies every image into the environment's ECR **by digest** (`promote-images.sh`):
-`ghcr/<image>:<sha>` when that commit rebuilt it, else `ghcr/<image>:main`. A deploy
-therefore always converges the whole stack. CD builds every image that changed since its last
-**successful** run, so a run that failed or was superseded in the queue loses nothing.
-`deploy.yml` (manual) redeploys any existing tag: that is the rollback.
+`ghcr/<image>:<sha>` when that commit rebuilt it, else `ghcr/<image>:main`. So when one component
+changed, the others run the image they ran before, under the new tag. CD builds every image that changed
+since its last **successful** run, so a run that failed or was superseded in the queue loses nothing.
+
+An image that is in neither tag **stops the deployment**, before anything is copied or applied. Nothing
+needs an exception: CD deploys only after it published every image, a new component's included.
+
+There is no tag for one image alone: ECR holds only commit tags. A release (`cdc/v1.2.0`) is for
+users of the image in GHCR; its commit is on `main` and was deployed from there. To take one component
+back, revert its change on `main`.
+
+**Rollback**: `deploy.yml` (manual) with the SHA of a commit that was deployed to that environment before. It
+takes no image from another commit, so it stops when one is missing, for example an image that is newer than that
+commit. It uses the charts and pipelines of `main`, only the images are old.
+
+### First deployment and new images
+
+ECR repositories are created by Terraform, and the images are copied before Terraform applies. So the first
+apply of an environment is by hand ([terraform/README.md](../terraform/README.md#plan-and-apply)). When a new image
+is added later, the deployment stops at the copy until an administrator creates its repository:
+`terraform apply -target=module.stack.module.registry` in `terraform/envs/aws-<env>`; then run it again.
 
 ## Workflows
 
@@ -195,15 +211,14 @@ access (link them on first push). Dependabot alerts and security updates: on.
 | PR | built and scanned locally, never pushed |
 | main | `<sha>` (immutable), `main` (moving) |
 | release `<c>/vX.Y.Z` | `X.Y.Z`; plus `X.Y`, `X`, `latest` when it is the highest release of that line; pre-releases only `X.Y.Z-pre` |
-| ECR (`<account>.dkr.ecr.<region>.amazonaws.com/data-stack-<env>/<image>`) | `<sha>` copied by digest at deploy time |
+| ECR (`<account>.dkr.ecr.<region>.amazonaws.com/data-stack-<env>/<image>`) | `<sha>` for every image, copied by digest at deploy time |
 
 Verify an image: `gh attestation verify oci://ghcr.io/<owner>/data-stack/duckdb-bronze:1.4.0 --repo <owner>/<repo>`.
 
 ## Releasing
 
 Per-component tags (`duckdb-bronze/v1.4.0`, `cdc/v2.0.0-rc.1`) rather than one `vX.Y.Z`:
-components ship independent images on independent cadences, pipelines pin image versions
-per task, and a stack-wide version would re-tag unchanged images and make semver
+components ship independent images on independent cadences, and a stack-wide version would re-tag unchanged images and make semver
 meaningless. Steps: bump the component's version file (`pyproject.toml` / `Cargo.toml`)
 in a PR, merge, then `git tag duckdb-bronze/v1.4.0 <merge-commit> && git push origin duckdb-bronze/v1.4.0`.
 The release fails if the commit is not on `main` or the version file disagrees.
@@ -217,9 +232,9 @@ The release fails if the commit is not on `main` or the version file disagrees.
    missing from the registry or a registered folder lacks a target.
 
 A new image also needs its ECR repository (`images` in `terraform/modules/registry`), its name in
-[RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md), section 8 and, if a chart runs it, its tag in
-`terraform/modules/platform`. `test_image_names.py` compares these lists, and fails when a chart names an
-image of ours that no component builds.
+[RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md), section 8 and, if a chart runs it, `local.image_values` for that
+chart in `terraform/modules/platform`. `test_image_names.py` checks all of it, and that charts and pipelines name
+only images that a component builds, with the deployed tag.
 
 Nothing else: no workflow changes. A new toolchain means a composite action in
 `.github/actions/` plus a line in `setup-component`. The `docker` toolchain gives a job buildx, the

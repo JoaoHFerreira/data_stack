@@ -91,7 +91,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
    that context. `build_all` skips broken files (logged) unless `strict=True`.
 7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
    from the `kubernetes_default` connection; the image registry from
-   `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`
+   `DAG_FACTORY_IMAGE_REGISTRY`, its tag from the Variable `data_stack_image_tag` (`make -C ci test-unit`
+   checks names and tags); credentials from Kubernetes secrets (use `optional: true`
    in `env_from` for secrets that only exist in some environments, e.g. MinIO keys).
 8. **Code style.** [docs/code-style.md](../docs/code-style.md); the config is the root
    `pyproject.toml` (`[tool.ruff]`, py39 per-file target) and the root `.flake8`. Airflow

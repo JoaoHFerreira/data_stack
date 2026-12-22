@@ -42,7 +42,8 @@ applied is open point O1 in [CHECKLIST.md](../../docs/CHECKLIST.md#open-points).
 1. `aws sts get-caller-identity`: the account is the one of this directory.
 2. `backend.hcl`: `key` starts with the environment of the directory (`dev/` or `prod/`).
 3. Plan to a file and apply that file. Give the image tag that should run: without
-   `-var image_tag=...` the charts go back to their default tag.
+   `-var image_tag=...` the charts and the pipelines go back to the tags in the charts' values, and no image
+   in ECR has those.
 
    ```bash
    terraform init -backend-config=backend.hcl

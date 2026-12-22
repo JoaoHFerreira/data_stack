@@ -50,9 +50,3 @@ variable "enable_platform" {
   type        = bool
   default     = true
 }
-
-variable "image_tags" {
-  description = "Per-image tag overrides (release tags <component>/vX.Y.Z). Falls back to image_tag."
-  type        = map(string)
-  default     = {}
-}

@@ -194,28 +194,63 @@ def test_last_published(fake_bin, tmp_path, published):
 
 
 # -------------------------------------------------------------------- promote-images.sh
-def test_promote_images(fake_bin):
-    # target never exists; source has :abc for a, only :main for b, nothing for c
+def promote(fake_bin, images, *, existing=(), copy_status=0, **env):
+    """Run promote-images.sh against registries that hold only the `existing` references."""
+    cases = "|".join(existing) or "-"
     fake_bin(
         "docker",
-        r"""
+        f"""
 if [[ "$3" == inspect ]]; then
-  case "$4" in ghcr.io/o/data-stack/a:abc|ghcr.io/o/data-stack/b:main) exit 0 ;; *) exit 1 ;; esac
+  case "$4" in {cases}) exit 0 ;; *) echo "ERROR: $4: not found" >&2; exit 1 ;; esac
 fi
-exit 0""",
+exit {copy_status}""",
     )
-    env = {
-        **fake_bin.env,
-        "SOURCE_REGISTRY": "ghcr.io/O/data-stack",
-        "TARGET_REGISTRY": "ecr/x",
-        "IMAGE_TAG": "abc",
-    }
-    proc = run("promote-images.sh", env=env, stdin="a\nb\nc\n")
+    fake_bin.log.touch()
+    registries = {"SOURCE_REGISTRY": "ghcr.io/O/data-stack", "TARGET_REGISTRY": "ecr/x"}
+    proc = run("promote-images.sh", env={**fake_bin.env, **registries, **env}, stdin="\n".join([*images, ""]))
+    copies = [line for line in fake_bin.log.read_text().splitlines() if "create" in line]
+    return proc, [line.split("--tag ")[1] for line in copies]
+
+
+def test_promote_puts_every_image_under_the_deployed_tag(fake_bin):
+    """One component changed (a), another keeps the image of an earlier commit (b), a rerun finds c."""
+    existing = ["ghcr.io/o/data-stack/a:abc", "ghcr.io/o/data-stack/b:main", "ecr/x/c:abc"]
+    proc, copies = promote(fake_bin, ["a", "b", "c"], existing=existing, IMAGE_TAG="abc")
     assert proc.returncode == 0, proc.stderr
-    calls = fake_bin.log.read_text()
-    assert "imagetools create --tag ecr/x/a:abc ghcr.io/o/data-stack/a:abc" in calls
-    assert "imagetools create --tag ecr/x/b:abc ghcr.io/o/data-stack/b:main" in calls
-    assert "c: no abc or main tag" in proc.stdout
+    assert copies == ["ecr/x/a:abc ghcr.io/o/data-stack/a:abc", "ecr/x/b:abc ghcr.io/o/data-stack/b:main"]
+    assert "ecr/x/c:abc already present" in proc.stdout
+
+
+def test_promote_stops_when_an_image_was_never_published(fake_bin):
+    existing = ["ghcr.io/o/data-stack/a:abc"]
+    proc, copies = promote(fake_bin, ["a", "b", "c"], existing=existing, IMAGE_TAG="abc")
+    assert proc.returncode == 1
+    assert copies == []  # not even `a`: a deployment has every image or does not start
+    for image in ("b", "c"):
+        assert f"{image}: ghcr.io/o/data-stack has no tag abc main" in proc.stdout
+    assert "2 image(s) missing, nothing copied or deployed" in proc.stderr
+
+
+def test_a_rollback_never_takes_the_images_of_main(fake_bin):
+    """deploy.yml passes the same tag twice: an image of another commit is no substitute."""
+    existing = ["ecr/x/a:old", "ghcr.io/o/data-stack/b:main"]
+    proc, copies = promote(fake_bin, ["a", "b"], existing=existing, IMAGE_TAG="old", SOURCE_TAG="old")
+    assert (proc.returncode, copies) == (1, [])
+    assert "b: ghcr.io/o/data-stack has no tag old (" in proc.stdout
+
+
+def test_promote_explains_a_copy_that_fails(fake_bin):
+    existing = ["ghcr.io/o/data-stack/a:abc"]
+    proc, _ = promote(fake_bin, ["a"], existing=existing, copy_status=1, IMAGE_TAG="abc")
+    assert proc.returncode == 1
+    assert "if its ECR repository does not exist yet" in proc.stdout
+
+
+@pytest.mark.parametrize(("images", "tag"), [([], "abc"), (["a"], "")])
+def test_promote_needs_images_and_a_tag(fake_bin, images, tag):
+    proc, copies = promote(fake_bin, images, IMAGE_TAG=tag)
+    assert proc.returncode != 0
+    assert copies == []
 
 
 # -------------------------------------------------------------------- terraform-env.sh
