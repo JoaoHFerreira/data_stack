@@ -25,7 +25,7 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 |---|---|---|
 | `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
 | `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
-| `DAG_TIMEOUT` | `2400` | seconds the DAG run may take |
+| `DAG_TIMEOUT` | `1200` | seconds the DAG run may take |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## What it checks
