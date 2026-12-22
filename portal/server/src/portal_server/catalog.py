@@ -12,6 +12,7 @@ The names of the keys are those of `Table` in portal/src/types.ts.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +96,12 @@ def source_table(source: SourceTable) -> Json:
     }
 
 
+def _action(rule: Mapping[str, Any]) -> str:
+    """`fail` is the default: processors/SILVER_JOB_SPEC.md."""
+    action = rule.get("action", "fail")
+    return ACTIONS.get(action, action)
+
+
 def _table(job: Job, definition: Json | None) -> Json:
     target = job.target
     live = job.engine == "cdc"
@@ -111,10 +118,7 @@ def _table(job: Job, definition: Json | None) -> Json:
         "refresh": "Every day",
         "schedule": "All the time" if job.continuous else schedule_text(job.schedule),
         "age": None,
-        "checks": [
-            {"text": rule_text(rule), "action": ACTIONS.get(rule["action"], rule["action"])}
-            for rule in job.rules
-        ],
+        "checks": [{"text": rule_text(rule), "action": _action(rule)} for rule in job.rules],
         "columns": _columns(job, definition, keys),
         "inputs": inputs,
         "path": _path(target),
