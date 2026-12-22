@@ -12,9 +12,11 @@ The names of the keys are those of `Table` in portal/src/types.ts.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from portal_server.dashboards import read_dashboards
 from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml
 from portal_server.words import ACTIONS, rule_text, schedule_text, title_of
 
@@ -35,12 +37,16 @@ def read_catalog(root: Path) -> Json:
     tables: dict[str, Json] = {}
     for job in jobs.found:
         for source in job.sources:
-            tables.setdefault(source.id, _source(source, job))
+            tables.setdefault(source.id, source_table(source))
         if job.target.id in tables:
             problems.append(f"{job.file}: {_path(job.target)} is written by two jobs")
             continue
         tables[job.target.id] = _table(job, definitions.pop(_path(job.target), None))
     problems += [f"{DEFINITIONS}/{path}.yaml: no pipeline writes this table" for path in definitions]
+    by_table, dashboard_problems = read_dashboards(root)
+    problems += dashboard_problems
+    for table in tables.values():
+        table["dashboards"] = by_table.get(table["id"], [])
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
         "terms": _terms(root),
@@ -76,7 +82,7 @@ def _path(dataset: Dataset) -> str:
     return f"{dataset.layer}/{dataset.domain}/{dataset.name}"
 
 
-def _source(source: SourceTable, job: Job) -> Json:
+def source_table(source: SourceTable) -> Json:
     system = f"{source.system}, database {source.database}"
     return {
         "id": source.id,
@@ -95,6 +101,12 @@ def _source(source: SourceTable, job: Job) -> Json:
     }
 
 
+def _action(rule: Mapping[str, Any]) -> str:
+    """`fail` is the default: processors/SILVER_JOB_SPEC.md."""
+    action = rule.get("action", "fail")
+    return ACTIONS.get(action, action)
+
+
 def _table(job: Job, definition: Json | None) -> Json:
     target = job.target
     live = job.engine == "cdc"
@@ -111,16 +123,15 @@ def _table(job: Job, definition: Json | None) -> Json:
         "refresh": "Every day",
         "schedule": "All the time" if job.continuous else schedule_text(job.schedule),
         "age": None,
-        "checks": [
-            {"text": rule_text(rule), "action": ACTIONS.get(rule["action"], rule["action"])}
-            for rule in job.rules
-        ],
+        "checks": [{"text": rule_text(rule), "action": _action(rule)} for rule in job.rules],
         "columns": _columns(job, definition, keys),
         "inputs": inputs,
         "path": _path(target),
         "madeBy": {"pipeline": job.pipeline, "engine": job.engine, "file": job.file},
         "described": definition is not None,
     }
+    if job.task:
+        table["madeBy"]["task"] = job.task
     if job.query:
         table["sql"] = job.query.strip()
     return table

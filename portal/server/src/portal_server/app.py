@@ -7,9 +7,11 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from portal_server.catalog import Json, read_catalog
 from portal_server.connections import Connection, add_connections
@@ -28,16 +30,26 @@ HEADERS = {
 }
 
 
+class AddHeaders:
+    """Not `@app.middleware`: behind that, a route cannot see that the person left (connections/trino.py)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(HEADERS)
+            await send(message)
+
+        await self._app(scope, receive, send_with_headers)
+
+
 def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[Connection] = ()) -> FastAPI:
     app = FastAPI(title="Data portal", docs_url=None, redoc_url=None, openapi_url=None)
     # Without a sign-in only this computer may ask: another web site must not reach it under its own name.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
-
-    @app.middleware("http")
-    async def add_headers(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
-        response: Response = await call_next(request)
-        response.headers.update(HEADERS)
-        return response
+    app.add_middleware(AddHeaders)
 
     @app.exception_handler(ReadError)
     async def not_readable(_: Request, error: ReadError) -> JSONResponse:

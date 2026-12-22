@@ -168,9 +168,9 @@ def test_publish_requires_config(fake_bin, tmp_path):
     assert run("publish-images.sh", str(tmp_path / "r"), env=fake_bin.env).returncode == 2
 
 
-# -------------------------------------------------------------------- last-published.sh
+# -------------------------------------------------------------------- last-successful-run.sh
 @pytest.mark.parametrize("published", ["an ancestor", "unknown commit", "none"])
-def test_last_published(fake_bin, tmp_path, published):
+def test_last_successful_run(fake_bin, tmp_path, published):
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -183,7 +183,7 @@ def test_last_published(fake_bin, tmp_path, published):
     answer = {"an ancestor": first, "unknown commit": "f" * 40, "none": ""}[published]
     fake_bin("gh", f'echo "{answer}"')
     proc = subprocess.run(
-        [str(SCRIPTS / "last-published.sh")],
+        [str(SCRIPTS / "last-successful-run.sh"), "cd.yml"],
         cwd=repo,
         env={**fake_bin.env, "GITHUB_REPOSITORY": "o/r"},
         capture_output=True,
@@ -192,7 +192,7 @@ def test_last_published(fake_bin, tmp_path, published):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == (first if published == "an ancestor" else "")
-    assert "event=push&status=success" in fake_bin.log.read_text()
+    assert "workflows/cd.yml/runs?branch=main&event=push&status=success" in fake_bin.log.read_text()
 
 
 # -------------------------------------------------------------------- promote-images.sh

@@ -4,6 +4,9 @@ inputs:
   working-directory:
     description: Cargo workspace folder.
     required: true
+  cache-key:
+    description: Who uses the cache. Two jobs that build one workspace with other commands need different keys.
+    required: true
 runs:
   using: composite
   steps:
@@ -18,9 +21,8 @@ runs:
           rustup default stable
         fi
         rustc --version
-    # The lint and unit jobs of silver_conformance compile nothing: they have no workspace to cache.
-    - if: hashFiles(format('{0}/Cargo.lock', inputs.working-directory)) != ''
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: ${{ inputs.working-directory }} -> target
+        key: ${{ inputs.cache-key }}
         cache-on-failure: "true"

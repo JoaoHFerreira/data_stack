@@ -1,0 +1,10 @@
+{
+  "rootGroups": [
+    {"name": "portal", "softMemoryLimit": "50%", "hardConcurrencyLimit": 3, "maxQueued": 10},
+    {"name": "everybody", "softMemoryLimit": "100%", "hardConcurrencyLimit": 1000, "maxQueued": 5000}
+  ],
+  "selectors": [
+    {"user": "portal", "group": "portal"},
+    {"group": "everybody"}
+  ]
+}

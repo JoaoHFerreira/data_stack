@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, results_problem
+from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, report_problem, results_problem
 from pipeline_e2e.lake_check import compare_layers
 
 
@@ -166,3 +166,21 @@ def test_run_records_need_a_good_run_of_every_table():
     assert DATASETS[0].name in records_problem("silver", [*failed_attempt, *run_records()[1:]])
     assert "no record" in records_problem("silver", run_records(columns=[]))
     assert "no record" in records_problem("silver", [])
+
+
+def column_report(**changes):
+    states = {f"{layer}.commerce.{d.name}": "described" for layer in ("bronze", "silver") for d in DATASETS}
+    tables = [{"table": table, "status": state} for table, state in (states | changes).items() if state]
+    return {"run": "20261221T021700", "tables": tables}
+
+
+def test_column_reports_that_find_nothing_have_no_problem():
+    cdc = {"silver.sales.customers": "not_described"}  # another pipeline: its tables are not compared
+    assert report_problem([column_report(), column_report(**cdc)]) is None
+
+
+def test_column_reports_with_a_finding_or_without_a_table_are_reported():
+    assert "no column report" in report_problem([])
+    for state in ("differs", "unknown", "not_described", None):
+        problem = report_problem([column_report(), column_report(**{"silver.commerce.orders": state})])
+        assert "20261221T021700" in problem and "['silver.commerce.orders']" in problem

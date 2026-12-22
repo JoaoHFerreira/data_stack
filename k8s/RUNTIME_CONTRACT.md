@@ -56,7 +56,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | Namespace | Service account | By | Used by | AWS permissions (IRSA policy) |
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
-| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`) | S3 `GetObject` on `bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
+| `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`), and the column check (section 7) | S3 `GetObject` on `bronze/*` and `_runs/bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
 | `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `Put/DeleteObject` on `bronze/cdc/*` (change log, the `changelog` of each job spec); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
@@ -106,7 +106,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer (Parquet, one file per table) |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
-| `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/`: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)); never expires |
+| `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/`: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)), and the columns that nobody described (`columns/`: see [the report](../analytics/README.md#the-report)); never expires |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | `us-east-1` | the region | |
 | `AWS_ENDPOINT_URL_S3` | `http://minio.lake.svc.cluster.local:9000` | *key absent* | S3 endpoint (SDKs honour it) |
@@ -119,9 +119,16 @@ Layer prefixes are fixed: `raw`, `bronze`, `silver`, `gold`, `_cdc`. `_runs/<lay
 records of the job specs (`run_log`): it has no key here, a pipeline builds it from `LAKE_BUCKET`. The prefix `_catalog`
 holds Trino's list of tables (local only): Trino writes it, nothing else reads it, and it is made again from Git.
 **A table name in SQL** is `<layer>_<domain>.<table>` for the folder `<layer>/<domain>/<table>`: `gold/commerce/daily_sales`
-is `gold_commerce.daily_sales`. A layer may live in
+is `gold_commerce.daily_sales`. **User names in Trino** (local only, no password): `catalog-register` changes the list of
+tables, `portal` reads gold with limits, any other name reads. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
+
+### Secret `minio-reader` (local only)
+
+Keys `accessKey`, `secretKey`, in namespace `lake`, from the `minio` chart. A MinIO user with the policy
+`read-only-<bucket>` ([files/read-only-policy.json](charts/minio/files/read-only-policy.json)) for tools that
+only read the lake, such as the data portal. Pipelines do not use it.
 
 ### Secret `lake-s3-credentials` (local only)
 
@@ -157,10 +164,12 @@ the `oltp-simulator` StatefulSets; in AWS the `oltp-simulator` chart renders the
 | `db-commerce-oltp`, `db-operations-oltp` | `oltp` | `sources` | owner of the schemas (simulator) |
 | `db-commerce-bronze-reader`, `db-operations-bronze-reader` | `bronze_reader` | `data-pipelines`, `bi`, `sources` | `SELECT` on the source schemas |
 | `db-commerce-debezium`, `db-operations-debezium` | `debezium` | `cdc`, `sources` | Postgres: `REPLICATION` (RDS: `rds_replication`) + `SELECT`; MySQL: `SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT, LOCK TABLES` |
+| `db-commerce-catalog-reader`, `db-operations-catalog-reader` | `catalog_reader` | `sources` | names and types of tables and columns, no row: Postgres `CONNECT`, MySQL `REFERENCES`. For the data portal, which does not run in the cluster yet. Optional: without the Secret the user is not created |
 | `db-commerce-admin`, `db-operations-admin` | `postgres` / `root` (RDS master) | `sources` | used only by the `oltp-db-bootstrap-*` Jobs that create the users above (the `sources` copies of the other Secrets give them the passwords) |
 
 Locally the `oltp-simulator` chart creates all of them (development passwords); in AWS
-Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager), and the chart is
+Terraform creates them (`kubernetes_secret`, from RDS / Secrets Manager) except
+`db-*-catalog-reader`, and the chart is
 installed with `credentials.create=false`.
 
 ## 6. Kafka and CDC
@@ -183,8 +192,10 @@ installed with `credentials.create=false`.
 | `AIRFLOW_CONN_KUBERNETES_DEFAULT` | `{"conn_type": "kubernetes", "extra": {"in_cluster": true, "namespace": "data-pipelines"}}` |
 | `DAG_FACTORY_IMAGE_REGISTRY` | empty locally (images loaded with `kind load`), `<account>.dkr.ecr.<region>.amazonaws.com/<name_prefix>` in AWS |
 | Airflow Variables (env `AIRFLOW_VAR_*`) | `data_stack_env`, `lake_bucket`, `lake_raw_uri`, `lake_bronze_uri`, `lake_silver_uri`, `lake_gold_uri`, `lake_quarantine_uri`, `lake_quality_uri` — same values as `lake-config`, for Jinja in job arguments: `{{ var.value.lake_bronze_uri }}` |
+| ConfigMap `column-check` (namespace `data-pipelines`, by `pipeline-runtime`) | `check_columns.py` and `tables.json`, made from [analytics/](../analytics/README.md#columns-that-nobody-described): a pipeline mounts it and runs the script in the image `duckdb-silver` |
 | DAGs | git-sync of this repository, sub-path `airflow/dags` (or a baked image) |
 | Remote logs | `s3://<logs bucket>/airflow-logs` (connection `aws_logs`: IRSA in AWS, MinIO keys locally) |
+| User of the data portal | Secret `airflow-portal-reader` (`username`, `password`): it reads DAGs, runs and tasks over `/api/v1` with a password, and nothing else. Only with `portalReader.enabled` (local); then the API takes the password of every Airflow user ([why](charts/airflow/README.md#the-user-of-the-data-portal)) |
 
 ## 8. Images
 
@@ -231,10 +242,12 @@ latter.
 | `db-*` ConfigMaps + Services | `oltp-simulator` chart | `oltp-simulator` chart (`external` hosts from Terraform) |
 | `db-*` Secrets | `oltp-simulator` chart | Terraform |
 | Databases | `oltp-simulator` StatefulSets | Terraform (RDS) |
+| Secret `metabase-admin` (keys `email`, `password`), connection and dashboards on gold (optional) | `metabase` chart with `gold.enabled`, from `analytics/dashboards` | — |
 | Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables/gold` | — |
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |
+| `airflow-portal-reader` Secret and user (optional) | `airflow` chart | off; by hand when somebody switches it on |
 | Secret with the Alertmanager receiver (optional) | by hand | by hand |
 
 ## 11. Example pipeline task

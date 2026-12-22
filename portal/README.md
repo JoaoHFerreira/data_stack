@@ -3,8 +3,8 @@
 The front door of the platform: a page where people find a table, bring data in, build a gold table,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
-**Status: the first of 17 connections.** Home, Data, One table, Lineage and Help show the real tables of
-the platform, read from the files of this repository. Create and Requests still work with sample data, say
+**Status: the first connections of the list.** Home, Data, One table, Lineage and Help show the real tables of
+the platform, read from the files of this repository, and from the lake when it is connected. Create and Requests still work with sample data, say
 so on top of the page, and nobody receives what they send.
 [portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
 [self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
@@ -33,10 +33,104 @@ flowchart LR
     S["portal/server<br/>GET /api/catalog"] --> W["the page"]
 ```
 
-The server reads the files again on each visit, and changes nothing. It runs no pipeline and needs no
-password. What the page cannot know yet, it says: rows, freshness and the results of the checks are "not
-connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
+The server reads the files again on each visit, and changes nothing. It runs no pipeline. The files
+need no password; the tools below that need one say so. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
+are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
+
+### Source databases
+
+Only the names: every table and column of the PostgreSQL and MySQL databases of the company, their types, keys
+and comments, also of tables that nobody brought in yet. Never a row, a number of rows, a size or a default
+value. "Sounds personal" is a guess from the name of a column; a person decides.
+
+| Setting | Meaning |
+|---|---|
+| `PORTAL_SOURCES` | the databases, with commas between them: `postgres://user@host:port/database` or `mysql://user@host:port/database`. Without it, bringing data in stays a sample |
+| `PORTAL_SOURCES_PASSWORD` | the password of the user. For one database only: `PORTAL_SOURCES_<DATABASE>_PASSWORD` |
+
+With `?ca=/path/ca.pem` behind an address, the portal only talks to a server that this certificate vouches for.
+Use it for every database outside your computer. A database that does not answer is named on the page, and the
+others are still there.
+
+**The user.** The administrator of a real database creates `catalog_reader`; the simulator has it already.
+PostgreSQL shows the names of all tables to every user that can connect, so it gets nothing else:
+
+```sql
+CREATE ROLE catalog_reader LOGIN PASSWORD '<password>' CONNECTION LIMIT 10;
+GRANT CONNECT ON DATABASE "<database>" TO catalog_reader;
+```
+
+MySQL shows a column only to a user with a right on it. `REFERENCES` is the smallest one: `SHOW VIEW` shows
+the tables without their columns, and `SELECT` would show the rows.
+
+```sql
+CREATE USER 'catalog_reader'@'%' IDENTIFIED BY '<password>' WITH MAX_USER_CONNECTIONS 10;
+GRANT REFERENCES ON `<database>`.* TO 'catalog_reader'@'%';
+```
+
+What the databases still show to this user, although the portal never asks for it:
+
+- PostgreSQL: estimated numbers of rows, sizes and default values, and everything that was given to `PUBLIC`.
+- MySQL: the same estimates and default values. Also a **histogram**, if somebody made one with
+  `ANALYZE TABLE ... UPDATE HISTOGRAM`: it holds values of the column. If
+  `SELECT table_name, column_name FROM information_schema.column_statistics` lists a personal column, give the
+  right table by table (``GRANT REFERENCES ON `<database>`.`<table>` ``) and leave that table out.
+
+Try it with the simulator (Docker; [its README](../oltp_simulator/README.md) has the rest):
+
+```bash
+cd oltp_simulator && cp .env.example .env
+docker compose --profile seed run --rm seed
+export PORTAL_SOURCES=postgres://catalog_reader@localhost:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
+PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
+```
+
+Then open "Bring data in": Addresses, Product prices, Suppliers and the purchase orders are not in the platform yet.
+
+### Lake
+
+With the lake connected, a table shows its real columns and types, number of rows, size, when it was last
+written, and a few rows. Batch tables are Parquet folders; tables that follow a database (CDC) are Delta and
+are read through their log. Such a table is only written when the database changes, so it is never called
+late. With very many files the number of rows is "Not known".
+
+Rows are read only when the page of the table is open: at most 20, without personal columns and without
+`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze and today's CDC
+tables show no rows.
+
+| Setting | Meaning |
+|---|---|
+| `PORTAL_LAKE_URI` | `s3://lake`, or a folder. Without it the lake is not connected |
+| `PORTAL_LAKE_ENDPOINT` | `http://localhost:9000` for MinIO; empty for AWS |
+| `PORTAL_LAKE_REGION` | default `us-east-1` |
+| `PORTAL_LAKE_ACCESS_KEY`, `PORTAL_LAKE_SECRET_KEY` | a key that only reads; without them the AWS default chain |
+
+**Rights.** List the bucket, and get objects below `bronze/`, `silver/`, `gold/` and `quality/`. Not
+`quarantine/`, where the rejected rows are. On kind the [minio chart](../k8s/charts/minio/README.md) makes
+this user, `lake-reader`. On AWS the portal needs `s3:ListBucket` and `s3:GetBucketLocation` on the lake
+bucket, `s3:GetObject` on those four prefixes, and `kms:Decrypt` on the key of the bucket. Nothing creates
+that role yet.
+
+**On a laptop**, with the lake on kind and after `commerce__lake_daily` has run:
+
+```bash
+kubectl -n lake port-forward svc/minio 9000 &
+export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
+export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
+make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
+```
+
+### Quality results
+
+With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
+and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
+files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
+hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
+
+Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
+`<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
+above and open a silver table: **Checks** has the result of each rule and the 14 days.
 
 ### Lineage
 
@@ -48,7 +142,7 @@ it is always on: no settings, no rights, no lake.
 The files do not say everything. A job that does not list the columns it keeps leaves the others unknown, and
 the page says "We cannot tell, because ..." with the reason. Live (CDC) tables are not followed yet,
 and the page never says that nothing uses a column when such a table may. Run records and the files of the
-lake would answer more: the portal does not read them yet.
+lake would answer more: lineage does not use them yet.
 
 To try it: `make -C portal serve`, open Lineage, choose the clean table Orders and the column Grand total.
 
@@ -75,6 +169,88 @@ On a laptop with the platform on kind and the observability chart installed:
 ```bash
 kubectl -n observability port-forward svc/observability-prometheus 9090 &
 PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
+```
+
+### Metabase
+
+The page of a table lists the dashboards that read it, and each one opens in Metabase. The names come from the
+files of [analytics/dashboards](../analytics/dashboards/), so they show without Metabase. The link is found by the
+name of the dashboard in the collection *From Git*: its id differs from one Metabase to another, so nothing is
+written down. A dashboard that Metabase does not have there is shown without a link, and no link is ever made up.
+Home and Create do not show dashboards: there is no sample for them.
+
+| Setting | |
+|---|---|
+| `PORTAL_METABASE_URL` | address of Metabase that the server uses. Without it: not connected |
+| `PORTAL_METABASE_BROWSER_URL` | optional: address of Metabase for the person's browser. Default: the same as the one above |
+| `PORTAL_METABASE_API_KEY` | an API key of a group that may only view the collection *From Git* |
+
+Rights: the portal only sends `GET /api/search`. The key needs a group that can only view *From Git*. A new
+Metabase lets the group *All Users* change everything, and every user is in it, so first set *All Users* to
+*View* on *From Git*, then give the group *View* on it, and create the API key for that group. The integration test
+checks that such a key reads a dashboard and cannot rename one.
+
+On a laptop with the platform on kind and the Metabase chart installed:
+
+```bash
+kubectl -n bi port-forward svc/metabase 3000:80 &
+PORTAL_METABASE_URL=http://localhost:3000 PORTAL_METABASE_API_KEY=<the key> make -C portal serve
+```
+
+### Trino
+
+A gold table has "Ask this table": choose numbers, splits and filters, and Trino answers from the real files.
+**Explain** goes from one number to the rows of the table it was added up from, and says what the number is made of
+(net = gross - discount - refund) when the SQL of the table proves it and the numbers fit.
+
+- Only numbers that may be added up are offered. The server follows the SQL of the table back to its `sum` and `count`;
+  an average is not one of them. Money needs a split by currency, or one currency.
+- The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
+- The rows behind a gold row are in the clean tables. They are not in Trino, because some hold personal data and
+  [who may ask them](../docs/detailed-todo/query-engine.md#what-the-owner-decides) is not decided. The page says so.
+  "Combine tables" needs them too, so it still works with the sample.
+
+| Setting | |
+|---|---|
+| `PORTAL_TRINO_URL` | address of Trino. Without it: not connected |
+
+Rights: the user `portal` of the [chart](../k8s/charts/trino/README.md#who-may-do-what) reads gold and nothing else.
+Trino stops its queries after 30 seconds or 100 MB, and runs three at the same time. The server shows at most 1,000
+rows of a result and 50 rows behind a number, and stops the query when the person leaves or changes the question.
+
+On a laptop with the platform on kind, the trino chart installed and one finished run of `commerce__lake_daily`:
+
+```bash
+kubectl -n bi port-forward svc/trino 8080 &
+PORTAL_TRINO_URL=http://localhost:8080 make -C portal serve
+```
+
+### Airflow
+
+One table shows the last run of the pipeline that makes it: when it started, how long it took, and whether the step
+of this table succeeded, runs, failed, waits to try again, or was not made because a step before it failed. Home
+shows the pipelines that failed, run now or did not start on time, and those that are switched off. The alarms of
+Prometheus say that something is wrong; this part says which step, and which tables were not made. All times are UTC.
+A run says nothing about the age of the data: that comes from the lake. A live (CDC) table has no pipeline in
+Airflow, and the page says so.
+
+| Setting | |
+|---|---|
+| `PORTAL_AIRFLOW_URL` | address of the webserver. Without it: not connected |
+| `PORTAL_AIRFLOW_USER` | default `portal` |
+| `PORTAL_AIRFLOW_PASSWORD` | password of that user, from the Secret `airflow-portal-reader` |
+
+Rights: the user reads DAGs, runs and task instances, and cannot start or change anything. The
+[airflow chart](../k8s/charts/airflow/README.md#the-user-of-the-data-portal) makes it, and says what else changes when
+it is switched on. A visit makes a few requests, for a limited number of pipelines and seconds.
+
+On a laptop with the platform on kind:
+
+```bash
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080 &
+export PORTAL_AIRFLOW_URL=http://localhost:8080
+export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-reader -o jsonpath='{.data.password}' | base64 -d)"
+make -C portal serve
 ```
 
 ## The screens
@@ -123,9 +299,8 @@ of B3); the others work with sample data.
 
 ## What comes next
 
-The next connection in [the list](../docs/detailed-todo/portal-connections.md): the lake, for rows, sizes and
-freshness.
+[The list](../docs/detailed-todo/portal-connections.md) has the connections and their order.
 
 ## Deployment requirements
 
-None yet: no image and no secrets. It must not be reachable by others before it has a sign-in.
+None yet: no image. The keys of a tool come from the environment. It must not be reachable by others before it has a sign-in.

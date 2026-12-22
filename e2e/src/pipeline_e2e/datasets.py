@@ -112,6 +112,22 @@ def records_problem(layer: str, records: Iterable[Mapping[str, Any]]) -> str | N
     return f"no record of a good {layer} run of {missing}" if missing else None
 
 
+def report_problem(reports: Iterable[Mapping[str, Any]]) -> str | None:
+    """Why the column reports (`quality/columns`) do not say that every column is described, or None.
+
+    The sources have no column that analytics/tables does not know, so any finding is a mistake: of a
+    definition, or of the check. A table that the report leaves out would hide a new column."""
+    expected = {f"{layer}.commerce.{dataset.name}" for layer in ("bronze", "silver") for dataset in DATASETS}
+    found = list(reports)
+    if not found:
+        return "there is no column report"
+    for report in found:
+        states = {table["table"]: table["status"] for table in report["tables"]}
+        if wrong := sorted(name for name in expected if states.get(name) != "described"):
+            return f"run {report['run']}: not described, or not in the report: {wrong}"
+    return None
+
+
 def _is_complete(result: Mapping[str, Any]) -> bool:
     return result["status"] == "ok" and bool(result["columns"])
 
