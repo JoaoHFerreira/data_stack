@@ -37,7 +37,6 @@ Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 | License, number of maintainers, when to start lineage, Athena or ClickHouse, where the demo runs | [GAPS.md](GAPS.md#questions-for-the-owner) |
 | Redis 8 or 7.2 for Airflow's docker compose (PR #2 moved it to 8) | 7.2: Airflow's own compose file stays there because of Redis's license change. Local use only |
 | Close PR #4 (Spark 4.3)? | yes: it needs Hadoop 3.5 jars, fails the compatibility test, and its Netty 4.2.13 still has CVE-2026-75595 |
-| Run the end-to-end test on every affected pull request (PR #26), or only on `main` and at night? | every affected pull request: slower, but it finds problems before the merge |
 
 ## Decisions
 
@@ -48,6 +47,7 @@ Evidence and proposed fixes for O8 to O19: [GAPS.md](GAPS.md).
 | 2026-12-21 | Local and CI lake: Pigsty's community build of MinIO, because MinIO no longer publishes free images |
 | 2026-12-21 | Code style: object oriented, semantic names, comments only for decisions ([code-style.md](code-style.md)) |
 | 2026-12-22 | The Kaggle downloader is not part of the platform any more: CLI, pipeline and image removed (this closed O11) |
+| 2026-12-22 | The end-to-end test runs on every pull request that affects it, not only on `main` and at night |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
@@ -74,7 +74,8 @@ services after a restart.
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
 | Silver conformance | `processors/silver_conformance/` | 🟡 | Runs the same jobs on the three engines against golden files; no known differences | CI skips every engine (O8), so only manual runs prove it; local disk only, no S3 case |
 | CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); never run against the simulator's schema (O16); JSON only; one applier per table |
-| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka or Airflow |
+| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
+| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
 | CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
 

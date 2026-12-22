@@ -1,0 +1,59 @@
+# End-to-end pipeline test
+
+Proves that a real pipeline works in a real cluster: Airflow starts `commerce__lake_daily`, its
+jobs read PostgreSQL and MySQL, write bronze and then silver, and the result is compared with the
+source tables. The other suites test the parts; this one tests what is between them: image names,
+service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
+
+```mermaid
+flowchart LR
+  B[build and load images] --> C[install charts<br/>runtime, minio, oltp-simulator, airflow]
+  C --> U[unpause commerce__lake_daily]
+  U --> W[wait for the run]
+  W --> D[compare bronze and silver<br/>with the source tables]
+```
+
+## Run it
+
+```bash
+make -C e2e lint test-unit       # no cluster
+make -C e2e test-integration     # Docker with about 10 GB of RAM and 40 GB of free disk
+KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
+| `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
+| `DAG_TIMEOUT` | `1200` | seconds the DAG run may take |
+| `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
+
+## What it checks
+
+1. **The run.** The first failed attempt of any task fails the test, even if a retry could still
+   succeed: a retry would hide the failure.
+2. **The data.** For each of the four tables, the primary keys are compared one by one:
+
+| Dataset | bronze must hold | silver must hold |
+|---|---|---|
+| `products`, `warehouses` | every source row | every source row: their rules fail or warn, never reject |
+| `orders` | every source row | the rows whose `grand_total` is not negative |
+| `shipment_events` | every source row | the rows with `event_id`, `shipment_id` and `event_time` |
+
+Deduplication removes nothing here: its keys are the primary keys, and bronze is one snapshot. The
+simulator's workload is off, so the sources do not change between the jobs and the comparison. An
+empty source table is a failure. The seed breaks none of the rules that reject rows, so the test does not
+see a row in the quarantine; [silver_conformance](../processors/silver_conformance/README.md) covers the rules.
+
+On failure the test prints pods, node resources, warning events, task states, DAG import errors and
+the logs of the task pods, which include the logs of the processor pods.
+
+## Limits
+
+One pipeline, on MinIO and kind. CDC, Kafka, Metabase and AWS (IRSA, RDS, S3) are not covered. The
+Airflow values differ from `values-local.yaml` in two settings, explained in
+[values-airflow.yaml](values-airflow.yaml).
+
+## Deployment requirements
+
+None: this component is a test. It has no image and is never deployed.

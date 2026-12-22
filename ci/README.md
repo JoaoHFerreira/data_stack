@@ -103,7 +103,8 @@ a missing engine fails it. The Airflow component's `test-unit` covers Python 3.1
 `airflow / dag-factory (Airflow 2.11.0, Python 3.12)` runs the full factory tests with the
 official constraints. `k8s / test-integration` is the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform / test-integration` applies `envs/local` on kind.
-`terraform` and `k8s` install their own pinned tools (`make tools`).
+`e2e / test-integration` runs the DAG `commerce__lake_daily` on kind and checks its data
+([e2e/README.md](../e2e/README.md)). `terraform`, `k8s` and `e2e` install their own pinned tools (`make tools`).
 
 ## Required checks
 
@@ -215,7 +216,8 @@ The release fails if the commit is not on `main` or the version file disagrees.
    missing from the registry or a registered folder lacks a target.
 
 Nothing else: no workflow changes. A new toolchain means a composite action in
-`.github/actions/` plus a line in `setup-component`.
+`.github/actions/` plus a line in `setup-component`. The `docker` toolchain gives a job buildx, the
+image caches and more free disk.
 
 ## Running locally
 
@@ -241,6 +243,6 @@ make -C ci act-lint                        # the `changes` job of ci.yml under a
 
 Path filters keep a typical PR to one or two components (~5–15 min wall time, 4 jobs each).
 A run-everything change starts ~50 jobs. Biggest costs: Spark/Rust/cdc integration and the
-kind smoke tests (Docker-heavy, 10–30 min); image builds are cached per component (GHA
+kind tests (Docker-heavy, 10–30 min; `e2e` more when it cannot use the image caches); image builds are cached per component (GHA
 cache, 10 GB repository limit, `mode=max`). The nightly full run catches drift. Releases
 build without cache on purpose.

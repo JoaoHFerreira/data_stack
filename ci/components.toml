@@ -17,6 +17,7 @@
 #   description  one line, shown in the CI summary
 #   toolchains   what .github/actions/setup-component installs:
 #                python (uv) | rust | java (+Spark jars cache) | terraform | helm
+#                | docker (buildx, image caches, free disk)
 #   services     integration-test services started by ci/scripts/test-services.sh:
 #                postgres | mysql | s3      (Docker itself is always available)
 #   images       image names `make image` builds (IMAGE_NAME in the contract); used to
@@ -167,6 +168,27 @@ images = []
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
+
+[components.e2e]
+path = "e2e"
+description = "Runs commerce__lake_daily on kind: databases -> bronze -> silver, started by Airflow"
+toolchains = ["python", "docker"]
+services = []
+images = []
+# Everything the pipeline goes through; `k8s` stands for the charts.
+depends_on = [
+  "airflow",
+  "k8s",
+  "oltp-simulator",
+  "duckdb-bronze",
+  "duckdb-silver",
+  "spark-bronze",
+  "spark-silver",
+  "rust-bronze",
+  "rust-silver",
+]
+# Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
+integration_timeout_minutes = 75
 
 [components.terraform]
 path = "terraform"

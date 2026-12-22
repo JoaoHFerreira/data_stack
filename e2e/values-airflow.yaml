@@ -1,0 +1,9 @@
+# Added to k8s/charts/airflow/values-local.yaml by scripts/kind-e2e.sh.
+runtime:
+  extraEnv:
+    # The CPU requests of the whole DAG do not fit next to the platform on a 4 CPU runner.
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "2"
+airflow:
+  config:
+    # Finished task pods stay, so the diagnostics can print their logs.
+    kubernetes_executor: {delete_worker_pods: "False"}
