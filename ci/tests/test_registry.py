@@ -115,7 +115,7 @@ def test_components_with_images_can_test_them():
 
 
 def test_no_published_image_goes_untested():
-    """CD and releases push what `test-image` ran: for a component with images it cannot be an empty target."""
+    """CD and releases push what `test-image` ran: with images it cannot be an empty target."""
     recipe = re.compile(r"^test-image\s*:.*\n((?:\t.*\n)*)", re.M)
     idle = []
     for comp in load().enabled():
