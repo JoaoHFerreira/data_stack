@@ -21,7 +21,7 @@ export CARGO_TARGET_DIR=/tmp/somewhere   # keep build output out of the repo
 make lint test-unit                          # lint = fmt --check + clippy -D warnings (pedantic via Cargo.toml)
 TEST_VENV=/path/venv make test-integration   # or TEST_S3_ENDPOINT=http://host:port
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<ca.crt>"
-make test-image               # smoke of the built image; fails without one; CI's image job
+make test-image               # the built image on bronze files; fails without one; CI's image job, CD and releases
 make clean
 ```
 
@@ -46,6 +46,23 @@ Other exceptions are local `#[expect(..., reason = "...")]`. Structure after the
   reasons per row), `stage_column`, `write_output`, merge helpers (`check_same_columns`,
   `align_existing`, `check_same_types`, `union_incoming_first`, `merge_order`).
 - `reader.rs`: `FileLayout` maps one file onto the union schema; `keep_true_rows` applies `WHERE`.
+
+## The image test
+`tests/e2e_docker.sh` (`make test-image`) runs the image: `examples/orders.yaml` on a mounted local lake, a partitioned
+job from S3 to S3, and a job that its quality gate stops. `tests/e2e_data.py` writes the bronze files and checks rows,
+types, `_record_hash` (computed from the spec's text, not copied from an output), quarantine reasons and result lines.
+It needs Docker and `python3` with `venv`; S3 is `TEST_S3_ENDPOINT`, else a moto it starts (`TEST_MOTO_PORT`, 9105).
+A change of `examples/orders.yaml` changes what this test expects.
+
+## Build time
+`[profile.release]` has `lto = false`; keep it unless the owner prefers a few percent of speed over build time.
+With `lto = "thin"`, cargo only makes bitcode of the dependencies, and the code of all of them (DataFusion most) is made
+in the last link of the binary. The dependency layer of the Dockerfile could not keep that work: every change of
+`src/` paid it again. Without it, the last step only compiles this crate. The cost, measured when it changed with a
+job that uses every step: 2 to 4 % more instructions (cachegrind), wall time within the noise of the machine, and a
+binary that is not larger. To measure it again, build both with `CARGO_PROFILE_RELEASE_LTO` and compare them on one job.
+When the build is slow again, look in the job log for which `cargo build` step takes the time, and whether the steps
+above it say `CACHED`.
 
 ## Invariants
 - The keys of the result line come in DuckDB's order; the last stdout line is always JSON.
