@@ -11,6 +11,8 @@ Namespaces, service accounts (IRSA), Airflow RBAC, `lake-config`, optional `lake
 - `templates/serviceaccounts.yaml` — one SA per runtime role, IRSA annotation from `roleArn`
 - `templates/rbac.yaml` — Role/RoleBinding `airflow-pod-launcher` in data-pipelines
 - `templates/lake-config.yaml` — `lake-config` ConfigMap (+ `lake-s3-credentials`) per namespace
+- `templates/column-check.yaml` — ConfigMap `column-check`: `analytics/jobs/check_columns.py` and the silver definitions as JSON
+- `files/` — links to `analytics/`, not copies (`analytics/tests/unit/test_chart_files.py`)
 - `templates/quota.yaml` — ResourceQuota + LimitRange of data-pipelines
 - `templates/networkpolicies.yaml` — default-deny-ingress + allow-same-namespace
 - `templates/NOTES.txt` — post-install summary

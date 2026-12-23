@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pyarrow import fs
 
+from stack_lineage.delta import DeltaLog
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset
 
@@ -98,7 +99,13 @@ class LakeDataset:
         return [LakeFile(path) for path in sorted(data)]
 
     def columns(self) -> tuple[Column, ...] | None:
-        """The union of the files' columns in the order of the silver spec, None without files."""
+        """The union of the files' columns in the order of the silver spec, None without files.
+
+        A Delta table says itself which columns it has: some of its files are of older versions.
+        """
+        log = DeltaLog(self._filesystem, self._root)
+        if log.exists:
+            return log.columns()
         files = self.files()
         if not files:
             return None

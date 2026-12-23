@@ -1,19 +1,22 @@
-"""Column lineage of a bronze ``source.query``: any SQL of PostgreSQL or MySQL.
+"""Column lineage of a query: a bronze ``source.query`` (PostgreSQL, MySQL) or a gold ``query`` (DuckDB).
 
-The schema of the source is never known here, so the resolver only answers what the text alone
+The schema of a source database is never known here, so the resolver only answers what the text alone
 proves. A column of ``SELECT * FROM orders`` is followed because there is one table it can come
-from; an unqualified column of a join of two tables is not, because it could belong to either.
+from; an unqualified column of a join of two tables is not, because it could belong to either. The
+columns of a silver table can be known, and then such names are certain.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+import re
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+from sqlglot.tokenizer_core import TokenType
 
 from stack_lineage.errors import UnresolvedError
 from stack_lineage.model import (
@@ -22,26 +25,29 @@ from stack_lineage.model import (
     DIRECT,
     FILTER,
     GROUP_BY,
-    IDENTITY,
     INDIRECT,
     JOIN,
     SORT,
     TRANSFORMATION,
     WINDOW,
+    Column,
     Dataset,
     Gap,
     InputField,
     Transformation,
     unique_inputs,
 )
+from stack_lineage.scope import COPIED, QueryColumn, Relation, Scope
 
-_COPIED = Transformation(DIRECT, IDENTITY)
 _COMPUTED = Transformation(DIRECT, TRANSFORMATION)
 _AGGREGATED = Transformation(DIRECT, AGGREGATION)
 _CONDITION = Transformation(INDIRECT, CONDITIONAL)
 _WINDOWED = Transformation(INDIRECT, WINDOW)
+_ORDERED = Transformation(INDIRECT, SORT, "the order inside the aggregate")
 
-# PostgreSQL and MySQL call these without parentheses, and the parser returns some as columns.
+DUCKDB = "duckdb"
+
+# The databases call these without parentheses, and the parser returns some as columns.
 _VALUES_WITHOUT_COLUMN = frozenset(
     {"user", "current_user", "session_user", "system_user", "current_role", "current_catalog"}
     | {"current_schema", "current_date", "current_time", "current_timestamp", "localtime"}
@@ -53,69 +59,49 @@ _SELECT_CLAUSES = frozenset(
 )
 _TABLE_CLAUSES = frozenset({"this", "db", "catalog", "alias"})
 _JOIN_CLAUSES = frozenset({"this", "on", "using", "side", "kind"})
+_JOIN_KINDS = frozenset({"", "INNER", "OUTER", "CROSS", "STRAIGHT"})
+_NOT_SUPPORTED = (exp.Star, exp.UDTF, exp.Lambda, exp.Command, exp.Dot, exp.Placeholder, exp.Parameter)
+# DuckDB: columns by a pattern or a position, and functions whose arguments the parser does not keep.
+_NOT_SUPPORTED_IN_DUCKDB = (exp.Columns, exp.PositionalColumn, exp.Comprehension, exp.DateBin, exp.Decode)
+# The parser cannot tell the unit `'month'` from a column `month`, so only the text shows which one it is.
+_FUNCTIONS_WITH_UNIT = frozenset({"date_trunc", "datetrunc", "date_diff", "datediff"})
 _CTE_QUERIES = (exp.Select, exp.SetOperation, exp.Subquery)
 
 # Key of an expression without alias: it has a position, but the database chooses its name.
 _UNNAMED = "?"
 
 TableNamer = Callable[[str | None, str], Dataset]
-
-
-@dataclass(frozen=True)
-class QueryColumn:
-    """An output column: its inputs, or the reason why they are unknown."""
-
-    inputs: tuple[InputField, ...] = ()
-    unknown: str | None = None
-
-    def required_inputs(self) -> tuple[InputField, ...]:
-        if self.unknown is not None:
-            raise UnresolvedError(self.unknown)
-        return self.inputs
-
-
-@dataclass
-class Relation:
-    """Columns that can be read by name from a table, a subquery or the query itself.
-
-    ``table`` is set for a table of the source: any name is one of its columns. ``star`` is the
-    relation whose remaining columns are passed through by a ``*``.
-    """
-
-    columns: dict[str, QueryColumn] = field(default_factory=dict)
-    table: Dataset | None = None
-    star: Relation | None = None
-    unknown_star: str | None = None
-    row_inputs: tuple[InputField, ...] = ()
-    row_unknowns: tuple[str, ...] = ()
-
-    @property
-    def is_closed(self) -> bool:
-        """True when ``columns`` is all there is."""
-        return self.table is None and self.star is None and self.unknown_star is None
-
-    def lookup(self, name: str) -> QueryColumn:
-        if name in self.columns:
-            return self.columns[name]
-        if self.table is not None:
-            return QueryColumn((InputField(self.table, name, _COPIED),))
-        if self.unknown_star is not None:
-            return QueryColumn(unknown=self.unknown_star)
-        if self.star is not None:
-            return self.star.lookup(name)
-        return QueryColumn(unknown=f"the query has no column `{name}`")
+SchemaReader = Callable[[Dataset], Sequence[Column] | None]
 
 
 @dataclass(frozen=True)
 class QueryLineage:
     relation: Relation
     tables: tuple[Dataset, ...]
+    is_duckdb: bool = False
 
     def column(self, name: str) -> QueryColumn:
-        found = self.relation.lookup(name)
-        if name not in self.relation.columns and self._unnamed:
+        """``name`` as the engine writes it."""
+        key = name.lower() if self.is_duckdb else name
+        if key in self.relation.columns:
+            return self.relation.columns[key]
+        if self._unnamed:
             return QueryColumn(unknown=f"`{name}` may be an expression without alias")
-        return found
+        if self.is_duckdb and not self.relation.is_closed:
+            return self._column_behind_star(name)
+        return self.relation.lookup(key)
+
+    def _column_behind_star(self, name: str) -> QueryColumn:
+        original = re.sub(r"_\d+$", "", name).lower()
+        if original != name.lower() and original in self.relation.columns:
+            return QueryColumn(unknown=f"`{name}` may be a second column `{original}`, which DuckDB renames")
+        if name != name.lower():
+            return QueryColumn(unknown=f"the engine ignores capitals: the source of `{name}` is not certain")
+        return self.relation.lookup(name)
+
+    def written_name(self, name: str) -> str:
+        """The name of the output column as the engine writes it."""
+        return self.relation.columns[name].name or name if name in self.relation.columns else name
 
     @property
     def named_columns(self) -> tuple[str, ...]:
@@ -133,61 +119,47 @@ class QueryLineage:
         return tuple(Gap("rows", reason) for reason in self.relation.row_unknowns)
 
 
-def resolve_query(text: str, dialect: str, name_table: TableNamer) -> QueryLineage:
-    """Raises :class:`UnresolvedError` when nothing at all can be said about the query."""
+def resolve_query(
+    text: str, dialect: str, name_table: TableNamer, read_columns: SchemaReader = lambda _: None
+) -> QueryLineage:
+    """Raises :class:`UnresolvedError` when nothing at all can be said about the query.
+
+    ``read_columns`` gives the columns of a table, or None when they are not known.
+    """
     try:
         statements = sqlglot.parse(text, read=dialect)
     except SqlglotError:
-        raise UnresolvedError("source.query cannot be parsed") from None
+        raise UnresolvedError("the query cannot be parsed") from None
     if len(statements) != 1 or not isinstance(statements[0], _CTE_QUERIES):
-        raise UnresolvedError("source.query is not one SELECT")
-    resolver = _QueryResolver(dialect, name_table)
-    relation = resolver.resolve(statements[0], _Scope())
-    return QueryLineage(relation, tuple(dict.fromkeys(resolver.tables)))
+        raise UnresolvedError("the query is not one SELECT")
+    if dialect == DUCKDB:
+        _refuse_computed_units(text)
+    resolver = _QueryResolver(dialect, name_table, read_columns)
+    relation = resolver.resolve(statements[0], Scope())
+    return QueryLineage(relation, tuple(dict.fromkeys(resolver.tables)), resolver.is_duckdb)
 
 
-@dataclass(frozen=True)
-class _Scope:
-    """What names mean at one place: the FROM relations, the CTEs and the enclosing query."""
-
-    relations: Mapping[str, Relation] = field(default_factory=dict)
-    ctes: Mapping[str, Relation] = field(default_factory=dict)
-    merged_columns: frozenset[str] = frozenset()  # named in JOIN ... USING
-    outer: _Scope | None = None
-
-    def lookup(self, table: str, name: str) -> QueryColumn:
-        return self._qualified(table, name) if table else self._unqualified(name)
-
-    def _qualified(self, table: str, name: str) -> QueryColumn:
-        if table in self.relations:
-            return self.relations[table].lookup(name)
-        if self.outer is not None:
-            return self.outer.lookup(table, name)
-        return QueryColumn(unknown=f"`{table}.{name}` does not name a table of the query")
-
-    def _unqualified(self, name: str) -> QueryColumn:
-        if name in self.merged_columns:
-            return QueryColumn(unknown=f"`{name}` is merged from two tables by USING")
-        if name in self.relations:
-            return QueryColumn(unknown=f"`{name}` can be a column or the whole row of the table")
-        owners = [r for r in self.relations.values() if name in r.columns]
-        open_relations = [r for r in self.relations.values() if not r.is_closed and name not in r.columns]
-        if len(owners) == 1 and not open_relations:
-            return owners[0].lookup(name)
-        if not owners and not open_relations and self.outer is not None:
-            return self.outer.lookup("", name)
-        if len(owners) + len(open_relations) == 1 and self.outer is None:
-            return open_relations[0].lookup(name)
-        return QueryColumn(unknown=f"`{name}` has no table name and can belong to more than one table")
+def _refuse_computed_units(text: str) -> None:
+    tokens = sqlglot.tokenize(text, read=DUCKDB)
+    for name, bracket, unit in zip(tokens, tokens[1:], tokens[2:], strict=False):
+        is_call = name.text.lower() in _FUNCTIONS_WITH_UNIT and bracket.token_type == TokenType.L_PAREN
+        if is_call and unit.token_type != TokenType.STRING:
+            raise UnresolvedError(f"the unit of `{name.text}` is not a plain text")
 
 
 class _QueryResolver:
-    def __init__(self, dialect: str, name_table: TableNamer):
+    def __init__(self, dialect: str, name_table: TableNamer, read_columns: SchemaReader):
         self._dialect = dialect
         self._name_table = name_table
+        self._read_columns = read_columns
+        self._names_with_capitals: set[str] = set()
         self.tables: list[Dataset] = []
 
-    def resolve(self, query: exp.Expression, scope: _Scope) -> Relation:
+    @property
+    def is_duckdb(self) -> bool:
+        return self._dialect == DUCKDB
+
+    def resolve(self, query: exp.Expression, scope: Scope) -> Relation:
         scope = self._with_ctes(query, scope)
         if isinstance(query, exp.Subquery):
             _refuse_unknown_clauses(query, frozenset({"this", "alias", "with_"}))
@@ -199,24 +171,27 @@ class _QueryResolver:
         raise UnresolvedError(f"the query reads from {type(query).__name__.upper()}")
 
     def identifier(self, node: exp.Expression) -> str:
-        """The name as the database stores it: PostgreSQL folds unquoted names to lower case."""
+        """The name to find it by. PostgreSQL stores unquoted names in lower case; DuckDB ignores case."""
         name: str = node.name
+        if self.is_duckdb:
+            if name != name.lower():
+                self._names_with_capitals.add(name.lower())
+            return name.lower()
         quoted = bool(node.args.get("quoted"))
         return name.lower() if self._dialect == "postgres" and not quoted else name
 
-    def _with_ctes(self, query: exp.Expression, scope: _Scope) -> _Scope:
+    def _with_ctes(self, query: exp.Expression, scope: Scope) -> Scope:
         clause = query.args.get("with_")
         if clause is None:
             return scope
         ctes = dict(scope.ctes)
         for cte in clause.expressions:
             name = self.identifier(cte.args["alias"].this)
-            ctes[name] = self._cte(
-                cte, _Scope(ctes=ctes, outer=scope.outer), bool(clause.args.get("recursive"))
-            )
-        return _Scope(scope.relations, ctes, scope.merged_columns, scope.outer)
+            inside = Scope(ctes=ctes, outer=scope.outer, has_structs=self.is_duckdb)
+            ctes[name] = self._cte(cte, inside, bool(clause.args.get("recursive")))
+        return replace(scope, ctes=ctes)
 
-    def _cte(self, cte: exp.CTE, scope: _Scope, recursive: bool) -> Relation:
+    def _cte(self, cte: exp.CTE, scope: Scope, recursive: bool) -> Relation:
         name = self.identifier(cte.args["alias"].this)
         if recursive:
             return Relation(
@@ -242,7 +217,7 @@ class _QueryResolver:
         columns = dict(zip([*names, *kept], relation.columns.values(), strict=True))
         return Relation(columns, row_inputs=relation.row_inputs, row_unknowns=relation.row_unknowns)
 
-    def _set_operation(self, query: exp.SetOperation, scope: _Scope) -> Relation:
+    def _set_operation(self, query: exp.SetOperation, scope: Scope) -> Relation:
         _refuse_unknown_clauses(query, frozenset({"this", "expression", "distinct", "with_", "order"}))
         left = self.resolve(query.this, scope)
         right = self.resolve(query.expression, scope)
@@ -260,7 +235,7 @@ class _QueryResolver:
                 row_unknowns=(*row_unknowns, *unknowns),
             )
         columns = {
-            name: _merged([first, second])
+            name: replace(_merged([first, second]), name=first.name)
             for (name, first), second in zip(left.columns.items(), right.columns.values(), strict=True)
         }
         if query.args.get("distinct"):
@@ -269,16 +244,19 @@ class _QueryResolver:
             row_unknowns = (*row_unknowns, *unknowns)
         return Relation(columns, row_inputs=unique_inputs(row_inputs), row_unknowns=row_unknowns)
 
-    def from_item(self, item: exp.Expression, scope: _Scope) -> tuple[str, Relation]:
+    def from_item(self, item: exp.Expression, scope: Scope) -> tuple[str, Relation]:
         if isinstance(item, exp.Table):
             return self._table(item, scope)
         if isinstance(item, exp.Subquery):
             alias = item.args.get("alias")
-            relation = self._renamed(self.resolve(item, _Scope(ctes=scope.ctes)), alias)
+            # DuckDB lets a subquery read the tables before it, as if it said LATERAL.
+            outer = scope if self.is_duckdb and (scope.relations or scope.outer) else None
+            inside = Scope(ctes=scope.ctes, outer=outer, has_structs=self.is_duckdb)
+            relation = self._renamed(self.resolve(item, inside), alias)
             return (self.identifier(alias.this) if alias and alias.this else ""), relation
         raise UnresolvedError(f"the query reads from {type(item).__name__.upper()}")
 
-    def _table(self, item: exp.Table, scope: _Scope) -> tuple[str, Relation]:
+    def _table(self, item: exp.Table, scope: Scope) -> tuple[str, Relation]:
         _refuse_unknown_clauses(item, _TABLE_CLAUSES)
         if not isinstance(item.this, exp.Identifier):
             raise UnresolvedError("the query reads from a table function")
@@ -292,26 +270,37 @@ class _QueryResolver:
             return label, self._renamed(scope.ctes[name], alias)
         dataset = self._name_table(schema, name)
         self.tables.append(dataset)
-        return label, self._renamed(Relation(table=dataset), alias)
+        return label, self._renamed(self._table_relation(dataset, name), alias)
+
+    def _table_relation(self, dataset: Dataset, name: str) -> Relation:
+        columns = self._read_columns(dataset)
+        if columns is None:
+            return Relation(table=dataset, doubtful_names=self._names_with_capitals)
+        known = {
+            column.name.lower(): QueryColumn((InputField(dataset, column.name, COPIED),), name=column.name)
+            for column in columns
+        }
+        return Relation(known, label=f"the table `{name}`")
 
 
 class _SelectResolver:
-    def __init__(self, queries: _QueryResolver, select: exp.Select, scope: _Scope):
-        _refuse_unknown_clauses(select, _SELECT_CLAUSES)
+    def __init__(self, queries: _QueryResolver, select: exp.Select, scope: Scope):
+        _refuse_unknown_clauses(select, _SELECT_CLAUSES | ({"qualify"} if queries.is_duckdb else set()))
         self._queries = queries
         self._select = select
-        self._ctes = scope.ctes
-        self._outer = scope.outer
-        self._scope = _Scope(ctes=scope.ctes, outer=scope.outer)
+        self._scope = Scope(ctes=scope.ctes, outer=scope.outer, has_structs=queries.is_duckdb)
         self._row_inputs: list[InputField] = []
         self._row_unknowns: list[str] = []
         self._columns: dict[str, QueryColumn] = {}
+        self._open_stars: list[Relation] = []
+        self._aliases: dict[str, QueryColumn] = {}
 
     def resolve(self) -> Relation:
         self._read_sources()
-        stars = [self._add_projection(item) for item in self._select.expressions]
+        for item in self._select.expressions:
+            self._add_projection(item)
         self._read_row_clauses()
-        star, unknown_star = self._star([relation for group in stars for relation in group])
+        star, unknown_star = self._star()
         return Relation(
             self._columns,
             star=star,
@@ -322,23 +311,48 @@ class _SelectResolver:
 
     def _read_sources(self) -> None:
         source = self._select.args.get("from_")
+        if source is not None:
+            self._add_relation(source.this)
         joins = self._select.args.get("joins") or []
-        relations: dict[str, Relation] = {}
-        for item in [*([source.this] if source else []), *(join.this for join in joins)]:
-            label, relation = self._queries.from_item(item, self._scope)
-            if label in relations:
-                raise UnresolvedError(f"two tables of the query are named `{label}`")
-            relations[label] = relation
-            self._row_inputs += relation.row_inputs
-            self._row_unknowns += relation.row_unknowns
-        merged = [self._queries.identifier(name) for join in joins for name in join.args.get("using") or []]
-        self._scope = _Scope(relations, self._ctes, frozenset(merged), self._outer)
+        if self._queries.is_duckdb:
+            for join in joins:
+                self._add_joined_relation(join)
+                self._add_join(join)
+            return
+        merged = {}
         for join in joins:
-            self._add_join(join, relations)
+            self._add_joined_relation(join)
+            for node in join.args.get("using") or []:
+                name = self._queries.identifier(node)
+                merged[name] = QueryColumn(unknown=f"`{name}` is merged from two tables by USING")
+        self._scope = replace(self._scope, merged_columns=merged)
+        for join in joins:
+            self._add_join(join)
 
-    def _add_join(self, join: exp.Join, relations: Mapping[str, Relation]) -> None:
+    def _add_joined_relation(self, join: exp.Join) -> None:
         _refuse_unknown_clauses(join, _JOIN_CLAUSES)
+        if (join.args.get("kind") or "").upper() not in _JOIN_KINDS:
+            raise UnresolvedError(f"the query uses {join.args['kind']} JOIN, which is not supported")
+        before = self._scope
+        label, relation = self._add_relation(join.this)
+        if self._queries.is_duckdb:
+            for node in join.args.get("using") or []:
+                self._merge_column(join, self._queries.identifier(node), before, relation)
+
+    def _add_relation(self, item: exp.Expression) -> tuple[str, Relation]:
+        label, relation = self._queries.from_item(item, self._scope)
+        if label in self._scope.relations:
+            raise UnresolvedError(f"two tables of the query are named `{label}`")
+        self._scope = replace(self._scope, relations={**self._scope.relations, label: relation})
+        self._row_inputs += relation.row_inputs
+        self._row_unknowns += relation.row_unknowns
+        return label, relation
+
+    def _add_join(self, join: exp.Join) -> None:
         self._add_row_expression(join.args.get("on"), JOIN, "JOIN ON")
+        if self._queries.is_duckdb:
+            return
+        relations = self._scope.relations
         for node in join.args.get("using") or []:
             name = self._queries.identifier(node)
             if len(relations) > 2:  # noqa: PLR2004 - with two tables, both own the column
@@ -346,23 +360,71 @@ class _SelectResolver:
                 continue
             self._add_row_columns([r.lookup(name) for r in relations.values()], JOIN, "JOIN USING")
 
+    def _merge_column(self, join: exp.Join, name: str, before: Scope, joined: Relation) -> None:
+        """The value of a USING column without a table name, which depends on the side of the join."""
+        left, right = replace(before, outer=None).lookup("", name), joined.lookup(name)
+        self._add_row_columns([left, right], JOIN, "JOIN USING")
+        side = (join.args.get("side") or "").upper()
+        both = QueryColumn(unique_inputs(i.changed(_COMPUTED) for i in (*left.inputs, *right.inputs)))
+        value = {"RIGHT": right, "FULL": both}.get(side, left)
+        if side == "FULL" and (left.unknown or right.unknown):
+            value = QueryColumn(unknown=left.unknown or right.unknown)
+        self._scope = replace(self._scope, merged_columns={**self._scope.merged_columns, name: value})
+
     def _read_row_clauses(self) -> None:
         arguments = self._select.args
+        plain = self._scope
+        self._scope = self._with_aliases()
         self._add_row_expression(_inner(arguments.get("where")), FILTER, "WHERE")
+        self._scope = self._with_aliases(alias_may_win=True)
         self._add_row_expression(_inner(arguments.get("having")), FILTER, "HAVING")
+        self._scope = self._with_aliases()
         self._add_grouping(arguments.get("group"))
+        self._add_row_expression(_inner(arguments.get("qualify")), FILTER, "QUALIFY")
         distinct = arguments.get("distinct")
         if distinct is not None:
             self._add_distinct(distinct)
-        if arguments.get("limit") or arguments.get("offset") or (distinct and distinct.args.get("on")):
+        limits = [clause for clause in (arguments.get("limit"), arguments.get("offset")) if clause]
+        if any(clause.find(exp.Column, exp.Query) for clause in limits):
+            self._row_unknowns.append("the number of rows in LIMIT or OFFSET is computed")
+        if limits or (distinct and distinct.args.get("on")):
             self._add_order(arguments.get("order"))
+        self._scope = plain
+
+    def _with_aliases(self, alias_may_win: bool = False) -> Scope:
+        """DuckDB accepts an output name almost everywhere; the others only in GROUP BY and ORDER BY."""
+        if not self._queries.is_duckdb:
+            return self._scope
+        return replace(self._scope, aliases=self._aliases, alias_may_win=alias_may_win)
 
     def _add_grouping(self, group: exp.Group | None) -> None:
         if group is None:
             return
-        _refuse_unknown_clauses(group, frozenset({"expressions"}))
+        _refuse_unknown_clauses(group, frozenset({"expressions", "all"}))
+        if group.args.get("all"):
+            self._add_grouping_by_all()
         for item in group.expressions:
-            self._add_row_columns([self._by_position_or_name(item)], GROUP_BY, "GROUP BY")
+            # In DuckDB a source column wins, as everywhere in its scope: only ORDER BY differs.
+            by_name = self._queries.is_duckdb and not item.is_int
+            column = self._expression(item) if by_name else self._by_position_or_name(item)
+            self._add_row_columns([column], GROUP_BY, "GROUP BY")
+
+    def _add_grouping_by_all(self) -> None:
+        """Every output without an aggregate is a key."""
+        if any(_is_star(item) for item in self._select.expressions):
+            self._row_unknowns.append("GROUP BY ALL groups by the columns of a `*`")
+            return
+        aggregated: set[str] = set()
+        for item, column in zip(self._select.expressions, self._columns.values(), strict=True):
+            names = {self._queries.identifier(c.this) for c in item.find_all(exp.Column) if not c.table}
+            used = [name for name in aggregated & names]
+            sources = [replace(self._scope, aliases={}, outer=None).lookup("", name) for name in used]
+            if any(not source.missing for source in sources):
+                self._row_unknowns.append("GROUP BY ALL: a column may use the output name of an aggregate")
+            elif not used and not _has_aggregate(item):
+                self._add_row_columns([column], GROUP_BY, "GROUP BY ALL")
+            elif isinstance(item, exp.Alias):
+                aggregated.add(self._queries.identifier(item.args["alias"]))
 
     def _add_distinct(self, distinct: exp.Distinct) -> None:
         chosen = distinct.args.get("on")
@@ -370,36 +432,38 @@ class _SelectResolver:
             for item in chosen.expressions if isinstance(chosen, exp.Tuple) else [_unwrapped(chosen)]:
                 self._add_row_columns([self._by_position_or_name(item)], GROUP_BY, "DISTINCT ON")
             return
-        if any(_is_star(item) for item in self._select.expressions):
+        if self._open_stars:
             self._row_unknowns.append("SELECT DISTINCT compares the columns of a `*`")
         self._add_row_columns(self._columns.values(), GROUP_BY, "DISTINCT")
 
     def _add_order(self, order: exp.Order | None) -> None:
         for item in order.expressions if order else []:
-            self._add_row_columns([self._by_position_or_name(item.this)], SORT, "ORDER BY with a row limit")
+            if isinstance(item.this, exp.Var):
+                self._row_unknowns.append("ORDER BY ALL with a row limit")
+                continue
+            column = self._by_position_or_name(item.this)
+            if self._queries.is_duckdb and isinstance(item.this, exp.Column) and not item.this.table:
+                column = self._aliases.get(self._queries.identifier(item.this.this), column)
+            self._add_row_columns([column], SORT, "ORDER BY with a row limit")
 
     def _by_position_or_name(self, node: exp.Expression) -> QueryColumn:
         """GROUP BY and ORDER BY accept an output column by its number or its alias."""
         if node.is_int:
             position = int(node.this) - 1
             columns = list(self._columns.values())
-            hidden = any(_is_star(item) for item in self._select.expressions)
-            if hidden or position >= len(columns):
+            if self._open_stars or position >= len(columns):
                 return QueryColumn(unknown=f"position {node.this} counts the columns of a `*`")
             return columns[position]
         if isinstance(node, exp.Column) and not node.table:
             name = self._queries.identifier(node.this)
-            aliases = {
-                self._output_name(item) for item in self._select.expressions if isinstance(item, exp.Alias)
-            }
-            if name in aliases:
+            if name in self._aliases:
                 return self._alias_or_input(name, node)
         return self._expression(node)
 
     def _alias_or_input(self, name: str, node: exp.Column) -> QueryColumn:
-        """The databases disagree on which one wins, so both must be the same."""
-        output, source = self._columns[name], self._expression(node)
-        if source.unknown is None and set(source.inputs) == set(output.inputs):
+        """The databases and the clauses disagree on which one wins, so both must be the same."""
+        output, source = self._aliases[name], self._expression(node)
+        if source.unknown is None and output.reads_the_same_as(source):
             return output
         if all(relation.is_closed for relation in self._scope.relations.values()) and source.unknown:
             return output
@@ -414,22 +478,43 @@ class _SelectResolver:
         self._row_inputs += inputs
         self._row_unknowns += unknowns
 
-    def _add_projection(self, item: exp.Expression) -> list[Relation]:
-        """Adds one output column, or returns the relations whose columns a ``*`` passes through."""
+    def _add_projection(self, item: exp.Expression) -> None:
         if _is_star(item):
-            return self._star_sources(item)
-        name = self._output_name(item)
-        if name is None:
-            self._columns[f"{_UNNAMED}{len(self._columns) + 1}"] = self._expression(item)
-            return []
+            for relation in self._star_sources(item):
+                self._add_star(relation)
+            return
+        if self._queries.is_duckdb:
+            _refuse_several_columns_or_rows(item)
         value = item.this if isinstance(item, exp.Alias) else item
-        repeated = name in self._columns
-        self._columns[name] = (
-            QueryColumn(unknown=f"two columns are named `{name}`") if repeated else self._expression(value)
-        )
-        return []
+        scope = self._scope
+        self._scope = self._with_aliases()
+        column = replace(self._expression(value), name=self._written_name(item))
+        self._scope = scope
+        name = self._output_name(item)
+        self._add_column(name, column)
+        if name is not None and isinstance(item, exp.Alias):
+            repeated = QueryColumn(unknown=f"two columns are named `{name}`")
+            self._aliases[name] = repeated if name in self._aliases else column
+
+    def _add_column(self, name: str | None, column: QueryColumn) -> None:
+        if name is not None and name in self._columns and not self._queries.is_duckdb:
+            self._columns[name] = QueryColumn(unknown=f"two columns are named `{name}`")
+            return
+        if name is None or name in self._columns:  # DuckDB: the first one keeps the name
+            name = f"{_UNNAMED}{len(self._columns) + 1}"
+        elif self._open_stars and self._queries.is_duckdb:
+            reason = f"the `*` before `{name}` may have a column with this name, and the first one wins"
+            column = QueryColumn(unknown=f"{reason}; the columns of the table are not known")
+        self._columns[name] = column
+
+    def _add_star(self, relation: Relation) -> None:
+        for name, column in relation.columns.items():
+            self._add_column(None if name.startswith(_UNNAMED) else name, column)
+        if not relation.is_closed:
+            self._open_stars.append(relation)
 
     def _star_sources(self, item: exp.Expression) -> list[Relation]:
+        """The relations whose columns a ``*`` passes through."""
         star = item.this if isinstance(item, exp.Column) else item
         if any(value for value in star.args.values()):
             raise UnresolvedError("the query uses a `*` with exceptions")
@@ -442,20 +527,21 @@ class _SelectResolver:
             return [Relation(unknown_star="a `*` over JOIN ... USING merges columns")]
         return list(self._scope.relations.values())
 
-    def _star(self, sources: list[Relation]) -> tuple[Relation | None, str | None]:
+    def _star(self) -> tuple[Relation | None, str | None]:
         """One open relation can sit behind the ``*``; with two, a column could be from either."""
-        for relation in sources:
-            for name, column in relation.columns.items():
-                clash = name in self._columns
-                self._columns[name] = (
-                    QueryColumn(unknown=f"two columns are named `{name}`") if clash else column
-                )
-        open_sources = [relation for relation in sources if not relation.is_closed]
-        if not open_sources:
+        if not self._open_stars:
             return None, None
-        if len(open_sources) > 1:
+        if len(self._open_stars) > 1:
             return None, "a `*` over more than one table: its columns can belong to any of them"
-        return open_sources[0], None
+        return self._open_stars[0], None
+
+    def _written_name(self, item: exp.Expression) -> str | None:
+        if isinstance(item, exp.Alias):
+            return str(item.alias)
+        if isinstance(item, exp.Column) and self._queries.is_duckdb:
+            table = self._queries.identifier(item.args["table"]) if item.table else ""
+            return self._scope.lookup(table, self._queries.identifier(item.this)).name
+        return None
 
     def _output_name(self, item: exp.Expression) -> str | None:
         if isinstance(item, exp.Alias):
@@ -474,7 +560,7 @@ class _SelectResolver:
 class _ExpressionInputs:
     """Walks one expression and yields the columns behind its value."""
 
-    def __init__(self, queries: _QueryResolver, scope: _Scope):
+    def __init__(self, queries: _QueryResolver, scope: Scope):
         self._queries = queries
         self._scope = scope
 
@@ -504,15 +590,36 @@ class _ExpressionInputs:
         table = self._queries.identifier(node.args["table"]) if node.table else ""
         name = self._queries.identifier(node.this)
         if not table and not node.this.args.get("quoted") and name.lower() in _VALUES_WITHOUT_COLUMN:
+            yield from self._value_or_column(name.lower())
             return
         yield from self._scope.lookup(table, name).required_inputs()
 
+    def _value_or_column(self, name: str) -> Iterator[InputField]:
+        """In DuckDB a real column named, for example, ``user`` wins over the value."""
+        if not self._queries.is_duckdb:
+            return
+        if not self._scope.is_closed:
+            raise UnresolvedError(f"`{name}` is a column if a table has one with this name")
+        found = self._scope.lookup("", name)
+        if not found.missing:
+            yield from found.required_inputs()
+
     def _computed(self, node: exp.Expression) -> Iterator[InputField]:
         if isinstance(node, (exp.Anonymous, exp.AnonymousAggFunc)):
-            raise UnresolvedError(f"it calls `{node.name}`, a function the parser does not know")
-        if isinstance(node, (exp.Star, exp.UDTF, exp.Lambda, exp.Command, exp.Dot)):
+            self._refuse_unknown_function(node)
+            return
+        unsupported = _NOT_SUPPORTED_IN_DUCKDB if self._queries.is_duckdb else ()
+        if isinstance(node, (*_NOT_SUPPORTED, *unsupported)):
             raise UnresolvedError(f"`{node.sql()}` is not supported")
+        if isinstance(node, exp.Func) and node.sql_name().lower() in _VALUES_WITHOUT_COLUMN:
+            yield from self._value_or_column(node.sql_name().lower())
         yield from self._all(node.iter_expressions(), _COMPUTED)
+
+    def _refuse_unknown_function(self, node: exp.Expression) -> None:
+        """In DuckDB, ``error()`` gives no value, it stops the job; and nobody can define a function there."""
+        if self._queries.is_duckdb and (node.name.lower() == "error" or not node.expressions):
+            return
+        raise UnresolvedError(f"it calls `{node.name}`, a function the parser does not know")
 
     def _all(self, nodes: Iterable[exp.Expression | None], how: Transformation) -> Iterator[InputField]:
         for node in nodes:
@@ -532,7 +639,15 @@ class _ExpressionInputs:
 
     def _aggregate(self, node: exp.Expression) -> Iterator[InputField]:
         arguments = [child for child in node.iter_expressions() if not isinstance(child, exp.Star)]
-        yield from self._all(arguments, _AGGREGATED)
+        ordered = [
+            item.this for child in arguments if isinstance(child, exp.Order) for item in child.expressions
+        ]
+        if isinstance(node, (exp.ArgMax, exp.ArgMin)):  # the row with the highest or lowest second argument
+            ordered.append(node.expression)
+            arguments = [child for child in arguments if child is not node.expression]
+        values = [child.this if isinstance(child, exp.Order) else child for child in arguments]
+        yield from self._all(values, _AGGREGATED)
+        yield from self._all(ordered, _ORDERED)
 
     def _filtered_aggregate(self, node: exp.Filter) -> Iterator[InputField]:
         yield from self.read(node.this)
@@ -547,7 +662,9 @@ class _ExpressionInputs:
         yield from self._all([node.this], _COMPUTED)
         order = node.args.get("order")
         ordering = [item.this for item in order.expressions] if order else []
-        yield from self._all([*(node.args.get("partition_by") or []), *ordering], _WINDOWED)
+        spec = node.args.get("spec")
+        frame = [value for value in spec.args.values() if isinstance(value, exp.Expression)] if spec else []
+        yield from self._all([*(node.args.get("partition_by") or []), *ordering, *frame], _WINDOWED)
 
     def _membership(self, node: exp.In) -> Iterator[InputField]:
         query = node.args.get("query")
@@ -572,8 +689,11 @@ class _ExpressionInputs:
         yield from (_combined(found, _COMPUTED) for found in column.required_inputs())
         yield from relation.row_inputs
 
+    def _inner_scope(self) -> Scope:
+        return Scope(ctes=self._scope.ctes, outer=self._scope, has_structs=self._queries.is_duckdb)
+
     def _inner_relation(self, node: exp.Expression) -> Relation:
-        relation = self._queries.resolve(node, _Scope(ctes=self._scope.ctes, outer=self._scope))
+        relation = self._queries.resolve(node, self._inner_scope())
         if relation.row_unknowns:
             raise UnresolvedError(relation.row_unknowns[0])
         return relation
@@ -583,6 +703,25 @@ def _refuse_unknown_clauses(node: exp.Expression, known: frozenset[str]) -> None
     unknown = sorted(name for name, value in node.args.items() if value and name not in known)
     if unknown:
         raise UnresolvedError(f"the query uses {unknown[0].strip('_').upper()}, which is not supported")
+
+
+def _refuse_several_columns_or_rows(item: exp.Expression) -> None:
+    """DuckDB: one item of the SELECT can stand for many columns, or make many rows of one."""
+    for node in _nodes_of_this_query(item):
+        is_star = isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count)
+        makes_rows = isinstance(node, exp.Anonymous) and node.name.lower() == "generate_subscripts"
+        if is_star or makes_rows or isinstance(node, (exp.Columns, exp.UDTF)):
+            raise UnresolvedError(f"`{item.sql(DUCKDB)}` can give more than one column or row")
+
+
+def _nodes_of_this_query(item: exp.Expression) -> Iterator[exp.Expr]:
+    for node in item.walk(prune=lambda node: isinstance(node, exp.Query)):
+        if not isinstance(node, exp.Query):
+            yield node
+
+
+def _has_aggregate(item: exp.Expression) -> bool:
+    return any(isinstance(node, exp.AggFunc) for node in _nodes_of_this_query(item))
 
 
 def _unwrapped(node: exp.Expression) -> exp.Expression:

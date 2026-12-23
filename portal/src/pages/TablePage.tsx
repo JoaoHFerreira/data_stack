@@ -3,10 +3,12 @@ import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from
 import { traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
+import { AskTable } from '../ui/AskTable';
+import { DashboardLinks } from '../ui/Dashboards';
 import { count, LAYERS, show, toCsv } from '../ui/format';
 import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
-import { ComesFrom, RowDeciders } from '../ui/Origin';
+import { ComesFrom, MoreColumns, RowDeciders } from '../ui/Origin';
 import {
   Bars,
   Code,
@@ -21,6 +23,7 @@ import {
 import { CheckDays, checkText } from '../ui/Quality';
 import { AwayDatabases, SourceColumnsNote } from '../ui/Sources';
 import { TableAlerts } from './Monitoring';
+import { LastRun } from './Runs';
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -262,6 +265,7 @@ export function TablePage({ id }: { id: string }) {
           the rows, how fresh they are, and what the checks found. Everything else on this page is real.
         </NoTool>
       )}
+      <LastRun table={table} />
       {table.described === false && table.layer !== 'bronze' && (
         <p className="notice">Nobody has written down yet what this table and its columns mean.</p>
       )}
@@ -300,13 +304,18 @@ export function TablePage({ id }: { id: string }) {
         </section>
       )}
 
+      {catalog && table.layer === 'gold' && <AskTable key={id} table={table} />}
+
+      <DashboardLinks table={table} />
+
       <section>
         <h2>Columns</h2>
         {table.layer === 'source' && <SourceColumnsNote table={table} />}
-        {table.layer !== 'source' && table.columns.length === 0 && (
+        <MoreColumns table={table} />
+        {table.layer !== 'source' && table.columns.length === 0 && !table.columnsUnknown && (
           <p>The list of columns is not connected yet.</p>
         )}
-        {onlySeen && (table.layer === 'source' || !has('lake')) && (
+        {onlySeen && !table.columnsUnknown && (table.layer === 'source' || !has('lake')) && (
           <p className="notice">Only the columns that other tables use are listed. There may be more.</p>
         )}
         <table className="stack" hidden={table.columns.length === 0}>
@@ -350,7 +359,7 @@ export function TablePage({ id }: { id: string }) {
         {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
-      {table.checks.length > 0 && (
+      {(table.checks.length > 0 || table.noResults) && (
         <section>
           <h2>Checks</h2>
           <ul className="checks">
@@ -375,16 +384,16 @@ export function TablePage({ id }: { id: string }) {
         <details open={role !== 'business'} key={role}>
           <summary>
             {table.sql && 'The SQL that makes it'}
-            {!table.sql && !has('trino') && 'How it is made'}
+            {!table.sql && catalog && 'How it is made'}
             {!table.sql &&
-              has('trino') &&
+              !catalog &&
               (role === 'scientist' ? 'Read it in Python or SQL' : 'Read it with SQL')}
           </summary>
-          {(table.sql || has('trino')) && <Code>{sqlFor(table, tables)}</Code>}
-          {role === 'scientist' && !table.sql && has('trino') && (
+          {(table.sql || !catalog) && <Code>{sqlFor(table, tables)}</Code>}
+          {role === 'scientist' && !table.sql && !catalog && (
             <Code>{`import pandas as pd\n\n# lake: your connection to the query engine\n${table.name} = pd.read_sql("SELECT * FROM ${name}", lake)`}</Code>
           )}
-          {!table.sql && has('trino') && (
+          {!table.sql && !catalog && (
             <p className="quiet">
               This works once the query engine of the platform is connected ({LAYERS[table.layer].meaning}).
             </p>

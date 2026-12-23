@@ -72,6 +72,7 @@ airflow/
 │           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
 │           ├── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
 │           └── gold/<table>.sql # optional: the query of each gold table
+├── jobs/portal_reader.py       # the user with which the data portal reads runs (k8s/charts/airflow)
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
 └── DAG_DEVELOPMENT_GUIDE.md    # step by step: image → cluster → YAML → run
@@ -222,6 +223,22 @@ ORDER BY last_7_days - coalesce(before, 0) DESC;
 ```
 
 The row counts belong to the run and repeat on each of its rows: do not add them up over rules.
+
+## New columns
+
+A job that reads a whole table takes a new source column along, and CDC adds one by itself. At the end of
+`commerce__lake_daily` the task `check_columns` says which columns are in the lake although no
+[definition](../analytics/README.md) describes them, and whether their names sound personal:
+
+```text
+WARNING silver.commerce.products: new column supplier_email (string) is not described, and its name sounds personal
+```
+
+It is a report: the task is green, nothing waits for it, and gold is built. It fails only when it could not check, for
+example without access to the lake. The lines are in the log of the task, and the whole report in
+`s3://<lake>/quality/columns/commerce/<DAG run>.json` ([format](../analytics/README.md#the-report)).
+What to do about a finding, and how to let a new column stop the pipeline:
+[analytics/README.md](../analytics/README.md#columns-that-nobody-described).
 
 ## Where a column or a row comes from
 

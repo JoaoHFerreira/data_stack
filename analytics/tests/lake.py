@@ -13,10 +13,18 @@ CHARTS = ANALYTICS.parent / "k8s/charts"
 
 def git_definitions() -> dict[str, Any]:
     """The gold definitions by path, as the chart `trino` passes them to the job."""
-    folder = ANALYTICS / "tables"
+    return _by_path(ANALYTICS / "tables", "gold/**/*.yaml")
+
+
+def git_dashboards() -> dict[str, Any]:
+    """The dashboards by path, as the chart `metabase` passes them to the job."""
+    return _by_path(ANALYTICS / "dashboards", "**/*.yaml")
+
+
+def _by_path(folder: Path, pattern: str) -> dict[str, Any]:
     return {
         path.relative_to(folder).with_suffix("").as_posix(): yaml.safe_load(path.read_text())
-        for path in sorted((folder / "gold").rglob("*.yaml"))
+        for path in sorted(folder.glob(pattern))
     }
 
 

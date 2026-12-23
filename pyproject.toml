@@ -28,6 +28,7 @@ ignore = ["TRY003"]
 # providers it uses; the tests that build DAGs import Airflow the same way, then skip.
 "airflow/dags/dag_factory/builder.py" = ["PLC0415"]
 "airflow/dags/dag_factory/operator_factory.py" = ["PLC0415"]
+"airflow/jobs/portal_reader.py" = ["PLC0415"]
 "tests/dag_factory/test_builder.py" = ["PLC0415"]
 "tests/dag_factory/test_example_pipelines.py" = ["PLC0415"]
 
@@ -40,6 +41,7 @@ max-nested-blocks = 3
 [tool.ruff.per-file-target-version]
 # The DAG factory must run on every Python the apache/airflow:2.11.0 images ship (3.9-3.12).
 "airflow/dags/**" = "py39"
+"airflow/jobs/**" = "py39"
 "tests/dag_factory/**" = "py39"
 
 [tool.pytest.ini_options]

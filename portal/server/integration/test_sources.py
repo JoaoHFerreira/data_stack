@@ -182,7 +182,11 @@ def test_the_columns_have_the_order_of_the_database_also_with_lineage(catalog, d
     )
     expected = [name for (name,) in ask("postgres", databases["postgres"], OWNER, question)]
     columns = sources(catalog)["sales.orders"]["columns"]
-    assert any(column.get("seenByLineage") for column in columns)
+    # Lineage follows them too, and does not say that it is the only one to know them.
+    raw = next(table for table in catalog["tables"] if table["id"] == "bronze-commerce-orders")
+    followed = {ref for column in raw["columns"] for ref in column["from"]}
+    assert "source-commerce-sales-orders.order_id" in followed
+    assert not any(column.get("seenByLineage") for column in columns)
     assert [column["name"] for column in columns] == expected
 
 

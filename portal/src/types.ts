@@ -32,7 +32,7 @@ export interface Column {
   how?: string;
   /** Why nobody can tell what it is made from. */
   unknown?: string;
-  /** The job adds it: it comes from no column. */
+  /** It comes from no column: the job adds it, or it counts rows. */
   generated?: boolean;
   /** Only lineage knows this column: the table may have more. */
   seenByLineage?: boolean;
@@ -110,7 +110,9 @@ export interface Table {
   schedule?: string;
   /** Where it is in the lake. */
   path?: string;
-  madeBy?: { pipeline: string; engine: string; file: string };
+  madeBy?: { pipeline: string; engine: string; file: string; task?: string };
+  /** From Airflow: the step that makes this table, in the last run. */
+  step?: Step;
   sql?: string;
   /** False: nobody has written down what it means yet. */
   described?: boolean;
@@ -130,12 +132,35 @@ export interface Table {
   noResults?: string;
   /** Why lineage has no answer for this table. */
   lineage?: string;
+  /** Why it may have more columns than the ones listed. */
+  columnsUnknown?: string;
   /** Columns that give no value here, but decide which rows are there. Empty: every row stays. */
   rowDeciders?: { column: Ref; why: string }[];
   /** Why there may be more of them. */
   rowsUnknown?: string[];
+  /** From Trino: what may be asked about this gold table. */
+  ask?: Ask;
+  /** Why it cannot be asked. */
+  noAsk?: string;
   /** From Prometheus. Absent: it has no part in watching this table. */
   watch?: Watch;
+  /** The dashboards of analytics/dashboards that read this table, from the files. */
+  dashboards?: Dashboard[];
+}
+
+/** A dashboard that reads a table. `link`: its address in Metabase; null: Metabase has none in From Git; absent: not asked. */
+export interface Dashboard {
+  name: string;
+  link?: string | null;
+}
+
+export interface Ask {
+  /** Columns that may be added up: its SQL proves it. */
+  numbers: string[];
+  /** Columns to split and filter by. */
+  splits: string[];
+  /** Numbers in a currency: never added up over two of them. */
+  money: string[];
 }
 
 export interface Watch {
@@ -168,6 +193,36 @@ export interface Monitoring {
   /** What cannot be told now, so that no alert about it means nothing. */
   unknown: string[];
   grafana?: string;
+}
+
+/** From Airflow. Times are ISO; null when it has not happened. */
+export interface Run {
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  started: string | null;
+  ended: string | null;
+}
+export interface Step extends Omit<Run, 'state'> {
+  name: string;
+  /** `blocked`: a step before it failed. `retry`: it failed, and waits to try again. */
+  state: Run['state'] | 'blocked' | 'retry' | 'skipped';
+  tries: number;
+  allowed: number;
+}
+export interface Pipeline {
+  id: string;
+  paused: boolean;
+  /** The last run; null when it has never run. */
+  run: Run | null;
+  /** How the run before ended, when the last one has not ended. */
+  before?: Run['state'];
+  /** The steps that failed, and those that wait to try again. */
+  failed?: string[];
+  retrying?: string[];
+  next?: string;
+  /** When a run should have started. */
+  late?: string;
+  /** Why the portal does not know its runs. */
+  unknown?: string;
 }
 
 export interface Term {
@@ -205,6 +260,8 @@ export interface Catalog {
   sourceTables?: Table[];
   /** From Prometheus. */
   monitoring?: Monitoring;
+  /** From Airflow. */
+  pipelines?: Pipeline[];
 }
 
 export interface DataApi {

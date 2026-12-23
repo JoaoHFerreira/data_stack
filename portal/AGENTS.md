@@ -17,7 +17,7 @@ portal/
 ├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog)
 ├── integration/                 # starts the server on this repository and opens every real table
 └── server/                      # Python: the page and GET /api/catalog
-    ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, words.py, app.py
+    ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
     │   └── connections/         # the tools of the platform, one module each; __init__.py has the rules
     └── integration/             # each connection against its real tool, in a container (start_tool)
 ```
@@ -50,6 +50,15 @@ make -C portal format
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow
   shows by itself. Columns it adds are marked `seenByLineage`: such a list may be short.
+- Lineage is asked after the other tools (`after_others`), because the lake names the columns that nobody has
+  described. Which columns a table has: its definition or the lake, never the source database, which is no proof for a
+  live table. Without either, the table has `columnsUnknown`, and `mayUse` in `src/lib/lineage.ts` keeps it in doubt.
+- A reason of the tool that is not in plain words gets a line in `PLAIN` in `connections/lineage.py`.
+- Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
+  catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
+  offer a number that it does not prove, and do not write such a list by hand. Silver is not asked: the owner decides.
+- A run of Airflow says what Airflow did, not how old the data is: `connections/airflow.py` never sets `age`. A step
+  is shown only when Airflow names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
@@ -88,6 +97,10 @@ make -C portal format
 
 ## Gotchas
 
+- Metabase (`connections/metabase.py`): which dashboards read a table comes from `analytics/dashboards` (`dashboards.py`),
+  so it shows without Metabase. Metabase is asked only `GET /api/search`, for the id of each name in the collection
+  *From Git*; a link is shown only while it answers, and `link: null` means "not in Metabase yet". Never a guessed id.
+  `integration/test_metabase.py` starts the image that analytics pins and checks a view-only key.
 - Prometheus (`connections/prometheus.py`): the alert names, metrics and labels are those of
   `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
   said with what is unknown next to it. An alert is put at a table only when its labels name it.
@@ -95,8 +108,13 @@ make -C portal format
   chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
   `k8s/scripts/install-tools.sh`.
 
+- No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
+- `integration/test_trino.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
+  are in `write_gold.py`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
+- `madeBy.task` (`pipelines.py`) is the step of the pipeline that writes the table. The newest run is the one with the
+  latest `execution_date`, as in the alarms of the observability chart, so that Home does not say two things.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
 - Source databases (`connections/sources.py`): `information_schema` of PostgreSQL shows only tables that the user has a

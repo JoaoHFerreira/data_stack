@@ -61,6 +61,7 @@ def test_how_a_table_is_made(repository):
         "pipeline": "shop__daily",
         "engine": "duckdb",
         "file": PIPELINE,
+        "task": "gold_orders_per_town",
     }
     assert found["gold-shop-orders-per-town"]["schedule"] == "Every day at 02:17 UTC"
     assert found["silver-live-orders"]["schedule"] == "All the time"

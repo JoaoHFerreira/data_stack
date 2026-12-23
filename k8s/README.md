@@ -57,6 +57,7 @@ flowchart LR
   PG & MY -->|WAL / binlog| KC --> K --> AP -->|Delta silver| S3
   OP -.manages.-> K & KC
   MB --> PG & MY
+  MB -.->|optional| TR
   TR -->|SELECT on gold| S3
   PR -.metrics.-> SCH & KC & AP & PG
 ```
@@ -83,7 +84,7 @@ flowchart LR
 | [`cdc-applier`](charts/cdc-applier) | `cdc` | Deployment per job (continuous), CronJobs `--once` / `--maintenance` | yes | yes |
 | [`airflow`](charts/airflow) | `airflow` | official apache-airflow chart 1.22.0 (Airflow 2.11.0, KubernetesExecutor) + contract glue | yes | yes |
 | [`trino`](charts/trino) | `bi` | Trino, one pod, read-only on gold, and the Job that registers the tables of [analytics/](../analytics/README.md) | optional | no |
-| [`metabase`](charts/metabase) | `bi` | Metabase + app DB (local) or external, Ingress, PDB | yes | yes |
+| [`metabase`](charts/metabase) | `bi` | Metabase + app DB (local) or external, Ingress, PDB; optional: a Job that publishes the dashboards on gold | yes | yes |
 | [`observability`](charts/observability) | `observability` | Prometheus, Alertmanager and Grafana (kube-prometheus-stack, trimmed), SQL exporters, alerts, two dashboards | optional | yes |
 | [`processor-job`](charts/processor-job) | `data-pipelines` | one-off Job running any processor image (dev convenience) | yes | yes |
 
@@ -135,7 +136,7 @@ helm install oltp $C/oltp-simulator -n sources -f $C/oltp-simulator/values-local
 e2e/cdc/scripts/install-cdc.sh             # kafka + cdc-applier with their images, waits until the connectors run (needs quay.io)
 helm install airflow $C/airflow -n airflow -f $C/airflow/values-local.yaml --wait --timeout 15m
 helm install trino $C/trino -n bi -f $C/trino/values-local.yaml --wait   # optional: SQL on gold, 1.5 GB more memory
-helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml
+helm install metabase $C/metabase -n bi -f $C/metabase/values-local.yaml    # with trino: --set gold.enabled=true
 
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080    # Airflow UI
 kubectl -n bi port-forward svc/metabase 3000:80                     # Metabase
@@ -219,6 +220,7 @@ Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-s
 | `runtime.logs.*` | `s3://<bucket>/airflow-logs` | remote logging; keys only locally |
 | `metadataDb.enabled` | `true` (false in aws) | local Postgres → Secret `airflow-metadata` |
 | `localDags.enabled` | false (true local) | hostPath PV of the repo's `airflow/dags` |
+| `portalReader.*` | off (on locally) | user of the data portal, and passwords on the API: [read this first](charts/airflow/README.md#the-user-of-the-data-portal) |
 | `airflow.*` | see values.yaml | values of the official chart |
 
 ### observability
@@ -238,7 +240,7 @@ The metrics themselves: `connect.metrics.enabled` (kafka) and `metrics.enabled` 
 ### metabase / minio / trino / processor-job
 
 See each chart's README: `appDb.local.enabled`, `appDb.external.existingSecret`,
-`ingress.*`, `pdb.*` (metabase); `buckets`, `auth.*`, `persistence.*` (minio); `resources`, `register.*` (trino); `image`,
+`ingress.*`, `pdb.*`, `gold.*` (metabase); `buckets`, `auth.*`, `persistence.*` (minio); `resources`, `register.*` (trino); `image`,
 `serviceAccountName`, `args`, `secrets`, `jobFile` (processor-job).
 
 ## How pipelines use the runtime contract

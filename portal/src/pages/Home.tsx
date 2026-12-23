@@ -6,6 +6,7 @@ import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
 import { NoTool } from '../ui/NoTool';
 import { HealthMark } from '../ui/parts';
 import { PlatformAlerts } from './Monitoring';
+import { PipelinesNow } from './Runs';
 
 const TASKS = {
   data: ['Find data', 'Look for a number or a table, and see what it means'],
@@ -124,6 +125,7 @@ export function Home() {
       </section>
 
       <PlatformAlerts />
+      <PipelinesNow />
 
       <div className="pair">
         <section>

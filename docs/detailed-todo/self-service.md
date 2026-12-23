@@ -22,10 +22,10 @@ It does not mean without rules. If it also means selling the platform to other c
 
 | Who | Wants to | Today | Alone? |
 |---|---|---|---|
-| Business user | open a dashboard | Metabase runs, but reads the source databases, not the lake | 🟡 |
+| Business user | open a dashboard | one [on gold](../../analytics/README.md#dashboards), on a laptop. On AWS Metabase reads the source databases | 🟡 |
 | Business user | know if a number is right and fresh | asks somebody | ❌ |
 | Analyst | find the right table | reads the code: there is no catalog | ❌ |
-| Analyst | query the lake with SQL | not possible: there is no query engine | ❌ |
+| Analyst | query the lake with SQL | the gold tables, [on a laptop](../../k8s/charts/trino/README.md). Not on AWS | 🟡 |
 | Analyst | define a metric once, for everyone | writes it again in each dashboard | ❌ |
 | Data engineer | add a table from a known source | one YAML pull request, by hand | 🟡 |
 | Data engineer | add a new source | a database user, a secret, a network path and the pipeline, each by hand | ❌ |
@@ -116,8 +116,8 @@ API that we connect ourselves is code to maintain for years.
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| E1 | SQL on the lake | Athena on AWS and Trino on a laptop are proposed | L | 📝 |
-| E2 | Metabase on gold | reads the source databases | S, after E1 | 📝 |
+| E1 | SQL on the lake | Trino on a laptop, for gold. Athena on AWS is proposed | L | 🔨 |
+| E2 | Metabase on gold | one dashboard on a laptop. On AWS it reads the source databases | S, after E1 | 🔨 |
 | E3 | Shared metrics: "revenue" defined once | nothing | M | ❌ |
 | E4 | Data API for applications | nothing | L | ❌ |
 | E5 | Send data back to business tools, scheduled exports | nothing | M | ❌ |

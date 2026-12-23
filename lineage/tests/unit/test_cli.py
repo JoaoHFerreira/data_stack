@@ -25,10 +25,13 @@ def test_lake_daily_gives_an_event_per_job(capsys: pytest.CaptureFixture[str]) -
     for_gold = ["categories", "order_items", "refunds", "shipments"]
     assert (code, err) == (0, "")
     assert names == [
-        f"{layer}.commerce.{table}"
-        for tables in (first, for_gold)
-        for layer in ("bronze", "silver")
-        for table in tables
+        *(
+            f"{layer}.commerce.{table}"
+            for tables in (first, for_gold)
+            for layer in ("bronze", "silver")
+            for table in tables
+        ),
+        *(f"gold.commerce.{table}" for table in ("daily_sales", "product_sales", "delivery_performance")),
     ]
 
 
@@ -66,6 +69,7 @@ def test_a_template_that_cannot_be_filled_gives_no_lineage(
         {"task_id": "a", "image": "duckdb-silver:{{ tag }}", "arguments": ["--job-json", job]},
         {"task_id": "b", "image": "duckdb-silver:dev", "arguments": ["--job", "/jobs/b.yaml"]},
         {"task_id": "c", "image": "busybox"},
+        {"task_id": "d", "image": "duckdb-silver:dev", "cmds": ["python"], "arguments": ["report.py"]},
     ]
     pipeline = tmp_path / "sales" / "p.yaml"
     pipeline.parent.mkdir()

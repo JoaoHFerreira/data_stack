@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import partial
 
 from stack_lineage.errors import UnresolvedError
 from stack_lineage.mapping import ColumnMapping
@@ -56,6 +57,8 @@ class SilverLineage:
             tuple(dict.fromkeys([*gaps, *audit_gaps, *rows.gaps])),
             self._schema(),
         )
+        if not self._mapping.is_complete:
+            silver.other_column = partial(_other_column, self._job, self._mapping)
         outputs = [silver]
         if self._job.quarantine is not None:
             outputs.append(self._quarantine(silver, self._job.quarantine))
@@ -108,6 +111,20 @@ class SilverLineage:
         return tuple([*columns, *(Column(name, kind) for present, name, kind in generated if present)])
 
 
+def _other_column(job: SilverJob, mapping: ColumnMapping, name: str) -> tuple[InputField, ...] | None:
+    """A column that the job does not name, asked for by a job that reads it."""
+    named = {*mapping.sources, *job.rename, *job.rename.values(), *job.exclude}
+    if name in (PROCESSED_AT, RECORD_HASH) or (name in BRONZE_METADATA and not job.keeps_lineage):
+        return None  # reserved: only the job itself could have written it
+    if any(name != other and name.lower() == other.lower() for other in named):
+        return None  # a gold query ignores capitals, so it can mean that column
+    try:
+        origin = mapping.origin(name)
+    except UnresolvedError:
+        return None
+    return (_BusinessColumns(job, mapping).input_of(name, origin),)
+
+
 class _BusinessColumns:
     def __init__(self, job: SilverJob, mapping: ColumnMapping):
         self._job = job
@@ -117,11 +134,13 @@ class _BusinessColumns:
     def resolve(self) -> tuple[dict[str, tuple[InputField, ...]], list[Gap]]:
         columns: dict[str, tuple[InputField, ...]] = {}
         for name, origin in self._mapping.sources.items():
-            how = self._transformation(name, origin)
-            columns[name] = (InputField(self._job.source, origin.name, how),)
+            columns[name] = (self.input_of(name, origin),)
         if self._mapping.missing_reason is not None:
             self._gaps.append(Gap("columns", self._mapping.missing_reason))
         return columns, self._gaps
+
+    def input_of(self, name: str, origin: Column) -> InputField:
+        return InputField(self._job.source, origin.name, self._transformation(name, origin))
 
     def _transformation(self, name: str, origin: Column) -> Transformation:
         steps, uncertain = self._cleaning_steps(name, origin)

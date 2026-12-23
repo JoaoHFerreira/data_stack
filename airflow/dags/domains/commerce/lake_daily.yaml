@@ -44,6 +44,10 @@
 # stack-lineage reads them, and follows a column or a row back to its source: airflow/README.md,
 # "Where a column or a row comes from".
 #
+# When silver is done, check_columns compares the columns that every job wrote with analytics/tables, and
+# writes what nobody described to s3://<lake>/quality/columns. It is a report and stops nothing:
+# airflow/README.md, "New columns".
+#
 # The jobs have no s3 block: every engine takes the endpoint and region from lake-config
 # (AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ALLOW_HTTP), so MinIO and S3 need no change here.
 description: OLTP simulator tables to bronze (DuckDB / Spark / Rust), then silver, then gold
@@ -475,6 +479,30 @@ tasks:
          "target": {"path": "{{ var.value.get('lake_silver_uri', 's3://lake/silver') }}/commerce/shipments",
                     "mode": "overwrite", "compression": "zstd"},
          "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/silver/commerce/shipments/{{ ts_nodash }}"}}
+
+  # ------------------------------------------------------------------ report: new columns
+  # analytics/jobs/check_columns.py, from the ConfigMap `column-check` (pipeline-runtime chart). The image
+  # is the one of a silver job because it has what the script needs: Python, pyarrow and S3.
+  # Nothing waits for it, and it also runs when a job failed: that table is then reported as unknown.
+  # It is not behind silver_done: with all_done it would hide from the DAG run that a silver job failed.
+  # To make a new column stop gold: add --stop, remove trigger_rule, and add it to the upstream of the gold tasks.
+  - task_id: check_columns
+    operator: kubernetes_pod
+    upstream: [silver_products, silver_warehouses, silver_orders, silver_shipment_events,
+               silver_categories, silver_order_items, silver_refunds, silver_shipments]
+    trigger_rule: all_done
+    image: "duckdb-silver:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    service_account_name: silver-runner
+    labels:
+      data-stack.io/layer: platform
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: lake_daily
+    env_from: *lake_env
+    resources: *small
+    volumes:
+      - {name: column-check, config_map: column-check, mount_path: /column-check}
+    cmds: [python, -I, /column-check/check_columns.py]
+    arguments: [/column-check/tables.json, --domain, commerce, --run, "{{ ts_nodash }}", --save]
 
   # ------------------------------------------------------------------ gold
   # One job per table: processors/GOLD_JOB_SPEC.md. The query is a file, so that it can be read and

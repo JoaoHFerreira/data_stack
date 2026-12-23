@@ -184,6 +184,23 @@ def test_lake_daily_keeps_the_quality_results():
         assert job["quality"].get("results") == expected, task_id
 
 
+def test_lake_daily_reports_new_columns_and_stops_nothing():
+    tasks = {task.task_id: task for task in load_pipeline(COMMERCE / "lake_daily.yaml").tasks}
+    check = tasks["check_columns"]
+
+    assert set(check.upstream) == {name for name in tasks if name.startswith("silver_")} - {"silver_done"}
+    assert check.arguments["trigger_rule"] == "all_done", "a failed job is reported as unknown"
+    assert [name for name, task in tasks.items() if "check_columns" in task.upstream] == []
+    arguments = [render(argument) for argument in check.arguments["arguments"]]
+    assert arguments == [
+        "/column-check/tables.json", "--domain", "commerce", "--run", TS_NODASH, "--save",
+    ]  # fmt: skip
+    assert check.arguments["cmds"] == ["python", "-I", "/column-check/check_columns.py"]
+    assert check.arguments["volumes"] == [
+        {"name": "column-check", "config_map": "column-check", "mount_path": "/column-check"}
+    ]
+
+
 def test_cdc_pipelines_mount_the_chart_job_files_and_start_paused():
     for name, flag in (("cdc_apply", "--once"), ("cdc_maintenance", "--maintenance")):
         spec = load_pipeline(COMMERCE / f"{name}.yaml")
@@ -275,6 +292,9 @@ def test_job_json_renders_with_airflow_jinja(airflow_builder):
         context = {"var": {"value": Var}, "run_id": RUN_ID, "ts_nodash": TS_NODASH}
         image = env.from_string(task.image).render(context)
         assert image.endswith(":dev")
+        if task.task_id == "check_columns":  # not a job: its places come from lake-config
+            assert env.from_string(task.arguments[4]).render(context) == TS_NODASH
+            continue
         job = json.loads(env.from_string(task.arguments[1]).render(context))
         assert "s3://my-lake/" in json.dumps(job)
         assert "s3://lake/" not in json.dumps(job), "every lake path comes from a Variable"
