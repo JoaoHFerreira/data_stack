@@ -50,6 +50,7 @@ class Lake:
         file: Path = self._folder / "tables.json"
         file.write_text(json.dumps(definitions))
         lake = {"TRINO_URL": self._url, "LAKE_GOLD_URI": f"s3://{self._bucket}/gold"}
+        lake["LAKE_SILVER_URI"] = f"s3://{self._bucket}/silver"
         job = subprocess.run(
             [sys.executable, "-I", ANALYTICS / "jobs/register_tables.py", file],
             env={**os.environ, **lake},
@@ -85,7 +86,7 @@ def test_running_it_again_changes_nothing(lake, query):
 def test_the_definitions_in_git_are_registered_once_and_need_no_files(lake, query):
     definitions = git_definitions()
     first, second = lake.register(definitions), lake.register(definitions)
-    names = {path.replace("gold/commerce/", "gold_commerce.") for path in definitions}
+    names = {path.replace("/", "_", 1).replace("/", ".") for path in definitions}
     assert first["tables"] == {**dict.fromkeys(names, "created"), "gold_shop.sales": "dropped"}
     assert second["tables"] == dict.fromkeys(names, "unchanged")
     assert query("SELECT count(*) FROM lake.gold_commerce.daily_sales") == [[0]]

@@ -1,8 +1,14 @@
 {{- if .Values.enabled }}
-{{- /* Gold only: the definitions of other layers describe personal data, which SQL users must not reach. */}}
+{{- /* Gold, and silver without personal columns: whoever reaches Trino reads every table that it has. The job refuses
+       a table with such a column too. */}}
 {{- $tables := dict }}
-{{- range $path, $_ := .Files.Glob "files/tables/gold/**.yaml" }}
-{{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
+{{- range $path, $_ := .Files.Glob "files/tables/{gold,silver}/**.yaml" }}
+{{- $table := $.Files.Get $path | fromYaml }}
+{{- $personal := false }}
+{{- range $table.columns }}{{ if .personal }}{{ $personal = true }}{{ end }}{{ end }}
+{{- if not $personal }}
+{{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") $table }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount

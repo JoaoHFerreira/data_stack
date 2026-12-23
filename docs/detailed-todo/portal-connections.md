@@ -22,7 +22,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | 6 | **Prometheus and its alerts** | Home: what is broken now, and how far CDC is behind (G7) | the [observability chart](../../k8s/charts/observability/README.md) | S | ✅ |
 | 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the [lineage tool](../../lineage/README.md). It covers bronze, silver, gold and live tables; the columns of a live table show with the lake (2), and so does what only the run records of a clean table know | M | ✅ |
 | 8 | **Trino** | One table: real numbers of a gold table, and Explain: the rows behind one (E1, F3) | [Trino](../../k8s/charts/trino/README.md), with a user and limits for the portal | M | ✅ gold |
-| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino, only those without personal columns ([decided](../CHECKLIST.md#decisions)) | M | ⬜ |
+| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino, only those without personal columns ([decided](../CHECKLIST.md#decisions)). [Checkpoints 1 to 3](#checkpoints) | M | 🔨 |
 | 9 | **The source databases** (PostgreSQL, MySQL), only their list of tables | Create, bring data in: the real tables and columns to choose from (C1) | 1. The user `catalog_reader`, which sees names and types and no row ([its rights](../../portal/README.md#source-databases)) | M | ✅ |
 
 ### Then: ask (a person approves every change)
@@ -44,6 +44,34 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | 15 | **CDC** (Debezium, Kafka, the applier) | Create, bring data in: "within minutes" instead of "every night" | 12. One request changes three things: the connector, the rights in the source database, and the applier's job | L | ⬜ |
 | 16 | **New sources**: another database, a CSV file | Create, bring data in: a source that we do not have yet (C3, C7) | 12 and 13. Bronze reads only PostgreSQL and MySQL; passwords need a safe place | L | ⬜ |
 | 17 | **Data API** | Create, give data to an app: an address that answers (E4) | 8 and 13. Nothing exists: the API itself is new, with keys and limits | L | ⬜ |
+
+## Checkpoints
+
+What is built next, in steps that can each be the last one. **A checkpoint is one pull request.** After it is merged:
+
+- `main` works, and nothing is half finished: what is not connected yet still says that it is a sample, or is off;
+- there is something to look at, and a way back that loses no data;
+- the next session needs only this table, not the conversation: the row says what is done, in the same pull request.
+
+The next one starts as soon as the one before is finished and in review, without asking (the owner, 2026-12-23). Merging, and what the
+column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.sh save` keeps the work after each part that passes its tests.
+
+| # | Checkpoint | How to look at it | The way back | Waits for | Status |
+|---|---|---|---|---|---|
+| | **Real rows in "Combine tables"** | | | | |
+| 1 | Clean tables without personal columns can be read with SQL, by people and by the portal | in [Trino](../../k8s/charts/trino/README.md#install): `SELECT count(*) FROM lake.silver_commerce.refunds` | revert, and `helm upgrade trino`: the tables leave the list, the files stay | – | ✅ |
+| 2 | The portal's server tries a combined table before somebody asks for it: it answers with the first rows, or says why it cannot | one request to the server; no page changes | revert | 1 | ⬜ |
+| 3 | "Combine tables" shows these rows while somebody chooses, with Trino and with DuckDB | the page, next to the real catalog | revert: the page works as today, without rows | 2 | ⬜ |
+| | **GitHub** | | | | |
+| 4 | The GitHub connector opens a pull request, tried against a GitHub that a test plays. Off until somebody gives it a token | the shared tests of the kind `code_host` | leave the setting out | – | ⬜ |
+| 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ⬜ |
+| 6 | The first real request: a person asks for a table, a pull request opens, its checks pass, a person merges it | GitHub | close the pull request; delete the token | 5, and the owner: a token for this repository only | ⬜ |
+| | **Sign-in** | | | | |
+| 7 | Divided into checkpoints when the way to sign in is known ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
+
+**What the rule on personal data means for 1 to 3.** `orders` and `shipment_events` have personal columns, so they stay closed as a
+whole. A table combined from them can be asked for as today, and is built by its pipeline, but shows no rows before that.
+For the same reason *Explain* cannot go from a number down to the orders. Both would need another decision: the table without its personal columns.
 
 ## What is not in the list
 

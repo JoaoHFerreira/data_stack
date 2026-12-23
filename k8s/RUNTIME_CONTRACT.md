@@ -62,7 +62,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
 | `bi` | `metabase` | rt | Metabase | none (optional: `GetObject` on `gold/*` for Athena/S3 drivers) |
-| `bi` | `trino` | chart (local only) | Trino: SQL on gold | — |
+| `bi` | `trino` | chart (local only) | Trino: SQL on gold, and on silver without personal columns | — |
 | `bi` | `catalog-register` | chart (local only) | the Job that registers the tables in Trino | — |
 | `lake` | `minio` | chart (local only) | MinIO | — |
 | `airflow` | `airflow-scheduler`, `airflow-worker`, `airflow-triggerer`, `airflow-webserver` (Airflow 2) / `airflow-api-server` (Airflow 3), `airflow-dag-processor` | airflow chart (names pinned in values) | Airflow | one role `<name_prefix>-airflow`: S3 `Get/PutObject` on `airflow-logs/*` of the logs bucket (default: the lake bucket), `ListBucket` |
@@ -120,7 +120,7 @@ records of the job specs (`run_log`): it has no key here, a pipeline builds it f
 holds Trino's list of tables (local only): Trino writes it, nothing else reads it, and it is made again from Git.
 **A table name in SQL** is `<layer>_<domain>.<table>` for the folder `<layer>/<domain>/<table>`: `gold/commerce/daily_sales`
 is `gold_commerce.daily_sales`. **User names in Trino** (local only, no password): `catalog-register` changes the list of
-tables, `portal` reads gold with limits, any other name reads. A layer may live in
+tables, `portal` reads gold and silver with limits, any other name reads. A layer may live in
 another bucket by setting its URI (`lake.layers.<layer>.uri` in values); IAM policies then
 follow the URI.
 
@@ -244,7 +244,7 @@ latter.
 | `db-*` Secrets | `oltp-simulator` chart | Terraform |
 | Databases | `oltp-simulator` StatefulSets | Terraform (RDS) |
 | Secret `metabase-admin` (keys `email`, `password`), connection and dashboards on gold (optional) | `metabase` chart with `gold.enabled`, from `analytics/dashboards` | — |
-| Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables/gold` | — |
+| Trino and its tables (optional) | `trino` chart, from the definitions in `analytics/tables` | — |
 | Kafka | `kafka` chart (Strimzi) | `kafka` chart, or MSK (Terraform) + `kafka.external` |
 | ECR repositories, IAM roles | — | Terraform |
 | Prometheus, Alertmanager, Grafana, exporters, alert rules | `observability` chart | `observability` chart |

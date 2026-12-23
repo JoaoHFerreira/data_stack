@@ -2,7 +2,8 @@
 
     register_tables.py tables.json
 
-tables.json holds the definitions of analytics/tables by path: {"gold/commerce/daily_sales": {...}}.
+tables.json holds definitions of analytics/tables by path: {"gold/commerce/daily_sales": {...}}.
+Whoever reaches Trino reads every table in it, so one with a personal column is refused.
 The chart `trino` makes it and runs this file as it is, so it uses the standard library only.
 
 A table is only its columns and the folder of its files: creating, replacing or dropping one here
@@ -81,6 +82,7 @@ def _table(path: str, definition: Any, environment: Mapping[str, str]) -> Table:
     variable = f"LAKE_{parts['layer'].upper()}_URI"
     if not environment.get(variable):
         raise DefinitionError(f"{path}: {variable} is not set")
+    _refuse_personal(path, definition)
     location = f"{environment[variable]}/{parts['domain']}/{parts['table']}"
     schema = f"{parts['layer']}_{parts['domain']}"
     try:
@@ -96,6 +98,15 @@ def _table(path: str, definition: Any, environment: Mapping[str, str]) -> Table:
         f"WITH (\n   external_location = {_text(location)},\n   format = 'PARQUET'\n)"
     )
     return Table(schema, parts["table"], create)
+
+
+def _refuse_personal(path: str, definition: Any) -> None:
+    try:
+        names = [str(column["name"]) for column in definition["columns"] if column.get("personal")]
+    except (AttributeError, KeyError, TypeError) as error:
+        raise DefinitionError(f"{path}: {type(error).__name__} {error}") from error
+    if names:
+        raise DefinitionError(f"{path}: personal columns may not be read with SQL: {', '.join(names)}")
 
 
 def _column(column: Mapping[str, str]) -> str:

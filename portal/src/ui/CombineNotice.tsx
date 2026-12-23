@@ -7,8 +7,8 @@ export function CombineNotice() {
   return (
     <>
       {' '}
-      Combining needs the clean tables. Some hold personal data, and the owner of the platform has not decided
-      yet who may ask them.{' '}
+      Combining needs the clean tables. Those without personal data can be asked, but this page is not
+      connected to them yet.{' '}
       {ready.length > 0 && (
         <>
           What you can already ask with real numbers:{' '}

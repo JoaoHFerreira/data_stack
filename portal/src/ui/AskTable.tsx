@@ -86,8 +86,8 @@ function Explain({
                 <a href={`#table-${id}`}>{tables.get(id)?.title ?? id}</a>
               </span>
             ))}
-            . We cannot show those rows here: some clean tables hold personal data, and the owner of the
-            platform has not decided yet who may ask them. How they are counted is in the SQL at the end of
+            . We cannot show those rows here: clean tables with personal data, such as the orders, cannot be
+            asked, and the others are not connected here yet. How they are counted is in the SQL at the end of
             this page.
           </p>
         </>

@@ -28,12 +28,12 @@ tests:
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "catalog-register", "catalog": "lake", "allow": "all"'}
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"allow": "read-only"'}
       - notMatchRegex: {path: 'data["access-control.json"]', pattern: 'INSERT|DELETE|UPDATE'}
-  - it: the portal reads gold and nothing else, and cannot raise its own limits
+  - it: the portal reads the tables of gold and silver and nothing else, and cannot raise its own limits
     template: templates/trino.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "allow": "read-only"\},\s+\{"user": "portal", "allow": "none"\}'}
-      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "schema": "gold_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "\(\?!portal\$\)\.\*"'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "schema": "\(gold\|silver\)_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "\(\?!portal\$\)\.\*"'}
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"system_session_properties": \[\s+\{"user": "portal", "allow": false\}'}
       - matchRegex: {path: 'data["resource-groups.json"]', pattern: '"name": "portal".*"hardConcurrencyLimit": 3, "maxQueued": 10'}
       - matchRegex: {path: 'data["session-property-config.json"]', pattern: '"query_max_run_time": "30s"'}
@@ -63,9 +63,15 @@ tests:
       - {matchRegex: {path: 'data["tables.json"]', pattern: '"gold/commerce/daily_sales":\{.*"gold/commerce/delivery_performance":\{.*"gold/commerce/product_sales":\{'}, documentSelector: {path: kind, value: ConfigMap}}
       - {matchRegex: {path: 'data["tables.json"]', pattern: '"name":"net_amount","type":"decimal\(18,2\)"'}, documentSelector: {path: kind, value: ConfigMap}}
       - {matchRegex: {path: 'data["register_tables.py"]', pattern: 'def register'}, documentSelector: {path: kind, value: ConfigMap}}
-  - it: only gold is registered, whatever other layers analytics/tables describes
+  - it: gold is registered, and clean tables without personal columns
     template: templates/register.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"gold/'}
-      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"(raw|bronze|silver|quarantine|quality)/'}
+      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"gold/.*"silver/commerce/order_items":\{.*"silver/commerce/refunds":\{'}
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"(raw|bronze|quarantine|quality)/'}
+  - it: a table with a personal column never reaches Trino, not even its description
+    template: templates/register.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: 'silver/commerce/(orders|shipment_events)"'}
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: 'personal'}

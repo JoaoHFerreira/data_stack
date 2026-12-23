@@ -10,7 +10,7 @@
   ],
   "tables": [
     {"user": "catalog-register", "catalog": "lake", "privileges": ["SELECT", "OWNERSHIP"]},
-    {"user": "portal", "catalog": "lake", "schema": "gold_.*", "privileges": ["SELECT"]},
+    {"user": "portal", "catalog": "lake", "schema": "(gold|silver)_.*", "privileges": ["SELECT"]},
     {"user": "(?!portal$).*", "privileges": ["SELECT"]}
   ],
   "queries": [

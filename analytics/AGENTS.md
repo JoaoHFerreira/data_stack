@@ -39,7 +39,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 3. Descriptions summarise [docs/business-rules.md](../docs/business-rules.md) and never add a rule.
 4. `columns` is a list in block style, one key per line. In `{name: a, description: b, c}` YAML cuts the
    description at the comma without an error.
-5. A column about a person has `personal: true`. If in doubt, mark it: the owner of the data removes a mark.
+5. A column about a person has `personal: true`. If in doubt, mark it: the owner of the data removes a mark. Removing the last mark of
+   a silver table opens it for everybody who can use SQL (`register_tables.py`).
    Gold tables have no such column.
 6. `jobs/` runs from ConfigMaps. `register_tables.py` and `publish_dashboards.py` use the standard library only: their image is a plain Python.
    `check_columns.py` may use what `duckdb-silver` has (pyarrow, yaml), because it runs in that image. The

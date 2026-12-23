@@ -61,7 +61,7 @@ by the Helm charts in `k8s/`, which Terraform (`terraform/`) applies and GitHub 
 (`.github/`, `ci/`) tests, publishes and deploys. The `cdc-applier` normally runs
 continuously; Airflow can run it with `--once` instead.
 
-SQL on the gold tables works on a laptop, with an optional [Trino pod](k8s/charts/trino/README.md).
+SQL on the gold tables, and on the clean ones without personal columns, works on a laptop, with an optional [Trino pod](k8s/charts/trino/README.md).
 
 With it, Metabase gets a [dashboard on gold](analytics/README.md#dashboards) from a file in Git.
 
