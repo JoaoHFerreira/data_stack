@@ -610,12 +610,15 @@ brought it. What shows the most comes first.
 | [CDC start](#cdc-start-the-applier-waits-for-kafka) | The applier waits for Kafka | one command | [#76](https://github.com/JoaoHFerreira/data_stack/pull/76) | |
 | [O48](#o48-live-tables-keep-the-newest-value) | Live tables keep the newest value | one command | [#85](https://github.com/JoaoHFerreira/data_stack/pull/85) | |
 | [O50](#o50-the-change-log-stays-small) | The change log stays small | one command | [#91](https://github.com/JoaoHFerreira/data_stack/pull/91) | |
+| [O54](#o54-text-or-not-is-known) | Text or not is known | Docker | [#99](https://github.com/JoaoHFerreira/data_stack/pull/99) | |
+| [O53](#o53-the-portal-is-tested-with-everything-installed) | The portal is tested with everything installed | GitHub | [#98](https://github.com/JoaoHFerreira/data_stack/pull/98) | |
+| [O58](#o58-two-files-with-one-name-are-an-error) | Two files with one name are an error | one command | [#97](https://github.com/JoaoHFerreira/data_stack/pull/97) | |
 | [O44](#o44-newer-images-of-the-charts-are-noticed) | Newer images of the charts are noticed | one command | [#79](https://github.com/JoaoHFerreira/data_stack/pull/79) | |
 | [Airflow start](#airflow-start-airflow-without-a-cluster-starts-again) | Airflow without a cluster starts again | Docker | [#78](https://github.com/JoaoHFerreira/data_stack/pull/78), [#80](https://github.com/JoaoHFerreira/data_stack/pull/80) | |
-| [O31](#o31-the-tests-of-the-images-run-in-ci) | The tests of the images run in CI | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O31](#o31-the-tests-of-the-images-run-in-ci) | The tests of the images run in CI | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#101](https://github.com/JoaoHFerreira/data_stack/pull/101) | |
 | [O32](#o32-dependabot-can-update-again) | Dependabot can update again | GitHub | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#88](https://github.com/JoaoHFerreira/data_stack/pull/88) | |
 | [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O34](#o34-documents-match-the-code) | Documents match the code | reading | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O34](#o34-documents-match-the-code) | Documents match the code | reading | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#95](https://github.com/JoaoHFerreira/data_stack/pull/95) | |
 | [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 
@@ -623,8 +626,8 @@ brought it. What shows the most comes first.
 
 The cards that say so need the whole platform: a computer that can run the [demo](demo.md#what-you-need), plus about 3
 GB of memory for Trino and Metabase. The first time takes long, because all images are built. Stop other programs that
-use the ports 3000, 8080, 8081, 8100 or 9000. **These commands were read against the charts, but not run together: no
-cluster starts on the machine where this was written.**
+use the ports 3000, 8080, 8081, 8100, 9000, 13306 or 15432. **The end-to-end test starts the portal's server next to the same
+charts, with the same keys. These exact commands, and the pages in a browser, were not run on a cluster.**
 
 ```bash
 make demo
@@ -635,17 +638,23 @@ kubectl -n bi get secret metabase-admin -o jsonpath='{.data.password}' | base64 
 ```
 
 The last line prints the password of Metabase; its user is `admin@example.com`. Then connect the portal to the lake,
-Trino, Metabase and Airflow, in the same terminal:
+Trino, Airflow and the source databases, in the same terminal:
 
 ```bash
 kubectl -n lake port-forward svc/minio 9000 &
 kubectl -n bi port-forward svc/trino 8081:8080 &
 kubectl -n bi port-forward svc/metabase 3000:80 &
 kubectl -n airflow port-forward svc/airflow-webserver 8080:8080 &
+kubectl -n sources port-forward svc/commerce-postgres 15432:5432 &
+kubectl -n sources port-forward svc/operations-mysql 13306:3306 &
 export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
-export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
+export PORTAL_LAKE_ACCESS_KEY="$(kubectl -n lake get secret minio-reader -o jsonpath='{.data.accessKey}' | base64 -d)"
+export PORTAL_LAKE_SECRET_KEY="$(kubectl -n lake get secret minio-reader -o jsonpath='{.data.secretKey}' | base64 -d)"
 export PORTAL_TRINO_URL=http://localhost:8081 PORTAL_AIRFLOW_URL=http://localhost:8080
 export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-reader -o jsonpath='{.data.password}' | base64 -d)"
+export PORTAL_SOURCES=postgres://catalog_reader@127.0.0.1:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
+export PORTAL_SOURCES_COMMERCE_PASSWORD="$(kubectl -n sources get secret db-commerce-catalog-reader -o jsonpath='{.data.password}' | base64 -d)"
+export PORTAL_SOURCES_OPERATIONS_PASSWORD="$(kubectl -n sources get secret db-operations-catalog-reader -o jsonpath='{.data.password}' | base64 -d)"
 make -C portal serve
 ```
 
@@ -814,7 +823,7 @@ and deliveries*. With a wrong key the page says that Metabase refuses the key.
 **Checked.** With a real Metabase in Docker: the link, and that the key cannot rename a dashboard. Without Metabase,
 in a browser: the name stays and there is no link.
 
-**Not checked.** On a cluster.
+**Not checked.** Making the key by hand on a cluster; the end-to-end test makes the same key and gets the right link.
 
 **Decide.** *Yes*: keep it. *No*: say what you expected there.
 
@@ -1141,6 +1150,83 @@ cd ../..
 
 **Decide.** *Yes*: keep it. *No*: the files pile up again.
 
+### O54: Text or not is known
+
+*Trust*
+
+**Before.** For 48 of the 135 columns of clean tables the portal said "maybe changed: if it is text", also with the lake
+connected.
+
+**Now.** It looks at the types of the raw table, and says "unchanged" or "empty text becomes no value". It does so only while the
+clean table was made from the load that the raw table holds; otherwise it still says "maybe".
+
+**Try it yourself.** With Docker:
+
+```bash
+cd portal/server
+uv run --all-groups pytest -q integration/test_run_records.py
+cd ../..
+```
+
+Or with the [lake connected](../portal/README.md#lake): *Lineage*, clean *orders*, column `updated_at`.
+
+**How to judge.**
+- Does a column of a table that was just loaded still say "if it is text"?
+
+**Checked.** The real engine ran with and without the cleaning, and the answers were compared with what it wrote.
+
+**Not checked.** Files of Spark and Rust (O59, in work).
+
+**Decide.** *Yes*: keep it. *No*: 48 columns say "maybe".
+
+### O53: The portal is tested with everything installed
+
+*Trust*
+
+**Before.** Each connection of the portal was tested with its tool alone. A wrong right in an installed chart would be seen
+first by a person.
+
+**Now.** The end-to-end test starts the portal's server next to the cluster, with the keys that the charts made. It compares
+rows, numbers, checks, runs, links and lineage with the source databases, and tries what the portal must not do, such as
+writing to the lake.
+
+**Try it yourself.** On GitHub, in a run of *CI*: the job `e2e / test`, the lines that start with `portal/`.
+
+**How to judge.**
+- Do all eleven lines end in `ok`?
+- Is something that you look at in the portal missing from [the list](../e2e/README.md#what-it-checks)?
+
+**Checked.** The run on GitHub.
+
+**Not checked.** The pages in a browser, and the alerts: Prometheus is not in this cluster.
+
+**Decide.** *Yes*: keep it. *No*: the test is shorter, and nobody tests the two together.
+
+### O58: Two files with one name are an error
+
+*Build*
+
+**Before.** `orders.yaml` and `orders.yml` in one folder make the same pipeline. The second replaced the first, and nothing said so.
+
+**Now.** Neither runs, the log names both, and the tests fail. The other pipelines go on.
+
+**Try it yourself.**
+
+```bash
+cp airflow/dags/domains/commerce/cdc_apply.yaml airflow/dags/domains/commerce/cdc_apply.yml
+make -C airflow test-unit
+rm airflow/dags/domains/commerce/cdc_apply.yml
+```
+
+**How to judge.**
+- Do the tests fail, and does the message name both files?
+
+**Checked.** The command above, and Airflow itself with such a copy.
+
+**Not checked.** A cluster.
+
+**Decide.** *Yes*: keep it. *No*: say which file should win.
+
 ### O44: Newer images of the charts are noticed
 
 *Build*
@@ -1204,7 +1290,8 @@ password `airflow`. Three pipelines with `commerce__` in their name are listed. 
 
 **Before.** Four processors have tests that run their finished image. CI skipped them and was green.
 
-**Now.** CI runs them right after it builds the image. A missing image is a failure, not a skip.
+**Now.** CI runs them right after it builds the image. A missing image is a failure, not a skip. The same is true for the 48 tests
+that compare lineage with a real Trino (O52).
 
 **Try it yourself.** Ask for the test of an image that does not exist:
 
@@ -1286,7 +1373,8 @@ You see `saved refs/checkpoints/...`, and `example.txt` in the list. One small l
 
 **Before.** Four documents said something that the code does not do, and one image had the tag `latest`, which changes by itself.
 
-**Now.** The documents are right, and the image has a version. One correction is also a choice: the person who deploys to
+**Now.** The documents are right, and the image has a version. Later every folder was read again: its pages name the settings, rules
+and traps of the code, and `make check-docs` fails when a list of files names one that is gone. One correction is also a choice: the person who deploys to
 production may approve the deployment, because with one maintainer nobody else could.
 
 **Try it yourself.** `grep -n "alpine" airflow/docker-compose.yml` shows a version. For the choice, read the row `aws-prod` in
