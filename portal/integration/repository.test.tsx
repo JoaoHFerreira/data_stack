@@ -59,6 +59,10 @@ it('opens every table with its real columns and rules', async () => {
       expect(text, `${table.id}.${name}`).toContain(meaning);
     }
     for (const check of table.checks) expect(text, table.id).toContain(check.text);
+    if (table.checks.length === 0) {
+      expect(text, table.id).toMatch(/Nothing (here )?checks this table/);
+      expect(text, table.id).not.toMatch(/\bchecked\b|without repeats/i);
+    } else expect(text, table.id).not.toMatch(/Nothing (here )?checks/);
     expect(screen.queryByRole('note'), table.id).toBeNull();
     cleanup();
   }

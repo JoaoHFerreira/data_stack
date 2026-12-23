@@ -167,8 +167,9 @@ page, on Home, in the list, and in the warning on the tables after it. Its page 
 it: the run found no rows, a check stopped it, or more rows were rejected than the limit allows.
 The files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
 [gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
-rejects no row: its page shows how many rows were checked, and whether the job was stopped. CDC tables have no
-results, and say so.
+rejects no row: its page shows how many rows were checked, and whether the job was stopped.
+A table without rules, such as a raw or a live (CDC) one, says under **Checks** that nothing checks it, with or
+without the lake.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
 `<PORTAL_LAKE_URI>/quality`, which has a folder per layer. Rights: list the bucket and get `quality/*`. To try it, use

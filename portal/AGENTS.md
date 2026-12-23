@@ -102,6 +102,8 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   checks: `health` in `src/lib/lineage.ts` puts it before the marks and the age. Every place that decides whether a
   table is fine asks `health` or `inTrouble`. `_why_stopped` in `connections/quality.py` gives a reason only when the
   result proves it from the gates of the two job specs: a new gate there needs a line here.
+- A table with no `checks` says that nothing checks it (`TablePage.tsx`), which is not "no results". The word
+  "checked" is only for tables that have checks: `tests/unchecked.test.tsx` fails when a page says it of another.
 - A gold job checks its `keys` without naming a rule for it: `_rules` in `pipelines.py` adds those two, so that a result
   about them has a line on the page. `rejected` of a gold run is null, which the page does not show as 0.
 
