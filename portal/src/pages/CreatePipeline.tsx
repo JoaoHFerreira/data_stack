@@ -5,7 +5,6 @@ import {
   applyRules,
   type Privacy,
   pipelineTables,
-  ruleText,
   sameRule,
   sourceTable,
   suggestRules,
@@ -24,10 +23,11 @@ import { DOMAINS, TEAMS } from '../samples/catalog';
 import { SAMPLE_ROWS } from '../samples/rows';
 import { SOURCES, type SourceTable } from '../samples/sources';
 import { go, usePortal, useStored } from '../state';
-import { REFRESHES, type Refresh, type Row, type Rule, type Table } from '../types';
+import type { Refresh, Row, Rule } from '../types';
 import { count } from '../ui/format';
 import { NoTool } from '../ui/NoTool';
-import { DataTable, SelectField, TextField, Tick } from '../ui/parts';
+import { ColumnsPreview, RuleTicks, WhenFields } from '../ui/PipelineFields';
+import { DataTable, SelectField, TextField } from '../ui/parts';
 import { ChooseColumns, ChooseTable } from '../ui/Sources';
 import { Wizard } from '../ui/Wizard';
 
@@ -65,29 +65,6 @@ const fromSource = (source: SourceTable, off: Rule[] = []): Draft => ({
   owner: source.owner,
   meaning: source.meaning,
 });
-
-/** What we know without a look at the rows: which columns arrive, and as what. */
-const ColumnsPreview = ({ source, clean, open }: { source: SourceTable; clean: Table; open: string[] }) => (
-  <>
-    <ol className="mini">
-      <li className="source">{source.system}</li>
-      <li className="bronze">Raw copy</li>
-      <li className="silver">Clean</li>
-    </ol>
-    <ul className="summary">
-      {clean.columns.map((column) => (
-        <li key={column.name}>
-          <code>{column.name}</code> <small>{column.stored}</small>{' '}
-          {open.includes(column.name) && <span className="lock">Sounds personal: you decide</span>}
-          {column.personal && (
-            <span className="lock">{column.masked ? 'Personal, masked' : 'Personal, readable'}</span>
-          )}
-        </li>
-      ))}
-    </ul>
-    <p className="quiet">The portal reads only the names of a database, so there are no rows to show.</p>
-  </>
-);
 
 export function CreatePipeline({ start }: { start: string }) {
   const { tables, send, catalog } = usePortal();
@@ -147,7 +124,8 @@ export function CreatePipeline({ start }: { start: string }) {
       const read = readFile(file.name, await file.text());
       setFileProblem('');
       setDraft({ ...EMPTY, file: read, refresh: 'Once' });
-      go('create-pipeline');
+      // Not `create-pipeline`: a file stays with the sample when tables can be asked for.
+      go('create-pipeline-file');
     } catch (error) {
       setFileProblem(error instanceof Error ? error.message : 'This file cannot be read.');
     }
@@ -329,32 +307,17 @@ export function CreatePipeline({ start }: { start: string }) {
                   so it cannot say how many break one.
                 </p>
               )}
-              {suggested.map((rule) => {
-                const index = rules.findIndex((item) => sameRule(item, rule));
-                const bad = aside[index] ?? 0;
-                return (
-                  <Tick
-                    key={`${rule.kind} ${rule.column}`}
-                    checked={index >= 0}
-                    onChange={(on) =>
-                      change({
-                        off: on ? draft.off.filter((item) => !sameRule(item, rule)) : [...draft.off, rule],
-                      })
-                    }
-                    note={
-                      index < 0
-                        ? 'Off'
-                        : fromDatabase
-                          ? 'On'
-                          : bad
-                            ? `${count(bad, 'row')} set aside now`
-                            : 'All rows pass now'
-                    }
-                  >
-                    {ruleText(rule, titleOf)}
-                  </Tick>
-                );
-              })}
+              <RuleTicks
+                suggested={suggested}
+                off={draft.off}
+                onChange={(off) => change({ off })}
+                titleOf={titleOf}
+                noteOf={(rule) => {
+                  const bad = aside[rules.findIndex((item) => sameRule(item, rule))] ?? 0;
+                  if (fromDatabase) return 'On';
+                  return bad ? `${count(bad, 'row')} set aside now` : 'All rows pass now';
+                }}
+              />
             </>
           ),
         },
@@ -368,21 +331,7 @@ export function CreatePipeline({ start }: { start: string }) {
               {draft.refresh === 'Once' ? (
                 <p>A file is loaded once. Bring it in again when it changes.</p>
               ) : (
-                <SelectField
-                  label="How often do you need new data?"
-                  value={draft.refresh}
-                  options={REFRESHES}
-                  onChange={(refresh) => change({ refresh })}
-                  hint="Most reports need it once a day. More often costs more."
-                />
-              )}
-              {draft.refresh === 'Every day' && (
-                <SelectField
-                  label="Ready at (UTC)"
-                  value={draft.readyBy}
-                  options={['05:00', '06:00', '07:00', '08:00', '12:00']}
-                  onChange={(readyBy) => change({ readyBy })}
-                />
+                <WhenFields refresh={draft.refresh} readyBy={draft.readyBy} onChange={change} />
               )}
               <SelectField
                 label="Who owns it?"

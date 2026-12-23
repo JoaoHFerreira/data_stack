@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { BringIn } from './pages/BringIn';
 import { Create, RequestTable } from './pages/Create';
 import { CreateApi } from './pages/CreateApi';
 import { CreateGold } from './pages/CreateGold';
@@ -7,7 +8,8 @@ import { Data } from './pages/Data';
 import { Help } from './pages/Help';
 import { Home } from './pages/Home';
 import { Lineage } from './pages/Lineage';
-import { Requests } from './pages/Requests';
+import { RequestGold } from './pages/RequestGold';
+import { RealRequests, Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
 import { forgetEverything, SampleWorld, usePortal, useRoute, useSample } from './state';
 import type { Role } from './types';
@@ -29,6 +31,15 @@ const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
 ];
 /** These have no connection yet: next to the real catalog they still work with the sample. */
 const SAMPLE_PAGES = ['create', 'create-pipeline', 'create-gold', 'create-table', 'create-api', 'requests'];
+/** With a tool that receives requests these are real, in place of the page with the same name above. */
+const REAL_PAGES: Record<string, (rest: string) => ReactNode> = {
+  create: () => <Create />,
+  'create-pipeline': (rest) => <BringIn start={rest} />,
+  'create-gold': (rest) => <RequestGold start={rest} />,
+  requests: () => <RealRequests />,
+};
+/** A file cannot be sent for real, so its page stays with the sample. */
+const FILE = 'file';
 const MENU = [
   ['home', 'Home'],
   ['data', 'Data'],
@@ -52,10 +63,22 @@ export function App() {
   // A page of the sample links to tables of the sample, and they open as such.
   const isSampleItem =
     !tables.has(rest) && (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
-  // Bringing data in is partly real with the source databases, and says itself which part.
-  const partlyReal = name === 'create-pipeline' && (has('oltp') || away('oltp') !== undefined);
-  const sample = catalog !== null && ((SAMPLE_PAGES.includes(name) && !partlyReal) || isSampleItem);
-  const waiting = requests.filter((request) => request.stage !== 'Ready').length;
+  const hasSources = has('oltp') || away('oltp') !== undefined;
+  const receives = catalog !== null && has('code_host') && rest !== FILE;
+  const real = receives && (name !== 'create-pipeline' || hasSources) ? REAL_PAGES[name] : undefined;
+  // Without that tool, bringing data in is partly real with the source databases, and says itself which part.
+  const partlyReal = name === 'create-pipeline' && hasSources && !has('code_host');
+  const sample = catalog !== null && ((SAMPLE_PAGES.includes(name) && !partlyReal && !real) || isSampleItem);
+  const waiting = catalog
+    ? (catalog.proposals ?? []).filter(({ state }) => state === 'waiting').length
+    : requests.filter((request) => request.stage !== 'Ready').length;
+  const awayHost = away('code_host');
+  const whySample =
+    awayHost && name in REAL_PAGES
+      ? `Requests cannot be sent now. ${awayHost}`
+      : has('code_host') && rest === FILE
+        ? 'A file cannot be sent for real yet.'
+        : 'This page is not connected yet.';
   useEffect(() => {
     scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
@@ -75,7 +98,7 @@ export function App() {
           {MENU.map(([to, title]) => (
             <a key={to} href={`#${to}`} aria-current={place === to ? 'page' : undefined}>
               {title}
-              {to === 'requests' && !catalog && waiting > 0 && <span>{waiting}</span>}
+              {to === 'requests' && waiting > 0 && <span>{waiting}</span>}
             </a>
           ))}
         </nav>
@@ -92,14 +115,13 @@ export function App() {
         {sample ? (
           <>
             <p className="sample" role="note">
-              <strong>Sample.</strong> This page is not connected yet. The data is invented, and nobody
-              receives what you send. <a href="#data">Go to the real tables</a>.
-              {name === 'create-gold' && <CombineNotice />}
+              <strong>Sample.</strong> {whySample} The data is invented, and nobody receives what you send.{' '}
+              <a href="#data">Go to the real tables</a>.{name === 'create-gold' && <CombineNotice />}
             </p>
             <SampleWorld>{page(rest)}</SampleWorld>
           </>
         ) : (
-          page(rest)
+          (real ?? page)(rest)
         )}
       </main>
       <footer>
