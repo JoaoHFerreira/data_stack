@@ -24,8 +24,8 @@ The column *Needs first* says what each one waits for. Easiest first.
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
 | [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | some days of runs since #94 | the repair is in; whether it is enough shows only in later runs |
-| [O59](#o59-the-types-in-the-files-of-spark-and-rust) | Nothing checks that lineage knows the types in the files of Spark and Rust | Low | `sonnet` | nothing, **in work** ([#102](https://github.com/JoaoHFerreira/data_stack/pull/102)) | one more line in the end-to-end test |
-| [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster | the scripts are tested; the numbers of the page are not |
+| O60 | Two small faults in the end-to-end tools ([row](CHECKLIST.md#open-points)) | Low | `haiku` | nothing | CI is not affected |
+| [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster ([question 32](QUESTIONS.md#quick-yes-or-no)) | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
 
@@ -78,9 +78,9 @@ The owner decided on 2026-12-22 to do only what runs locally, so nothing that ne
 | [O29](#o29-airflow-on-aws-finds-no-pipelines) | Airflow on AWS finds no pipelines | Medium | `sonnet` | O1 |
 | O6 | A query engine and dashboards on gold on AWS: steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | High | `opus` | O1 |
 | [O45](#o45-the-portal-has-no-rights-on-aws) | The portal has no rights on AWS | Medium | `sonnet` | O1 |
-| [O55](#o55-the-setup-of-the-databases-cannot-start-on-aws) | The setup of the source databases cannot start on AWS | Medium | `sonnet` | O1 |
-| [O56](#o56-airflow-and-metabase-keep-an-old-password-on-aws) | Airflow and Metabase keep an old database password on AWS | High | `opus` | O1 |
-| [O57](#o57-the-cheaper-machines-on-aws-are-never-used) | The cheaper machines on AWS are never used | High | `opus` | O1 |
+| [O55](#o55-the-setup-of-the-databases-cannot-start-on-aws) | The setup of the source databases cannot start on AWS | Medium | `sonnet` | question 30 |
+| [O56](#o56-airflow-and-metabase-keep-an-old-password-on-aws) | Airflow and Metabase keep an old database password on AWS | High | `opus` | O1, question 34 |
+| [O57](#o57-the-cheaper-machines-on-aws-are-never-used) | The cheaper machines on AWS are never used | High | `opus` | O1, question 35 |
 | O5 | Kafka login with IAM | High | `opus` | O1, and only if MSK is used |
 | O7 | The security exception for Netty; it ends on 2027-03-31 | Low | `haiku` | a pyspark release with Netty 4.2.17 or newer |
 
@@ -89,7 +89,7 @@ of silver, become gaps after the owner has discussed them.
 
 ## What can run at the same time
 
-O59 is in work, O46 needs time, and the rest waits for an answer:
+O60 can start. O46 needs time, and the rest waits for an answer:
 
 ```mermaid
 flowchart LR
@@ -253,19 +253,11 @@ is only written again when `revision` of `k8s_secrets` changes, and `aws_stack` 
 first replacement both would lose their database.
 
 **Fix:** users of their own for Airflow and Metabase, with passwords that only we replace; or something that copies the
-new one. A choice for the time of O1.
+new one: [question 34](QUESTIONS.md#needs-some-thought).
 
 ### O57: the cheaper machines on AWS are never used
 
 The group of spot machines, `batch`, is meant for the processors. It has a mark that keeps other work away, no pod says that
 it may run there, and nothing installed starts a machine when it is needed. So all work runs on the two machines of `system`.
 
-**Fix:** an autoscaler, and the setting in the processor pods that allows `batch`; or remove the group.
-
-### O59: the types in the files of Spark and Rust
-
-Lineage says what a cleaning step did to a column when the files prove its type. That needs one statistic in the files,
-the time of the load. It is tested with files of the DuckDB engine only. If Spark or Rust leave it out, the answer is "maybe
-changed: if it is text", as before: not wrong, but less than it could be.
-
-**Fix:** the check `lineage` of the end-to-end test also fails when a clean column says "if it is text".
+**Fix:** an autoscaler, and the setting in the processor pods that allows `batch`; or remove the group: [question 35](QUESTIONS.md#needs-some-thought).

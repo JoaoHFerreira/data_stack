@@ -33,9 +33,9 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O55 | On AWS the Jobs that create the database users miss two passwords in `sources` | the namespace in `k8s_secrets`, with a test | ⏸ |
 | O56 | On AWS Airflow and Metabase keep the old password when RDS replaces it | users of their own, or a copy that follows | ⏸ |
 | O57 | On AWS the spot machines are never used: no pod may run there, and nothing starts them | an autoscaler and the setting in the pods, or no such group | ⏸ |
-| O59 | Nothing checks that lineage knows the types in the files of Spark and Rust | a line in the end-to-end test | 🟡 |
+| O60 | Two small faults in the end-to-end tools: `make -C e2e test-unit` fails when another program uses port 23306, 25432 or 29000, and `pipeline-e2e metabase-key` works only once per Metabase | free ports in `kind-cdc-e2e.sh`; use the group that is there | 🔴 CI is not affected |
 
-Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O60.
+Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O61.
 
 ## Waiting for the owner
 
@@ -53,10 +53,11 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-22 | The end-to-end test runs on every pull request that affects it, not only on `main` and at night |
 | 2026-12-22 | There is one maintainer, so `main` needs a pull request and green checks, not an approval |
 | 2026-12-22 | Gold: a cancelled order is not a sale; a refund counts on the day of the refund; days are UTC ([business-rules.md](business-rules.md)) |
-| 2026-12-22 | When a gap is finished, the next open one starts without asking ([rule](../AGENTS.md#rules)) |
+| 2026-12-22 | When a gap is finished, the next open one starts without asking ([rule](../AGENTS.md#rules)). Paused on 2026-12-23 |
 | 2026-12-22 | Only work that can run locally: nothing that needs AWS is started (O1, O5, O28, O29, the AWS half of O6) |
 | 2026-12-22 | The data portal is connected to one tool at a time, from the easiest to the most difficult ([list](detailed-todo/portal-connections.md)) |
 | 2026-12-22 | [GAPS.md](GAPS.md) names a model for each gap, so that every session starts with the right one |
+| 2026-12-23 | Finish what is open and start nothing new. Everything that needs the owner waits in [QUESTIONS.md](QUESTIONS.md), to be answered together later |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
