@@ -61,6 +61,7 @@ SOFT_DELETE_COLUMNS = (
 )
 HISTORY_DEPTH = 100
 RESTORE = "RESTORE"
+NOTHING_APPLIED = -1  # as an offset: the table knows the partition, but its rows have nothing of it
 
 
 class SchemaChangeError(RuntimeError):
@@ -68,7 +69,7 @@ class SchemaChangeError(RuntimeError):
 
 
 class RestoredTableError(RuntimeError):
-    """The table was restored to a version that can no longer say which offsets its rows contain."""
+    """The applier cannot go on from the rows that a RESTORE brought back."""
 
 
 @dataclass(frozen=True)
@@ -106,7 +107,7 @@ def _cast_exactly(values: pa.ChunkedArray, wanted: pa.DataType) -> pa.ChunkedArr
 
 
 def _offset_or_none_seen(value: int | None) -> int:
-    return -1 if value is None else value
+    return NOTHING_APPLIED if value is None else value
 
 
 @dataclass(frozen=True)
@@ -210,6 +211,7 @@ class DeltaSink:
         self.position_guard = position_guard
         self.delta_table: DeltaTable | None = None
         self.applied = AppliedState(None, None)
+        self.partitions: set[int] = set()  # all of the topic: a commit after a RESTORE names every one
         self.load()
 
     def load(self) -> None:
@@ -256,11 +258,17 @@ class DeltaSink:
         return table
 
     def applied_offset(self, partition: int) -> int | None:
-        table = self.applied.table
-        return None if table is None else table.transaction_version(app_id(self.cfg.topic, partition))
+        """``NOTHING_APPLIED``: only versions after the restored one have something of the partition."""
+        if self.applied.table is None or self.delta_table is None:
+            return None
+        transaction = app_id(self.cfg.topic, partition)
+        offset = self.applied.table.transaction_version(transaction)
+        if offset is None and self.delta_table.transaction_version(transaction) is not None:
+            return NOTHING_APPLIED
+        return offset
 
     def has_applied(self) -> bool:
-        """Whether the table says what it contains: a partition without an offset is then not in it."""
+        """Whether the table says what it contains."""
         return self.applied.commit is not None
 
     def last_positions(self) -> dict[int, str]:
@@ -365,9 +373,16 @@ class DeltaSink:
     def _skipped_after_conflict(self, attempt: int, offsets: dict[int, int]) -> ApplyResult | None:
         """After a conflict: another writer may already have committed these offsets."""
         assert self.delta_table is not None
+        partitions = self.partitions | offsets.keys()
+        before = {p: _offset_or_none_seen(self.applied_offset(p)) for p in partitions}
         time.sleep(min(0.2 * attempt, 2.0))
         self.delta_table.update_incremental()
         self._find_applied_state()
+        if any(_offset_or_none_seen(self.applied_offset(p)) < offset for p, offset in before.items()):
+            raise RestoredTableError(
+                f"table {self.cfg.name} was restored to an older version while the applier was running, and "
+                "the messages in between are read already: start the applier again to get them"
+            )
         if all(_offset_or_none_seen(self.applied_offset(p)) >= o for p, o in offsets.items()):
             return ApplyResult(skipped=True, version=self.delta_table.version())
         return None
@@ -404,10 +419,10 @@ class DeltaSink:
     def _commit_properties(
         self, rows: int, offsets: dict[int, int], positions: dict[int, str]
     ) -> CommitProperties:
-        versions = {p: max(o, _offset_or_none_seen(self.applied_offset(p))) for p, o in offsets.items()}
         return CommitProperties(
             app_transactions=[
-                Transaction(app_id=app_id(self.cfg.topic, p), version=v) for p, v in versions.items()
+                Transaction(app_id=app_id(self.cfg.topic, p), version=v)
+                for p, v in self._offsets_to_store(offsets).items()
             ],
             custom_metadata={
                 "cdc_applier.table": self.cfg.name,
@@ -415,6 +430,19 @@ class DeltaSink:
                 POSITIONS_KEY: _positions_json(positions),
             },
         )
+
+    def _offsets_to_store(self, offsets: dict[int, int]) -> dict[int, int]:
+        """Those of the batch. The first commit after a RESTORE makes the newest version count again, so it
+        also replaces the offsets from before the RESTORE that this version has of the other partitions."""
+        partitions = set(offsets)
+        if self.applied.table is not self.delta_table:
+            partitions |= self.partitions
+        applied = {p: self.applied_offset(p) for p in sorted(partitions)}
+        return {
+            p: max(offsets.get(p, NOTHING_APPLIED), _offset_or_none_seen(offset))
+            for p, offset in applied.items()
+            if p in offsets or offset is not None
+        }
 
     @staticmethod
     def _add_clause(merger: Any, clause: Clause) -> Any:

@@ -44,7 +44,10 @@ position derived from the messages before it.
 
 A Delta `RESTORE` brings the rows of an older version back but keeps the newest `txn` actions.
 The applier therefore looks for the last commit that moved the offsets. When that is a
-`RESTORE`, it takes offsets and positions from the version that was restored.
+`RESTORE`, it takes offsets and positions from the version that was restored. The first commit
+after it is then the last one that moved the offsets, so it stores the offsets of all partitions,
+not only those of its batch. Otherwise a stop right after it would leave the other partitions with
+their offsets from before the `RESTORE`, and the changes in between would be lost.
 
 (1) makes replays cheap; (2) protects against re-emission by Debezium itself (a connector
 restart re-sends changes since its last flushed offset, with new Kafka offsets).

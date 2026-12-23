@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from deltalake import DeltaTable
-from fake_kafka import TOPIC, FakeKafka, run_once
+from fake_kafka import TOPIC, FakeKafka, live_names, run_once, table_rows
 
 from cdc_applier import runner
 from cdc_applier.events import DERIVED_SUFFIX
@@ -34,16 +34,6 @@ def kafka(monkeypatch):
     return topic
 
 
-def rows(folder):
-    table = DeltaTable(str(folder / "t")).to_pyarrow_dataset().to_table()
-    return {row["id"]: row for row in table.to_pylist()}
-
-
-def names(folder):
-    live = [row for row in rows(folder).values() if not row.get("_deleted")]
-    return {row["id"]: row["name"] for row in live}
-
-
 def change_log(folder):
     """Partition, offset and position of every event in it."""
     log = pa.concat_tables(pq.ParquetFile(file).read() for file in (folder / "log").rglob("*.parquet"))
@@ -60,12 +50,12 @@ def with_log(folder, **table):
 def test_a_snapshot_row_that_is_read_again_does_not_come_back(tmp_path, kafka, batch, delete_mode):
     options = {**with_log(tmp_path, delete_mode=delete_mode), "apply": {"max_batch_messages": batch}}
     run_once(tmp_path, **options)
-    before, logged = rows(tmp_path), change_log(tmp_path)
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    before, logged = table_rows(tmp_path), change_log(tmp_path)
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
 
     result = run_once(tmp_path, reset=True, **options)
 
-    assert rows(tmp_path) == before
+    assert table_rows(tmp_path) == before
     assert result["commits"] == 0 and result["messages"] == 9
     assert result["replayed_skipped"] >= 8  # a batch of nothing but a tombstone leaves no offset in the table
     # logged once more, each with the position it had: not the last one of the table
@@ -78,26 +68,26 @@ def test_new_messages_are_applied_in_the_same_run(tmp_path, kafka):
     kafka.add("r", 3, incremental=True, name="read later")
     kafka.add("c", 4, pos=30, name="four")
     result = run_once(tmp_path, reset=True, **with_log(tmp_path))
-    assert names(tmp_path) == {1: "new", 3: "read later", 4: "four"}
+    assert live_names(tmp_path) == {1: "new", 3: "read later", 4: "four"}
     assert (result["replayed_skipped"], result["updated"], result["inserted"]) == (9, 1, 1)
-    assert rows(tmp_path)[3]["_cdc_position"] == f"{21:020d}.{1_700_000_000_000:015d}~"
+    assert table_rows(tmp_path)[3]["_cdc_position"] == f"{21:020d}.{1_700_000_000_000:015d}~"
 
 
 def test_without_a_change_log_there_is_nothing_to_read_again(tmp_path, kafka):
     run_once(tmp_path)
     result = run_once(tmp_path, reset=True)
     assert result["replayed_skipped"] == 0 and not any(result[name] for name in MERGED)
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
 
 
 def test_a_table_without_offsets_follows_the_group_until_it_is_told_not_to(tmp_path, caplog, kafka):
     kafka.group = {0: 6}
     run_once(tmp_path)
     assert "messages 0..5 are not applied" in caplog.text and "--reset-offsets earliest" in caplog.text
-    assert names(tmp_path) == {1: "new"}
+    assert live_names(tmp_path) == {1: "new"}
     shutil.rmtree(tmp_path / "t")
     run_once(tmp_path, reset=True)
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
 
 
 @pytest.mark.parametrize("group", [None, 0, 4, 9])
@@ -106,19 +96,24 @@ def test_the_table_decides_where_to_go_on_whatever_the_group_says(tmp_path, kafk
     later = kafka.records[0][6:]
     del kafka.records[0][6:]
     run_once(tmp_path)
-    assert names(tmp_path) == {1: "old", 2: "old", 3: "old"}
+    assert live_names(tmp_path) == {1: "old", 2: "old", 3: "old"}
     kafka.records[0] += later
     kafka.group = {} if group is None else {0: group}
     run_once(tmp_path)
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
 
 
-def test_a_partition_that_the_table_does_not_know_is_read_from_its_start(tmp_path, kafka):
+@pytest.mark.parametrize("auto_offset_reset", ["earliest", "latest"])
+def test_a_partition_that_the_table_does_not_know(tmp_path, caplog, kafka, auto_offset_reset):
+    """`earliest` reads it from its start. For `latest` that could be history that the job left out."""
     run_once(tmp_path)
     kafka.add("c", 7, pos=40, name="seven", partition=1)
     kafka.group[1] = 1
-    run_once(tmp_path)
-    assert names(tmp_path)[7] == "seven"
+    run_once(tmp_path, kafka={"auto_offset_reset": auto_offset_reset})
+    warned = "cdc.t[1]: the group is at offset 1" in caplog.text and "messages 0..0 are not" in caplog.text
+    assert (7 in live_names(tmp_path), warned) == (
+        (True, False) if auto_offset_reset == "earliest" else (False, True)
+    )
 
 
 def restore(folder, version, by):
@@ -142,11 +137,11 @@ def test_a_restored_table_gets_the_later_changes_again(tmp_path, kafka, versions
     run_once(tmp_path, **options)
     for version in versions:
         restore(tmp_path, version, by)
-    assert names(tmp_path) != {1: "new", 3: "old"}
+    assert live_names(tmp_path) != {1: "new", 3: "old"}
 
     run_once(tmp_path, reset=reset, **options)
 
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
     again = run_once(tmp_path, **options)
     assert not any(again[name] for name in MERGED)
 
@@ -169,7 +164,7 @@ def test_messages_that_left_the_topic_are_named(tmp_path, caplog, kafka, auto_of
     kafka.low = {0: 6}
     run_once(tmp_path, kafka={"auto_offset_reset": auto_offset_reset})
     assert "messages 3..5 left the topic" in caplog.text
-    assert names(tmp_path) == {1: "new", 3: "old"}
+    assert live_names(tmp_path) == {1: "new", 3: "old"}
 
 
 def test_what_is_read_again_is_no_lag(tmp_path, monkeypatch, kafka):

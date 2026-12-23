@@ -70,8 +70,9 @@ Otherwise it picks up the repo root config.
 
 1. **Kafka offsets are committed only after the Delta commit**, and every Delta commit
    carries `txn(kafka/<topic>/<partition>, offset)` for the partitions it contains. Start
-   offset = table offset + 1; the group offset only counts for a table without offsets. Txn
-   versions never go backwards, except after a Delta `RESTORE`. **A message the table has is never
+   offset = table offset + 1; the group offset only counts for a partition without one. Txn
+   versions never go backwards, except in the first commit after a Delta `RESTORE`, which stores the
+   restored offset of every partition (`-1`: nothing applied). **A message the table has is never
    merged again**, also with `--reset-offsets earliest`: the position guard cannot stop an old
    incremental-snapshot row, because its position comes from where it is read.
 2. **Position guard**: matched MERGE clauses only fire when

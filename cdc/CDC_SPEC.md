@@ -171,13 +171,20 @@ Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), t
   every partition it contains (Delta transaction ids `kafka/<topic>/<partition>`) and the
   last source position (`commitInfo` metadata `cdc_applier.positions`).
 - At start, each partition resumes at `table offset + 1`: the table decides, also when the group
-  is behind (it was reset) or ahead (the table came back from a backup). The group offset only
-  counts while the table says nothing about any partition. Messages with an offset ≤ the table
-  offset are never merged. Kafka offsets are committed **only after** the Delta commit.
+  is behind (it was reset) or ahead (the table came back from a backup). Messages with an offset ≤
+  the table offset are never merged. Kafka offsets are committed **only after** the Delta commit.
   → effectively exactly-once into the table, across crashes and replays.
+- A partition without a table offset resumes at the group offset, with a warning when that leaves
+  messages out; without a group offset, `auto_offset_reset` decides. One exception: when the table
+  has commits of other partitions and `auto_offset_reset` is `earliest`, it is read from its start.
+  With `latest` it is not: the messages before the group offset can be history that the job left out,
+  followed by messages without a row (tombstones), which store no table offset.
 - After a Delta `RESTORE`, the table offset and the positions are the ones of the version that was
-  restored, so the later changes are applied again. When that version cannot be read any more, the
-  applier fails (exit 1, `RestoredTableError`).
+  restored, so the later changes are applied again. The first commit after it stores the offset of
+  **every** partition again. `-1` means that the restored version has nothing of a partition that
+  later versions had: it is read from its start, also with `latest`. When the restored version
+  cannot be read any more, or the applier meets a `RESTORE` while it runs, it fails (exit 1,
+  `RestoredTableError`).
 - When the messages after the table offset have left the topic, the applier warns and goes on with
   the oldest one that is left.
 - Partitions are assigned manually (no consumer-group rebalancing): **one applier per job**

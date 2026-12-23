@@ -98,7 +98,7 @@ FROM pg_replication_slots WHERE slot_type = 'logical';
 | `no broker reachable` | Kafka / network / bootstrap servers |
 | `topic(s) not found yet` (warning, `missing_topics` in the result) | connector not deployed or no snapshot yet; continuous mode picks the topic up within 30 s, `--once` skips it and exits 0 |
 | `SchemaChangeError` | an incompatible source change: see README "Schema changes" |
-| `RestoredTableError` | the table was restored to a version whose log is gone: rebuild it (README, "Rows that an older version left wrong") |
+| `RestoredTableError` | "while the applier was running": start the applier again. Otherwise the table was restored to a version whose log is gone: rebuild it (README, "Rows that an older version left wrong") |
 | `CommitFailedError` after retries | another writer on the table: there must be one applier per table |
 | S3 `AccessDenied` | IAM policy / IRSA role / MinIO keys (README, Deployment requirements) |
 | exit 2 `invalid` | job file: the message names the key path |
@@ -119,7 +119,8 @@ and not next to a running applier of the same job. A table without a change log 
 
 ## Restore a table to an older version
 
-1. Stop the applier. One that keeps running does not see that the table went back.
+1. Stop the applier. One that keeps running has read past the messages that the table needs again.
+   It stops with `RestoredTableError` when it notices the restore at its next commit.
 2. Restore the table (`DeltaTable(path).restore(version)`, or `RESTORE` in Spark), or copy a
    backup of the whole folder back, `_delta_log` included.
 3. Start the applier. It logs `restored to version N` and applies again what came after that

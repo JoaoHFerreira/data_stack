@@ -35,7 +35,8 @@ boto3, moto[server]).
   position and overwrite newer rows; `TableState.reread_positions` gives it the one of its own place, for
   the change log.
 - Offsets and positions of a table come from `DeltaSink.applied`, not from `delta_table`: after a Delta
-  `RESTORE` they are the ones of the version that was restored.
+  `RESTORE` they are the ones of the version that was restored. The first commit after it stores the
+  offsets of all partitions of the topic (`DeltaSink.partitions`, filled by the runner).
 - The MERGE predicate is the key alone, never a partition column outside it.
 - Calculate with a `Decimal` only with `schema.EXACT`; the default context rounds to 28 digits.
 - Step 7 comes after step 6, always. The fault hook `CDC_APPLIER_FAULT=after_table_commit`

@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 
 from confluent_kafka import OFFSET_BEGINNING, OFFSET_END
+from deltalake import DeltaTable
 
-from cdc_applier.config import load_job
+from cdc_applier.config import EngineOptions, TableConfig, load_job
 from cdc_applier.runner import NO_COMMITTED_OFFSET, Applier
+from cdc_applier.sink import DeltaSink
 
 from conftest import Factory
 
@@ -104,3 +106,18 @@ def run_once(folder: Path, reset: bool = False, **options) -> dict[str, Any]:
     }
     result = Applier(load_job(text=json.dumps(job)), once=True, reset_offsets="earliest" if reset else None)
     return result.run()["tables"]["t"]
+
+
+def table_rows(folder: Path) -> dict[int, dict[str, Any]]:
+    table = DeltaTable(str(folder / "t")).to_pyarrow_dataset().to_table()
+    return {row["id"]: row for row in table.to_pylist()}
+
+
+def live_names(folder: Path) -> dict[int, str]:
+    return {key: row["name"] for key, row in table_rows(folder).items() if not row.get("_deleted")}
+
+
+def table_sink(folder: Path) -> DeltaSink:
+    """What a new start of the applier finds in the table of `run_once`."""
+    path = str(folder / "t")
+    return DeltaSink(TableConfig("t", TOPIC, path, "hard"), path, {}, EngineOptions(), True)

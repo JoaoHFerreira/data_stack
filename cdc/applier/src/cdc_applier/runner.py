@@ -5,8 +5,9 @@ Invariants (see cdc/applier/AGENTS.md):
 1. A Kafka offset is committed only after the Delta commit that contains it.
 2. The Delta table is the source of truth for progress: each commit stores the last
    applied offset per partition (txn actions). Start offset of a partition = table offset + 1;
-   the group offset only counts for a table without offsets. Records at or below the table
-   offset are never merged; ``--reset-offsets earliest`` reads them again for the change log.
+   the group offset only counts for a partition that the table has no offset of. Records at or
+   below the table offset are never merged; ``--reset-offsets earliest`` reads them again for
+   the change log.
 3. One applier process per job (single writer per table): Deployment replicas=1 or
    Airflow max_active_runs=1. Partitions are assigned manually (no consumer-group
    rebalances), the group is used for committed offsets and lag monitoring only.
@@ -278,6 +279,7 @@ class Applier:
     def _assign_partition(self, tp: TopicPartition, group_offset: int) -> TopicPartition:
         assert self.consumer is not None
         state = self.tables[tp.topic]
+        state.sink.partitions.add(tp.partition)
         table_offset = state.sink.applied_offset(tp.partition)
         if table_offset is not None:
             state.applied[tp.partition] = table_offset
@@ -305,7 +307,8 @@ class Applier:
         if table_offset is not None:
             self._warn_about_a_gap(tp, table_offset, watermarks)
             return max(table_offset + 1, low), f"table offset {table_offset}"
-        if group_offset >= 0 and state.sink.has_applied():
+        auto_reset = self.job.kafka.auto_offset_reset
+        if group_offset >= 0 and auto_reset == "earliest" and state.sink.has_applied():
             return OFFSET_BEGINNING, "the table has other partitions, but nothing of this one"
         if group_offset >= 0:
             if group_offset > low:
@@ -315,7 +318,6 @@ class Applier:
                     *(tp.topic, tp.partition, group_offset, low, group_offset - 1),
                 )
             return group_offset, "group offset"
-        auto_reset = self.job.kafka.auto_offset_reset
         return (
             OFFSET_BEGINNING if auto_reset == "earliest" else OFFSET_END
         ), f"auto_offset_reset={auto_reset}"
