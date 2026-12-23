@@ -350,7 +350,9 @@ def test_the_record_of_a_silver_run_is_enough_for_every_column(
     assert "dataStack_lineageGaps" not in event["outputs"][0]["facets"]
 
 
-@pytest.mark.parametrize("name", ["commerce.sales.orders", "bronze.commerce.orders", "silver.commerce.orders"])
+@pytest.mark.parametrize(
+    "name", ["commerce.sales.orders", "bronze.commerce.orders", "silver.commerce.orders"]
+)
 def test_the_command_gives_a_row_as_data(
     lake_daily_orders: tuple[Stack, list[str]], name: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
