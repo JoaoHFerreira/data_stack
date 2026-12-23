@@ -52,6 +52,10 @@ docker compose up -d          # Airflow 2.11.0, CeleryExecutor, Postgres, Redis
 open http://localhost:8080    # user / password default to airflow / airflow (see .env.example)
 ```
 
+`airflow-init` prepares the metadata database (`airflow db migrate`) and creates the login, then exits;
+the other services wait for it to succeed. If they do not start, `docker compose logs airflow-init`
+says why. The first start takes a minute or two more, until `docker compose ps` shows them `healthy`.
+
 Pods run in the cluster of `~/.kube/config` (mounted read-only into the containers);
 locally that is a [kind](https://kind.sigs.k8s.io/) cluster, see
 [DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) for setting it up.
@@ -399,7 +403,7 @@ every pipeline strictly, so run them before merging.
 ```bash
 make -C airflow test-unit          # YAML validation (+ DAG building with the Airflow venv)
 make -C airflow airflow-venv       # once: Airflow 2.11.0 / Python 3.12, as in the image
-make -C airflow test-integration   # parse the DAGs in apache/airflow:2.11.0
+make -C airflow test-integration   # start the compose stack (test-compose), parse the DAGs in apache/airflow:2.11.0
 make -C airflow lint               # ruff + flake8 (docs/code-style.md) + compose syntax
 ```
 
@@ -449,6 +453,7 @@ docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.11.
 
 | Service | Port | Role |
 |---------|------|------|
+| airflow-init | | runs once: database migrations and the login |
 | airflow-webserver | 8080 | UI and REST API |
 | airflow-scheduler | | schedules DAG runs, parses `generate_dags.py` |
 | airflow-worker | | Celery worker: starts the pods and containers, waits for them |

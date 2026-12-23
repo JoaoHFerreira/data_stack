@@ -97,36 +97,28 @@ services:
     command:
       - -c
       - |
-        # Wait for PostgreSQL to be ready
-        echo "Waiting for PostgreSQL..."
-        while ! nc -z postgres 5432; do
-          sleep 1
-        done
-        echo "PostgreSQL is ready!"
-        
-        # Run database initialization as airflow user
-        echo "Running database initialization..."
-        gosu airflow airflow db init
-        
-        # Create admin user if it doesn't exist
+        # Stop at the first failing step: the other services wait for this one to succeed
+        set -euo pipefail
+
+        echo "Preparing the metadata database..."
+        airflow db migrate
+
+        # Does nothing when the user already exists
         echo "Creating admin user..."
-        gosu airflow airflow users create \
+        airflow users create \
           --username "${_AIRFLOW_WWW_USER_USERNAME:-airflow}" \
           --password "${_AIRFLOW_WWW_USER_PASSWORD:-airflow}" \
           --firstname Admin \
           --lastname User \
           --role Admin \
-          --email admin@example.com || true
+          --email admin@example.com
         
         echo "Initialization complete!"
     environment:
       <<: *airflow-common-env
-      _AIRFLOW_DB_MIGRATE: 'true'
-      _AIRFLOW_WWW_USER_CREATE: 'true'
       _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
       _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
       _PIP_ADDITIONAL_REQUIREMENTS: ''
-    user: "0:0"
     volumes:
       - ./dags:/opt/airflow/dags
       - ./logs:/opt/airflow/logs
@@ -160,7 +152,7 @@ services:
     <<: *airflow-common
     command: scheduler
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8793/health"]
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
       interval: 30s
       timeout: 10s
       retries: 5

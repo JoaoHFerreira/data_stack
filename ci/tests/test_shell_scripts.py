@@ -105,6 +105,48 @@ def test_build_images_missing_and_undeclared(fake_bin):
     assert "did not build wanted" in proc.stderr and "undeclared image" in proc.stderr
 
 
+# -------------------------------------------------------------------- test-images.sh
+def run_test_images(fake_bin, tmp_path, *, refs="ci.local/data-stack/duckdb-bronze:build-1-1\n"):
+    listing = tmp_path / "refs"
+    listing.write_text(refs)
+    env = {**fake_bin.env, "IMAGE_REGISTRY": "ci.local/data-stack", "IMAGE_TAG": "build-1-1"}
+    return run("test-images.sh", "processors/duckdb/bronze", str(listing), env=env)
+
+
+def test_images_are_tested_under_the_names_that_are_pushed(fake_bin, tmp_path):
+    fake_bin("make")
+    fake_bin("docker", "echo sha256:one")
+    proc = run_test_images(fake_bin, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    calls = fake_bin.log.read_text()
+    assert (
+        "make -C processors/duckdb/bronze test-image "
+        "IMAGE_REGISTRY=ci.local/data-stack IMAGE_TAG=build-1-1" in calls
+    )
+    assert calls.count("docker image inspect") == 2, "before and after the tests"
+
+
+def test_a_failed_image_test_stops_the_publication(fake_bin, tmp_path):
+    fake_bin("make", "exit 2")
+    fake_bin("docker", "echo sha256:one")
+    assert run_test_images(fake_bin, tmp_path).returncode != 0
+
+
+def test_an_image_replaced_by_its_tests_is_not_published(fake_bin, tmp_path):
+    state = tmp_path / "rebuilt"
+    fake_bin("make", f'touch "{state}"')
+    fake_bin("docker", f'[[ -e "{state}" ]] && echo sha256:two || echo sha256:one')
+    proc = run_test_images(fake_bin, tmp_path)
+    assert proc.returncode == 1 and "nothing is published" in proc.stderr
+
+
+@pytest.mark.parametrize(("refs", "docker"), [("\n", "echo sha256:one"), ("x/y:z\n", "exit 1")])
+def test_images_that_are_not_there_fail(fake_bin, tmp_path, refs, docker):
+    fake_bin("make")
+    fake_bin("docker", docker)
+    assert run_test_images(fake_bin, tmp_path, refs=refs).returncode != 0
+
+
 # -------------------------------------------------------------------- publish-images.sh
 def test_publish_images(fake_bin, tmp_path):
     fake_bin(
