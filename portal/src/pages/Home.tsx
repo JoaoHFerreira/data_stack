@@ -153,7 +153,7 @@ export function Home() {
                         .map(({ title }) => title)
                         .join(', ')}.`
                     : 'No ready-to-use table depends on it.'}{' '}
-                  {table.owner} takes care of it.
+                  {table.owner && `${table.owner} takes care of it.`}
                 </small>
               </li>
             ))}

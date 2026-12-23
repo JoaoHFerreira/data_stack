@@ -328,6 +328,15 @@ describe('with the lake and the quality results', () => {
     expect(text()).not.toContain('Up to date');
   });
 
+  it('names on Home only an owner that is known', async () => {
+    await open('home', gold({ ...noRows, owner: 'Sales team' }));
+    expect(text()).toContain('Sales team takes care of it.');
+    cleanup();
+    await open('home', gold({ ...noRows, owner: '' }));
+    expect(text()).toContain('Real sales×Last run stopped');
+    expect(text()).not.toContain('takes care of it');
+  });
+
   it('warns on the tables after a stopped one', async () => {
     answer(rows);
     await open('table-gold-shop-sales', lake({ ...noRows, checks: [] }));

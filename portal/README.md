@@ -138,11 +138,11 @@ make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 ### Quality results
 
 With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
-and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
+and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed.
 A table whose last run with results was stopped is never shown as up to date: it says **Last run stopped** on its
 page, on Home, in the list, and in the warning on the tables after it. Its page says why when the stored result shows
-it: the run found no rows, a check stopped it, or more rows were rejected than the limit allows. The
-files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
+it: the run found no rows, a check stopped it, or more rows were rejected than the limit allows.
+The files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
 [gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
 rejects no row: its page shows how many rows were checked, and whether the job was stopped. CDC tables have no
 results, and say so.
