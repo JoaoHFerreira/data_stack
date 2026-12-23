@@ -4,7 +4,8 @@ RDS instances: `commerce` PostgreSQL 16 (`rds.logical_replication=1`, slots/send
 
 ## Notes
 
-- MySQL binlog retention must be set in SQL after creation: `CALL mysql.rds_set_configuration('binlog retention hours', 24);` (the oltp-simulator db-bootstrap Job or an operator).
+- MySQL binlog retention must be set in SQL after creation: `CALL mysql.rds_set_configuration('binlog retention
+  hours', 24);` An operator does it once; nothing here or in the charts does.
 - Static parameters (`pending-reboot`) apply at the next reboot.
 
 ## Usage

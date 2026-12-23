@@ -21,6 +21,7 @@ airflow/
 ├── compose.test.yml               # overrides for test-compose: no published port, quicker health checks
 ├── test_compose.sh                # make test-compose: the stack from a copy of this folder, with an empty home
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
+├── .env.example                   # settings of the compose stack: login, user of the containers, kubeconfig
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
     ├── .airflowignore             # regexp: ^dag_factory, ^domains (never parsed as DAG files)
@@ -32,15 +33,14 @@ airflow/
     └── domains/
         └── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
             ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
-            ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines), --job-json
+            ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines) -> gold, --job-json; check_columns
+            ├── gold/              # the query of each gold table, included in its job: daily_sales.sql, product_sales.sql, delivery_performance.sql
             ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
             └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
 ```
 
-Tests: `tests/dag_factory/` at the repository root (`test_config.py` without Airflow,
-`test_builder.py` needs Airflow and skips otherwise, `test_example_pipelines.py` checks the
-commerce YAMLs: job specs parse as JSON after rendering, runtime-contract names,
-and that they build).
+Tests: `tests/dag_factory/` at the repository root; what each file tests is in
+[tests/AGENTS.md](../tests/AGENTS.md).
 
 `commerce__lake_daily` also runs for real on kind in [e2e/](../e2e/AGENTS.md): a change to its tables,
 its `drop` rules or its images can need a change there (`make -C e2e test-unit` says so).
@@ -56,6 +56,11 @@ make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv
 make -C airflow test-integration  # test-compose, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
 make -C airflow test-compose      # docker-compose.yml on an empty database: healthy, writes nothing outside, finds the kubeconfig
 ```
+
+Variables of these targets, for another version or a virtual environment elsewhere: `AIRFLOW_VERSION`,
+`AIRFLOW_PYTHON`, `AIRFLOW_IMAGE`, `AIRFLOW_VENV`, `PYTEST_ARGS`. The versions in `docker-compose.yml` and in the
+airflow chart are written there, not read from the Makefile. Two runs of `test-compose` on one machine need different
+names in `COMPOSE_TEST_PROJECT`.
 
 The same, by hand:
 
@@ -162,9 +167,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   the entrypoint that would name the user.
 - `build_dag` sets `template_searchpath` to `dags/`. Without it, `include` depends on the file that
   Airflow believes defines the DAG, which is another one in the tests.
-
 - PyYAML silently keeps the last of duplicate mapping keys; tasks are a **list** so
   duplicate task_ids can be detected. Keep it a list.
+- `discover` also reads `.yml`. `orders.yaml` and `orders.yml` in one domain have the same dag_id, and the second
+  replaces the first without an error: use `.yaml` only. A domain folder that starts with `.` or `_`, and a file that
+  starts with `_`, are left out.
 - `.airflowignore` uses regexp syntax and matches paths **without** a trailing slash
   (`^dag_factory`, not `dag_factory/`).
 - The safe-mode heuristic only parses files containing both "airflow" and "dag":

@@ -26,7 +26,7 @@ that every link in this index and in the others works.
 | What comes after the current stack? | [ROADMAP.md](ROADMAP.md) |
 | Where does a column or a row come from, and how should lineage be built? | [detailed-todo/lineage.md](detailed-todo/lineage.md) (the design, with its steps), and the tool: [README](../lineage/README.md), [AGENTS](../lineage/AGENTS.md) |
 | What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis) |
-| How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (the real tables; the forms still use sample data), [AGENTS](../portal/AGENTS.md) |
+| How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (the real tables; the forms still use sample data), [AGENTS](../portal/AGENTS.md), [AGENTS of its server](../portal/server/AGENTS.md) |
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
@@ -37,12 +37,12 @@ that every link in this index and in the others works.
 Every component has a `README.md` for people and an `AGENTS.md` with the exact commands,
 invariants and gotchas. The rules every component follows are in
 [component-contract.md](component-contract.md) (targets) and [code-style.md](code-style.md)
-(Python).
+(Python and Rust).
 
 | Component | Question | Document |
 |-----------|----------|----------|
 | Conventions | What `make` targets must every component have? | [component-contract.md](component-contract.md) |
-| Conventions | How is Python written here? | [code-style.md](code-style.md) |
+| Conventions | How is Python written here, and Rust? | [code-style.md](code-style.md) |
 | OLTP simulator | What are the two source databases and how is the workload run? | [README](../oltp_simulator/README.md), [AGENTS](../oltp_simulator/AGENTS.md) |
 | Processors | Which engine and which layer is in which folder? | [README](../processors/README.md), [AGENTS](../processors/AGENTS.md) |
 | Bronze processors | What must every bronze engine do, identically? | [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md) |

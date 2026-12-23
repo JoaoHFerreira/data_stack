@@ -287,10 +287,11 @@ The committed configuration never references the mirror.
 
 ## Cost notes
 
-- dev: EKS control plane (~$73/month), 1 NAT gateway (~$33 + data), 3 interface endpoints ×
-  2 AZ (~$45), 3 small RDS instances, 2 t3.large nodes; batch spot nodes scale to zero.
+- dev: EKS control plane (~$73/month), 1 NAT gateway (~$33 + data), 3 interface endpoints × 2 AZ (~$45), 3 small RDS
+  instances, 2 t3.large nodes. The spot group `batch` has 0 nodes, and stays so: no autoscaler is installed and no pod
+  tolerates its taint ([modules/eks](modules/eks/AGENTS.md#gotchas)).
 - prod: 3 NAT gateways, Multi-AZ RDS (×2), larger nodes. MSK provisioned is the most expensive
-  Kafka option; Strimzi on the batch/system pools is the default.
+  Kafka option; Strimzi in the cluster is the default.
 - S3: Bucket Keys cut KMS requests; raw/bronze move to IA (30 d) and Glacier IR; quarantine and
   logs expire; noncurrent versions expire after 30 days.
 
@@ -320,7 +321,7 @@ data otherwise), RDS final snapshots remain. The bootstrap state bucket has
 ## Assumptions and open points
 
 - Lake: one bucket per env, named `<prefix>-lake-<suffix>` (the suffix makes the name globally
-  unique; the contract table says `<name_prefix>-lake` — the charts take the name from values).
+  unique). The charts take the name from values.
 - The cdc-applier writes its changelog under `bronze/cdc/` (from the chart's job specs), so
   its role writes there too; silver processors write `quarantine/` and `quality/`, the gold processor `quality/gold/`.
 - RDS master users are `postgres` / `root`; the `db-bootstrap` Job creates the app users with

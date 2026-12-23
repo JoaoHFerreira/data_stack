@@ -61,10 +61,13 @@ Integration env: `TEST_PG_*`, `TEST_MYSQL_*` (defaults localhost, test/test), `T
 (unset: moto on `CDC_IT_MOTO_PORT`, default 9105), `CDC_KEEP_INFRA=1` (leave Kafka/Connect running),
 `CDC_IT_RESULTS=<file>` (latency samples), `CDC_APPLIER_IMAGE`.
 
-Always pass `--config applier/pyproject.toml` to ruff when calling it by hand from cdc/.
+The Kafka and Connect that listen on `CDC_KAFKA_BOOTSTRAP` and `CDC_CONNECT_URL` (default: the ports of the compose
+file) are used as they are; the compose file is started only when one of them does not answer.
+
+Always pass `--config applier/pyproject.toml` to ruff when calling it by hand from cdc/, because
+otherwise it takes the configuration of the repository root.
 Python style (applier, cdcctl, tests): [../docs/code-style.md](../docs/code-style.md), enforced by
 `make lint`; refactor instead of adding ignores.
-Otherwise it picks up the repo root config.
 
 ## Invariants: do not break
 

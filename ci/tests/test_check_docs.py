@@ -85,6 +85,30 @@ def test_a_documented_folder_needs_both_pages(repo):
     assert problems == ["scripts/README.md: missing"]
 
 
+GONE = "app/AGENTS.md: the file map names {}, which does not exist"
+
+
+@pytest.mark.parametrize(
+    ("file_map", "gone"),
+    [
+        ("app/\n├── README.md   # people\n└── src/        # code\n    └── main.py\n", []),
+        ("app/\n├── old.py  # renamed\n└── src/\n    └── main.py\n", ["old.py"]),
+        ("app/\n├── old/\n│   └── main.py\n└── Makefile\n", ["old/", "old/main.py"]),
+        ("app/\n└── src/\n    ├── README.md\n    └── main.py, gone.py\n", ["src/README.md", "src/gone.py"]),
+        ("src/\n└── main.py  see old.py\n", []),
+        ("src/\n└── gone.py\n", ["gone.py"]),
+        ("├── src/main.py, util.py\n└── src/*.py, <name>.py, words\n", []),
+        ("├── src/{main,util}.py\n└── src/{main,gone}.py\n", ["src/gone.py"]),
+        ("app/\n└── <name>/\n    └── main.py\n", []),
+        ("total 3\n└─ gone.py\n", []),
+    ],
+)
+def test_a_file_map_names_only_files_that_exist(repo, file_map, gone):
+    page = f"# Agents\n\n```\n{file_map}```\n"
+    problems = repo(**{"app/AGENTS.md": page, "app/src/main.py": "", "app/src/util.py": ""})
+    assert problems == [GONE.format(name) for name in gone]
+
+
 @pytest.mark.parametrize(
     ("diagram", "count"),
     [

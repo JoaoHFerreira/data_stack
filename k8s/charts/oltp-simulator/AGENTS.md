@@ -34,6 +34,14 @@ make -C k8s lint
 
 ## Gotchas
 
+- After an install or upgrade the order is: the ConfigMap of the scripts, the bootstrap Jobs (weight -10), the seed
+  (0). The bootstrap creates the users; the right to read the tables of `commerce` is given by the simulator when it
+  creates them (`schema apply`, part of the seed). Before the seed has run, `bronze_reader` and `debezium` read
+  nothing there.
+- With `postgres.enabled` or `mysql.enabled` false, the chart fails without the `external.host` of that database.
+- An upgrade runs the bootstrap again and sets the passwords of the users to what the Secrets say: this is how a rotated
+  password reaches the databases.
+
 `catalog_reader` (data portal) sees the names of tables and columns and no row. Its Secret is optional in the bootstrap
 Jobs: Terraform does not create it yet, and then the user is not created. Without it the others work as before.
 

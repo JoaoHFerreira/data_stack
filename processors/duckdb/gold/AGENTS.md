@@ -14,6 +14,7 @@ src/gold_duckdb/
 ├── storage.py    # pyarrow.fs: read a silver dataset, replace the one gold file
 └── errors.py     # one exception per exit status
 tests/unit/       # no S3, no Docker; tests/integration/ has both
+examples/units_per_shop.yaml  # the smallest useful job
 tests/commerce.py # hand-made silver rows, to run the queries and jobs of the commerce pipeline on
 ```
 
@@ -21,7 +22,9 @@ tests/commerce.py # hand-made silver rows, to run the queries and jobs of the co
 
 ```bash
 make lint test-unit test-integration
+GOLD_MOTO_PORT=9116 make test-integration   # another port for moto, when 9106 is taken
 make image test-image # the built image end to end (CI's image job); test-image fails without an image
+make smoke            # the image starts and answers
 ```
 
 ## Invariants

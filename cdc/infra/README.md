@@ -29,7 +29,9 @@ make infra-down     # stops everything and deletes the Kafka volume
 Overridable variables: `KAFKA_PORT`, `KAFKA_CONTROLLER_PORT`, `CONNECT_PORT`,
 `KAFKA_UI_PORT`, `KAFKA_HEAP_OPTS`, `CONNECT_HEAP_OPTS`, `KAFKA_CLUSTER_ID`,
 `KAFKA_ADVERTISED_HOST`, `IMAGE_PREFIX` (e.g. `ghcr.io/org/`), `IMAGE_TAG`,
-`CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` (default `test`: the local test databases).
+`CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` (default `test`: the local test databases), `KAFKA_VERSION`, `KAFKA_UI_VERSION`,
+`APPLIER_JOB` and `APPLIER_LAKE_DIR` (above). The integration tests follow another port only with the variables in
+[../AGENTS.md](../AGENTS.md#commands-run-from-cdc).
 
 Kafka settings worth knowing: `auto.create.topics.enable=false` (topics come from the
 connectors' `topic.creation.*` and from Connect itself), RF 1, 7-day retention,
@@ -59,6 +61,9 @@ verified plugins in `/opt/kafka/plugins`. Strimzi configures the worker, so the 
 CI builds, scans and publishes it with `cdc-connect` and `cdc-applier` (`make image`), and
 [e2e/cdc](../../e2e/cdc/README.md) runs it in a cluster, built by the same target.
 `STRIMZI_KAFKA_IMAGE` must carry the operator's version (`k8s/charts/kafka/Chart.yaml`).
+
+The build arguments `MAVEN_REPO` and `MAVEN_MIRROR` name other places for the plugin archives; the checksum stays the
+same.
 
 Build: `make image-connect` (context is `cdc/`, see `../.dockerignore`). A version bump:
 change the ARGs, then `make plugin-checksums` prints the new SHA-256s.

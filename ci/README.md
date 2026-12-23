@@ -249,6 +249,13 @@ ci/scripts/test-services.sh down
 make -C ci act-lint                        # the `changes` job of ci.yml under act
 ```
 
+`test-services.sh` publishes the ports 5432, 3306 and 5000. When they are taken, or for a second set next to the
+first, set `TEST_PG_PORT`, `TEST_MYSQL_PORT`, `TEST_S3_PORT` and another compose project in `TEST_SERVICES_PROJECT`,
+for `up` and for `down`. It waits `TEST_SERVICES_TIMEOUT` seconds (300) for the services to be healthy.
+
+`smoke-test.sh`, which runs after a deployment, looks at the namespaces in `SMOKE_NAMESPACES` and gives each rollout,
+and the DAG in `SMOKE_DAG_ID`, `SMOKE_TIMEOUT` seconds; the defaults are at the top of the script.
+
 ## Re-running and debugging
 
 - *Re-run failed jobs* re-runs only the failed matrix legs; `ci-success` re-evaluates.

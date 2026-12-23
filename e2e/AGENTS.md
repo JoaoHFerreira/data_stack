@@ -61,6 +61,13 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 - **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
   The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
+- **A script calls `kubectl`, `helm`, `docker` or `kind` in another way**: the unit tests put the programs of
+  `tests/unit/stubs/` first on the path. Each looks for a piece of the text of the command (or of its SQL) and keeps
+  what it "did" in the folder `$STATE`, where a test puts the case that it wants, such as a failed release. A command
+  or query that changed needs its line there too.
+- **Wait shorter or longer**: `TRY_EVERY` (seconds between two tries), `FORWARD_TIMEOUT` (one try to open a port) and
+  `POLL_SECONDS` (between two looks at a DAG run) have their defaults where the scripts read them; the unit tests
+  lower them.
 
 ## Decisions and gotchas
 

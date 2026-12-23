@@ -28,4 +28,7 @@ make -C k8s lint
 
 ## Gotchas
 
-Job paths carry the bucket (`s3://lake/...`): Terraform must override `jobs.*.spec` paths with the AWS bucket. No probes: the applier exits non-zero on fatal errors. `metrics.enabled` opens port 9108 on the continuous Deployments, for the [observability chart](../observability/README.md).
+Job paths carry the bucket (`s3://lake/...`) and the address of Kafka: Terraform replaces both as text
+(`terraform/modules/platform`), so write them as they are now. No probes: the applier exits non-zero on fatal errors.
+`metrics.enabled` opens port 9108 on the continuous Deployments, for the [observability
+chart](../observability/README.md).

@@ -287,9 +287,12 @@ SELECT id, count(*) FROM delta_scan('s3://lake/silver/sales/orders') GROUP BY id
 
 ## Airflow integration
 
-Connectors are not run by Airflow. The applier can be (instead of a Deployment), with
-the generic `kubernetes_pod` operator of the DAG factory. Example only: the main session
-owns `airflow/`.
+Connectors are not run by Airflow. The applier can be (instead of a Deployment), with the generic `kubernetes_pod`
+operator of the DAG factory. The two pipelines of this repository are
+[cdc_apply.yaml](../airflow/dags/domains/commerce/cdc_apply.yaml) and
+[cdc_maintenance.yaml](../airflow/dags/domains/commerce/cdc_maintenance.yaml). They are created paused, and take their
+job files from the ConfigMap of the `cdc-applier` chart. The example below is a made-up domain with its job in the
+YAML.
 
 ```yaml
 # airflow/dags/domains/sales/cdc_commerce.yaml

@@ -65,12 +65,18 @@ make -C terraform test-unit        # terraform test everywhere, mocked providers
 make -C terraform test-integration # local apply + destroy (Docker, kind)
 make -C terraform lock             # after changing a provider version or constraint
 make -C terraform docs             # after changing variables/outputs
+make -C terraform fmt              # formats every file
 cd terraform/modules/lake && terraform init -backend=false && terraform test   # one module
 
 # Offline sandbox (registry.terraform.io unreachable):
 terraform/scripts/mirror-providers.sh /tmp/.../providers
 export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tools
+make -C terraform lock FS_MIRROR=/tmp/.../providers
 ```
+
+`make -C terraform test-integration KEEP=1` leaves the kind cluster for you to look at; `LOCAL_VARS` replaces the
+`-var` arguments of that apply. After a change of variables or outputs, add or change an assertion in the `tests/` of
+the module too.
 
 ## Conventions
 
@@ -104,7 +110,7 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
 4. aws-dev and aws-prod have identical `.tf` files (checked by `make validate`).
 5. The platform module only uses the helm provider; AWS-only logic stays in k8s_secrets.
 6. The provider mirror is a sandbox aid: nothing committed may reference it.
-7. Do not edit outside `terraform/`.
+7. Do not edit outside `terraform/`, except for the contract and the charts in the case of invariant 1.
 
 ## How to
 

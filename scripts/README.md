@@ -14,6 +14,9 @@ scripts/dev-services.sh up       # start what is not running (the default)
 scripts/dev-services.sh status
 ```
 
+`setup` does not install Docker: without it the databases work, and the script says what will not run. The log of a
+Docker daemon that it starts is `/tmp/dockerd.log`.
+
 ## checkpoint.sh
 
 Snapshots of the working tree, tracked and untracked files, without touching the branch. Use it
@@ -28,4 +31,5 @@ scripts/checkpoint.sh loop [minutes]   # save repeatedly
 ```
 
 Checkpoints are local Git refs: they are lost with the clone unless pushed (see the header of the
-script). `save` works in the main checkout and in a linked worktree (`git worktree`).
+script). `save` does nothing when no file changed since the last one, and keeps the newest 50
+(`CHECKPOINT_KEEP`). It works in the main checkout and in a linked worktree (`git worktree`).
