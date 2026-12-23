@@ -188,9 +188,7 @@ who writes what each column means ([question 22](QUESTIONS.md#needs-some-thought
 
 **Today.** To add one table, the rules send an assistant to about nine documents, as long as a short book. Nothing lists
 the files that must change. We tried it: one more table in the pipeline breaks tests in four folders (`tests`, `portal`,
-`lineage`, `e2e`), some only because they count the tables. The
-[guide](../airflow/DAG_DEVELOPMENT_GUIDE.md) also uses other secret names than the
-[contract](../k8s/RUNTIME_CONTRACT.md#11-example-pipeline-task).
+`lineage`, `e2e`), some only because they count the tables.
 
 **After.** One page per job, short enough for one screen: *add a table*, *add a gold table*, *add a quality
 rule*, *change what a column means*. Each names the files, one example to copy, and the command that proves it. Claude
@@ -210,7 +208,7 @@ The last line is the number of words to read before the first change.
 - Which job do you ask for most often? It should be the first recipe.
 
 **Done when.** A new session with only the recipe adds a table, and all quick tests pass at the first try. Tests that count
-tables compare with the pipeline instead. The guide uses the names of the contract. The old text is replaced by
+tables compare with the pipeline instead. The old text is replaced by
 links, not repeated.
 
 **Decide.** *Yes* (recommended): each later request becomes faster and cheaper. *Later*: assistants keep reading
@@ -322,7 +320,7 @@ step 11. *No*: `make demo` stays the only way.
 
 | Folder | For a person who needs data | For an assistant | Task |
 |---|---|---|---|
-| `airflow` | pipelines are for engineers | the guide and the contract use different names | T10 |
+| `airflow` | pipelines are for engineers | good: one command finds a mistake in a pipeline; much to read before the first change | T10 |
 | `analytics` | clear meanings, and a dashboard; one owner without an address; the live tables are missing | good: one command finds a mistake | T6, T9 |
 | `cdc` | nothing new | good: the applier has `--validate` | – |
 | `ci`, `.github` | the issue forms ask for components | good: `check_docs.py` says one problem per line | T3 |
