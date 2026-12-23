@@ -2,13 +2,16 @@
 
 `stack-lineage` (lineage/) answers; this module only puts its answers in the names of the portal. It reads
 the files of the repository: the pipelines, the jobs of the applier that keeps the live tables, and the
-connectors that say which table of a company system is behind them. So it needs no settings and is always on.
+connectors that say which table of a company system is behind them. So it is always on, without settings.
 
 A job often copies every column without naming one. Which columns a table has is then taken from its
 definition in analytics/tables, which has all of them (a job of analytics/ reports each night where the
 lake differs), or from the lake connection. The columns of the company system are no proof for a live
-table: a new one arrives with the first change of a row, and one that was removed stays. The bronze files
-and the run records would answer more: not used yet.
+table: a new one arrives with the first change of a row, and one that was removed stays.
+
+What is still not known is asked of the lake, when it is connected: the record of the run that wrote the table
+(connections/run_records.py). Such an answer carries the time of that run, `fromRun`. When the job file was
+changed since, the record is no answer: the column stays unknown, and the reason says so.
 
 Each table is asked about by its path. A table the tool has no answer for says so, and a column it cannot
 prove carries the reason: unknown is never turned into "starts here".
@@ -18,6 +21,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +34,15 @@ from stack_lineage.model import Column, Dataset, InputField, OutputLineage, Tran
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
 
 from portal_server.connections import Additions, AwayError, Connection
+from portal_server.connections.lake import Store
+from portal_server.connections.run_records import BROKEN, Record, RunRecords, same_job
 from portal_server.pipelines import APPLIER
 
 Json = dict[str, Any]
 PIPELINES = "airflow/dags/domains"
 INSTALLED_CONNECTORS = "k8s/charts/kafka/values.yaml"
 NOT_COVERED = "the lineage tool does not follow this table"
+CHANGED = "the job was changed after its last run, {:%d %b %Y, %H:%M} UTC"
 # The reasons of the tool that a business user would not understand, in plain words.
 PLAIN = {
     "the job has no `select`, and neither a result line nor the bronze files were given": (
@@ -96,13 +104,16 @@ class Lineage:
     after_others = True
     """The lake knows the columns of tables that nobody has described."""
 
-    def __init__(self, repository: Path) -> None:
-        self._repository = repository
+    def __init__(self, repository: Path, records: RunRecords | None = None) -> None:
+        self._repository, self._records = repository, records
 
     def read(self, tables: Sequence[Json]) -> Additions:
         # Read again on each visit, like the files: it takes a fraction of a second.
         runs, unread = self._jobs()
-        return _Answers(runs, unread, tables).additions()
+        answers = _Answers(runs, unread, tables)
+        if self._records:
+            answers.add_records(self._records.read(answers.jobs_with_unknowns()))
+        return Additions(answers.news)
 
     def routes(self) -> APIRouter | None:
         return None
@@ -155,13 +166,51 @@ class _Answers:
         self._unread = unread
         self._tables = {table["id"]: table for table in tables}
         self._by_path = {table["path"]: table for table in tables if "path" in table}
+        self._runs = {run.job.target.name: run for run in runs if run.job}
         self._catalog = LineageCatalog(runs, self._described_columns)
-        self._news: dict[str, Json] = {}
-
-    def additions(self) -> Additions:
+        self.news: dict[str, Json] = {}
         for table in self._by_path.values():
             self._table(table)
-        return Additions(self._news)
+
+    def jobs_with_unknowns(self) -> dict[str, Mapping[str, Any]]:
+        """Path of a clean table in the lake -> its job, which keeps records and leaves a column unknown."""
+        jobs = {}
+        for path, table in self._by_path.items():
+            run = self._runs.get(path)
+            asked = table["layer"] == "silver" and "lake" in table and self._unknown(table)
+            if asked and run and run.job and run.job.raw.get("run_log"):
+                jobs[path] = run.job.raw
+        return jobs
+
+    def add_records(self, records: Mapping[str, Record | str]) -> None:
+        for path, record in records.items():
+            table, run = self._by_path[path], self._runs[path]
+            assert run.job is not None, "only tables with a job are asked about"
+            if isinstance(record, Record) and same_job(record.job, run.job.raw):
+                self._from_run(table, run.job.target, replace(run, result=record.result), record.ended)
+                continue
+            why = record if isinstance(record, str) else CHANGED.format(record.ended)
+            for column in self._unknown(table).values():
+                column["unknown"] += f"; {why}"
+
+    def _from_run(self, table: Json, dataset: Dataset, run: JobRun, ended: datetime) -> None:
+        catalog = LineageCatalog(({**self._runs, dataset.name: run}).values(), self._described_columns)
+        for name, column in self._unknown(table).items():
+            step = catalog.trace(dataset, name, exists=True)
+            if step.unknown is not None:
+                column["unknown"] += f"; {BROKEN}"
+                continue
+            self._follow(table, step)
+            if "unknown" not in column:
+                column["fromRun"] = ended.isoformat()
+
+    def _unknown(self, table: Json) -> dict[str, Json]:
+        """Not the columns that are only in the definition: no run wrote them."""
+        missing = {column["name"] for column in table["columns"] if column.get("missing")}
+        columns = self._of(table["id"])["columns"]
+        return {
+            name: column for name, column in columns.items() if "unknown" in column and name not in missing
+        }
 
     def _described_columns(self, dataset: Dataset, _job: Any) -> list[Column] | None:
         table = self._by_path.get(dataset.name)
@@ -190,7 +239,7 @@ class _Answers:
             name, missing = column["name"], column.get("missing", False)
             self._ask(table, dataset, name, exists=has_all and not missing)
             if missing and "unknown" in self._column(table, name):
-                self._unknown(table, name, "it is not in the files of the lake")
+                self._set_unknown(table, name, "it is not in the files of the lake")
         if not table["columns"]:
             named = [name for name in dict.fromkeys([*output.columns, *gaps]) if name]
             for name in (name for name in named if not name.startswith("_")):
@@ -223,17 +272,17 @@ class _Answers:
         try:
             step = self._catalog.trace(dataset, name, exists=exists)
         except LineageError:
-            self._unknown(table, name, "the job that writes it gives no column with this name")
+            self._set_unknown(table, name, "the job that writes it gives no column with this name")
             return
         self._follow(table, step)
 
     def _follow(self, table: Json, step: ColumnTrace) -> None:
         column = self._column(table, step.column)
         if step.unknown is not None:
-            self._unknown(table, step.column, _plain(step.unknown))
+            self._set_unknown(table, step.column, _plain(step.unknown))
         elif step.output is None:
             if table["layer"] != "source":
-                self._unknown(table, step.column, "the lineage tool finds no job that writes it")
+                self._set_unknown(table, step.column, "the lineage tool finds no job that writes it")
         elif not step.parents:
             column.pop("unknown", None)
             column["generated"] = True
@@ -246,7 +295,7 @@ class _Answers:
         for found, parent in step.parents:
             source = self._input_table(table, found.dataset)
             if source is None:
-                self._unknown(table, step.column, "it is made from a table that the portal does not list")
+                self._set_unknown(table, step.column, "it is made from a table that the portal does not list")
                 return
             refs.append(f"{source['id']}.{found.column}")
             hows.append(_how(found.how))
@@ -269,7 +318,7 @@ class _Answers:
         return max(matching, key=lambda table: len(table["name"]), default=None)
 
     def _of(self, table_id: str) -> Json:
-        return self._news.setdefault(table_id, {"columns": {}})
+        return self.news.setdefault(table_id, {"columns": {}})
 
     def _is_new(self, table: Json, name: str) -> bool:
         return all(column["name"] != name for column in table["columns"])
@@ -284,7 +333,7 @@ class _Answers:
             columns[name] = {"seenByLineage": True} if self._is_new(table, name) else {}
         return columns[name]
 
-    def _unknown(self, table: Json, name: str, reason: str) -> None:
+    def _set_unknown(self, table: Json, name: str, reason: str) -> None:
         column = self._column(table, name)
         if "from" not in column:
             column["unknown"] = reason
@@ -334,5 +383,6 @@ def _why_it_decides(found: InputField) -> str:
     return ROWS.get(text) or text or f"the query uses it to choose rows ({kind})"
 
 
-def connect(_settings: Mapping[str, str], repository: Path) -> Connection:
-    return Lineage(repository)
+def connect(settings: Mapping[str, str], repository: Path) -> Connection:
+    lake = settings.get("PORTAL_LAKE_URI")
+    return Lineage(repository, RunRecords(Store(settings, lake)) if lake else None)

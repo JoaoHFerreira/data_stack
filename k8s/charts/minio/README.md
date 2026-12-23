@@ -25,7 +25,7 @@ Images are Pigsty's community build of MinIO (`pgsty/minio`, `pgsty/mc`), becaus
 
 The Job also makes a second user that only reads (`auth.reader`, for the [data portal](../../../portal/README.md)),
 with the rights in [files/read-only-policy.json](files/read-only-policy.json): list the bucket, and get objects
-below `bronze/`, `silver/`, `gold/` and `quality/`. Its keys are in the Secret `minio-reader` (or
+below `bronze/`, `silver/`, `gold/`, `quality/` and `_runs/silver/` (run records of the silver jobs). Its keys are in the Secret `minio-reader` (or
 `auth.reader.existingSecret`); locally it has the development password of the root user.
 
 Keys must match `lake.credentials` of pipeline-runtime (both default to `minioadmin` / `minioadmin-dev-only`). Console: `kubectl -n lake port-forward svc/minio 9001`.

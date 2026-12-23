@@ -53,6 +53,11 @@ make -C portal format
 - Lineage is asked after the other tools (`after_others`), because the lake names the columns that nobody has
   described. Which columns a table has: its definition or the lake, never the source database, which is no proof for a
   live table. Without either, the table has `columnsUnknown`, and `mayUse` in `src/lib/lineage.ts` keeps it in doubt.
+- Run records (`connections/run_records.py`) only fill what the files leave unknown, and only for clean tables that the
+  lake has. The record is found by the run id in the file names of the table, never by "the newest". An answer has
+  `fromRun`; when the job file differs from the job of the record (`same_job`), there is no answer. `mayUse` keeps a table
+  with `fromRun` in doubt for columns that the run did not read. Never send another part of a record to the page: it names
+  hosts and users. `integration/test_run_records.py` runs the real silver jobs and fails when the key has no right.
 - A reason of the tool that is not in plain words gets a line in `PLAIN` in `connections/lineage.py`.
 - Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
   catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not

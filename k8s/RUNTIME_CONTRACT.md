@@ -128,7 +128,8 @@ follow the URI.
 
 Keys `accessKey`, `secretKey`, in namespace `lake`, from the `minio` chart. A MinIO user with the policy
 `read-only-<bucket>` ([files/read-only-policy.json](charts/minio/files/read-only-policy.json)) for tools that
-only read the lake, such as the data portal. Pipelines do not use it.
+only read the lake, such as the data portal: it lists the bucket and gets objects below `bronze/`, `silver/`, `gold/`,
+`quality/` and `_runs/silver/` (run records of the silver jobs). Pipelines do not use it.
 
 ### Secret `lake-s3-credentials` (local only)
 
