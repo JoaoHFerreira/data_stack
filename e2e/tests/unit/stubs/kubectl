@@ -25,7 +25,15 @@ case "$*" in
   *"logs job/catalog-register"*) cat "$STATE/registered" 2>/dev/null || echo '{"tables": {"gold_commerce.daily_sales": "unchanged"}, "unreadable": {}}' ;;
   *"logs job/metabase-dashboards"*) cat "$STATE/published" 2>/dev/null || echo '{"actions": {"Net sales": "updated"}, "failing": {}}' ;;
   *"get secret"*) printf secret | base64 ;;
+  *endpointslices*observability-prometheus*)
+    # The operator makes this pod after Helm is done: it is not there when somebody asks for the first time.
+    if [[ -f "$STATE/prometheus-asked" ]]; then touch "$STATE/prometheus-runs"; echo 10.244.0.29; fi
+    touch "$STATE/prometheus-asked" ;;
+  *endpointslices*) echo 10.244.0.7 ;;
   *port-forward*)
+    if [[ "$*" == *observability-prometheus* && ! -f "$STATE/prometheus-runs" ]]; then
+      echo "error: unable to forward port because pod is not running. Current status=Pending" >&2; exit 1
+    fi
     ports="${*: -1}"
     [[ -z "${ports%%:*}" ]] || exec python3 -c '
 import socket, sys, time
