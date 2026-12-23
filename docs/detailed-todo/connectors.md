@@ -1,6 +1,6 @@
 # Connectors: one interface per kind of tool
 
-**Status: steps 1 to 4 are built. Step 5 waits for the owner, and nothing needs step 6 yet.** The owner asked for it on 2026-12-23: the self-service
+**Status: steps 1 to 4 are built. Step 5 can start, and nothing needs step 6 yet.** The owner asked for it on 2026-12-23: the self-service
 [portal](../../portal/README.md) should connect to *an orchestrator*, *an OLTP database* and *a dataviz tool*, not to Airflow,
 PostgreSQL and Metabase. What the owner [decided](#what-the-owner-decided) is at the end.
 
@@ -150,7 +150,7 @@ This is the "specific approach" for each tool that we have:
 | `trino` | post a statement, follow `nextUri`, cancel; its error names in plain words; the user `portal` |
 | `duckdb` | translates the SQL; reads the files itself; one thread per query; its own limits, because no server sets them |
 | `prometheus` | the query language; the names of metrics and labels |
-| `github` | which identity opens the pull request ([question 8](../QUESTIONS.md#needs-some-thought)); the template with What, Why and Reference docs |
+| `github` | that the pull request is opened with the owner's account ([decided](#what-the-owner-decided)); the template with What, Why and Reference docs |
 
 ## The schemas
 
@@ -290,10 +290,10 @@ Each is useful without the next. Sizes as in [portal-connections.md](portal-conn
 | 2 ✅ | Split the modules into connectors and core; the shared tests; DuckDB as a second query engine | questions about gold on a computer without Trino | M | 1 |
 | 3 ✅ | The request and its schema; the Airflow connector writes; the local Git connector proposes | "Bring data in" makes a real branch, on a laptop | L | – |
 | 4 ✅ | The same for a gold table ([step 11](portal-connections.md#the-list)) | "Combine tables" makes a real branch | M | 3 |
-| 5 | The GitHub connector ([step 10](portal-connections.md#the-list)) | a pull request, and how far it is | M | question 8 |
+| 5 | The GitHub connector ([step 10](portal-connections.md#the-list)) | a pull request, and how far it is | M | a token of the owner, for this repository only |
 | 6 | The file with connections | – | S | the first tool that the variables cannot describe |
 
-**Steps 3 and 4 did not wait for GitHub**, which waits for the answer about its identity. A branch in the local copy needs none, and
+**Steps 3 and 4 did not wait for GitHub**, which waited for the answer about its identity. A branch in the local copy needs none, and
 GitHub becomes the second tool of the kind `code_host`, which tests its interface. Until then a person pushes the branch.
 
 ## What is difficult
@@ -317,6 +317,7 @@ On 2026-12-23:
 |---|---|
 | Build steps 1 and 2, the connectors, before new features? | yes |
 | May the portal write a branch in the local copy of the repository, until GitHub is connected? | "we will work here": yes, only new files, never on `main`, and nothing is pushed |
+| Which GitHub identity opens the pull requests of the portal? | the owner's own account. GitHub lets nobody approve their own pull request, so a rule that asks for an approval would need a second person |
 | Which second tool tests an interface first? | left to Claude: DuckDB as a query engine. It runs without AWS, which Athena does not, and it works in another way than Trino: no server, no user, another SQL |
 
 [Question 11](../QUESTIONS.md#direction), our own company or a product to sell, changes how much this is worth. For our

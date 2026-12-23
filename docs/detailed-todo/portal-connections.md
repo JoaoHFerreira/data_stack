@@ -31,7 +31,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1. The owner: which GitHub identity the portal uses | M | ⬜ |
+| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1, and a token of the owner for this repository only | M | ⬜ |
 | 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | – (its real rows wait for clean tables in Trino, 8) | M | ✅ as a local branch |
 | 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | – The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ✅ as a local branch, DuckDB only |
 

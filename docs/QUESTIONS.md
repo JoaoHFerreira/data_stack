@@ -37,7 +37,7 @@ this page.
 | 5 | Data quality: our own rules, a tool, or both? ([details](detailed-todo/data-quality.md#what-the-owner-decides)) | both: our rules before the write, dbt tests after it | O17 | |
 | 6 | Which personal columns does the platform need ([proposal per column](detailed-todo/data-quality.md#proposal-per-column)), and does deleting a customer erase the data in the lake too? | keep only what a report uses. How fast to erase: ask whoever answers for privacy | O23, masking in O17 | |
 | 7 | Rows that MySQL deletes through `ON DELETE CASCADE` stay in the lake: solve it, or accept it? | – | O24 | |
-| 8 | Portal: which GitHub identity opens its pull requests, and which sign-in does the company use? | the sign-in the company already has | portal steps 10 and 13 | |
+| 8 | Portal: which sign-in does the company use? | the one that the company already has | portal step 13 | |
 | 10 | Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of sales, refunds and dates right? | they are what the tables do today | trust in the gold numbers | |
 | 19 | May people ask the clean (silver) tables with SQL and in the portal, and who? Some hold personal data ([question 6 there](detailed-todo/query-engine.md#what-the-owner-decides)) | first only tables without personal columns | "Combine tables" with real data, and the orders behind a number (portal step 8) | |
 | 22 | Who writes what the eight live tables and their columns mean, and marks the personal ones? | Claude proposes a text for each, you check it | T9 of the [plan](self-service-plan.md#t9-describe-the-live-tables), and rows of these tables in the portal (O42) | |
