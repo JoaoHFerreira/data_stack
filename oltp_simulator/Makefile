@@ -43,7 +43,7 @@ test-unit: sync
 	$(RUN) pytest tests/unit
 
 test-integration: sync
-	$(RUN) pytest tests/integration
+	SIMULATOR_IMAGE=$(IMAGE_REF) $(RUN) pytest tests/integration
 
 test: test-unit test-integration
 
@@ -51,8 +51,8 @@ image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE_REF) .
 	@echo "built $(IMAGE_REF)"
 
-test-image:
-	@echo "nothing to do: the image has no test of its own (the kind tests of k8s/ and e2e/ run it)"
+test-image:  ## run the built image on TEST_PG_* / TEST_MYSQL_*; a missing image fails
+	REQUIRE_IMAGE=1 SIMULATOR_IMAGE=$(IMAGE_REF) $(RUN) pytest -m docker tests/integration
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov dist build

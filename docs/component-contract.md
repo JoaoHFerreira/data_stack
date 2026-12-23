@@ -21,11 +21,12 @@ Each component folder has a `Makefile` with these targets. CI only ever calls
 
 Targets that do not apply to a component exist anyway and print `nothing to do` (e.g.
 `make image` in `terraform/`). `test-image` is the exception: only a component with images needs
-it (one whose images have no test of their own prints `nothing to do`).
+it, and there it must run them: CD publishes what it has tested.
 
 A test of the image may be part of `test-integration` too and skip there when the image is not
 built; `test-image` must run it and fail instead. CI runs `test-image` in the job that built the
-images.
+images. CD and releases build the images once more, run it on
+that build, and push only what it has run (`ci/scripts/test-images.sh`).
 
 ### Image variables
 

@@ -37,6 +37,7 @@ testpaths = ["tests/unit"]
 addopts = "-ra --strict-markers"
 markers = [
     "integration: needs live PostgreSQL 16 and MySQL 8.0 servers (see tests/integration/conftest.py)",
+    "docker: runs the built oltp-simulator image on the same servers",
 ]
 
 [tool.ruff]
