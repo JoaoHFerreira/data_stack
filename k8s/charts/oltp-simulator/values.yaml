@@ -20,7 +20,7 @@ postgres:
   external: {host: "", sslMode: require, flavor: rds}   # flavor rds: GRANT rds_replication
   database: commerce
   sslMode: disable
-  image: {registry: docker.io, repository: postgres, tag: "16", pullPolicy: IfNotPresent}
+  image: {repository: postgres, tag: "16", pullPolicy: IfNotPresent}
   persistence: {enabled: true, size: 5Gi, storageClass: ""}
   parameters:
     wal_level: logical
@@ -37,7 +37,7 @@ mysql:
   external: {host: "", sslMode: required}
   database: operations
   sslMode: preferred
-  image: {registry: docker.io, repository: mysql, tag: "8.0", pullPolicy: IfNotPresent}
+  image: {repository: mysql, tag: "8.0", pullPolicy: IfNotPresent}
   persistence: {enabled: true, size: 5Gi, storageClass: ""}
   serverId: 1
   binlogExpireSeconds: 604800

@@ -153,8 +153,8 @@ checks them (see [Testing](#testing)).
 ## Values reference
 
 Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-stack.io/env`),
-`global.imageRegistry` (prefix of **our** images; third-party images set their own
-`registry`), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
+`global.imageRegistry` (prefix of **our** images; images of Docker Hub have no `registry`
+key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
 
 ### pipeline-runtime
 
@@ -304,15 +304,24 @@ kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.
 
 ## Upgrades
 
-Dependabot proposes newer versions of the chart dependencies (`Chart.yaml`), but not of the images in
-the values files, and it does not edit `scripts/deps.lock`. So:
+Somebody is told about a newer version in two ways. Neither edits `scripts/deps.lock`.
+
+| What | Who tells, and how |
+|------|--------------------|
+| chart dependencies (`Chart.yaml`) | Dependabot opens a pull request, weekly |
+| images of `values.yaml` with a version number as tag | Dependabot opens a pull request, weekly |
+| images with a date tag (MinIO's `RELEASE.…`) | the workflow [chart-images.yml](../.github/workflows/chart-images.yml) fails, weekly |
+
+Dependabot cannot compare a date tag and says nothing about it, so the workflow runs
+`ci/scripts/newer_image_tags.py`, which lists the newer ones and changes nothing. Run it by hand with
+`python3 ci/scripts/newer_image_tags.py`, or with *Run workflow* on GitHub.
 
 1. In each pull request of a chart dependency, change `scripts/deps.lock` too. Without its line
    `make deps` falls back to the chart repository, with no checksum of ours. `make -C ci test-unit`
    fails until both match.
-2. From time to time, list the images and compare each tag with the registry:
-   `grep -rnE "([Ii]mage): \{" charts/*/values.yaml`. Keep the majors of PostgreSQL and MySQL
-   (component contract). Metabase has its own steps ([chart](charts/metabase/AGENTS.md)), Trino is below.
+2. In a pull request of an image, change the other places that name the old tag (`git grep`): Metabase
+   has its own steps ([chart](charts/metabase/AGENTS.md)), Trino is below, MinIO's two tags are also in
+   `scripts/kind-smoke.sh`. The majors of PostgreSQL and MySQL stay (component contract).
 3. A dependency from a new chart repository needs an entry under `registries` in
    [dependabot.yml](../.github/dependabot.yml), or Dependabot cannot reach it
    (`make -C ci test-unit` checks it).

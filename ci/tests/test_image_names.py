@@ -41,7 +41,8 @@ def references(values):
     if not isinstance(values, dict):
         return
     if values.get("repository"):
-        yield "/".join(filter(None, [values.get("registry"), values["repository"]]))
+        # As "ds.image": no registry key is Docker Hub, an empty one is ours.
+        yield "/".join(filter(None, [values.get("registry", "docker.io"), values["repository"]]))
     for key, value in values.items():
         if key == "image" and isinstance(value, str):
             yield value
@@ -89,9 +90,9 @@ def test_chart_images_reads_values_and_templates(tmp_path):
     (tmp_path / "templates").mkdir()
     (tmp_path / "values.yaml").write_text(
         "image: {registry: '', repository: from-values}\n"
-        "database: {image: {registry: docker.io, repository: postgres}}\n"
+        "database: {image: {repository: postgres}}\n"
         "build: {output: {image: 'from-string:dev'}}\n"
-        "items: [{image: {repository: from-list}}]\n"
+        "items: [{image: {registry: '', repository: from-list}}]\n"
     )
     (tmp_path / "templates/pod.yaml").write_text(
         'containers:\n  - image: from-template:1\n    x: 1\n  - image: {{ include "ds.image" . }}\n'
