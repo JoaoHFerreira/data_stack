@@ -58,6 +58,9 @@ make -C portal format
   `fromRun`; when the job file differs from the job of the record (`same_job`), there is no answer. `mayUse` keeps a table
   with `fromRun` in doubt for columns that the run did not read. Never send another part of a record to the page: it names
   hosts and users. `integration/test_run_records.py` runs the real silver jobs and fails when the key has no right.
+- The cards that use a column are asked of the tool for gold, and for another table that a card reads. `cardsOf` in
+  `src/lib/lineage.ts` finds them for earlier columns. A dashboard that cannot be read counts as "we cannot tell" for every
+  column, because "nothing uses it" would be a guess.
 - A reason of the tool that is not in plain words gets a line in `PLAIN` in `connections/lineage.py`.
 - Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
   catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not

@@ -81,6 +81,7 @@ class Scope:
     outer: Scope | None = None
     aliases: Mapping[str, QueryColumn] = field(default_factory=dict)
     alias_may_win: bool = False  # else a source column wins over an output name
+    alias_wins: bool = False  # ORDER BY in Trino: an output name wins, also inside an expression
     has_structs: bool = False  # `a.b` can also be the field `b` of a column `a`
 
     @property
@@ -101,6 +102,8 @@ class Scope:
         return QueryColumn(unknown=f"`{table}.{name}` does not name a table of the query")
 
     def _unqualified(self, name: str) -> QueryColumn:
+        if self.alias_wins and name in self.aliases:
+            return self.aliases[name]
         if name in self.merged_columns:
             return self._unless_alias_wins(name, self.merged_columns[name])
         owners = [r for r in self.relations.values() if name in r.columns]

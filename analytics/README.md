@@ -183,6 +183,8 @@ cards:
 
 - **The tables of a card** are the names after `FROM` and `JOIN` in its `sql`, always as `<layer>_<domain>.<table>`. That is
   the definition `tables/<layer>/<domain>/<table>.yaml`. A unit test checks that every name there has one.
+- **The columns of a card** need the SQL to be understood: [stack-lineage](../lineage/README.md#what-uses-a-column) does
+  that, and says which cards use a column, also one of a source database.
 - **The link** is `<Metabase>/dashboard/<id>`, and `?currency=USD` also chooses the filter (`filter.variable`). Metabase gives
   the `id` when it creates the dashboard. It stays the same at every publishing, but another Metabase, or one with an
   empty application database, has another. So look it up by name, never write it down:

@@ -1,4 +1,4 @@
-import type { DataApi, Ref, Table } from '../types';
+import type { CardUse, DataApi, Ref, Table } from '../types';
 import { splitRef, type Tables } from './engine';
 
 type Links = Map<string, string[]>;
@@ -110,3 +110,21 @@ export function mayUse(ref: Ref, tables: Tables): Table[] {
         table.columns.some((column) => whyUnknown(table, column)),
     );
 }
+
+/** The cards of dashboards that use the column, or one that is made from it: each once, under its strongest use. */
+export function cardsOf(ref: Ref, tables: Tables): Record<CardUse['use'], CardUse[]> {
+  const cards = chainAfter(ref, tables).flatMap((column) => column.cards ?? []);
+  const seen = new Set<string>();
+  const pick = (use: CardUse['use']) =>
+    cards.filter((card) => {
+      const key = `${card.dashboard}/${card.name}`;
+      return card.use === use && !seen.has(key) && seen.add(key);
+    });
+  return { shows: pick('shows'), decides: pick('decides'), unknown: pick('unknown') };
+}
+
+const chainAfter = (ref: Ref, tables: Tables) =>
+  [ref, ...traceColumn(ref, tables, []).after].flatMap((item) => {
+    const [id, name] = splitRef(item);
+    return tables.get(id)?.columns.find((column) => column.name === name) ?? [];
+  });

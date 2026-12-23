@@ -18,11 +18,15 @@ READS = re.compile(r"(?i)\b(?:FROM|JOIN)\s+(\S+)")
 TABLE = re.compile(r"(bronze|silver|gold)_(\w+)\.(\w+)")
 
 
+def dashboard_files(root: Path) -> list[Path]:
+    return sorted((root / DASHBOARDS).glob("*/*.yaml"))
+
+
 def read_dashboards(root: Path) -> tuple[dict[str, list[Json]], list[str]]:
     """Table id -> the dashboards that read it, as `{"name": title}`; and the files that cannot be read."""
     by_table: dict[str, list[Json]] = {}
     problems: list[str] = []
-    for path in sorted((root / DASHBOARDS).glob("*/*.yaml")):
+    for path in dashboard_files(root):
         name = path.relative_to(root).as_posix()
         try:
             title, tables = _dashboard(read_yaml(path, name), name)

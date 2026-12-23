@@ -1,10 +1,11 @@
-# lineage/: where a column or a row comes from
+# lineage/: where a column or a row comes from, and what uses it
 
 `stack-lineage` is a command line tool. It reads the jobs of the batch pipelines
 ([bronze spec](../processors/BRONZE_JOB_SPEC.md), [silver spec](../processors/SILVER_JOB_SPEC.md),
-[gold spec](../processors/GOLD_JOB_SPEC.md)) and of the [CDC applier](../cdc/CDC_SPEC.md), and answers two
-questions about the lake: which columns are behind a column, back to the source, and what happened to one
-row. It has no server and sends nothing. Why it works this way: [the lineage design](../docs/detailed-todo/lineage.md).
+[gold spec](../processors/GOLD_JOB_SPEC.md)) and of the [CDC applier](../cdc/CDC_SPEC.md), and the
+[dashboards](../analytics/README.md#dashboards), and answers three questions: which columns are behind a column
+or a number on a dashboard, back to the source; what uses a column, up to the dashboards; and what happened to
+one row. It has no server and sends nothing. Why it works this way: [the lineage design](../docs/detailed-todo/lineage.md).
 
 When the inputs do not prove an answer, it prints **unknown** and the reason. It never guesses.
 
@@ -35,11 +36,12 @@ The last part lists the columns that do not give the value but decide which rows
 | `--pipeline FILE` | a pipeline YAML; Airflow Variables take the default written in it, or `--var NAME=VALUE` | the columns the job names |
 | `--job FILE` | one job file | the same |
 | `--cdc FILE` | the values of the [cdc-applier chart](../k8s/charts/cdc-applier/values.yaml), or a job file of the applier | tables written by CDC: [columns](#tables-written-by-cdc) and [rows](#follow-a-row-of-a-live-table) |
+| `--tables FOLDER` with one of them | the [definitions of the tables](../analytics/README.md#format), which list the columns; for a table that is not read from the lake | gold and dashboards without access to the lake, as far as the definitions are right |
 | `--read-lake` with one of them | also the column names and types of the bronze files, of the CDC tables and of the inputs of gold, never a row | every column |
 | `--record FILE_OR_FOLDER` | the run records that jobs keep with `run_log` ([bronze](../processors/BRONZE_JOB_SPEC.md#run-log), [silver](../processors/SILVER_JOB_SPEC.md#run-log)), copied to disk | every column, as it was in the latest run that wrote the table |
 
 Most jobs have no `select`, so the job alone does not list the columns it keeps: the others are
-`unknown` until one of the last two options is used. With `--read-lake`, the tool needs read access to bronze,
+`unknown` until one of the last three options is used. With `--read-lake`, the tool needs read access to bronze,
 and takes the S3 settings and credentials that the engines take.
 
 Other reasons for `unknown`:
@@ -80,13 +82,86 @@ A gold table is one DuckDB query, and the tool reads that query. It keeps two th
 
 DuckDB finds a name by rules that depend on which columns the table has. For example, after
 `SELECT *, ... AS kind FROM orders`, the name `kind` means the column of `orders`, if it has one. So some
-answers are `unknown` until the columns of silver are known: from `--read-lake`, from a run record of the
+answers are `unknown` until the columns of silver are known: from `--read-lake`, from `--tables`, from a run record of the
 silver job, or because the query lists its columns instead of using `*`.
 
 The tool names what the query reads, and does no algebra: when a value is added in one place and
 subtracted in another, it is still an input. A name is printed in lower case when the columns of silver
 are not known. Not supported, so `unknown`: `* EXCLUDE`, `COLUMNS()`, `unnest`, `PIVOT`, lambdas, `SEMI`, `ANTI`
 and `ASOF` joins, and functions that the SQL parser does not know.
+
+## Dashboards
+
+```bash
+uv run stack-lineage card "Average order value" \
+  --dashboards ../analytics/dashboards --tables ../analytics/tables \
+  --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+```
+
+```text
+Sales and deliveries/Average order value  average_order_value
+  <- s3://lake/gold/commerce/daily_sales  gross_amount  [aggregation]
+     <- s3://lake/silver/commerce/orders  subtotal  [aggregation]
+        <- s3://lake/bronze/commerce/orders  subtotal  [direct: empty_to_null if it is a string, its type is not known]
+           <- postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.sales.orders  subtotal  [unchanged]
+  ...
+rows decided by:
+  s3://lake/gold/commerce/daily_sales  currency  [WHERE]
+```
+
+Without a name, `card` lists every card, one step back. `--dashboards` takes a file or a folder.
+
+A dashboard here is a [file in Git](../analytics/README.md#dashboards), which the metabase chart publishes as it is. So the
+tool reads the files, and needs no Metabase and no key. **It does not see what people make in Metabase itself.** Every
+card in the files is SQL, in the dialect of Trino, and is read by the same parser as gold. The names follow
+Trino's rules, which differ from DuckDB's: in `ORDER BY` an output name wins, and `GROUP BY` does not know it.
+
+A card, or one of its columns, is `unknown` with the reason when it has no `sql` (such as a question made in the editor),
+cannot be parsed, uses a function that the parser does not know, uses something of Metabase other than the variable of the
+filter (`[[ ... ]]`, `{{#12}}`), or reads a table that is not written as `<layer>_<domain>.<table>` or that no
+given job writes. A `*` is every column of the table: of its definition with `--tables`, because Trino has exactly
+these, else of the job that writes it.
+
+## What uses a column
+
+```bash
+uv run stack-lineage uses commerce.sales.orders channel \
+  --dashboards ../analytics/dashboards --tables ../analytics/tables \
+  --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+```
+
+```text
+postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.sales.orders  channel
+tables:
+  ...
+  s3://lake/gold/commerce/daily_sales
+    value: channel
+    decides which rows count
+cards of dashboards:
+  Sales and deliveries/Net sales
+    decides which rows count
+  ...
+  Sales and deliveries/Net sales per channel
+    value: channel
+    decides which rows count
+not looked at: questions and dashboards that somebody made in Metabase itself, ...
+```
+
+Ask this before you change a column. The table can be one of a source database, of bronze, silver or gold. Without a
+column, it says what reads the table. All ways are followed, through every job in between:
+
+| Line | Meaning |
+|---|---|
+| `value` | these columns are made from it |
+| `only decides the value` | it is in a condition: these columns can change although they are not made from it |
+| `decides which rows count` | a filter, a join, a grouping or a deduplication uses it, here or in a table before |
+| `cannot tell` | something on the way is unknown, with the place and the reason. **It can use the column** |
+| `nothing names this column` | a typing error, or a column that every job copies and none needs. The columns of a source database are not read, so the tool cannot tell which |
+
+"Decides" says that it is part of the condition, not that every change has an effect. `none` is about the files that
+were given: give the applier (`--cdc`, `--connectors`) too when live tables matter. Not listed: a rule with `warn` or
+`fail` that checks the column (a `fail` stops the job, and later tables stay as they are), and the quarantine and the change log,
+which go with their table.
 
 ## Tables written by CDC
 

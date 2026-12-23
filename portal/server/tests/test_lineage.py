@@ -233,3 +233,47 @@ def test_away_when_no_pipeline_can_be_read(repository):
 )
 def test_how_a_value_was_changed_in_words(subtype, description, words):
     assert _how(Transformation("DIRECT", subtype, description)) == words
+
+
+def cards(content, table_id):
+    found = {name: column.get("cards", []) for name, column in columns(content, table_id).items()}
+    return {name: [(card["name"], card["use"]) for card in listed] for name, listed in found.items()}
+
+
+def write_dashboard(repository, name, *cards):
+    folder = repository / "analytics/dashboards/shop"
+    folder.mkdir(parents=True, exist_ok=True)
+    listed = [{"name": card, "sql": sql} for card, sql in cards]
+    (folder / f"{name}.yaml").write_text(json.dumps({"name": name, "cards": listed}))
+
+
+def test_which_cards_use_a_column_of_gold(repository):
+    write_dashboard(
+        repository,
+        "Shop",
+        ("all", "SELECT sum(orders) AS n FROM gold_shop.orders_per_town WHERE town <> 'x'"),
+        ("towns", "SELECT town FROM gold_shop.orders_per_town"),
+        ("odd", "SELECT my_function(orders) AS n FROM gold_shop.orders_per_town"),
+        ("clean", "SELECT count(*) AS n FROM silver_shop.orders WHERE town = 'x'"),
+    )
+    content = catalog(repository)
+    found = cards(content, "gold-shop-orders-per-town")
+    assert found["orders"] == [("all", "shows"), ("odd", "unknown")]
+    assert found["town"] == [("all", "decides"), ("towns", "shows"), ("odd", "unknown")]
+    assert ("clean", "decides") in cards(content, "silver-shop-orders")["town"]
+    assert columns(content, "gold-shop-orders-per-town")["town"]["cards"][0]["dashboard"] == "Shop"
+
+
+def test_a_dashboard_that_cannot_be_read_can_use_every_column(repository):
+    """Without it the page would say that nothing uses the column."""
+    write_dashboard(repository, "Shop", ("towns", "SELECT town FROM gold_shop.orders_per_town"))
+    (repository / "analytics/dashboards/shop/broken.yaml").write_text("name: Broken\n")
+    content = catalog(repository)
+    found = cards(content, "gold-shop-orders-per-town")
+    broken = ("analytics/dashboards/shop/broken.yaml", "unknown")
+    assert found["town"] == [("towns", "shows"), broken] and found["orders"] == [broken]
+    assert broken in cards(content, "silver-shop-orders")["town"]
+
+
+def test_without_dashboards_no_column_has_cards(repository):
+    assert not any("cards" in column for item in catalog(repository)["tables"] for column in item["columns"])

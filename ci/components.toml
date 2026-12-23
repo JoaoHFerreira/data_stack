@@ -202,17 +202,20 @@ depends_on = ["duckdb-bronze", "duckdb-silver"]
 
 [components.lineage]
 path = "lineage"
-description = "Lineage of the batch pipelines and CDC: where a column or a row comes from"
+description = "Lineage of the batch pipelines, CDC and dashboards: where a column or a row comes from, and what uses it"
 toolchains = ["python"]
 services = []
 images = []
-# Its unit tests compare the keys it knows with the specs, and read the real pipelines, applier jobs
-# and connectors.
+# Its unit tests compare the keys it knows with the specs, and read the real pipelines, applier jobs,
+# connectors, and the dashboards with their table definitions.
 paths = [
   "processors/BRONZE_JOB_SPEC.md",
   "processors/SILVER_JOB_SPEC.md",
   "processors/GOLD_JOB_SPEC.md",
   "airflow/dags/domains/**",
+  "analytics/dashboards/**",
+  "analytics/tables/**",
+  "k8s/charts/metabase/files/**",
   "k8s/charts/cdc-applier/values.yaml",
   "k8s/charts/kafka/values.yaml",
   "k8s/charts/kafka/files/connectors/**",

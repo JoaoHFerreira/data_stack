@@ -171,6 +171,11 @@ listed. The columns of the database are not used in their place: a new column ar
 first change of a row, and one that was removed from the database stays there. The page never says that nothing
 uses a column when such a table may.
 
+**Dashboards.** Below the way of a column are the cards of the [dashboards](../analytics/README.md#dashboards) that
+show it, or a value that changes with it, and those where it only decides which rows or values count. Only the
+dashboards in Git are known, not what people make in Metabase itself. A card that cannot be followed is named under
+"We cannot tell whether these use it".
+
 **Run records.** `_record_hash` is made from every column, and the files do not name them all. With the
 [lake](#lake) connected, the portal then reads the [record](../processors/SILVER_JOB_SPEC.md#run-log) of the run that
 wrote the table, and says that the answer comes from the last run and when that run ended. It is no answer when the
@@ -178,7 +183,8 @@ job file was changed after that run, when the run left no record, or when the re
 "We cannot tell", with that reason. Only column names and the time are shown, nothing else of the record. The key needs
 `_runs/silver/*`, and only the tables of silver jobs are asked about.
 
-To try it: `make -C portal serve`, open Lineage, choose Daily sales and the column Gross amount.
+To try it: `make -C portal serve`, open Lineage, choose Daily sales and the column Gross amount. The card
+*Average order value* shows it.
 
 ### Prometheus
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { mayUse } from '../src/lib/lineage';
 import { PortalProvider } from '../src/state';
-import type { Catalog, Column, Table } from '../src/types';
+import type { CardUse, Catalog, Column, Table } from '../src/types';
 
 const user = userEvent.setup();
 const column = (name: string, more: Partial<Column> = {}): Column => ({
@@ -150,6 +150,51 @@ describe('lineage with the real tables', () => {
     expect(await choose('note')).toContain('it also changes Clean: Clean orders code');
     // The next run may read a column that the last one did not have.
     expect(await choose('new')).toContain('We cannot tell whether anything uses it');
+  });
+
+  it('names the cards of dashboards, also for a column before the one on the card', async () => {
+    const card = (name: string, use: CardUse['use'], dashboard = 'Shop') => ({ name, use, dashboard });
+    const revenue = column('revenue', {
+      from: ['silver-shop-orders.total'],
+      cards: [
+        card('Revenue', 'shows'),
+        card('Best day', 'decides'),
+        card('Odd', 'unknown'),
+        card('Costs', 'shows', 'Money'),
+      ],
+    });
+    const net = column('net', { cards: [card('Revenue', 'decides'), card('Odd', 'shows')] });
+    const known: Catalog = {
+      ...CATALOG,
+      tables: CATALOG.tables.map((item) =>
+        item.id === 'gold-shop-sales'
+          ? {
+              ...item,
+              lineage: undefined,
+              rowDeciders: [{ column: 'silver-shop-orders.written_at', why: 'a filter' }],
+              dashboards: [{ name: 'Shop' }],
+              columns: [revenue, { ...net, from: ['silver-shop-orders.total'] }],
+            }
+          : item,
+      ),
+    };
+    await open('lineage-gold-shop-sales', known);
+    const answer = await choose('revenue');
+    expect(answer).toContain(
+      'Dashboards show it, or a value that changes with it: Shop (Revenue), Money (Costs).',
+    );
+    expect(answer).toContain('it only decides which rows or values count: Shop (Best day).');
+    expect(answer).toContain('We cannot tell whether these use it: Shop (Odd).');
+    expect(answer).not.toContain('Nothing uses it');
+    cleanup();
+    await open('lineage-silver-shop-orders', known);
+    const before = await choose('total');
+    // The strongest use of all the ways to a card counts, and each card is named once.
+    expect(before).toContain('changes with it: Shop (Revenue; Odd), Money (Costs).');
+    expect(before).not.toContain('We cannot tell whether these');
+    expect(await choose('written_at')).toContain(
+      'rows are in Ready to use: Sales, and so in the dashboards Shop.',
+    );
   });
 
   it('says that a count comes from the rows', async () => {

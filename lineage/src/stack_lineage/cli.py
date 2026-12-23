@@ -12,6 +12,7 @@ from typing import Any
 
 from stack_lineage.catalog import LineageCatalog
 from stack_lineage.connectors import read_connectors
+from stack_lineage.dashboards import Card, DashboardReader, TableDefinitions
 from stack_lineage.errors import LineageError
 from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
@@ -24,6 +25,8 @@ from stack_lineage.report import dataset_lines, row_lines, trace_lines
 from stack_lineage.row_report import answer_lines
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs, read_job_file, read_records
 from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job
+from stack_lineage.usage import UsageFinder
+from stack_lineage.usage_report import usage_lines
 
 
 class JobArguments:
@@ -82,11 +85,29 @@ def read_bronze_columns(dataset: Dataset, job: Job) -> Sequence[Column] | None:
     return LakeDataset(dataset, block.get("s3")).columns()
 
 
+class ColumnSources:
+    """The column names of a table: from the lake, else from its definition; each only if it was given."""
+
+    def __init__(self, options: argparse.Namespace):
+        folder: Path | None = getattr(options, "tables", None)
+        self.definitions = TableDefinitions(folder) if folder else None
+        self._read_lake: bool = options.read_lake
+
+    def columns(self, dataset: Dataset, job: Job) -> Sequence[Column] | None:
+        found = read_bronze_columns(dataset, job) if self._read_lake else None
+        return self.definitions.columns(dataset) if found is None and self.definitions else found
+
+
 def _catalog(options: argparse.Namespace) -> LineageCatalog:
-    catalog = LineageCatalog(JobArguments.read(options), read_bronze_columns if options.read_lake else None)
+    catalog = LineageCatalog(JobArguments.read(options), ColumnSources(options).columns)
     for run in catalog.problems:
         sys.stderr.write(f"unknown lineage: {run.label}: {run.problem}\n")
     return catalog
+
+
+def _cards(options: argparse.Namespace, catalog: LineageCatalog) -> list[Card]:
+    reader = DashboardReader(catalog, ColumnSources(options).definitions)
+    return [card for path in options.dashboards for card in reader.read(path)]
 
 
 def print_events(options: argparse.Namespace) -> Iterator[str]:
@@ -111,6 +132,53 @@ def print_columns(options: argparse.Namespace) -> Iterator[str]:
         return
     yield from trace_lines(catalog.trace(dataset, options.column))
     yield from row_lines(output)
+
+
+def print_cards(options: argparse.Namespace) -> Iterator[str]:
+    if not options.dashboards:
+        raise LineageError("no dashboard: give --dashboards")
+    catalog = _catalog(options)
+    cards = _cards(options, catalog)
+    if options.card is None:
+        for card in cards:
+            yield from dataset_lines(card.output)
+        return
+    output = _card_named(options.card, cards).output
+    unknown = [gap.column for gap in output.gaps if gap.scope == "columns" and gap.column]
+    names = [options.column] if options.column else [*output.columns, *unknown]
+    for name in names:
+        yield from trace_lines(catalog.trace_output(output, name))
+    if not names:
+        yield from dataset_lines(output)
+        return
+    yield from row_lines(output)
+
+
+def _card_named(name: str, cards: Sequence[Card]) -> Card:
+    found = [card for card in cards if name in (card.name, f"{card.dashboard}/{card.name}")]
+    if len(found) != 1:
+        names = ", ".join(f"{card.dashboard}/{card.name}" for card in found or cards)
+        raise LineageError(f"{name} is {'more than one card' if found else 'not a card'}: {names}")
+    return found[0]
+
+
+def print_usage(options: argparse.Namespace) -> Iterator[str]:
+    catalog = _catalog(options)
+    dataset = catalog.find_dataset(options.dataset, inputs_too=True)
+    output = catalog.output(dataset)
+    if options.column and output is not None:
+        catalog.trace_output(output, options.column)  # raises when the table certainly has no such column
+    finder = UsageFinder(catalog, _cards(options, catalog), dataset, options.column)
+    yield f"{dataset}  {options.column}" if options.column else str(dataset)
+    if options.column and not (_is_listed(options, dataset) or finder.names_the_column()):
+        yield "  nothing names this column: check that the table has it"
+    yield from usage_lines(finder, with_cards=bool(options.dashboards))
+
+
+def _is_listed(options: argparse.Namespace, dataset: Dataset) -> bool:
+    definitions = ColumnSources(options).definitions
+    listed = definitions.columns(dataset) if definitions else None
+    return options.column in [column.name for column in listed or ()]
 
 
 def print_rows(options: argparse.Namespace) -> Iterator[str]:
@@ -157,12 +225,38 @@ def _parser() -> argparse.ArgumentParser:
     rows.set_defaults(command=print_rows)
     JobArguments.add_to(rows)
 
-    for command in (columns, events):
+    cards: Any = commands.add_parser("card", help="where the numbers of a dashboard card come from")
+    cards.add_argument(
+        "card", nargs="?", help='its name, for example "Net sales"; default: all, one step back'
+    )
+    cards.add_argument("column", nargs="?", help="only this column of the card")
+    cards.set_defaults(command=print_cards)
+
+    usage: Any = commands.add_parser("uses", help="which tables and dashboard cards use a table or a column")
+    usage.add_argument("dataset", help="for example silver.commerce.orders, or a table of a source database")
+    usage.add_argument("column", nargs="?", help="default: whatever reads the table")
+    usage.set_defaults(command=print_usage)
+
+    for command in (cards, usage):
+        command.add_argument(
+            "--dashboards",
+            type=Path,
+            action="append",
+            default=[],
+            help="a dashboard file, or a folder with them",
+        )
+
+    for command in (columns, events, cards, usage):
         JobArguments.add_to(command)
         command.add_argument(
             "--read-lake",
             action="store_true",
             help="read the column names and types of the tables in the lake",
+        )
+        command.add_argument(
+            "--tables",
+            type=Path,
+            help="folder with the table definitions: the columns of tables that are not read from the lake",
         )
     return parser
 

@@ -15,7 +15,7 @@ src/stack_lineage/
 ├── connectors.py   # which table is behind a topic: the Debezium connectors of cdc/connectors
 ├── lake.py         # Parquet datasets on disk or S3: files, columns, hive partitions
 ├── delta.py        # a Delta table from its transaction log: columns, files, commits
-├── query.py        # a SELECT: bronze `source.query` (PostgreSQL, MySQL), gold `query` (DuckDB) (sqlglot)
+├── query.py        # a SELECT: bronze `source.query` (PostgreSQL, MySQL), gold `query` (DuckDB), card (Trino)
 ├── scope.py        # what a name means at one place of a query
 ├── predicate.py    # silver `where`, `filters`, `expression`: the portable subset (sqlglot)
 ├── bronze.py       # source -> bronze
@@ -24,6 +24,8 @@ src/stack_lineage/
 ├── gold.py         # silver -> gold, through one query
 ├── cdc.py          # source -> silver Delta table and change log, through the applier
 ├── catalog.py      # all jobs together; follows a column through them
+├── dashboards.py   # the cards of analytics/dashboards, and the columns of analytics/tables
+├── usage.py        # the way forward: what uses a column or a table; usage_report.py: text
 ├── openlineage.py  # events; report.py: text; cli.py: commands
 ├── replay.py       # rows: marked copy of bronze, the silver job run again on it (the engine's command)
 ├── evidence.py     # rows: compares a replay with the silver and quarantine that exist
@@ -34,7 +36,7 @@ src/stack_lineage/
 ├── change_log.py   # ... the change events that the applier kept
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
-tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files
+tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files, and the cards in DuckDB
 ```
 
 ## Commands
@@ -49,6 +51,15 @@ integration tests to environments that exist.
 `LINEAGE_ENGINES=duckdb,spark,rust` runs `test_every_row_has_the_fate_that_its_note_says` on the other
 silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
+The answers for cards are tried on Trino only when `LINEAGE_TRINO_URL` is set. Do it after a change to what
+`query.py` or `scope.py` do for Trino, and with a new version of Trino or `sqlglot`. It takes some minutes:
+
+```bash
+docker run --detach --name lineage-trino --memory 3g --publish 127.0.0.1:18190:8080 trinodb/trino:484
+LINEAGE_TRINO_URL=http://127.0.0.1:18190 make test-integration    # once its log says SERVER STARTED
+docker rm --force --volumes lineage-trino
+```
+
 ## Used as a library
 
 Rows of CDC tables: `LiveRows(catalog).follow(dataset, key)` gives `LiveAnswer`s, with everything that
@@ -56,12 +67,13 @@ Rows of CDC tables: `LiveRows(catalog).follow(dataset, key)` gives `LiveAnswer`s
 
 The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
 `PipelineReader` (bronze, batch silver and gold), `read_cdc_jobs` with `read_connectors` (CDC), `LineageCatalog`
-(`find_dataset`, `output`, `trace`), the types of `model.py` and `LineageError`. Its `read_columns` gives the
-columns of the definitions in `analytics/tables`, and it asks for a column with `exists=True` when a definition or
-the lake has it: `other_column` must then be right for every name, the reserved ones too. It also puts some
-reasons and transformation descriptions into plain words by their text, so after a change to them or to
-those names run `make -C portal test-unit test-integration`. A change in `src/` or `pyproject.toml` makes CI
-test the portal too.
+(`find_dataset`, `output`, `trace`), `DashboardReader` and `UsageFinder` (which cards use a column of gold), the
+types of `model.py` and `LineageError`. Its `read_columns` gives the columns of the definitions in
+`analytics/tables`, and it asks for a column with `exists=True` when a definition or the lake has it:
+`other_column` must then be right for every name, the reserved ones too. It also puts some reasons and
+transformation descriptions into plain words by their text, so after a change to them or to those names run
+`make -C portal test-unit test-integration`. A change in `src/` or `pyproject.toml` makes CI test the portal
+too.
 
 ## Invariants: do not break
 
@@ -113,8 +125,21 @@ test the portal too.
 18. `test_live_rows.py` lets the applier write every table and change log. Its first test puts the place of each event
     into the row, so the table itself says what the answer must be. Do not write such files by hand.
 
+19. **`uses` never leaves out what it cannot follow.** A missing card looks right, so what is unknown on the way is a
+    `Doubt`, and a card without a line is one that is proven not to use the column. A job, a table or a file that is not
+    known counts as a doubt too.
+20. Trino has its own rules for names, each seen in Trino first (`test_trino.py`). DuckDB as the judge of the cards
+    (`test_dashboards.py`) is right only for SQL that both read alike.
+21. The expected answers of the installed cards in `tests/unit/test_dashboards.py` are written by hand from the SQL.
+22. The files are the only dashboards. Metabase's own API could give the questions of people, but it needs a key that
+    can read all of them; the key of the portal can only read *From Git*, which holds nothing but these files.
+
 ## Gotchas
 
+- Metabase sends a variable as a text, so `dashboards.py` puts a text in its place before it parses. The regular
+  expression is the one of `analytics/jobs/publish_dashboards.py`: change both together.
+- For Trino, the parser drops the unit of `date_trunc`, `date_diff` and `date_add` when it is a column.
+  `test_no_function_of_trino_loses_an_argument` finds others.
 - delta-rs makes no commit for a merge that changes nothing, so the offset stored in the table can be behind the one
   committed to Kafka. It proves "not applied" only for a change that must alter the table.
 - delta-rs writes text as `string_view`. A filter of `pyarrow.dataset` on such a column needs a cast, or it fails as soon

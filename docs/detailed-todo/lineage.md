@@ -39,7 +39,8 @@ flowchart LR
   SD -. "schema, change log" .-> L
   L --> A[answer in the terminal]
   L -. "later: OpenLineage events" .-> D[catalog, e.g. DataHub]
-  SI -. "missing today: query engine" .-> M[Metabase]
+  SI --> G[gold job] --> GO[(gold)] --> M[cards in Metabase]
+  M -. "SQL in Git" .-> L
   M -. later .-> D
 ```
 
@@ -145,10 +146,9 @@ Checked on the released packages and the projects' own repositories; none was ru
 | Metabase | tables. Columns are documented only for questions saved as models; the code also tries normal questions | tables to charts and dashboards, no columns | nothing |
 | Memory | 8 GB tested by the project | at least 6 GB | light, but the last release is from October 2024 |
 
-**No tool yet, because the last hop is missing.** Metabase reads the source databases today, so
-the path from a dashboard never passes through silver. It will once there is a
-[query engine](query-engine.md). Until then a server would show four
-batch tables and eight CDC tables, which the command line does as well.
+**No tool yet: the command line and the portal show it.** The dashboards on gold are files in Git, so the
+lineage tool follows a number on a card to the source without a server. A catalog adds search and a graph, and the
+questions that people make in Metabase itself, which no file holds.
 
 **DataHub is the first to try**, because our lake is files and it has the best Metabase reader.
 Two things to know: lineage is added and never removed unless
@@ -184,8 +184,8 @@ needs no contract change.
 | 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
 | 5 (done) | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
 | 6 (done) | CDC in the tool: columns, and the last change of a row | all of silver | without a change log no offset, and no history older than vacuum |
-| 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
-| 8 | SQL lineage for gold (done); Metabase, after a query engine | the whole path, dashboard to source | the dashboards; rows cannot be followed through aggregates |
+| 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | – |
+| 8 (done) | SQL lineage for gold, and for the cards of the dashboards; what uses a column | the whole path, dashboard to source and back | questions made in Metabase itself; rows cannot be followed through aggregates |
 
 ## Cost
 
