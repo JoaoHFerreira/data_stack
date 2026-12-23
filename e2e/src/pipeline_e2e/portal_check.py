@@ -38,6 +38,9 @@ PREVIEW = 20
 """The most rows that the page shows of a table."""
 FRESH_HOURS = 1
 """The run ended a few minutes ago; the portal counts whole hours."""
+UNSURE = "if it is text"
+"""The portal says it when the files do not prove the type of a raw column. Right after a run they do,
+but only when the engine that wrote them, DuckDB, Spark or Rust, keeps the statistics of `_ingested_at`."""
 
 
 def table_id(layer: str, name: str) -> str:
@@ -222,12 +225,16 @@ def source_problems(catalog: Json, tables: Tables, expected: Mapping[str, set[st
         yield "no table that nobody has brought in yet"
 
 
+def _doubt(column: Json) -> str | None:
+    if "unknown" in column:
+        return f"{column['name']}: we cannot tell, because {column['unknown']}"
+    return f"{column['name']}: {column['how']}" if UNSURE in column.get("how", "") else None
+
+
 def lineage_problems(tables: Tables, names: Mapping[str, int], started: float) -> Iterator[str]:
-    """A column that ends in "we cannot tell", or a gold table that does not lead to its sources."""
+    """A column with "we cannot tell" or "maybe", or a gold table that does not lead to its sources."""
     for name in names:
-        for column in tables[name]["columns"]:
-            if "unknown" in column:
-                yield f"{name}.{column['name']}: we cannot tell, because {column['unknown']}"
+        yield from (f"{name}.{doubt}" for doubt in map(_doubt, tables[name]["columns"]) if doubt)
     for table in GOLD_TABLES:
         wanted = {source_id(dataset) for dataset in DATASETS if dataset.name in table.sources}
         if (found := origins(tables, table_id("gold", table.name))) != wanted:
