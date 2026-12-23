@@ -109,14 +109,20 @@ install_sources() {
     --set workload.enabled=false --set-string seed.env.OLTP_SEED_SCALE=0.1 --timeout 10m
 }
 
-# wait_until SECONDS DESCRIPTION COMMAND...: until COMMAND succeeds, tried every $TRY_EVERY seconds
-wait_until() {
-  local deadline=$((SECONDS + $1)) description="$2"
-  shift 2
+# succeeds_within SECONDS COMMAND...: whether COMMAND does, tried every $TRY_EVERY seconds
+succeeds_within() {
+  local deadline=$((SECONDS + $1))
+  shift
   until "$@" >/dev/null 2>&1; do
-    ((SECONDS < deadline)) || die "timed out waiting for $description"
+    ((SECONDS < deadline)) || return 1
     sleep "${TRY_EVERY:-3}"
   done
+}
+# wait_until SECONDS DESCRIPTION COMMAND...: until COMMAND succeeds
+wait_until() {
+  local seconds="$1" description="$2"
+  shift 2
+  succeeds_within "$seconds" "$@" || die "timed out waiting for $description"
 }
 port_is_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1"); }
 # wait_for_service NAMESPACE SERVICE: until a pod answers for it. `kubectl port-forward` ends at once when the pod
@@ -126,20 +132,34 @@ service_has_pod() {
     -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[0]}')" ]]
 }
 wait_for_service() { TRY_EVERY=1 wait_until 180 "a ready pod of $1/$2" service_has_pod "$1" "$2"; }
+# open_forward OUTPUT NAMESPACE SERVICE PORTS CHECK...: a port-forward in the background, open when CHECK succeeds.
+# In CI one has hung without a word, with its pod ready and the cluster idle; why is not known. So a try that does
+# not open is replaced, and what kubectl did (-v=6: its requests, no secrets) goes to the log.
+open_forward() {
+  local output="$1" namespace="$2" service="$3" ports="$4" try pid
+  shift 4
+  wait_for_service "$namespace" "$service"
+  for try in 1 2 3; do
+    kubectl -v=6 -n "$namespace" port-forward "service/$service" "$ports" >"$output" 2>&1 &
+    pid=$!
+    if TRY_EVERY=0.2 succeeds_within "${FORWARD_TIMEOUT:-15}" "$@"; then return; fi
+    log "port-forward to $service did not open (try $try of 3), kubectl said:"
+    tail -n 30 "$output" >&2
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  die "no port-forward to $service"
+}
 # forward NAMESPACE SERVICE LOCAL_PORT PORT
 forward() {
   # Otherwise the caller would talk to whatever program has the port, such as another database.
   if port_is_open "$3" 2>/dev/null; then die "port $3 is in use by another program"; fi
-  wait_for_service "$1" "$2"
-  kubectl -n "$1" port-forward "service/$2" "$3:$4" >/dev/null &
-  TRY_EVERY=0.2 wait_until 30 "port-forward to $2" port_is_open "$3"
+  open_forward "$WORKDIR/forward-$2" "$1" "$2" "$3:$4" port_is_open "$3"
 }
 # forward_to_free_port NAMESPACE SERVICE PORT: kubectl picks a free local port, put in $LOCAL_PORT
 forward_to_free_port() {
   local output="$WORKDIR/forward-$2"
-  wait_for_service "$1" "$2"
-  kubectl -n "$1" port-forward "service/$2" ":$3" >"$output" 2>&1 &
-  TRY_EVERY=0.2 wait_until 30 "port-forward to $2" grep -q 'Forwarding from 127' "$output"
+  open_forward "$output" "$1" "$2" ":$3" grep -q 'Forwarding from 127' "$output"
   # shellcheck disable=SC2034 # read by the caller
   LOCAL_PORT="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$output")"
 }

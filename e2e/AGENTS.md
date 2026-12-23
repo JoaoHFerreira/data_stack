@@ -74,6 +74,9 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   break more than 1% of the orders: above `max_rejected_ratio` the silver job fails instead of using the quarantine.
 - A `helm install` that was killed leaves the release in `pending-install`, and Helm then refuses to touch it.
   `release` in `kind-lib.sh` removes such a release first.
+- `kubectl port-forward` once hung in CI without a word, with its pod ready and the cluster idle; the cause is not
+  known. `open_forward` in `kind-lib.sh` replaces a try that does not open and writes what kubectl did to the log.
+  If "did not open" is in a log, read those lines: they say at which request it stood still.
 - Ctrl-C reaches the subshells of `demo.sh ui` before the script can stop them, so they trap INT themselves.
 - With fewer than 6 CPUs, `start full` runs one task of the DAG at a time: next to Kafka a second pod may not get its CPU.
 - Task states come from the metadata database with SQL. The Airflow CLI would start a second
