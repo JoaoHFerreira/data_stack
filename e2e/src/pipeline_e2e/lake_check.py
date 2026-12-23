@@ -2,14 +2,14 @@
 by measure.
 
 It also compares the columns of silver and gold with the table definitions, and checks the stored
-quality results of the silver jobs, the run records and the reports about new columns.
+quality results of the silver and gold jobs, the run records and the reports about new columns.
 """
 
 from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -27,7 +27,7 @@ from pipeline_e2e.datasets import (
     report_problem,
     results_problem,
 )
-from pipeline_e2e.gold_check import Row, compare_gold
+from pipeline_e2e.gold_check import GOLD_TABLES, Row, compare_gold
 
 
 class KeySource(Protocol):
@@ -36,6 +36,10 @@ class KeySource(Protocol):
 
 class KeyLake(Protocol):
     def keys(self, layer: str, dataset: Dataset) -> list[Any]: ...
+
+
+class ResultLake(Protocol):
+    def quality_results(self, layer: str) -> list[dict[str, str]]: ...
 
 
 class SourceDatabases:
@@ -90,8 +94,9 @@ class Lake:
         table = self.dataset(f"{layer}/commerce/{dataset.name}").to_table(columns=[dataset.key])
         return table.column(dataset.key).to_pylist()
 
-    def quality_results(self) -> list[dict[str, str]]:
-        return self.dataset("quality/silver").to_table(columns=["run_id", "target", "status"]).to_pylist()
+    def quality_results(self, layer: str) -> list[dict[str, str]]:
+        columns = ["run_id", "target", "status"]
+        return self.dataset(f"quality/{layer}").to_table(columns=columns).to_pylist()
 
     def run_records(self, layer: str) -> list[dict[str, Any]]:
         return self._json_below(f"_runs/{layer}")
@@ -159,12 +164,13 @@ def _compare_quarantine(source: KeySource, lake: KeyLake, dataset: Dataset) -> L
     return LayerResult(dataset.name, "quarantine", len(found), problem)
 
 
-def _check_results(lake: Lake) -> LayerResult:
+def check_results(lake: ResultLake, layer: str, tables: Collection[str]) -> LayerResult:
+    """What the rules of every job of the layer found must be stored, and be good."""
     try:
-        rows = lake.quality_results()
+        rows = lake.quality_results(layer)
     except FileNotFoundError as error:
-        return LayerResult("silver", "quality", 0, f"no quality results in the lake: {error}")
-    return LayerResult("silver", "quality", len(rows), results_problem(rows))
+        return LayerResult(layer, "quality", 0, f"no quality results in the lake: {error}")
+    return LayerResult(layer, "quality", len(rows), results_problem(layer, tables, rows))
 
 
 def _check_records(lake: Lake, layer: str) -> LayerResult:
@@ -194,7 +200,8 @@ def check_lake() -> bool:
             for layer in ("silver", "gold")
             for name, columns, problem in compare_columns(lake, layer)
         ),
-        _check_results(lake),
+        check_results(lake, "silver", {dataset.name for dataset in DATASETS}),
+        check_results(lake, "gold", {table.name for table in GOLD_TABLES}),
         *(_check_records(lake, layer) for layer in ("bronze", "silver")),
         _check_reports(lake),
     ]

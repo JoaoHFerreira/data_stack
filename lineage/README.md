@@ -34,7 +34,7 @@ The last part lists the columns that do not give the value but decide which rows
 |---|---|---|
 | `--pipeline FILE` | a pipeline YAML; Airflow Variables take the default written in it, or `--var NAME=VALUE` | the columns the job names |
 | `--job FILE` | one job file | the same |
-| `--cdc FILE` | the values of the [cdc-applier chart](../k8s/charts/cdc-applier/values.yaml), or a job file of the applier | tables written by CDC, see [below](#tables-written-by-cdc) |
+| `--cdc FILE` | the values of the [cdc-applier chart](../k8s/charts/cdc-applier/values.yaml), or a job file of the applier | tables written by CDC: [columns](#tables-written-by-cdc) and [rows](#follow-a-row-of-a-live-table) |
 | `--read-lake` with one of them | also the column names and types of the bronze files, of the CDC tables and of the inputs of gold, never a row | every column |
 | `--record FILE_OR_FOLDER` | the run records that jobs keep with `run_log` ([bronze](../processors/BRONZE_JOB_SPEC.md#run-log), [silver](../processors/SILVER_JOB_SPEC.md#run-log)), copied to disk | every column, as it was in the latest run that wrote the table |
 
@@ -160,9 +160,75 @@ order the deduplication.
 - In a `merge` or `append` table, only the row itself is compared, because the table also holds other runs.
 - A job that uses the column `_source` in a rule or a filter is refused, because the copy marks its rows there.
 - A row of a gold table stands for many rows, so `row` refuses gold tables.
-- CDC tables have no silver job to run again, so `row` refuses them too. Their rows carry
-  `_cdc_position`; what the tool would need is in [the
-  design](../docs/detailed-todo/lineage.md#cdc-tables).
+
+Tables written by CDC have no silver job to run again. For them the same command works in another way:
+
+## Follow a row of a live table
+
+```bash
+uv run stack-lineage row silver.sales.orders order_id=42 \
+  --cdc ../k8s/charts/cdc-applier/values.yaml --connectors ../k8s/charts/kafka/values.yaml
+```
+
+```text
+s3://lake/silver/sales/orders  (version 41)
+  order_id=42: in silver
+    silver: part-00000-<uuid>-c000.zstd.parquet, written at 2026-12-23T01:27:22.427986Z
+    made by: update (u), source time 2026-12-23T01:27:20.060000Z, position 00000000000451699536.001797989240060
+    event: topic cdc.sales.commerce_pg.sales.orders, partition 0, offset 5
+      kept in s3://lake/bronze/cdc/sales/orders/_ingest_date=2026-12-23/part-00000-<uuid>.parquet
+      not in it, so from an earlier change: notes
+    source: postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.sales.orders  order_id = 42  (not read: it may have changed or gone since)
+    changes of this key in the change log, which starts on 2026-12-20:
+      insert (c), source time 2026-12-22T19:04:11.512000Z, partition 0, offset 1
+      update (u), source time 2026-12-23T01:27:20.060000Z, partition 0, offset 5
+```
+
+A live table keeps one row per key and overwrites it, so the answer is about the **last change** of the row.
+The key can be given for the silver table, for its change log or for the source table; if a batch pipeline also reads that
+source table and is given with `--pipeline`, both answers are printed.
+
+| Answer | Meaning |
+|---|---|
+| in silver | the change that made the row, and the row of the source |
+| in silver, marked as deleted | `delete_mode: soft`: the delete is known, the other columns are from before it |
+| in silver, but the change log holds a later change | not applied yet, or the table is past it and does not show it, with the possible cause |
+| not in silver: deleted in the source | the delete event; or, without a change log, the version of the table that removed the row |
+| not in silver yet | the change log has the change, and the table has not reached its offset |
+| something else than the applier removed it | with the version of the table and its operation, such as `DELETE` |
+| unknown | nothing that is left explains it, or two of the facts contradict each other |
+
+**How it knows.** Three things are stored, and each can be missing:
+
+1. **The row** says which operation wrote it, its place in the log of the source database (`_cdc_position`) and when.
+2. **The change log**, if the job has one (`changelog`), holds every message with its partition and offset. The applier
+   writes the same time on a row and on the messages of its batch, so the message is found exactly, also when Debezium
+   sent the same change twice. In the chart only `orders` has a change log; for the other tables partition and offset are
+   unknown, because they are not on the row.
+3. **The older versions of the Delta table** show a deleted row until vacuum removes their files. A row that is gone is
+   looked up in at most `--look-back` versions (default 1000).
+
+**What it cannot tell.**
+
+- **What is still in Kafka.** Kafka is not read. "In silver" does not say that the row is up to date.
+- **The change behind a snapshot row** (`r`): the row was copied as it was, and who changed it before is not known. A
+  row of an incremental snapshot has no place of its own either; its position ends with `~`.
+- **A changed key, without a change log.** The source sends it as a delete and an insert. With a change log both halves have
+  the same position, and the answer names the other key. Without it, a delete or an insert can be either.
+- **A row by a column that is not the key.** The row that has the value now is found. If none has it, the value may have
+  changed, so the answer is `unknown`, not deleted.
+- **Old history.** The change log starts when it was switched on, and vacuum and `--look-back` limit the versions. The
+  answer says how far it looked.
+- **`TRUNCATE`.** The connectors skip it, so the rows stay in silver.
+- A table with a partition column that is not in the key: the applier does not find the old row when that column changes,
+  nor on a delete. The tool shows both rows and says which one is newer.
+- With `skipped.operations`, `snapshot.mode` or `auto_offset_reset: latest`, rows can be left out on purpose; for a row
+  that is not found, the answer repeats what the connector and the job say.
+
+**What it needs.** Read access to the files of the table, its `_delta_log` and its change log; no engine, and nothing is
+copied. It prints the key and the columns of the applier. It never prints another value of the row, but it does read the
+event, to name the large columns that PostgreSQL did not send. The change log has one small file per batch of the
+applier, and all are read: on a busy table with a long change log this takes minutes.
 
 ## OpenLineage events
 
@@ -187,4 +253,4 @@ different answers.
 None: it is not deployed and has no image. To run it: Python and `uv`, and with `--read-lake` read
 access to bronze, to the silver tables that gold reads, and to the `_delta_log` folders of the CDC
 tables (`s3:ListBucket`, `s3:GetObject`). To follow rows also read access to silver and the quarantine,
-and a silver engine.
+and a silver engine; for live tables read access to them and to their change log, and no engine.

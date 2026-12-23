@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from helpers import gold, job, silver
+from helpers import gold, job, silver, stored
 
 pytestmark = [pytest.mark.integration, pytest.mark.docker]
 IMAGE = os.environ.get("GOLD_IMAGE", "duckdb-gold:dev")
@@ -39,6 +39,8 @@ def test_image_end_to_end(tmp_path):
     silver(tmp_path / "silver" / "sales", {"shop": ["a", "a", "b"], "units": [1, 2, 5]})
     for path in [tmp_path, *tmp_path.rglob("*")]:
         path.chmod(0o777)
-    result = _run_image(tmp_path, json.dumps(job(tmp_path)).replace(str(tmp_path), "/data"))
+    spec = job(tmp_path, quality={"results": {"path": str(tmp_path / "quality" / "gold")}})
+    result = _run_image(tmp_path, json.dumps(spec).replace(str(tmp_path), "/data"))
     assert result["rows_out"] == 2
     assert gold(tmp_path) == [{"shop": "a", "units": 3}, {"shop": "b", "units": 5}]
+    assert [row["rule"] for row in stored(tmp_path / "quality" / "gold")] == ["not_null:shop", "unique:shop"]

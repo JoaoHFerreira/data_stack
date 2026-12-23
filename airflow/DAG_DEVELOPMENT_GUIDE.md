@@ -31,7 +31,8 @@ kind create cluster --name data-stack
 kubectl cluster-info --context kind-data-stack
 ```
 
-Airflow reads the cluster from `~/.kube/config`, mounted into its containers, through
+Airflow reads the cluster from the kubeconfig that `AIRFLOW_KUBECONFIG` names in `airflow/.env`
+([README.md](README.md#the-cluster-of-the-pods)), mounted into its containers, through
 the `kubernetes_default` connection defined in `docker-compose.yml`.
 
 > kind writes `server: https://127.0.0.1:<port>` into the kubeconfig, which the Airflow

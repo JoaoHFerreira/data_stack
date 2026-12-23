@@ -120,10 +120,10 @@ tables show no rows.
 | `PORTAL_LAKE_REGION` | default `us-east-1` |
 | `PORTAL_LAKE_ACCESS_KEY`, `PORTAL_LAKE_SECRET_KEY` | a key that only reads; without them the AWS default chain |
 
-**Rights.** List the bucket, and get objects below `bronze/`, `silver/`, `gold/` and `quality/`. Not
-`quarantine/`, where the rejected rows are. On kind the [minio chart](../k8s/charts/minio/README.md) makes
+**Rights.** List the bucket, and get objects below `bronze/`, `silver/`, `gold/`, `quality/` and
+`_runs/silver/` (what [lineage](#lineage) asks). Not `quarantine/`, where the rejected rows are. On kind the [minio chart](../k8s/charts/minio/README.md) makes
 this user, `lake-reader`. On AWS the portal needs `s3:ListBucket` and `s3:GetBucketLocation` on the lake
-bucket, `s3:GetObject` on those four prefixes, and `kms:Decrypt` on the key of the bucket. Nothing creates
+bucket, `s3:GetObject` on those five prefixes, and `kms:Decrypt` on the key of the bucket. Nothing creates
 that role yet.
 
 **On a laptop**, with the lake on kind and after `commerce__lake_daily` has run:
@@ -139,19 +139,21 @@ make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 
 With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
 and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
-files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
-hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
+files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
+[gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
+rejects no row: its page shows how many rows were checked, and whether a check stopped the job. CDC tables have no
+results, and say so.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
-`<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
-above and open a silver table: **Checks** has the result of each rule and the 14 days.
+`<PORTAL_LAKE_URI>/quality`, which has a folder per layer. Rights: list the bucket and get `quality/*`. To try it, use
+the commands above and open a silver or gold table: **Checks** has the result of each rule and the 14 days.
 
 ### Lineage
 
 One table says per column where it comes from and how it was changed, and which columns only decide which rows
 are there. Lineage follows one column back to the company system. The answers are those of
 [stack-lineage](../lineage/README.md), which the server uses as a library. It reads files of this repository, so
-it is always on: no settings, no rights, no lake.
+it is always on, without settings. With the lake connected it can say a little more (below).
 
 | Tables | Followed with |
 |---|---|
@@ -167,8 +169,14 @@ What nobody can tell is said, with the reason: "We cannot tell, because ..." at 
 listed, because ..." at a table. The live tables have no definition, so without the lake their columns are not
 listed. The columns of the database are not used in their place: a new column arrives in a live table with the
 first change of a row, and one that was removed from the database stays there. The page never says that nothing
-uses a column when such a table may. Run records would answer more, such as the columns behind `_record_hash`:
-lineage does not use them yet.
+uses a column when such a table may.
+
+**Run records.** `_record_hash` is made from every column, and the files do not name them all. With the
+[lake](#lake) connected, the portal then reads the [record](../processors/SILVER_JOB_SPEC.md#run-log) of the run that
+wrote the table, and says that the answer comes from the last run and when that run ended. It is no answer when the
+job file was changed after that run, when the run left no record, or when the record cannot be read: the column stays
+"We cannot tell", with that reason. Only column names and the time are shown, nothing else of the record. The key needs
+`_runs/silver/*`, and only the tables of silver jobs are asked about.
 
 To try it: `make -C portal serve`, open Lineage, choose Daily sales and the column Gross amount.
 

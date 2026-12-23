@@ -126,6 +126,32 @@ describe('lineage with the real tables', () => {
     expect(clean.className, 'it may be part of the way').not.toContain('off');
   });
 
+  it('says that an answer comes from the last run, and when that was', async () => {
+    const [system, clean] = CATALOG.tables as [Table, Table];
+    const code = column('code', {
+      from: ['source-shop-orders.total', 'source-shop-orders.note'],
+      how: 'turned into a code that hides it (sha256)',
+      fromRun: '2026-12-23T02:19:05+00:00',
+    });
+    const tables = [
+      { ...system, columns: [...system.columns, column('note'), column('new')] },
+      { ...clean, columns: [code] },
+    ];
+    const known = { ...CATALOG, tables };
+    for (const route of ['table-silver-shop-orders', 'lineage-silver-shop-orders']) {
+      await open(route, known);
+      if (route.startsWith('lineage')) await choose('code');
+      expect(text()).toContain('Company systems: Orders total, note: turned into a code');
+      expect(text()).toContain('the ones of the last run, which ended on 23 Dec 2026, 02:19 UTC');
+      expect(text()).not.toContain('We cannot tell');
+      cleanup();
+    }
+    await open('lineage-source-shop-orders', known);
+    expect(await choose('note')).toContain('it also changes Clean: Clean orders code');
+    // The next run may read a column that the last one did not have.
+    expect(await choose('new')).toContain('We cannot tell whether anything uses it');
+  });
+
   it('says that a count comes from the rows', async () => {
     await open('table-gold-shop-orders-per-town');
     expect(text()).toContain('A count of rows, or a fixed value: from no column');

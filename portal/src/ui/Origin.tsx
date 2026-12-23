@@ -1,7 +1,7 @@
 import { splitRef, type Tables } from '../lib/engine';
 import { chainBefore, columnsIn, mayUse, type Step, traceColumn, whyUnknown } from '../lib/lineage';
 import type { Ref, Table } from '../types';
-import { LAYERS } from './format';
+import { LAYERS, showTime } from './format';
 
 const Link = ({ table }: { table: Table }) => (
   <a href={`#table-${table.id}`}>
@@ -34,13 +34,23 @@ export function ComesFrom({ table, column, tables }: Omit<Step, 'ref'> & { table
   if (!column || column.from.length === 0) return <>Starts in {table.system}</>;
   return (
     <>
-      {column.from.map((ref, index) => (
-        <span key={ref}>
-          {index > 0 && ', '}
-          <Named column={ref} tables={tables} />
-        </span>
-      ))}
+      {column.from.map((ref, index) => {
+        const [id, name] = splitRef(ref);
+        const sameTable = index > 0 && splitRef(column.from[index - 1] as Ref)[0] === id;
+        return (
+          <span key={ref}>
+            {index > 0 && ', '}
+            {sameTable ? <code>{name}</code> : <Named column={ref} tables={tables} />}
+          </span>
+        );
+      })}
       {column.how && <small>: {column.how}</small>}
+      {column.fromRun && (
+        <small>
+          . The pipeline does not name these columns: they are the ones of the last run, which ended on{' '}
+          {showTime(column.fromRun)}
+        </small>
+      )}
     </>
   );
 }

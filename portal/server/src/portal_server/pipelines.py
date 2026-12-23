@@ -143,7 +143,7 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
                     file=file,
                     engine=image["engine"],
                     **_reads(image["layer"], job),
-                    rules=tuple(job.get("quality", {}).get("rules", [])),
+                    rules=_rules(image["layer"], job),
                     task=str(task.get("task_id", "")),
                 )
             )
@@ -151,6 +151,14 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
             reason = f"{type(error).__name__}: {error}"
             raise ReadError(f"{file}, task {task.get('task_id', '?')}: {reason}") from error
     return found
+
+
+def _rules(layer: str, job: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """With the two that a gold job makes itself from `keys` (processors/GOLD_JOB_SPEC.md, "Job")."""
+    rules = tuple(job.get("quality", {}).get("rules", []))
+    if layer != "gold":
+        return rules
+    return (*({"type": kind, "columns": job["keys"]} for kind in ("not_null", "unique")), *rules)
 
 
 def _job_text(task: dict[str, Any]) -> str | None:

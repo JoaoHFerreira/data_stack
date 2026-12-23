@@ -75,7 +75,7 @@ def _winner_lines(winner: Winner) -> Iterator[str]:
     place = f"row {winner.row.id.row} of {winner.row.file.path}"
     yield f"    the job kept bronze {place} instead ({winner.verdict.outcome.value})"
     for name, ours, theirs in winner.order:
-        yield f"    {name}: {_value(ours)} here, {_value(theirs)} there"
+        yield f"    {name}: {value_text(ours)} here, {value_text(theirs)} there"
 
 
 def _bronze(dataset: Dataset, row: BronzeRow, follower: RowFollower) -> str:
@@ -87,7 +87,7 @@ def _source(source: SourceRow, row: BronzeRow) -> str:
     if source.dataset is None:
         origin = f" ({row.source})" if row.source else ""
         return f"source row unknown: {source.unknown}{origin}"
-    where = " AND ".join(f"{name} = {_value(value)}" for name, value in source.key)
+    where = " AND ".join(f"{name} = {value_text(value)}" for name, value in source.key)
     return f"source: {source.dataset}  {where}  (not read: it may have changed or gone since)"
 
 
@@ -102,7 +102,7 @@ def _record(file: LakeFile, follower: RowFollower) -> str:
     return f", run record {label}" if label else ""
 
 
-def _value(value: Any) -> str:
+def value_text(value: Any) -> str:
     if value is None:
         return "NULL"
     return (

@@ -16,6 +16,7 @@ flowchart LR
   S1[(silver/orders)] --> Q[query]
   S2[(silver/order_items)] --> Q
   Q --> C{checks}
+  C -.->|what each check found| R[(quality/gold)]
   C -->|pass| G[(gold/daily_sales)]
   C -->|fail| X[exit 1, the table stays as it was]
 ```
@@ -54,6 +55,7 @@ keys: [day, currency]                      # one row per combination, never NULL
 quality:
   rules:
     - {type: range, column: amount, min: 0, action: fail}
+  results: {path: s3://lake/quality/gold, run_id: scheduled__2026-12-19}
 target: {path: s3://lake/gold/shop/daily_orders}
 ```
 
@@ -65,9 +67,11 @@ target: {path: s3://lake/gold/shop/daily_orders}
 | `keys` | required | the grain of the table. Always checked as `not_null` and `unique`, action `fail` |
 | `quality.rules` | `[]` | more checks on the result, see [Checks](#checks) |
 | `quality.allow_empty` | `false` | `true` accepts a result without rows |
+| `quality.results.path` | none: nothing is kept | directory that keeps what every check found, see [Stored results](#stored-results). Every gold job can use the same one; it is not inside an input or the target, or around one |
+| `quality.results.run_id` | a new id in each process | the caller's name for the run, the same for each attempt: a retry replaces the result of the attempt before it. In Airflow: `"{{ run_id }}"` |
 | `target.path` | required | the gold table: a folder of its own, not inside an input or around one |
 | `target.compression` | `snappy` | `snappy`, `zstd`, `gzip`, `none` |
-| `s3.endpoint_url`, `s3.region`, `s3.allow_http` | the `AWS_*` variables | one block for all inputs and the target; same fallbacks as in [the silver spec](SILVER_JOB_SPEC.md#s3-settings-from-the-environment) |
+| `s3.endpoint_url`, `s3.region`, `s3.allow_http` | the `AWS_*` variables | one block for all inputs, the target and the results; same fallbacks as in [the silver spec](SILVER_JOB_SPEC.md#s3-settings-from-the-environment) |
 
 Unknown keys are an error. Credentials are never in the job: the AWS default credential chain
 finds them, as in silver.
@@ -102,6 +106,40 @@ They run on the result, before anything is written. The format is that of the
 
 One difference: the actions are only `fail` (the default) and `warn`. A gold row is a total, not a
 record: without it the table would be wrong, so there is no `drop` and no `quarantine`.
+
+## Stored results
+
+With `quality.results`, a run writes one small Parquet file to `quality.results.path`, with one row for each
+entry of the result line's `quality`: the checks on `keys` and every rule, also those without violations. The
+columns, their types and the file name are those of the
+[silver results](SILVER_JOB_SPEC.md#stored-results), so that one query reads both layers. In a gold result:
+
+- `started_at` is the value of `_gold_processed_at`, and `engine` is `duckdb`.
+- `rows_out` is the number of rows of the query's result, which is what the checks read. When a check stopped the
+  job, they were not written. The other row counts are NULL: a gold job has several inputs, and it never rejects
+  a row. NULL says that, and 0 would say that it looked and found none.
+- `status` is `failed` and `error` has the reason when a check with action `fail` stopped the job, **or when the
+  result had no rows**. In that case every row of the file can have 0 violations: read `status`, not only
+  `violations`.
+
+The rest follows from "a failed job leaves the table as it was":
+
+- **A check that fails still stops the job before it replaces the table, and its result is stored too.** That is when
+  somebody looks.
+- The result is stored **before** the table is replaced. When it cannot be stored, a job that passed its checks ends
+  with status `error`, exit 1, and the previous table is still there. A job that a check stopped keeps status `failed` and its
+  message, which then ends with `; its result could not be stored: <reason>`.
+- So `ok` means that the checks passed. When the table cannot be written after that, the run is an `error` and the stored
+  result still says `ok`; the retry replaces it.
+- A run that ends with status `error` or `invalid` before its checks has no verdict and stores nothing.
+- The file uses the job's `s3` block and `target.compression`. The result line does not change.
+
+**One folder per layer**, `quality/silver` and `quality/gold`, although the files could share one: the role that builds gold
+may then add its own results without being able to change those of silver
+([rights](../k8s/RUNTIME_CONTRACT.md)).
+
+An image built before this block existed refuses it as an unknown key (exit 2): deploy the image first, then use it in
+a pipeline. How to query the results: [airflow/README.md](../airflow/README.md#quality-results).
 
 ## Target
 

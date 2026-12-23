@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import suppress
 
 import duckdb
 import pyarrow.dataset as ds
@@ -70,7 +71,12 @@ def show_gold() -> None:
 
 
 def show_quality() -> None:
-    _show({"quality": Lake(os.environ).dataset("quality/silver")}, QUALITY_QUERIES)
+    """The results of both layers have the same columns; gold has none when its jobs did not run."""
+    lake = Lake(os.environ)
+    layers = [lake.dataset("quality/silver")]
+    with suppress(FileNotFoundError):
+        layers.append(lake.dataset("quality/gold"))
+    _show({"quality": ds.dataset(layers)}, QUALITY_QUERIES)
 
 
 def show_quarantine() -> None:

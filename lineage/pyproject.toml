@@ -1,7 +1,7 @@
 [project]
 name = "stack-lineage"
 version = "1.0.0"
-description = "Column and row lineage of the batch pipelines, read from their job specs."
+description = "Column and row lineage of the batch pipelines and the CDC tables, read from their job specs."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [

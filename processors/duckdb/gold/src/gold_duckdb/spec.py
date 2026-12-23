@@ -27,6 +27,7 @@ from .errors import InvalidJobError
 ACTIONS = ("fail", "warn")
 COMPRESSIONS = ("snappy", "zstd", "gzip", "none")
 PROCESSED_AT = "_gold_processed_at"
+RESULTS = "quality.results"
 RULE_KEYS = {
     "not_null": ("columns",),
     "unique": ("columns",),
@@ -74,12 +75,21 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Results:
+    """Where ``quality.results`` keeps what the rules found. ``run_id`` is the caller's name for the run."""
+
+    location: Location
+    run_id: str | None
+
+
+@dataclass(frozen=True)
 class Job:
     inputs: Mapping[str, Location]
     query: str
     keys: tuple[str, ...]
     rules: tuple[Rule, ...]
     allow_empty: bool
+    results: Results | None
     target: Location
     compression: str
     s3: S3Options
@@ -122,10 +132,12 @@ def parse_job(raw: Mapping[str, Any]) -> Job:
     if top["version"] != 1 or isinstance(top["version"], bool):
         raise InvalidJobError(f"version must be 1, got {top['version']!r}")
     inputs = _parse_inputs(top["inputs"])
-    quality = _mapping(top.get("quality"), "quality", ("rules", "allow_empty"))
+    quality = _mapping(top.get("quality"), "quality", ("rules", "allow_empty", "results"))
     target = _mapping(top["target"], "target", ("path", "compression"), ("path",))
     target_location = _location(target["path"], "target.path")
-    _check_distinct_locations({**inputs, "target": target_location})
+    results = _parse_results(quality.get("results"))
+    written = {"target": target_location, **({RESULTS: results.location} if results else {})}
+    _check_distinct_locations(inputs, written)
     keys = _names(top["keys"], "keys")
     return Job(
         inputs=inputs,
@@ -133,9 +145,10 @@ def parse_job(raw: Mapping[str, Any]) -> Job:
         keys=keys,
         rules=(*_grain_rules(keys), *_parse_rules(quality.get("rules"), keys)),
         allow_empty=_bool(quality.get("allow_empty"), "quality.allow_empty", False),
+        results=results,
         target=target_location,
         compression=_enum(target.get("compression"), "target.compression", COMPRESSIONS, "snappy"),
-        s3=_parse_s3(top.get("s3"), any(place.is_s3 for place in (*inputs.values(), target_location))),
+        s3=_parse_s3(top.get("s3"), any(place.is_s3 for place in (*inputs.values(), *written.values()))),
     )
 
 
@@ -151,6 +164,16 @@ def _parse_inputs(value: Any) -> dict[str, Location]:
     return inputs
 
 
+def _parse_results(value: Any) -> Results | None:
+    if value is None:
+        return None
+    data = _mapping(value, RESULTS, ("path", "run_id"), ("path",))
+    return Results(
+        location=_location(data["path"], f"{RESULTS}.path"),
+        run_id=_opt_str(data.get("run_id"), f"{RESULTS}.run_id"),
+    )
+
+
 def _parse_query(query: str) -> str:
     """One SELECT statement. Its tables and columns are only known when it runs."""
     with duckdb.connect(":memory:") as parser:
@@ -163,13 +186,14 @@ def _parse_query(query: str) -> str:
     return query.strip().rstrip(";")
 
 
-def _check_distinct_locations(locations: Mapping[str, Location]) -> None:
-    target = locations["target"]
-    for name_a, name_b in itertools.combinations(locations, 2):
-        same = locations[name_a] == locations[name_b]
-        nested = "target" in {name_a, name_b} and _overlap(locations[name_a], locations[name_b])
-        if same or nested:
-            raise InvalidJobError(f"{name_a} and {name_b} must be different locations ({target.uri})")
+def _check_distinct_locations(inputs: Mapping[str, Location], written: Mapping[str, Location]) -> None:
+    """A folder that is read may be inside another one that is read; one that is written may not."""
+    locations = {**inputs, **written}
+    for (name_a, place_a), (name_b, place_b) in itertools.combinations(locations.items(), 2):
+        is_written = name_a in written or name_b in written
+        if place_a == place_b or (is_written and _overlap(place_a, place_b)):
+            where = f"{place_a.uri} and {place_b.uri}"
+            raise InvalidJobError(f"{name_a} and {name_b} must be different locations ({where})")
 
 
 def _overlap(a: Location, b: Location) -> bool:
