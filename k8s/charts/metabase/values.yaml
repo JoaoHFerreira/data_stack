@@ -1,5 +1,5 @@
 global: {environment: local, imageRegistry: ""}
-image: {registry: docker.io, repository: metabase/metabase, tag: v0.66.1.1, pullPolicy: IfNotPresent}
+image: {repository: metabase/metabase, tag: v0.66.1.1, pullPolicy: IfNotPresent}
 serviceAccountName: metabase            # created by pipeline-runtime
 replicas: 1
 javaOpts: "-Xmx1g"
@@ -7,7 +7,7 @@ javaOpts: "-Xmx1g"
 appDb:
   local:
     enabled: true
-    image: {registry: docker.io, repository: postgres, tag: "16", pullPolicy: IfNotPresent}
+    image: {repository: postgres, tag: "16", pullPolicy: IfNotPresent}
     password: metabase-dev-only
     persistence: {enabled: true, size: 2Gi, storageClass: ""}
     resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
@@ -37,7 +37,7 @@ gold:
   admin:
     email: admin@example.com
     existingSecret: ""                  # keys: email, password. Empty: Secret metabase-admin, made here with a random password
-  image: {registry: docker.io, repository: python, tag: 3.12-slim, pullPolicy: IfNotPresent}
+  image: {repository: python, tag: 3.12-slim, pullPolicy: IfNotPresent}
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {cpu: 200m, memory: 128Mi}

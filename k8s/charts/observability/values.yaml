@@ -5,7 +5,7 @@ global: {environment: local, imageRegistry: ""}
 
 # Reads two databases with SQL and serves the result as metrics.
 sqlExporter:
-  image: {registry: docker.io, repository: burningalchemist/sql_exporter, tag: "0.25.0", pullPolicy: IfNotPresent}
+  image: {repository: burningalchemist/sql_exporter, tag: "0.25.0", pullPolicy: IfNotPresent}
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}

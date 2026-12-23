@@ -69,8 +69,9 @@ helm unittest --strict k8s/charts/kafka      # one chart
   `data-stack.io/env`); selectors via `ds.selectorLabels`, with a `component`.
 - Contract objects use fixed names (`lake-config`, `commerce-postgres`, `db-commerce-...`),
   never release-derived names.
-- Images via `ds.image`: our images have `registry: ""` (→ `global.imageRegistry`),
-  third-party images pin `registry: docker.io` and a tag.
+- Images via `ds.image`: our images have `registry: ""` (→ `global.imageRegistry`). An image of Docker
+  Hub has **no `registry` key** (`ds.image` writes `docker.io/`) and a tag, in a mapping under the key
+  `image`: only then Dependabot proposes newer ones (`ci/tests/test_chart_images.py`).
 - Values: `global.{environment,imageRegistry,imagePullSecrets}` everywhere; one block per
   component with `image`, `resources`, `persistence`; security contexts through
   `ds.podSecurityContext` / `ds.containerSecurityContext`.
@@ -106,11 +107,13 @@ helm unittest --strict k8s/charts/kafka      # one chart
 
 ## Gotchas
 
-- Dependabot updates `Chart.yaml` only: add the new line to `scripts/deps.lock` in the same pull request.
-  It is told to ignore the `docker.io` images of the values files (they are checked by hand,
-  [README](README.md#upgrades)): for them its helm updater asks the host `docker.io`, which its proxy blocks,
-  and that fails the whole run. Its docker updater would reach Docker Hub, but it rewrites a tag only when
-  `tag:` starts its own line, not inside `image: {...}`.
+- Dependabot updates `Chart.yaml` and the images of `values.yaml`, not `scripts/deps.lock`: add the new
+  line there in the same pull request.
+- What Dependabot's helm updater does with an image (read in its source, dependabot-core `helm/`): with a
+  `registry` it asks that host, and its proxy blocks `docker.io`, which fails the whole run; it edits a
+  tag only under a key `image` (not `clientImage`); a tag that is no version number (MinIO's `RELEASE.…`)
+  gets no proposal and no error, so `.github/workflows/chart-images.yml` watches those
+  ([README](README.md#upgrades)).
 - A chart repository that Dependabot does not know is blocked without an error: declare it under `registries`
   in `.github/dependabot.yml` (`ci/tests/test_dependabot.py`).
 - `my`/`pg` in `kind-smoke.sh` must show the database's errors: name the database in MySQL queries

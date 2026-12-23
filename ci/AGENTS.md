@@ -29,6 +29,7 @@ ci/
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
 │   ├── ci_success.py          # aggregates toJSON(needs) into the single required check; a skipped job needs a reason
+│   ├── newer_image_tags.py    # newer tags of the chart images that Dependabot cannot compare (stdlib, changes nothing)
 │   ├── image_list.py          # every registered image name (deploy promotion)
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check; outputs registry and tag
@@ -48,6 +49,7 @@ ci/
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
     ├── test_image_names.py    # images of the charts, Terraform, RUNTIME_CONTRACT.md and `make image` = `images` in components.toml
     ├── test_dependabot.py     # dependabot.yml watches every uv project and can reach every chart repository
+    ├── test_chart_images.py   # every chart image of others is watched by Dependabot or newer_image_tags.py
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_metabase_version.py  # Compose file and chart run one fixed Metabase tag
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
@@ -135,7 +137,12 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `e2e-observability` also has its own component: a red one means monitoring, not CDC or batch. It needs one pipeline, so
   it names that file and not `airflow`.
 - `ci` also runs when chart values, chart templates or Terraform's image lists change: `test_image_names.py` reads them.
-  An image name without a registry counts as ours, so a chart must give a third-party image its registry.
+  An image with `registry: ""` counts as ours, one without a `registry` key is of Docker Hub, as `ds.image`
+  renders them.
+- `scripts/newer_image_tags.py` (workflow `chart-images.yml`, weekly) watches the chart images with a date
+  tag, which Dependabot cannot compare. It fails when there is a newer one, and when it could not look: it
+  is not part of `ci-success`, so a new release of MinIO never blocks a pull request.
+  `test_chart_images.py` refuses an image in a form that neither of the two watches.
 - `terraform` has `depends_on = ["k8s"]`: its kind test installs the charts, so chart changes must run it.
 - `die` inside `$(...)`/`<(...)` does not stop the script: `test-services.sh` fills a
   global array instead (there is a test for it).

@@ -10,6 +10,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── ci.yml            # entry: docs; changes -> component (matrix) / airflow / terraform-plan -> ci-success
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
+│   ├── chart-images.yml  # entry: weekly, fails when a chart image with a date tag has a newer one
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
 │   ├── _component.yml    # reusable: one component: `test` (lint, test-unit, test-integration) and `image` (+ test-image)
 │   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.11.0 / Python 3.12
