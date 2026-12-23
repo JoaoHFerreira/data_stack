@@ -39,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--once", action="store_true", help="drain every partition up to its end at start, then exit"
     )
     mode.add_argument(
-        "--maintenance", action="store_true", help="optimize + vacuum + checkpoint every table, then exit"
+        "--maintenance",
+        action="store_true",
+        help="optimize + vacuum + checkpoint every table, merge the files of the change logs, then exit",
     )
     mode.add_argument("--validate", action="store_true", help="validate the job and exit")
     parser.add_argument(

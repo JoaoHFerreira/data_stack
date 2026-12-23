@@ -34,7 +34,7 @@ cdc/
 │   ├── sql/{postgres,mysql}_setup.sql
 │   └── tests/test_cdcctl.py    # unit (rendering)
 ├── applier/                    # Python package cdc_applier + Dockerfile + examples + unit tests
-│   ├── src/cdc_applier/{cli,config,events,schema,batch,sink,changelog,storage,metrics,runner}.py
+│   ├── src/cdc_applier/{cli,config,events,schema,batch,sink,changelog,changelog_merge,storage,metrics,runner}.py
 │   ├── examples/*.yaml
 │   └── tests/unit/             # no Kafka, no DB, no S3, no Docker
 └── tests/integration/          # end to end: real Debezium + Kafka + PG/MySQL + Delta (+ moto S3, + docker image)
@@ -94,7 +94,8 @@ Otherwise it picks up the repo root config.
    Connect worker (`EnvVarConfigProvider`, allowlist `^CDC_.*`). S3 credentials come from
    the AWS default chain (env keys locally, IRSA in the cloud).
 9. `make test-unit` must stay free of external services: no network, no Docker, no Kafka.
-10. Heaps: Kafka and Connect ≤ 512m (`KAFKA_HEAP_OPTS`). Other workloads share the machine.
+10. The change log never loses an event when its files are merged: see `applier/AGENTS.md`, "Invariants".
+11. Heaps: Kafka and Connect ≤ 512m (`KAFKA_HEAP_OPTS`). Other workloads share the machine.
 
 ## How to extend
 
@@ -131,7 +132,9 @@ Otherwise it picks up the repo root config.
 - Postgres `source.sequence[0]` is `null` after a connector restart, so it is not used for positions.
 - MySQL `BIGINT UNSIGNED` needs `bigint.unsigned.handling.mode=precise` (it overflows as long).
 - `ds.dataset()` over S3 change-log prefixes is fragile with moto; read the individual keys.
-- Writing on S3 must not create "directory" marker objects (`changelog.py` only calls `create_dir` locally).
+- Writing on S3 must not create "directory" marker objects (`changelog.py` only calls `create_dir` locally), and
+  neither must deleting (`storage.file_remover`).
+- `tests/integration/test_changelog_merge_s3.py` needs S3 only: it runs without Kafka, Connect and the databases.
 - delta-rs 1.x on S3 needs no locking provider (conditional put); moto supports it.
 - Shared dev DBs: create only `cdc_*` databases in tests and drop them together with their slot and publication.
 

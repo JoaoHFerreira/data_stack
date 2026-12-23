@@ -9,9 +9,12 @@ identity on EKS (``AWS_ROLE_ARN`` + ``AWS_WEB_IDENTITY_TOKEN_FILE``), ECS or ins
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from contextlib import suppress
 from urllib.parse import urlparse
 
 import pyarrow.fs as pafs
+from deltalake.fs import DeltaStorageHandler
 
 from cdc_applier.config import S3Config
 
@@ -49,3 +52,19 @@ def arrow_filesystem(path: str, s3: S3Config) -> tuple[pafs.FileSystem, str]:
         kwargs["endpoint_override"] = parsed.netloc or parsed.path
         kwargs["scheme"] = parsed.scheme or ("http" if s3.allow_http else "https")
     return pafs.S3FileSystem(**kwargs), path[len("s3://") :].rstrip("/")
+
+
+def file_remover(path: str, s3: S3Config) -> Callable[[str], None]:
+    """Deletes one file below ``path``, given relative to it; a file that is gone already is no error.
+
+    On S3 not with pyarrow: its ``delete_file`` leaves an empty object with the name of the folder.
+    """
+    if is_s3(path):
+        return DeltaStorageHandler(normalize(path), delta_storage_options(path, s3)).delete_file
+    root = normalize(path)
+
+    def remove(relative: str) -> None:
+        with suppress(FileNotFoundError):
+            os.remove(os.path.join(root, relative))
+
+    return remove

@@ -14,7 +14,8 @@ fast path from CDC to silver. Contract: [../CDC_SPEC.md](../CDC_SPEC.md). Design
 - Position guard: an older event never overwrites a newer row.
 - New nullable columns are added automatically. Postgres TOAST placeholders keep the
   stored value.
-- Optional raw change log in Parquet (bronze), partitioned by `_ingest_date`.
+- Optional raw change log in Parquet (bronze), partitioned by `_ingest_date`; `--maintenance` merges the small
+  files of the days that are over.
 - Continuous mode, `--once` (drain and exit, for Airflow), `--maintenance` (compact or
   z-order, vacuum, checkpoint).
 
@@ -91,6 +92,7 @@ uv run --project applier --all-groups pytest applier/tests/unit -k merge
 | `batch.py` | latest per key, TOAST carry-forward, Arrow table with metadata columns |
 | `sink.py` | Delta table: create, schema evolution, MERGE plan + commit with txn offsets, maintenance |
 | `changelog.py` | bronze Parquet change log |
+| `changelog_merge.py` | merges the small files of a closed day, compares, then deletes them |
 | `storage.py` | path normalization, delta-rs / pyarrow S3 options |
 | `metrics.py` | lag per table for Prometheus, served by a thread in continuous mode |
 | `runner.py` | consumer, manual assignment, batching loop, offsets, scheduled maintenance |
