@@ -71,6 +71,8 @@ jobs:
       name: ${{ matrix.name }}
       path: ${{ matrix.path }}
       images: ${{ toJSON(matrix.images) }}
+      toolchains: ${{ toJSON(matrix.toolchains) }}
+      services: ${{ toJSON(matrix.services) }}
       tags: ${{ github.sha }} main
 
   deploy-dev:
