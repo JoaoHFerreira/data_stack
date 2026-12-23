@@ -35,6 +35,8 @@ const table = (id: string, layer: Table['layer'], title: string, more: Partial<T
 });
 const CATALOG: Catalog = {
   connections: tools(['query_engine']),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: null,
   terms: [],
   problems: [],

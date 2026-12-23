@@ -28,6 +28,8 @@ const table = (id: string, layer: Table['layer'], more: Partial<Table>): Table =
 });
 const CATALOG: Catalog = {
   connections: tools(),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: 'abc1234',
   tables: [
     table('source-shop-orders', 'source', { owner: '', system: 'PostgreSQL, database shop' }),

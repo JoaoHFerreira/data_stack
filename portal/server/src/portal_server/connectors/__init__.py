@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -77,9 +78,69 @@ class Pipeline(_Record):
 
 class Orchestrator(Tool, Protocol):
     def pipelines(self, first: Collection[str]) -> list[Pipeline]:
-        """All of them, and the ones in `first` also when the tool does not know them. When there are too
-        many to
-        read their runs, `first` goes first, and the others say so in `unknown`."""
+        """All of them, and the ones in `first` also when the tool does not know them. When there are too many
+        to read their runs, `first` goes first, and the others say so in `unknown`."""
+
+
+# What a job leaves open, because only the one who starts it knows. A job of a `PipelineStep` holds these
+# texts, such as `${lake.bronze}/commerce/orders`, and the connector puts there what its tool understands.
+PLACES = (
+    "${lake.bronze}",
+    "${lake.silver}",
+    "${lake.gold}",
+    "${lake.quarantine}",
+    "${lake.quality}",
+    "${lake.runs}",
+    "${run.id}",
+    "${run.time}",
+)
+
+
+class FileChange(_Record):
+    """A new file of the repository. A request never changes one that exists."""
+
+    path: str
+    """From the root of the repository, with `/`."""
+    content: str
+
+
+class Secret(_Record):
+    """Where a step finds a password: never the password itself."""
+
+    name: str
+    key: str
+    variable: str
+    """The environment variable in which the job expects it."""
+
+
+class PipelineStep(_Record):
+    name: str
+    image: str
+    """One that this repository builds, without registry and version: `duckdb-bronze`."""
+    job: Mapping[str, Any]
+    """As processors/*_JOB_SPEC.md describe it, with `PLACES`."""
+    after: tuple[str, ...] = ()
+    secret: Secret | None = None
+
+
+class PipelineSpec(_Record):
+    """A pipeline without a word about the tool that runs it. It starts at a time, or when tables are new."""
+
+    domain: str
+    name: str
+    description: str
+    owner: str
+    schedule: str | None = None
+    """A cron line, in UTC."""
+    after_tables: tuple[str, ...] = ()
+    """In place of `schedule`: run when each of these was written again, such as `silver/commerce/orders`."""
+    steps: tuple[PipelineStep, ...]
+
+
+class WritesPipelines(Protocol):
+    """An ability of an orchestrator. It needs the files of the repository, and not the running tool."""
+
+    def write(self, pipeline: PipelineSpec) -> list[FileChange]: ...
 
 
 # ------------------------------------------------------------------ dataviz
@@ -169,9 +230,8 @@ class QueryEngine(Tool, Protocol):
         """The tables that can be asked, one row per column: schema, table, column."""
 
     def start(self, sql: str) -> Query:
-        """`sql` is one SELECT of portal_server/questions.py, as Trino writes it. A connector for another
-        engine
-        translates it."""
+        """`sql` is one SELECT of portal_server/questions.py, as Trino writes it. Another engine
+        gets it translated by its connector."""
 
 
 # ------------------------------------------------------------------ monitoring
@@ -222,3 +282,43 @@ class Monitoring(Tool, Protocol):
 
     def look(self) -> Health:
         """What is broken now, and what is known at all."""
+
+
+# ------------------------------------------------------------------ code host
+class Change(_Record):
+    """New files, for a person to look at and accept."""
+
+    id: str
+    """Small letters, digits and `-`: the name of the branch comes from it."""
+    title: str
+    body: str
+    """What, why and what to look at, in Markdown."""
+    files: tuple[FileChange, ...]
+
+
+class Proposal(_Record):
+    id: str
+    title: str
+    state: Literal["waiting", "accepted", "refused"]
+    where: str
+    """Where a person finds it, such as the name of a branch."""
+    sent: str
+    """ISO time."""
+    files: tuple[str, ...] = ()
+    link: str | None = None
+    """An address for the browser of a person. None: it has none."""
+
+
+class CodeHost(Tool, Protocol):
+    def base(self, folder: Path) -> None:
+        """Puts the files that a change starts from in this empty folder, so that they can be checked."""
+
+    def propose(self, change: Change) -> Proposal:
+        """Only new files, and never on the main branch. `ProposalError`: it cannot be made."""
+
+    def proposals(self) -> list[Proposal]:
+        """The ones that this portal made, the newest first."""
+
+
+class ProposalError(Exception):
+    """The change cannot be proposed. The message is for a person."""

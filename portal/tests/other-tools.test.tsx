@@ -45,6 +45,8 @@ const CATALOG: Catalog = {
     connected('dataviz', 'Superset'),
     connected('monitoring', 'CloudWatch'),
   ],
+  owners: ['data-team'],
+  domains: ['shop'],
   version: null,
   terms: [],
   problems: [],

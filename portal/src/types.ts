@@ -312,6 +312,55 @@ export interface Catalog {
   monitoring?: Monitoring;
   /** From the orchestrator. */
   pipelines?: Pipeline[];
+  /** The teams and the domains that a new table can have. */
+  owners: string[];
+  domains: string[];
+  /** From the code host: what this portal proposed, the newest first. */
+  proposals?: Proposal[];
+}
+
+/** What the pages send: portal/server/src/portal_server/requests.py. */
+interface AskedTable {
+  version: 1;
+  domain: string;
+  /** Small letters, digits and _. */
+  name: string;
+  /** What one row is. */
+  meaning: string;
+  owner: string;
+}
+export interface BringIn extends AskedTable {
+  kind: 'bring-in';
+  /** The id of the source table. */
+  source: string;
+  refresh: (typeof REFRESHES)[number];
+  /** In UTC, for "Every day". */
+  readyBy?: string;
+  /** Every column of the table, also those to leave out. */
+  columns: { name: string; keep: 'keep' | 'leave out'; personal: boolean; meaning: string }[];
+  rules: Rule[];
+}
+export interface BuildGold extends AskedTable {
+  kind: 'build-gold';
+  recipe: Recipe;
+}
+/** The answer of `POST api/code_host/preview`: what would be proposed, and what is wrong with it. */
+export interface Preview {
+  title: string;
+  files: { path: string; content: string }[];
+  problems: string[];
+}
+/** The answer of `POST api/code_host/propose`. */
+export interface Proposal {
+  id: string;
+  title: string;
+  state: 'waiting' | 'accepted' | 'refused';
+  /** Where a person finds it, such as the name of a branch. */
+  where: string;
+  /** ISO time. */
+  sent: string;
+  files: string[];
+  link?: string | null;
 }
 
 export interface DataApi {

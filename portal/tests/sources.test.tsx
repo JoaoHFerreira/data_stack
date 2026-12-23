@@ -30,6 +30,8 @@ const PEOPLE = table('source-shop-crm-people', 'source', {
 });
 const CATALOG: Catalog = {
   connections: tools(['oltp']),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: null,
   tables: [
     table('source-shop-sales-orders', 'source', {
@@ -59,6 +61,8 @@ const ONE_AWAY: Catalog = {
 const ALL_AWAY: Catalog = {
   ...CATALOG,
   connections: tools([], { oltp: 'The database shop does not answer.' }),
+  owners: ['data-team'],
+  domains: ['shop'],
   tables: CATALOG.tables.map((item) => ({ ...item, columns: [] })),
   databases: undefined,
   sourceTables: undefined,

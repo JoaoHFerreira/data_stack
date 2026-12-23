@@ -50,6 +50,8 @@ def read_catalog(root: Path) -> Json:
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
         "terms": _terms(root),
+        "owners": sorted({job.owner for job in jobs.found if job.owner}),
+        "domains": sorted(path.name for path in (root / "airflow/dags/domains").iterdir() if path.is_dir()),
         "problems": jobs.problems + problems,
     }
 

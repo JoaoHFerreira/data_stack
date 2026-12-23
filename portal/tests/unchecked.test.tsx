@@ -41,6 +41,8 @@ const CHECKED = [
 ];
 const catalog = (tables: Table[], connected: Kind[] = []): Catalog => ({
   connections: tools(connected),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: 'abc1234',
   tables,
   terms: [],

@@ -39,6 +39,8 @@ const daily = (more: Partial<Pipeline>): Pipeline => ({
 });
 const catalog = (pipelines: Pipeline[] | undefined, sales?: Step, more: Partial<Catalog> = {}): Catalog => ({
   connections: tools(pipelines ? ['orchestrator'] : []),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: null,
   tables: [
     table('sales', 'Real sales', { step: sales }),

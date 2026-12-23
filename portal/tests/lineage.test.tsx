@@ -35,6 +35,8 @@ const table = (id: string, layer: Table['layer'], title: string, more: Partial<T
 /** A copy of what the server answers with the lineage connection. */
 const CATALOG: Catalog = {
   connections: tools(['lineage']),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: 'abc1234',
   terms: [],
   problems: [],
