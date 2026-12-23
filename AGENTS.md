@@ -20,7 +20,9 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
    (`processors/BRONZE_JOB_SPEC.md`, `processors/SILVER_JOB_SPEC.md`, `processors/GOLD_JOB_SPEC.md`, `cdc/CDC_SPEC.md`).
 4. Check `git status` and the open pull requests: another agent may be working in a folder at
    the same time. Do not touch folders that belong to another task in progress.
-5. Check the [open questions](docs/QUESTIONS.md) and the [decisions](docs/CHECKLIST.md#decisions)
+5. The owner answers a question, such as "question 1: yes"? Its row says what it starts. Move the answer to the
+   [decisions](docs/CHECKLIST.md#decisions), remove the row, and do that work.
+6. Check the [open questions](docs/QUESTIONS.md) and the [decisions](docs/CHECKLIST.md#decisions)
    before asking a question or proposing something. A new question for the owner goes into the first.
 
 Claude Code users: `/gap-analysis` ([skill](.claude/skills/gap-analysis/SKILL.md)) finds and ranks
@@ -45,14 +47,18 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
 - **No secrets.** Never commit passwords, keys, tokens, kubeconfigs or `.env` files. Jobs
   name env vars (`password_env`), pipelines reference Kubernetes Secrets, the cloud uses
   IRSA/OIDC. Development passwords (`test`/`test`) only in test and local values.
-- **At most two tasks at a time** across the whole repository (one per agent, two agents).
+- **At most two tasks at a time** across the whole repository (one per agent, two agents), unless the owner names a
+  higher number in the same conversation.
 - **Finishing a task** means, in the same change:
   1. `make -C <component> lint test-unit` (and `test-integration` when the services are
      available: `scripts/dev-services.sh up`) pass, and you report the numbers;
   2. the task's row in docs/CHECKLIST.md is updated (open point, component status, limits);
      its build history is a record and is not extended;
   3. the component's `AGENTS.md` (and README.md if behaviour changed) is updated.
-- **Finish one, start the next.** When a gap is finished, start the next one of
+- **Start nothing new by yourself.** On 2026-12-23 the owner asked to finish what is open and start nothing new, which
+  pauses the rule below until they say to go on ([question 40](docs/QUESTIONS.md)). Start a gap or a task of the plan only
+  when the owner asks for it.
+- **Finish one, start the next (paused, see above).** When a gap is finished, start the next one of
   [docs/GAPS.md](docs/GAPS.md#open-now) without asking, from the top of the list. Skip a gap that
   waits for the owner or for something outside, and one that is already being built; say which
   were skipped and why. This does not decide anything for the owner: their questions stay open
@@ -78,10 +84,13 @@ session before: no databases, virtual environments, images, caches or checkpoint
 
 1. `scripts/dev-services.sh setup` (as root, about a minute): installs PostgreSQL and MySQL with
    the settings the tests need, and starts them and Docker. Later, `up` and `status`.
-2. Unit tests need nothing else: `make lint test-unit COMPONENTS=<name>`. Integration tests need
+2. Lint and unit tests: `make lint test-unit COMPONENTS=<name>`. They fetch what they need, with two exceptions, each
+   once per machine: `terraform` stops without `make -C terraform tools` and its providers (the table below), and
+   `airflow` **skips** the tests that build the DAGs without `make -C airflow airflow-venv`. Integration tests need
    step 1.
-3. Before you stop, leave the state in Git: push the branch, and record open questions and
-   decisions in docs/CHECKLIST.md. A decision that exists only in the chat is lost.
+3. Before you stop, leave the state in Git: push the branch, record decisions in
+   [docs/CHECKLIST.md](docs/CHECKLIST.md#decisions) and questions in [docs/QUESTIONS.md](docs/QUESTIONS.md). What exists only
+   in the chat is lost.
 
 Known limits of this kind of machine, and what to do:
 
@@ -93,6 +102,7 @@ Known limits of this kind of machine, and what to do:
 | quay.io, ghcr.io and Alpine's package mirror are blocked | the `cdc-connect` and `cdc-connect-strimzi` images cannot be built; CI builds them |
 | Docker Hub and Maven Central answer 429 | wait, or reuse what is there; never remove a checksum to get past it |
 | Two starts of the services at once broke Docker's socket before | the script takes a lock now; still, let one agent manage the services |
+| `gh pr` and `gh issue` are refused, because they use GraphQL | `gh api repos/OWNER/REPO/...`, for example `gh api repos/OWNER/REPO/pulls` |
 | Little disk (the Spark images are 2.6 GB each) | `docker builder prune -f`; keep virtual environments and Cargo targets outside the repository |
 
 ## Pull requests

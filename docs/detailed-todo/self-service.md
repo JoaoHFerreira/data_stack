@@ -84,8 +84,8 @@ the source password of another. With one team that is fine; with two it is not.
 | B1 | Catalog: tables, columns, meaning, owner | the portal's Data page, from [analytics/tables](../../analytics/README.md); no definition yet for the CDC tables | L | 🔨 |
 | B2 | A contract per table: columns, freshness, personal data, owner | the job file says how to write a table, not what it promises | M | ❌ |
 | B3 | Lineage of columns and rows | the [lineage tool](../../lineage/README.md) answers both; the portal shows the columns | L | 🔨 |
-| B4 | Quality results with history | rejected rows and the results of each rule are kept; the portal shows those of the last run. No checks on the CDC tables (O17) | M | 🔨 |
-| B5 | A mark on each table: tested, owned, fresh | nothing | S, after B1 and B4 | ❌ |
+| B4 | Quality results with history | rejected rows and the results of each rule are kept; the portal shows those of the last 14 days. No checks on the CDC tables (O17) | M | 🔨 |
+| B5 | A mark on each table: tested, owned, fresh | the portal marks a table that is late, stopped or broken, on a laptop | S, after B1 and B4 | 🔨 |
 | B6 | Business terms: what is a sale, a customer, a late delivery | [business-rules.md](../business-rules.md) for the gold tables; some definitions wait for the owner | S | 🔨 |
 
 ### C. Bring data in
@@ -131,7 +131,7 @@ API that we connect ourselves is code to maintain for years.
 | F1 | Limits per team | one limit for all pipelines together: 8 CPU, 16 GB, 50 pods | S | ❌ |
 | F2 | Cost per team, a budget and an alarm | resources have tags; no budget exists | M | ❌ |
 | F3 | Limit per query | part of the query engine proposal | S | 📝 |
-| F4 | Checks on each pull request: owner, contract, personal data, naming | CI checks that the YAML is valid, not what it promises | M | ❌ |
+| F4 | Checks on each pull request: owner, contract, personal data, naming | CI checks each job, image, account and password of a pipeline, and the owner and types in a table description; not what a table promises | M | 🔨 |
 | F5 | Domain owners approve their own changes | one maintainer owns every file | S | ❌ |
 | F6 | Personal data marked and masked | columns can be left out, not masked | M | 📝 |
 | F7 | Delete one person everywhere: bronze, silver, quarantine, CDC, backups | nothing | L | ❌ |

@@ -1,6 +1,9 @@
 # Observability: somebody notices when the platform breaks
 
-Today nobody is told when a pipeline fails, a pipeline is late, CDC falls behind, or the PostgreSQL
+**Status: the metrics, the alerts and the dashboards are built and tested on kind; the [steps](#steps) say what is left.** The
+alerts reach nobody until the owner says where they go ([question 4](../QUESTIONS.md#needs-some-thought)).
+
+Before this work nobody was told when a pipeline fails, a pipeline is late, CDC falls behind, or the PostgreSQL
 replication slot grows until it fills the disk of the source database. This document compares ways
 to change that, recommends one and lists the steps.
 

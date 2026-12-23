@@ -6,9 +6,12 @@ Only what is still open, from a review of the whole repository on 2026-12-22 and
 
 ## Take a gap in a new session
 
+**Paused:** the owner asked on 2026-12-23 to start nothing new. Take a gap only when the owner asks for it
+([question 40](QUESTIONS.md)).
+
 1. Choose a row of [Open now](#open-now) that waits for nothing, or the next step of
    [the data portal](#the-data-portal-step-by-step).
-2. Start the session with the model of that row, and write: `/gap-analysis run O18`.
+2. Start the session with the model of that row, and write: `/gap-analysis run O60`.
 3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
    Use one session and one branch per gap.
 
@@ -173,7 +176,8 @@ stays `dev`, and the release pipeline never publishes that tag. Every task would
 pod. A deploy also only warns when an image is missing.
 
 **Fix:** built and tested without AWS, on the branch: one tag for the charts and the pipelines, and a
-deploy that stops when an image is missing.
+deploy that stops when an image is missing. `main` has moved on since: merge it into the branch first. Six files
+conflict, `ci/components.toml` and five documents, and all its tests must run again.
 
 ### O29: Airflow on AWS finds no pipelines
 
@@ -234,7 +238,8 @@ unless it was changed. Every pull request saved its own copies, far more than th
 dropped layers within minutes or hours. Since [#94](https://github.com/JoaoHFerreira/data_stack/pull/94) pull requests only
 read the caches, and runs of `main` write them ([the rule](../ci/AGENTS.md#gotchas)).
 
-**Left:** see whether it is enough. In the log of `rust-silver / image` of a pull request that changes no Rust, the build
+**Left:** see whether it is enough. The first pull requests since then found the layers, and the job took about
+2 minutes. In the log of `rust-silver / image` of a pull request that changes no Rust, the build
 steps should say `CACHED`, also after a day with many runs. One full set of all caches is estimated at 15 GB, so it may not
 be. Then the owner chooses: a larger limit, which costs money, or the image layers in GitHub's image registry.
 

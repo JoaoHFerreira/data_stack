@@ -17,7 +17,8 @@ and [docs/CHECKLIST.md](docs/CHECKLIST.md) (open points, component status). Each
 its own `README.md` and `AGENTS.md`; read them before editing it.
 
 New session on a new machine: AGENTS.md, "Starting in a cloud session". What the owner has been
-asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions".
+asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions". Tasks for people and assistants that wait
+for a yes: docs/self-service-plan.md.
 
 ## Components
 
@@ -72,5 +73,6 @@ make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 - A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
 - One open point per PR; its description always has What, Why and Reference docs, and the
   change is recorded in the touched AGENTS.md (AGENTS.md, "Pull requests").
-- Finished a gap: start the next open one of docs/GAPS.md, except those that wait for the owner.
-- At most two tasks at a time; do not commit or push unless asked.
+- Start nothing new by yourself: a gap or a task of the plan only when the owner asks for it (paused on 2026-12-23,
+  AGENTS.md, "Rules").
+- At most two tasks at a time, unless the owner names more; do not commit or push unless asked.

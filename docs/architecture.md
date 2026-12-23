@@ -69,6 +69,17 @@ The two paths write to different folders on purpose: `silver/commerce/...` for b
 `silver/sales/...` and `silver/operations/...` for CDC. They never share a table. Gold reads only
 the batch tables, so it does not need CDC.
 
+## Find and trust the data
+
+Three parts read what the pipelines leave behind. None of them moves data:
+
+- **Table descriptions**, [analytics/tables](../analytics/README.md): what each batch silver and gold table and its columns
+  mean, who owns it and which columns are personal. Trino, Metabase and the portal read these files.
+- **Lineage**, [lineage/](../lineage/README.md): a command line tool that follows a column or a row back to the source, and says
+  which tables and dashboards use a column.
+- **The data portal**, [portal/](../portal/README.md): pages where people find a table with its meaning, checks, last run and
+  lineage. It only reads, and runs on a laptop.
+
 ## Where state lives
 
 | What | Where | If you lose it |
@@ -104,6 +115,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 - **Nobody is notified yet.** The optional [observability chart](../k8s/charts/observability/README.md) has alerts
   and dashboards, tested on kind in CI ([e2e/observability](../e2e/observability/README.md)), but no address to
   send them to.
+- **The data portal takes no requests.** Its forms show sample data, and it has no sign-in, so it listens on this computer
+  only ([what comes next](detailed-todo/portal-connections.md)).
 - **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
 
 What comes next is in [ROADMAP.md](ROADMAP.md); open points of what exists are in

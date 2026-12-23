@@ -1,6 +1,7 @@
 # Data quality: our own framework or a tool?
 
-**Status: a proposal. Nothing here is built.** Words such as `max_ratio`, `mask` and
+**Status: a proposal.** Of the [steps](#steps) only the first is built. The stored results of each rule exist too
+([what is stored](../../processors/SILVER_JOB_SPEC.md#stored-results)). Words such as `max_ratio`, `mask` and
 `column_types` are proposals, not keys that work today.
 
 ## In short

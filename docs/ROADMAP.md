@@ -31,7 +31,8 @@ starts, and its decisions are then written here. What exists today is in
 ## Chapter 3: one place for tables
 
 - [ ] One table format for all of silver
-- [ ] Catalog: which tables exist, what they mean, who owns them
+- [ ] Catalog: which tables exist, what they mean, who owns them. The [portal](../portal/README.md) shows it for batch silver
+      and gold; the live and raw tables have no description yet (O42)
 - [ ] Data contracts: columns, meaning, freshness, personal data
 - [x] A new column of a source is reported
 - [ ] Schema changes handled on purpose: may a new column stop the pipeline ([question 20](QUESTIONS.md#quick-yes-or-no))
