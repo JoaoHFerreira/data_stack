@@ -1,28 +1,17 @@
-# Overrides docker-compose.yml for `make test-compose`: nothing written to the checkout or the home
-# directory (the setup service would chown it, and docker would create a missing ~/.kube/config) and
-# no published port, so it runs next to a running stack. The health checks are the same commands,
-# asked more often.
+# Overrides docker-compose.yml for `make test-compose`: no published port, so it runs next to a
+# running stack. The health checks are the same commands, asked more often.
 x-often: &often
   interval: 3s
   retries: 40
-
-x-dags-only: &dags-only !override
-  - ./dags:/opt/airflow/dags:ro
 
 services:
   postgres:
     healthcheck: *often
   redis:
     healthcheck: *often
-  airflow-setup:
-    volumes: !reset []
-  airflow-init:
-    volumes: *dags-only
   airflow-scheduler:
-    volumes: *dags-only
     healthcheck: *often
   airflow-webserver:
-    volumes: *dags-only
     ports: !reset []
     environment:
       AIRFLOW__WEBSERVER__WORKERS: '1'  # one is enough to answer, and starts sooner
