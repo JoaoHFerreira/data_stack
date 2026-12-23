@@ -23,9 +23,13 @@ def with_rule(**rule):
     return job(quality={"rules": [rule]})
 
 
+def with_results(**results):
+    return job(quality={"results": results})
+
+
 def test_defaults():
     parsed = parse_job(job())
-    assert (parsed.compression, parsed.allow_empty) == ("snappy", False)
+    assert (parsed.compression, parsed.allow_empty, parsed.results) == ("snappy", False, None)
     assert [(rule.name, rule.action) for rule in parsed.rules] == [
         ("not_null:day", "fail"),
         ("unique:day", "fail"),
@@ -66,6 +70,12 @@ def test_rules_use_the_silver_format():
         (job(query="COPY (SELECT 1) TO '/tmp/x'"), "exactly one SELECT"),
         (job(target={"path": "/g", "mode": "append"}), "unknown key"),
         (job(target={"path": "/g", "compression": "lzo"}), "compression must be one of"),
+        (with_results(path="/r", mode="append"), "quality.results: unknown key"),
+        (with_results(run_id="day-1"), "quality.results.path is required"),
+        (with_results(path="/r", run_id=1), "quality.results.run_id must be a non-empty string"),
+        (with_results(path="/lake/silver/orders/r"), "orders and quality.results must be different"),
+        (with_results(path="/lake/gold/orders/r"), "target and quality.results must be different"),
+        (with_results(path="/lake"), "quality.results must be different"),
         (with_rule(type="unique", columns=["day"]), "duplicate rule name"),
         (with_rule(type="nope"), "mapping with a type"),
         (with_rule(type="range", column="n"), "needs min, max or both"),
@@ -104,6 +114,8 @@ def test_s3_settings_come_from_the_environment_only_for_s3_paths(monkeypatch):
     settings = parse_job(remote).s3
     assert (settings.endpoint_url, settings.region) == ("http://minio:9000", "sa-east-1")
     assert settings.allow_http is True
+    # The results alone can be on S3 too, and use the same settings.
+    assert parse_job(with_results(path="s3://lake/quality/gold")).s3 == settings
     assert parse_job({**remote, "s3": {"endpoint_url": "https://other"}}).s3.endpoint_url == "https://other"
     monkeypatch.setenv("AWS_ALLOW_HTTP", "false")
     with pytest.raises(InvalidJobError, match="plain http"):

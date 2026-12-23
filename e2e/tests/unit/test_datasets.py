@@ -3,7 +3,8 @@ import sqlite3
 import pytest
 
 from pipeline_e2e.datasets import DATASETS, key_differences, records_problem, report_problem, results_problem
-from pipeline_e2e.lake_check import compare_layers
+from pipeline_e2e.gold_check import GOLD_TABLES
+from pipeline_e2e.lake_check import check_results, compare_layers
 
 
 class FakeSource:
@@ -128,26 +129,50 @@ def test_keeping_the_repeat_instead_of_the_first_event_is_reported():
     assert "1 missing [1], 1 unexpected or repeated [2]" in event_problem((2, 3, 4, 5))
 
 
-def stored_results(**changes):
+TABLES = {"silver": [d.name for d in DATASETS], "gold": [table.name for table in GOLD_TABLES]}
+
+
+@pytest.fixture(params=TABLES)
+def layer(request):
+    return request.param
+
+
+def stored_results(layer, **changes):
     rows = [
-        {"run_id": "scheduled__1", "target": f"s3://lake/silver/commerce/{d.name}", "status": "ok"}
-        for d in DATASETS
+        {"run_id": "scheduled__1", "target": f"s3://lake/{layer}/commerce/{name}", "status": "ok"}
+        for name in TABLES[layer]
     ]
     rows[0].update(changes)
     return rows
 
 
-def test_quality_results_of_good_runs_have_no_problem():
-    assert results_problem([*stored_results(), *stored_results()]) is None  # a row per rule
-    second = [{**row, "run_id": "by_hand__2"} for row in stored_results()]
-    assert results_problem([*stored_results(), *second]) is None
+def test_quality_results_of_good_runs_have_no_problem(layer):
+    good = stored_results(layer)
+    assert results_problem(layer, TABLES[layer], [*good, *good]) is None  # a row per rule
+    second = [{**row, "run_id": "by_hand__2"} for row in good]
+    assert results_problem(layer, TABLES[layer], [*good, *second]) is None
 
 
-def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_reported():
-    assert "no results" in results_problem([])
-    assert "expected one per silver job" in results_problem(stored_results()[1:])
-    assert "status" in results_problem(stored_results(status="failed"))
-    assert "expected one per silver job" in results_problem(stored_results(run_id="0b3a5b0e-uuid"))
+def test_quality_results_that_miss_a_job_failed_or_have_no_common_run_are_reported(layer):
+    def problem(rows):
+        return results_problem(layer, TABLES[layer], rows)
+
+    assert "no results" in problem([])
+    assert f"expected one per {layer} job" in problem(stored_results(layer)[1:])
+    assert "status" in problem(stored_results(layer, status="failed"))
+    assert f"expected one per {layer} job" in problem(stored_results(layer, run_id="0b3a5b0e-uuid"))
+
+
+def test_quality_results_are_read_from_the_folder_of_their_layer(layer):
+    class ResultLake:
+        def quality_results(self, asked):
+            if asked != layer:
+                raise FileNotFoundError(f"quality/{asked}")
+            return stored_results(asked)
+
+    other = next(name for name in TABLES if name != layer)
+    assert check_results(ResultLake(), layer, TABLES[layer]).problem is None
+    assert "no quality results in the lake" in check_results(ResultLake(), other, TABLES[other]).problem
 
 
 def run_records(**result):

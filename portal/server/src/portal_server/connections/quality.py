@@ -1,10 +1,11 @@
-"""Quality results: what each check found, from the files that the silver jobs keep in the lake.
+"""Quality results: what each check found, from the files that the silver and gold jobs keep in the lake.
 
-    PORTAL_QUALITY_URI   the folder of the results; default <PORTAL_LAKE_URI>/quality/silver
+    PORTAL_QUALITY_URI   the folder of the results, all layers; default <PORTAL_LAKE_URI>/quality
 
 The endpoint and the key are the ones of the lake (connections/lake.py). The files have counts and rule
-names only (processors/SILVER_JOB_SPEC.md, "Stored results"). Rejected rows are in another folder, which
-the portal never reads. A day without a result is told apart from a day on which all checks passed.
+names only ("Stored results" in processors/SILVER_JOB_SPEC.md and GOLD_JOB_SPEC.md). Rejected rows are in
+another folder, which the portal never reads. A day without a result is told apart from a day on which all
+checks passed.
 """
 
 from __future__ import annotations
@@ -27,11 +28,10 @@ DAYS = 14
 FILES = 3000
 """One file per run and table: enough for hourly runs of every table."""
 CAST = "cast_failed:"
-COLUMNS = ["started_at", "target", "status", "rule", "action", "violations", "rows_in", "rows_rejected"]
-NO_RESULTS = {
-    "cdc": "Tables that follow a database live have no stored results of checks.",
-    "gold": "Gold tables have no stored results of checks.",
-}
+VERDICT = ["started_at", "target", "status", "rule", "action", "violations"]
+COLUMNS = [*VERDICT, "rows_in", "rows_rejected", "rows_out"]
+LAYERS = ("silver", "gold")
+NO_RESULTS = "Tables that follow a database live have no stored results of checks."
 
 
 class Quality:
@@ -46,10 +46,9 @@ class Quality:
         rules = {job.target.id: job.rules for job in read_jobs(self.repository).found}
         news = {}
         for table in tables:
-            live = table.get("madeBy", {}).get("engine") == "cdc"
-            if live or table["layer"] == "gold":
-                news[table["id"]] = {"noResults": NO_RESULTS["cdc" if live else "gold"]}
-            elif table["layer"] == "silver":
+            if table.get("madeBy", {}).get("engine") == "cdc":
+                news[table["id"]] = {"noResults": NO_RESULTS}
+            elif table["layer"] in LAYERS:
                 news[table["id"]] = _news(rules[table["id"]], results.get(table["path"], []), now.date())
         return Additions(news)
 
@@ -63,8 +62,8 @@ class Quality:
             self.store.check()
             files = [
                 info.path
-                for info in self.store.files(self.folder)
-                if info.type == pafs.FileType.File and info.path.endswith(".parquet") and info.mtime >= since
+                for info in self.store.files(self.folder, recursive=True)
+                if _is_result(info) and info.mtime >= since
             ]
             if len(files) > FILES:
                 raise AwayError("There are too many results of checks to read them.")
@@ -80,6 +79,12 @@ class Quality:
 
     def _file(self, path: str) -> list[Json]:
         return pq.read_table(path, filesystem=self.store.fs, columns=COLUMNS, partitioning=None).to_pylist()
+
+
+def _is_result(info: pafs.FileInfo) -> bool:
+    """The folder also has the reports about new columns (`columns/`), which are not results of checks."""
+    named = info.base_name.startswith("result-") and info.base_name.endswith(".parquet")
+    return named and info.type == pafs.FileType.File
 
 
 def _by_table(rows: Iterable[Json]) -> dict[str, list[Json]]:
@@ -154,6 +159,7 @@ def _news(rules: Sequence[Mapping[str, Any]], rows: Sequence[Json], today: date)
         "at": last.isoformat(),
         "rowsIn": one["rows_in"],
         "rejected": one["rows_rejected"],
+        "rowsOut": one["rows_out"],
         "stopped": one["status"] == "failed",
     }
     return news
@@ -163,4 +169,4 @@ def connect(settings: Mapping[str, str], repository: Path) -> Quality | None:
     if uri := settings.get("PORTAL_QUALITY_URI"):
         return Quality(Store(settings, uri), "", repository)
     lake = settings.get("PORTAL_LAKE_URI")
-    return Quality(Store(settings, lake), "quality/silver", repository) if lake else None
+    return Quality(Store(settings, lake), "quality", repository) if lake else None

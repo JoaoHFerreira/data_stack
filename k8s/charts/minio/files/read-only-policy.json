@@ -13,7 +13,8 @@
         "arn:aws:s3:::__BUCKET__/bronze/*",
         "arn:aws:s3:::__BUCKET__/silver/*",
         "arn:aws:s3:::__BUCKET__/gold/*",
-        "arn:aws:s3:::__BUCKET__/quality/*"
+        "arn:aws:s3:::__BUCKET__/quality/*",
+        "arn:aws:s3:::__BUCKET__/_runs/silver/*"
       ]
     }
   ]

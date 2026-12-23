@@ -1,4 +1,4 @@
-"""Quality results: files with the columns of processors/SILVER_JOB_SPEC.md, "Stored results"."""
+"""Quality results: files as in processors/SILVER_JOB_SPEC.md and GOLD_JOB_SPEC.md, "Stored results"."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from portal_server.connections.quality import connect
 
 ORDERS = "silver-shop-orders"
 TARGET = "s3://lake/silver/shop/orders"
+TOWNS = "gold-shop-orders-per-town"
 
 
 def result(folder, name, days_ago=0, **changed):
@@ -30,6 +31,7 @@ def result(folder, name, days_ago=0, **changed):
         **changed,
     }
     row["rows_rejected"] = row["violations"]
+    row["rows_out"] = row["rows_in"] - row["rows_rejected"]
     pq.write_table(pa.Table.from_pylist([row]), folder / f"result-{name}.parquet")
 
 
@@ -78,11 +80,50 @@ def test_without_a_result_nothing_passed(repository, results):
     assert "failed" not in orders["checks"][0] and "lastRun" not in orders
 
 
-def test_live_and_gold_tables_say_that_they_have_none(repository, results):
+def test_live_tables_say_that_they_have_none(repository, results):
     results.mkdir(parents=True)
-    tables = read(repository, results)[1]
-    assert "live" in tables["silver-live-orders"]["noResults"]
-    assert "Gold" in tables["gold-shop-orders-per-town"]["noResults"]
+    assert "live" in read(repository, results)[1]["silver-live-orders"]["noResults"]
+
+
+def gold_result(results, *found, status="ok", rows_out=3):
+    """The rows of one run of the gold job: (rule, violations)."""
+    folder = results.parent / "gold"
+    folder.mkdir(parents=True, exist_ok=True)
+    run = {"started_at": datetime.now(UTC), "target": "s3://lake/gold/shop/orders_per_town", "status": status}
+    counts = {"rows_in": None, "rows_rejected": None, "rows_out": rows_out}
+    rows = [{**run, **counts, "rule": rule, "action": "fail", "violations": broken} for rule, broken in found]
+    pq.write_table(pa.Table.from_pylist(rows), folder / "result-gold.parquet")
+
+
+def test_a_gold_table_shows_the_result_of_the_checks_on_its_keys(repository, results):
+    gold_result(results, ("not_null:town", 0), ("unique:town", 2), status="failed")
+    town = read(repository, results)[1][TOWNS]
+    assert [(check["text"], check["failed"], check["aside"]) for check in town["checks"]] == [
+        ("town: never empty", 0, False),
+        ("town: never twice", 2, False),
+    ]
+    assert (town["ranDays"], town["badDays"], "noResults" in town) == ([0], [0], False)
+    run = town["lastRun"]
+    assert (run["rowsIn"], run["rejected"], run["rowsOut"], run["stopped"]) == (None, None, 3, True)
+
+
+def test_a_gold_table_without_rows_is_a_bad_day_although_no_row_broke_a_rule(repository, results):
+    gold_result(results, ("not_null:town", 0), ("unique:town", 0), status="failed", rows_out=0)
+    town = read(repository, results)[1][TOWNS]
+    assert (town["badDays"], town["lastRun"]["rowsOut"], town["lastRun"]["stopped"]) == ([0], 0, True)
+
+
+def test_the_folder_of_one_layer_and_other_files_in_the_folder(repository, results):
+    result(results, "a")
+    gold_result(results, ("unique:town", 0))
+    (results.parent / "columns").mkdir()
+    pq.write_table(pa.table({"column": ["new"]}), results.parent / "columns/report.parquet")
+    lake = {"PORTAL_LAKE_URI": str(results.parents[1])}
+    assert "lastRun" in read(repository, results)[1][TOWNS]
+    # The address that this setting had before gold tables had results.
+    found = connect({**lake, "PORTAL_QUALITY_URI": str(results)}, repository)
+    tables = {t["id"]: t for t in add_connections(read_catalog(repository), [found])["tables"]}
+    assert "lastRun" in tables[ORDERS] and "lastRun" not in tables[TOWNS]
 
 
 def test_a_file_that_cannot_be_read_makes_quality_away_without_a_path(repository, results):

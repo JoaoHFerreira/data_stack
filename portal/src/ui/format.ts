@@ -29,6 +29,7 @@ export function show(value: Value | undefined, type: ColumnType, name = ''): str
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${number.format(n)} ${n === 1 ? one : many}`;
 export const showDay = (iso: string) => date.format(new Date(iso));
+export const showTime = (iso: string) => `${showDay(iso)}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
 
 export function ageText(age: number): string {
   if (age === 0) return 'just now';

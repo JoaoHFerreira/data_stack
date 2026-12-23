@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 from commerce import QUERIES, SCHEMAS, Shop
-from helpers import run
+from helpers import run, stored
 
 ROOT = Path(__file__).resolve().parents[5]
 DEFINITIONS = ROOT / "analytics/tables"
@@ -51,6 +51,7 @@ def pipeline_job(table: str, lake: Path) -> dict[str, Any]:
     text = tasks[f"gold_{table}"]["arguments"][1]
     text = re.sub(r"{% set query %}.*?{% endset %}", "", text)
     text = text.replace("{{ query | tojson }}", json.dumps((QUERIES / f"{table}.sql").read_text()))
+    text = text.replace("{{ run_id }}", "one-run")
     job = json.loads(re.sub(r"{{ var\.value\.get\('\w+', 's3://lake/(\w+)'\) }}", rf"{lake}/\1", text))
     assert "{{" not in json.dumps(job)
     return job
@@ -70,7 +71,7 @@ def written_columns(table: str, lake: Path) -> list[tuple[str, str]]:
     shop = small_shop()
     for name, location in job["inputs"].items():
         folder = Path(location["path"])
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(shop.rows[name], SCHEMAS[name]), folder / "part-00000-a.parquet")
     code, result = run(job)
     assert code == 0, result
@@ -94,6 +95,17 @@ def test_every_gold_table_has_a_definition_and_no_definition_is_left_over():
 def test_the_definition_is_what_the_job_writes(table, tmp_path):
     assert defined_columns(table) == written_columns(table, tmp_path)
     assert definition(table)["keys"] == pipeline_job(table, tmp_path)["keys"]
+
+
+def test_the_jobs_of_the_pipeline_store_what_each_of_their_rules_found(tmp_path):
+    for table in TABLES:
+        written_columns(table, tmp_path)
+    results = stored(tmp_path / "quality/gold")
+    assert {(row["run_id"], row["status"]) for row in results} == {("one-run", "ok")}
+    rules = {name: {row["rule"] for row in results if row["target"].endswith(f"/{name}")} for name in TABLES}
+    assert {"unique:day,currency,channel,country", "discount_within_gross"} <= rules["daily_sales"]
+    assert {"range:units", "not_null:sku", "not_null:category"} <= rules["product_sales"]
+    assert {"not_null:month", "delivered_within_shipments"} <= rules["delivery_performance"]
 
 
 @pytest.mark.parametrize("table", TABLES)

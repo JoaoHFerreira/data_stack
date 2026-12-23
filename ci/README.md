@@ -77,6 +77,7 @@ therefore always converges the whole stack. CD builds every image that changed s
 | `cd.yml` | push main, manual | publish the images changed since the last successful run (`<sha>`, `main`) → deploy aws-dev → aws-prod (approval) |
 | `release.yml` | tag `<component>/vX.Y.Z[-pre]` | semver images, SBOM, provenance, cosign, GitHub Release |
 | `deploy.yml` | manual (environment, image-tag) | plan + apply one environment (rollback) |
+| `chart-images.yml` | Mondays, manual | fails when a chart image with a date tag has a newer one ([why](../k8s/README.md#upgrades)) |
 | `_component.yml` | `workflow_call` | lint, test-unit, test-integration, image of one component |
 | `_airflow.yml` | `workflow_call` | DAG factory on Airflow 2.11.0 / Python 3.12 with constraints |
 | `_publish.yml` | `workflow_call` | build, scan, test (`make test-image`), push, attest one component's images; only what was tested is pushed |

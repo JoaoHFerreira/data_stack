@@ -23,7 +23,7 @@ runtime:
 # In AWS Terraform creates Secret airflow-metadata pointing at RDS and sets enabled=false.
 metadataDb:
   enabled: true
-  image: {registry: docker.io, repository: postgres, tag: "16", pullPolicy: IfNotPresent}
+  image: {repository: postgres, tag: "16", pullPolicy: IfNotPresent}
   password: airflow-dev-only
   persistence: {enabled: true, size: 2Gi, storageClass: ""}
   resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}

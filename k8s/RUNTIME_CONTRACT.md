@@ -57,7 +57,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 |-----------|-----------------|----|---------|-------------------------------|
 | `data-pipelines` | `bronze-runner` | rt | bronze processors (`*-bronze`) | S3 `GetObject/PutObject/DeleteObject` on `raw/*`, `bronze/*`; `Get/PutObject` on `_runs/bronze/*` (run records); `ListBucket` on the lake bucket |
 | `data-pipelines` | `silver-runner` | rt | silver processors (`*-silver`), and the column check (section 7) | S3 `GetObject` on `bronze/*` and `_runs/bronze/*`; `Get/Put/DeleteObject` on `silver/*`, `quarantine/*` and `quality/*`; `Get/PutObject` on `_runs/silver/*` (run records); `ListBucket` |
-| `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `ListBucket` |
+| `data-pipelines` | `gold-runner` | rt | gold processor (`duckdb-gold`) | S3 `GetObject` on `silver/*`; `Get/Put/DeleteObject` on `gold/*`; `Get/PutObject` on `quality/gold/*` (what its rules found); `ListBucket` |
 | `cdc` | `cdc-applier` | rt | cdc-applier Deployment / CronJob | S3 `Get/Put/DeleteObject` on `silver/*` and `_cdc/*` (checkpoints); `Put/DeleteObject` on `bronze/cdc/*` (change log, the `changelog` of each job spec); `ListBucket` |
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
@@ -106,7 +106,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer (Parquet, one file per table) |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
-| `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/`: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)), and the columns that nobody described (`columns/`: see [the report](../analytics/README.md#the-report)); never expires |
+| `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/` and `gold/`, the same columns: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)), and the columns that nobody described (`columns/`: see [the report](../analytics/README.md#the-report)); never expires |
 | `LAKE_CDC_CHECKPOINT_URI` | `s3://lake/_cdc` | `s3://<bucket>/_cdc` | CDC applier state |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | `us-east-1` | the region | |
 | `AWS_ENDPOINT_URL_S3` | `http://minio.lake.svc.cluster.local:9000` | *key absent* | S3 endpoint (SDKs honour it) |
@@ -128,7 +128,8 @@ follow the URI.
 
 Keys `accessKey`, `secretKey`, in namespace `lake`, from the `minio` chart. A MinIO user with the policy
 `read-only-<bucket>` ([files/read-only-policy.json](charts/minio/files/read-only-policy.json)) for tools that
-only read the lake, such as the data portal. Pipelines do not use it.
+only read the lake, such as the data portal: it lists the bucket and gets objects below `bronze/`, `silver/`, `gold/`,
+`quality/` and `_runs/silver/` (run records of the silver jobs). Pipelines do not use it.
 
 ### Secret `lake-s3-credentials` (local only)
 

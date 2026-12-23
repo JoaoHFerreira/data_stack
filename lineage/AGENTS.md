@@ -14,7 +14,7 @@ src/stack_lineage/
 ├── sources.py      # job file, pipeline YAML (Airflow templates), run record, applier job -> JobRun
 ├── connectors.py   # which table is behind a topic: the Debezium connectors of cdc/connectors
 ├── lake.py         # Parquet datasets on disk or S3: files, columns, hive partitions
-├── delta.py        # the columns of a Delta table, from its transaction log
+├── delta.py        # a Delta table from its transaction log: columns, files, commits
 ├── query.py        # a SELECT: bronze `source.query` (PostgreSQL, MySQL), gold `query` (DuckDB) (sqlglot)
 ├── scope.py        # what a name means at one place of a query
 ├── predicate.py    # silver `where`, `filters`, `expression`: the portable subset (sqlglot)
@@ -29,6 +29,9 @@ src/stack_lineage/
 ├── evidence.py     # rows: compares a replay with the silver and quarantine that exist
 ├── rows.py         # rows: the outcome of one bronze row, and whether the lake confirms it
 ├── follow.py       # rows: from any dataset's key to the jobs; row_report.py: text
+├── live_rows.py    # rows of CDC tables: the outcome and what proves it; live_report.py: text
+├── live_table.py   # ... the rows of the Delta table, now and in the versions still on disk
+├── change_log.py   # ... the change events that the applier kept
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
 tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files
@@ -47,6 +50,9 @@ integration tests to environments that exist.
 silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
 ## Used as a library
+
+Rows of CDC tables: `LiveRows(catalog).follow(dataset, key)` gives `LiveAnswer`s, with everything that
+`live_report.py` prints. Nothing imports it yet.
 
 The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
 `PipelineReader` (bronze, batch silver and gold), `read_cdc_jobs` with `read_connectors` (CDC), `LineageCatalog`
@@ -77,6 +83,8 @@ test the portal too.
 8. An outcome that the tables in the lake do not confirm is `unknown` (`RowStory.doubt`), also when
    the replay is clear.
 9. Row values are printed only for the key and the deduplication order.
+   Rows of CDC tables too: the key and the columns of the applier. `LiveTable` reads no other column of the table,
+   and `ChangeLog` reads `value` for one event only, to name columns.
 10. A record of a run that did not end `ok` is an event, never an answer: that run wrote nothing
     (`JobRun.wrote`). Among records of the same table the latest `finished_at` answers.
 11. In a pipeline, a value of the DAG run (`{{ ds }}`) makes the job unknown, except inside `run_log` and
@@ -94,7 +102,24 @@ test the portal too.
 15. The expected answers in `tests/unit/test_gold.py` are derived by hand from the SQL in
     `airflow/dags/domains/commerce/gold/`. When a query changes, derive them again; do not paste the output.
 
+16. **Rows of CDC tables: only what is stored.** An outcome other than `unknown` needs a fact that the applier left:
+    - An event is the one of a row only when `_ingested_at` of the event equals `_silver_processed_at` of the row
+      (`runner.py` gives one time to both). An equal `_cdc_position` alone is not enough: Debezium sends a change
+      again with a new offset, and positions that end with `~` are shared.
+    - "Deleted" needs a delete event, or a version of the table where the applier's `MERGE` removed the row.
+    - Only the columns of the merge condition cannot change while the row stays. The table does not name them;
+      they are read from the last merge in the log. For any other column "no row" proves nothing.
+17. A key of a message that cannot be compared with the table (`change_log.py`) raises, and is never "not found".
+18. `test_live_rows.py` lets the applier write every table and change log. Its first test puts the place of each event
+    into the row, so the table itself says what the answer must be. Do not write such files by hand.
+
 ## Gotchas
+
+- delta-rs makes no commit for a merge that changes nothing, so the offset stored in the table can be behind the one
+  committed to Kafka. It proves "not applied" only for a change that must alter the table.
+- delta-rs writes text as `string_view`. A filter of `pyarrow.dataset` on such a column needs a cast, or it fails as soon
+  as a file has statistics.
+- The change log is in folders that start with `_`, which `LakeDataset.files` leaves out: use `all_files`.
 
 - The row mark is a suffix of `_source`: it is the last column in the order that breaks ties, so
   it decides only between equal rows. A new use of `_source` in the spec breaks this.

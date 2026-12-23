@@ -1,4 +1,4 @@
-"""The columns of a Delta table, from its transaction log.
+"""What a Delta table is now and was before, from its transaction log.
 
 The Parquet files of the folder are not enough: some belong to old versions of the table. Only the
 log says what the table is now. The last ``metaData`` action holds the schema, in a commit or, when
@@ -8,12 +8,17 @@ the older commits were deleted, in a checkpoint
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import posixpath
 import re
 from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
+from urllib.parse import unquote
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from pyarrow import fs
 
@@ -32,6 +37,64 @@ _TYPE_NAMES = {
     "byte": "tinyint",
     "timestamp_ntz": "timestamp",
 }
+_ARROW_TYPES = {
+    "string": pa.string(),
+    "long": pa.int64(),
+    "integer": pa.int32(),
+    "short": pa.int16(),
+    "byte": pa.int8(),
+    "double": pa.float64(),
+    "float": pa.float32(),
+    "boolean": pa.bool_(),
+    "date": pa.date32(),
+    "binary": pa.binary(),
+    "timestamp": pa.timestamp("us", tz="UTC"),
+    "timestamp_ntz": pa.timestamp("us"),
+}
+_DECIMAL = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
+# Any other feature, such as deletion vectors, can hide rows of a file that the log lists.
+_READABLE_FEATURES = {"timestampNtz"}
+_CHECKPOINT_COLUMNS = ("txn", "protocol", "metaData", "add.path", "add.partitionValues")
+
+
+@dataclass(frozen=True)
+class DeltaFile:
+    """``path`` is relative to the table, as on disk. Partition values are text, NULL as None."""
+
+    path: str
+    partitions: tuple[tuple[str, str | None], ...] = ()
+
+    @classmethod
+    def parse(cls, action: Mapping[str, Any]) -> DeltaFile:
+        values = dict(action.get("partitionValues") or {})  # a checkpoint has a list of pairs
+        return cls(unquote(action["path"]), tuple((name, value or None) for name, value in values.items()))
+
+
+@dataclass(frozen=True)
+class DeltaSnapshot:
+    """One version of the table: ``transactions`` are the versions that its writers stored in it."""
+
+    version: int
+    types: Mapping[str, pa.DataType | None]  # None for a nested type
+    partition_columns: tuple[str, ...]
+    files: tuple[DeltaFile, ...]
+    transactions: Mapping[str, int]
+
+
+@dataclass(frozen=True)
+class DeltaCommit:
+    version: int
+    info: Mapping[str, Any]
+    removed: tuple[DeltaFile, ...]
+
+    @property
+    def operation(self) -> str:
+        return str(self.info.get("operation") or "an operation without a name")
+
+    @property
+    def written_at(self) -> dt.datetime | None:
+        millis = self.info.get("timestamp")
+        return None if millis is None else dt.datetime.fromtimestamp(millis / 1000, dt.UTC)
 
 
 class DeltaLog:
@@ -58,6 +121,43 @@ class DeltaLog:
             version -= 1
         raise LineageError(f"the Delta log {self._folder} has no schema that this tool can read")
 
+    def snapshot(self) -> DeltaSnapshot:
+        """The latest version: the last checkpoint, and every commit after it."""
+        version = max([*self._commits, *self._checkpoints])
+        checkpoint = max(self._checkpoints, default=None)
+        state = _TableState()
+        if checkpoint is not None:
+            state.apply(self._checkpoint_actions(checkpoint))
+        for number in range(0 if checkpoint is None else checkpoint + 1, version + 1):
+            if number not in self._commits:
+                raise LineageError(f"the Delta log {self._folder} has no version {number}")
+            state.apply(self._commit_actions(number))
+        try:
+            return state.snapshot(version)
+        except LineageError as exc:
+            raise LineageError(f"{self._folder}: {exc}") from None
+
+    def commits(self) -> Iterator[DeltaCommit]:
+        """The newest first, as far back as the commits that are still there."""
+        version = max(self._commits, default=-1)
+        while version in self._commits:
+            actions = self._commit_actions(version)
+            infos = [action["commitInfo"] for action in actions if "commitInfo" in action]
+            removed = tuple(DeltaFile.parse(action["remove"]) for action in actions if "remove" in action)
+            yield DeltaCommit(version, infos[0] if infos else {}, removed)
+            version -= 1
+
+    def _commit_actions(self, version: int) -> list[dict[str, Any]]:
+        text = self._read(self._commits[version]).decode()
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+    def _checkpoint_actions(self, version: int) -> Iterator[dict[str, Any]]:
+        for name in self._checkpoints[version]:
+            with self._open(name) as handle:
+                table = pq.ParquetFile(handle).read(columns=list(_CHECKPOINT_COLUMNS))
+            for row in table.to_pylist():
+                yield {kind: action for kind, action in row.items() if action is not None}
+
     def _list(self) -> None:
         selector = fs.FileSelector(self._folder, allow_not_found=True)
         try:
@@ -78,8 +178,7 @@ class DeltaLog:
     def _schema_in_commit(self, version: int) -> str | None:
         if version not in self._commits:
             return None
-        text = self._read(self._commits[version]).decode()
-        actions = [json.loads(line) for line in text.splitlines() if line.strip()]
+        actions = self._commit_actions(version)
         return next((action["metaData"]["schemaString"] for action in actions if "metaData" in action), None)
 
     def _schema_in_checkpoint(self, version: int) -> str | None:
@@ -102,6 +201,55 @@ class DeltaLog:
             return self._filesystem.open_input_file(posixpath.join(self._folder, name))
         except OSError as exc:
             raise LineageError(f"cannot read {self._folder}/{name}: {exc}") from None
+
+
+class _TableState:
+    """The actions of the log, applied in order."""
+
+    def __init__(self) -> None:
+        self._files: dict[str, DeltaFile] = {}
+        self._transactions: dict[str, int] = {}
+        self._metadata: Mapping[str, Any] = {}
+        self._protocol: Mapping[str, Any] = {}
+
+    def apply(self, actions: Iterable[Mapping[str, Any]]) -> None:
+        for action in actions:
+            self._protocol = action.get("protocol") or self._protocol
+            self._metadata = action.get("metaData") or self._metadata
+            if "txn" in action:
+                self._transactions[action["txn"]["appId"]] = action["txn"]["version"]
+            if "remove" in action:
+                self._files.pop(action["remove"]["path"], None)
+            if "add" in action:
+                self._files[action["add"]["path"]] = DeltaFile.parse(action["add"])
+
+    def snapshot(self, version: int) -> DeltaSnapshot:
+        self._refuse_what_is_not_known()
+        fields = json.loads(self._metadata["schemaString"])["fields"]
+        return DeltaSnapshot(
+            version,
+            {field["name"]: _arrow_type(field["type"]) for field in fields},
+            tuple(self._metadata.get("partitionColumns") or ()),
+            tuple(self._files.values()),
+            self._transactions,
+        )
+
+    def _refuse_what_is_not_known(self) -> None:
+        if not self._metadata.get("schemaString"):
+            raise LineageError("the log has no schema that this tool can read")
+        unknown = sorted(set(self._protocol.get("readerFeatures") or ()) - _READABLE_FEATURES)
+        mapping = dict(self._metadata.get("configuration") or {}).get("delta.columnMapping.mode", "none")
+        if mapping != "none":
+            unknown.append("columnMapping")
+        if unknown:
+            raise LineageError(f"the table uses {', '.join(unknown)}, which this tool does not read")
+
+
+def _arrow_type(kind: Any) -> pa.DataType | None:
+    if not isinstance(kind, str):
+        return None
+    decimal = _DECIMAL.match(kind)
+    return pa.decimal128(int(decimal[1]), int(decimal[2])) if decimal else _ARROW_TYPES.get(kind)
 
 
 def _columns(schema: str) -> tuple[Column, ...]:

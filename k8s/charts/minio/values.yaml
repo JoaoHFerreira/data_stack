@@ -2,8 +2,9 @@
 # (Docker Hub: gone, quay.io: unauthorized). Local and CI only; AWS uses S3.
 enabled: true                 # false renders nothing (AWS)
 global: {environment: local, imageRegistry: ""}
-image: {registry: docker.io, repository: pgsty/minio, tag: RELEASE.2026-08-04T00-00-00Z, pullPolicy: IfNotPresent}
-clientImage: {registry: docker.io, repository: pgsty/mc, tag: RELEASE.2026-12-16T00-00-00Z, pullPolicy: IfNotPresent}
+image: {repository: pgsty/minio, tag: RELEASE.2026-08-04T00-00-00Z, pullPolicy: IfNotPresent}
+client:
+  image: {repository: pgsty/mc, tag: RELEASE.2026-12-16T00-00-00Z, pullPolicy: IfNotPresent}
 serviceAccount: {create: true, name: minio}
 auth:
   existingSecret: ""          # keys rootUser / rootPassword

@@ -47,7 +47,7 @@ flowchart LR
 
 ```bash
 cd airflow
-cp .env.example .env          # optional: the first 'up' creates .env with the same values
+cp .env.example .env          # optional: to change the login, the user of the containers or the cluster
 docker compose up -d          # Airflow 2.11.0, CeleryExecutor, Postgres, Redis
 open http://localhost:8080    # user / password default to airflow / airflow (see .env.example)
 ```
@@ -56,9 +56,32 @@ open http://localhost:8080    # user / password default to airflow / airflow (se
 the other services wait for it to succeed. If they do not start, `docker compose logs airflow-init`
 says why. The first start takes a minute or two more, until `docker compose ps` shows them `healthy`.
 
-Pods run in the cluster of `~/.kube/config` (mounted read-only into the containers);
-locally that is a [kind](https://kind.sigs.k8s.io/) cluster, see
-[DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) for setting it up.
+The stack writes nothing in the checkout or your home folder: `dags/` is mounted read-only, and the
+metadata database and the logs are in named volumes. Read the logs in the web page or with
+`docker compose logs`; `docker compose cp airflow-scheduler:/opt/airflow/logs <folder>` copies the files
+out. `docker compose down -v` removes the database and the logs.
+
+### The cluster of the pods
+
+The stack starts without a cluster, but `kubernetes_pod` tasks need one. Name your kubeconfig in `.env`:
+
+```bash
+AIRFLOW_KUBECONFIG=~/.kube/config
+```
+
+and run `docker compose up -d` again. The file is mounted read-only into the containers. Without the
+variable the file there is empty, and a pod task fails with a message about the kube config. A path that
+does not exist stops `up` with an error, so that Docker does not create a folder in its place.
+
+On Linux the containers read the file with their own user. When only you can read it (`ls -l` shows
+`-rw-------`), also put your user number in `.env`: `AIRFLOW_UID=` followed by what `id -u` prints.
+
+Locally the cluster is a [kind](https://kind.sigs.k8s.io/) cluster, which needs one more step for the
+network: see [DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md).
+
+If `~/.kube/config` is an empty folder, an earlier version of this stack made it: remove it with
+`rmdir ~/.kube/config`. The same version gave `dags/` to another user; `git status` shows the changed
+modes, and `sudo chown -R "$(id -u):$(id -g)" dags && chmod -R u=rwX,go=rX dags` puts them back.
 
 ## Layout
 
@@ -189,10 +212,11 @@ On AWS, use your own credentials and the bucket of the Terraform output `lake_bu
 
 ## Quality results
 
-Every silver job of `commerce__lake_daily` keeps what its rules found, also when a rule only warns
-and when the job fails its gate. The files in `s3://<lake>/quality/silver` are one table: a row
-for each rule (and each cast-checked column) of each run, with the number of violations and the
-row counts of the run. Columns: [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results).
+Every silver and gold job of `commerce__lake_daily` keeps what its rules found, also when a rule only warns
+and when the job fails its gate. The files in `s3://<lake>/quality/silver` and `s3://<lake>/quality/gold` have the
+same columns: a row for each rule (and in silver each cast-checked column) of each run, with the number of violations
+and the row counts of the run. Columns: [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results), and
+[what is different in gold](../processors/GOLD_JOB_SPEC.md#stored-results): only `rows_out` is filled.
 
 They are never replaced by a later run and do not expire. A retried or cleared task replaces only
 its own result, because `run_id` is the id of the DAG run. A job that stops for another reason than its rules (no
@@ -202,25 +226,26 @@ With the DuckDB secret of [Rejected rows](#rejected-rows):
 
 ```sql
 CREATE VIEW quality AS
-SELECT *, split_part(target, '/', -1) AS table_name
-FROM read_parquet('s3://lake/quality/silver/*.parquet');
+SELECT *, split_part(target, '/', -3) AS layer, split_part(target, '/', -1) AS table_name,
+       coalesce(rows_in, rows_out) AS rows_checked   -- gold checks the rows it made
+FROM read_parquet(['s3://lake/quality/silver/*.parquet', 's3://lake/quality/gold/*.parquet']);
 
 -- What did the rules find in the last 7 days? Add AND action = 'warn' for the warnings alone.
-SELECT started_at, table_name, rule, action, violations, rows_in, status
+SELECT started_at, layer, table_name, rule, action, violations, rows_checked, status
 FROM quality
 WHERE violations > 0 AND started_at > now() - INTERVAL 7 DAY
 ORDER BY started_at DESC, table_name;
 
 -- Which runs did a rule or a limit stop, and why?
-SELECT DISTINCT started_at, table_name, run_id, error
+SELECT DISTINCT started_at, layer, table_name, run_id, error
 FROM quality WHERE status = 'failed' ORDER BY started_at DESC;
 
 -- Is a table getting worse? Share of the rows that violate each rule: last 7 days against the 30 before.
-SELECT table_name, rule, action,
-       avg(violations / rows_in) FILTER (started_at > now() - INTERVAL 7 DAY) AS last_7_days,
-       avg(violations / rows_in) FILTER (started_at <= now() - INTERVAL 7 DAY) AS before
+SELECT layer, table_name, rule, action,
+       avg(violations / rows_checked) FILTER (started_at > now() - INTERVAL 7 DAY) AS last_7_days,
+       avg(violations / rows_checked) FILTER (started_at <= now() - INTERVAL 7 DAY) AS before
 FROM quality
-WHERE rows_in > 0 AND started_at > now() - INTERVAL 37 DAY
+WHERE rows_checked > 0 AND started_at > now() - INTERVAL 37 DAY
 GROUP BY ALL
 HAVING last_7_days > coalesce(before, 0)
 ORDER BY last_7_days - coalesce(before, 0) DESC;

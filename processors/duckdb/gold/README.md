@@ -30,6 +30,7 @@ The last line of stdout is the JSON result; exit codes are 0 (ok), 1 (failed or 
 ```mermaid
 flowchart LR
   I[silver files] -->|pyarrow, read as needed| D[DuckDB in memory:<br/>query, then checks]
+  D -->|what each check found| R[(quality/gold)]
   D -->|all checks pass| W[write one Parquet file<br/>over the previous one]
 ```
 
@@ -37,6 +38,10 @@ DuckDB only computes. pyarrow does all the reading and writing, with one code pa
 so the image needs no DuckDB extension and downloads nothing at run time (the reasons are in the
 [silver README](../silver/README.md#why-pyarrow-for-io)). The query runs with external access off
 and the configuration locked: it can read the declared inputs and nothing else.
+
+With `quality.results` in the job, what each check found is stored too, also when a check stopped the job
+([Stored results](../../GOLD_JOB_SPEC.md#stored-results)). How to query them:
+[airflow/README.md](../../../airflow/README.md#quality-results).
 
 ## Deployment requirements
 
@@ -47,7 +52,7 @@ and the configuration locked: it can read the declared inputs and nothing else.
 | Environment | `AWS_REGION`, and for MinIO `AWS_ENDPOINT_URL_S3` and `AWS_ALLOW_HTTP` (ConfigMap `lake-config`) |
 | Secrets | none on AWS (IRSA); locally `lake-s3-credentials` |
 | Service account | `gold-runner` |
-| S3 | list and get on the silver prefix; list, get and put on the gold prefix. No delete |
+| S3 | list and get on the silver prefix; list, get and put on the gold prefix; put on `quality/gold/`. No delete |
 | CPU, memory | 250m and 512 Mi are enough for the tables of `commerce`. The result must fit in memory; the inputs are read as needed |
 
 ## Development

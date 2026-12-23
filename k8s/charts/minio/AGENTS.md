@@ -13,7 +13,7 @@ Local S3 lake: single-node MinIO StatefulSet (non-root, read-only root fs) and a
 
 - `files/read-only-policy.json` — rights of the reader user; `__BUCKET__` is filled in per bucket. The portal's
   integration tests (`portal/server/integration/test_lake.py`) create a user from the same file and check that
-  it cannot write or read `quarantine/`.
+  it cannot write or read `quarantine/`. `test_run_records.py` there checks that of `_runs/` it reads only `silver/`.
 
 ## Commands
 
@@ -38,8 +38,10 @@ make -C k8s lint
   ones. MinIO stopped publishing free images: `minio/minio` is gone from Docker Hub and quay.io
   answers `unauthorized`. Approved by the owner on 2026-12-21 for local and CI use only; AWS
   uses S3. Pin a `RELEASE.*` tag, never `latest`.
-- The two tags are written in `values.yaml` and in `k8s/scripts/kind-smoke.sh` (which preloads
-  them into kind): change both together.
+- The two tags are written in `values.yaml` (`image.tag`, `client.image.tag`) and in
+  `k8s/scripts/kind-smoke.sh` (which preloads them into kind): change them together. They are also in
+  `portal/server/integration/test_lake.py`. Dependabot cannot compare these date tags;
+  `.github/workflows/chart-images.yml` tells about newer ones.
 
 ## Gotchas
 

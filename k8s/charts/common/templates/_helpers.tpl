@@ -6,7 +6,7 @@ Conventions (k8s/RUNTIME_CONTRACT.md, section 9):
   - the layer label comes from the including chart's Chart.yaml annotation
     `data-stack.io/layer`
   - images: "ds.image" builds <registry>/<repository>:<tag>; an empty registry falls back to
-    .Values.global.imageRegistry (our images); third-party images set their own registry
+    .Values.global.imageRegistry (our images); images of Docker Hub name no registry
 */}}
 
 {{/* Chart name, overridable with .Values.nameOverride. */}}
@@ -71,13 +71,17 @@ data-stack.io/env: {{ ($ctx.Values.global).environment | default "local" | quote
 
 {{/*
 Image reference. Usage: include "ds.image" (dict "ctx" $ "image" .Values.image)
-image: {registry, repository, tag, digest}. registry "" -> .Values.global.imageRegistry;
-tag "" -> Chart.AppVersion; a digest wins over the tag.
+image: {registry, repository, tag, digest}. registry "" -> .Values.global.imageRegistry (our images);
+no registry key -> docker.io (images of Docker Hub: Dependabot looks them up only when the values name
+no registry); tag "" -> Chart.AppVersion; a digest wins over the tag.
 */}}
 {{- define "ds.image" -}}
 {{- $ctx := .ctx -}}
 {{- $img := .image -}}
-{{- $registry := $img.registry | default (($ctx.Values.global).imageRegistry | default "") | trimSuffix "/" -}}
+{{- $registry := "docker.io" -}}
+{{- if hasKey $img "registry" -}}
+{{- $registry = $img.registry | default (($ctx.Values.global).imageRegistry | default "") | trimSuffix "/" -}}
+{{- end -}}
 {{- $repo := required "image.repository is required" $img.repository -}}
 {{- $ref := ternary $repo (printf "%s/%s" $registry $repo) (empty $registry) -}}
 {{- if $img.digest -}}

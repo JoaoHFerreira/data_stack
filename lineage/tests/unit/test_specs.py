@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +40,13 @@ def unknown_keys(documented: Mapping[str, Any], known: Mapping[str, Any]) -> lis
     return missing
 
 
+def paths(known: Mapping[str, Any]) -> Iterator[str]:
+    """`quality`, `quality.results`, `quality.results.path`: every key, with the blocks it is in."""
+    for key, block in known.items():
+        yield key
+        yield from (f"{key}.{inner}" for inner in paths(block or {}))
+
+
 @pytest.mark.parametrize(
     ("spec", "known"),
     [("processors/BRONZE_JOB_SPEC.md", BRONZE_KEYS), ("processors/SILVER_JOB_SPEC.md", SILVER_KEYS)],
@@ -60,9 +67,8 @@ def test_every_key_of_the_gold_spec_is_known() -> None:
     table = text.split("## Job", 1)[1].split("## Inputs")[0]
     cells = re.findall(r"^\| (`.*?`) \|", table, flags=re.M)
     listed = {name for cell in cells for name in re.findall(r"`(.*?)`", cell)}
-    known = set(GOLD_KEYS) | {f"{key}.{name}" for key, block in GOLD_KEYS.items() for name in block or ()}
-    assert "quality.allow_empty" in listed
-    assert listed - {"inputs.<name>.path"} <= known
+    assert {"quality.allow_empty", "quality.results.path"} <= listed
+    assert listed - {"inputs.<name>.path"} <= set(paths(GOLD_KEYS))
 
 
 def test_every_key_of_the_cdc_spec_is_known() -> None:

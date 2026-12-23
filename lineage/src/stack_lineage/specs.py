@@ -27,8 +27,10 @@ GOLD_PROCESSED_AT = "_gold_processed_at"
 AUDIT_COLUMNS = (*BRONZE_METADATA, PROCESSED_AT, RECORD_HASH)
 
 # Written by the CDC applier; it refuses a source column with one of these names.
-CDC_SOFT_DELETE = ("_deleted", "_deleted_at")
-CDC_METADATA = (SOURCE, PROCESSED_AT, "_cdc_op", "_cdc_position", "_cdc_source_ts", *CDC_SOFT_DELETE)
+CDC_OP, CDC_POSITION, CDC_SOURCE_TS = "_cdc_op", "_cdc_position", "_cdc_source_ts"
+CDC_DELETED = "_deleted"
+CDC_SOFT_DELETE = (CDC_DELETED, "_deleted_at")
+CDC_METADATA = (SOURCE, PROCESSED_AT, CDC_OP, CDC_POSITION, CDC_SOURCE_TS, *CDC_SOFT_DELETE)
 
 DEFAULT_PORTS = {"postgres": 5432, "mysql": 3306}
 REMOVING_ACTIONS = ("drop", "quarantine")
@@ -82,7 +84,7 @@ CDC_KEYS = _keys(
 GOLD_KEYS = _keys(
     *("version", "query", "keys"),
     inputs=None,  # a name of the query -> GOLD_INPUT_KEYS
-    quality=_keys("rules", "allow_empty"),
+    quality=_keys("rules", "allow_empty", results=_keys("path", "run_id")),
     target=_keys("path", "compression"),
     s3=_S3,
 )
@@ -318,6 +320,14 @@ class CdcTable:
     @property
     def inputs(self) -> tuple[Dataset, ...]:
         return () if self.source.table is None else (self.source.table,)
+
+    @property
+    def missing_rows(self) -> tuple[str, ...]:
+        """What the connector or the job leaves out on purpose."""
+        if not self.reads_from_latest:
+            return self.source.missing_rows
+        reason = "auto_offset_reset latest: changes from before the first run of the applier are left out"
+        return (*self.source.missing_rows, reason)
 
 
 SourceFinder = Callable[[str, str], TopicSource]  # connector type and topic -> the table

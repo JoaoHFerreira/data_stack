@@ -18,7 +18,8 @@ airflow/
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
 ├── jobs/portal_reader.py          # makes the user with which the data portal reads runs; the airflow chart runs it
-├── compose.test.yml               # overrides for test-compose: no writes to the checkout, no published port
+├── compose.test.yml               # overrides for test-compose: no published port, quicker health checks
+├── test_compose.sh                # make test-compose: the stack from a copy of this folder, with an empty home
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
@@ -53,7 +54,7 @@ make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 targ
 make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
 make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
 make -C airflow test-integration  # test-compose, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
-make -C airflow test-compose      # docker-compose.yml on an empty database: init, web page and scheduler healthy
+make -C airflow test-compose      # docker-compose.yml on an empty database: healthy, writes nothing outside, finds the kubeconfig
 ```
 
 The same, by hand:
@@ -116,10 +117,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
   are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and
   [e2e/](../e2e/AGENTS.md) compares the tables with the source.
-- **Quality results** (`commerce__lake_daily`): every silver job has
-  `quality.results: {path: lake_quality_uri + "/silver", run_id: "{{ run_id }}"}`; the same test
-  file checks it, so a new silver task needs it too. All jobs share the directory (the file name
-  holds a hash of target and run id). `run_id` is what makes a retry replace its result: without
+- **Quality results** (`commerce__lake_daily`): every silver and gold job has
+  `quality.results: {path: lake_quality_uri + "/<layer>", run_id: "{{ run_id }}"}`; the same test
+  file checks it, so a new silver or gold task needs it too. The jobs of a layer share the directory (the file
+  name holds a hash of target and run id). A `duckdb-gold` image from before `quality.results` refuses the job
+  (exit 2): deploy images first. `run_id` is what makes a retry replace its result: without
   it, each attempt counts as a run. How to query them: README.md, "Quality results".
 - **Run records** (`commerce__lake_daily`): every job has a `run_log` path
   `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
@@ -150,8 +152,14 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   do nothing there, and the image has no `gosu`: the script runs as the Airflow user under
   `set -euo pipefail` and does both steps itself. The scheduler's health server is on port 8974
   (8793 is the workers' log server).
-- A service that `test-compose` starts, and that mounts from the checkout or home directory, needs its
-  volumes overridden in `compose.test.yml`: `airflow-setup` changes the owner and mode of what it mounts.
+- `docker compose up` writes nothing in the checkout or the home folder, and `test_compose.sh` fails when
+  it does. Mount from there only read-only and only what exists: docker creates a missing source as a
+  folder that root owns. What Airflow writes goes to a named volume. The test starts the web page and
+  the scheduler; the other services share their volumes.
+- The kubeconfig is opt-in (`AIRFLOW_KUBECONFIG`, `/dev/null` otherwise) with `create_host_path: false`,
+  so a wrong path is an error.
+- `LOGNAME` of `airflow-init` is needed when `AIRFLOW_UID` is not the image's user: the service replaces
+  the entrypoint that would name the user.
 - `build_dag` sets `template_searchpath` to `dags/`. Without it, `include` depends on the file that
   Airflow believes defines the DAG, which is another one in the tests.
 

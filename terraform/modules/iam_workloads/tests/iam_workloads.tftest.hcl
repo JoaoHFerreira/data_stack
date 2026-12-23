@@ -99,6 +99,20 @@ run "silver_runner_reads_bronze_writes_silver_quarantine_and_quality" {
   }
 }
 
+run "gold_runner_writes_gold_and_the_results_of_its_rules" {
+  command = apply
+
+  assert {
+    condition     = one([for s in jsondecode(output.policies["gold-runner"]).Statement : s.Resource if s.Sid == "WriteObjects"]) == ["arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/gold/*"]
+    error_message = "gold-runner may write and delete below gold/ only"
+  }
+
+  assert {
+    condition     = one([for s in jsondecode(output.policies["gold-runner"]).Statement : s.Resource if s.Sid == "AppendObjects"]) == ["arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/quality/gold/*"]
+    error_message = "gold-runner may add results below quality/gold/, not delete them, and not reach those of silver"
+  }
+}
+
 run "cdc_applier_writes_silver_and_cdc_state" {
   command = apply
 
@@ -132,7 +146,7 @@ run "list_and_kms_are_scoped" {
 
   assert {
     condition = toset(one([for s in jsondecode(output.policies["gold-runner"]).Statement : s.Condition.StringLike["s3:prefix"] if s.Sid == "ListOwnPrefixes"])) == toset([
-      "silver", "silver/", "silver/*", "gold", "gold/", "gold/*",
+      "silver", "silver/", "silver/*", "gold", "gold/", "gold/*", "quality/gold", "quality/gold/", "quality/gold/*",
     ])
     error_message = "ListBucket must be limited to the role's own prefixes"
   }
