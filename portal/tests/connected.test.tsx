@@ -197,7 +197,7 @@ describe('with the lake and the quality results', () => {
   });
   const loaded: Partial<Table> = {
     age: 30,
-    lake: { format: 'parquet', rows: 1200, bytes: 2048, written: '2026-01-01T00:00:00+00:00' },
+    lake: { format: 'parquet', rows: 1200, bytes: 2048, written: '2026-01-01T00:00:00+00:00', loaded: null },
     checks: [{ text: 'order_id: never empty', failed: 2, aside: false }],
     ranDays: [0, 3],
     badDays: [0],
@@ -286,7 +286,7 @@ describe('with the lake and the quality results', () => {
   // As a real gold job stores it (server/integration/test_quality.py): no rows, and no rule is broken.
   const noRows: Partial<Table> = {
     age: 2,
-    lake: { format: 'parquet', rows: 90, bytes: 2048, written: '2026-01-01T00:00:00+00:00' },
+    lake: { format: 'parquet', rows: 90, bytes: 2048, written: '2026-01-01T00:00:00+00:00', loaded: null },
     checks: [{ text: 'day: never twice', failed: 0, aside: false }],
     ranDays: [0],
     badDays: [0],

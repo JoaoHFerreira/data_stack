@@ -72,7 +72,8 @@ Rows of CDC tables: `LiveRows(catalog).follow(dataset, key)` gives `LiveAnswer`s
 The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
 `PipelineReader` (bronze, batch silver and gold), `read_cdc_jobs` with `read_connectors` (CDC), `LineageCatalog`
 (`find_dataset`, `output`, `trace`), `DashboardReader` and `UsageFinder` (which cards use a column of gold), the
-types of `model.py` and `LineageError`. Its `read_columns` gives the columns of the definitions in
+types of `model.py` and `LineageError`, and `loaded_at` of `lake.py` with `read_raw_types` of the catalog, for the
+types of raw columns. Its `read_columns` gives the columns of the definitions in
 `analytics/tables`, and it asks for a column with `exists=True` when a definition or the lake has it:
 `other_column` must then be right for every name, the reserved ones too. It also puts some reasons and
 transformation descriptions into plain words by their text, so after a change to them or to those names run
@@ -144,6 +145,13 @@ too.
 22. The files are the only dashboards. Metabase's own API could give the questions of people, but it needs a key that
     can read all of them; the key of the portal can only read *From Git*, which holds nothing but these files.
 
+23. **A type is used only for the load that it is of.** Whether a column is text decides what `trim: true` and the like
+    did to it, and a source can change a type between two loads. For a silver run, the types of bronze count only when
+    `loaded_at` is the same for both tables; do not compare times of files or records instead (clocks differ, a record can
+    be missing, and S3 dates a large upload from its start). The bronze files win over a bronze record.
+    A partition column is text in silver, whatever the bronze record says. `test_types.py` runs each silver job with and
+    without the cleaning steps, so the engine says which columns were cleaned: add a column there for a new type.
+
 ## Gotchas
 
 - Metabase sends a variable as a text, so `dashboards.py` puts a text in its place before it parses. The regular
@@ -158,6 +166,9 @@ too.
 
 - The row mark is a suffix of `_source`: it is the last column in the order that breaks ties, so
   it decides only between equal rows. A new use of `_source` in the spec breaks this.
+
+- duckdb-silver does not clean a dictionary of texts and calls it `string` in its result line. No bronze engine writes
+  one; from the files its type is `other`, which counts as not known.
 
 - `sqlglot` is limited to one major version: node names (`from_`, `with_`) change between majors.
 - `query.py` refuses any clause it does not list, because the parser accepts far more than is handled.

@@ -179,6 +179,11 @@ show it, or a value that changes with it, and those where it only decides which 
 dashboards in Git are known, not what people make in Metabase itself. A card that cannot be followed is named under
 "We cannot tell whether these use it".
 
+**Text or not.** Some steps, such as "empty text becomes no value", change only text, and the job does not say which
+columns are text. Without the [lake](#lake) the page then says "maybe changed: if it is text". With it, the types of the
+raw table decide, as long as the clean table was made from the load that the raw table holds now (the time of the load is
+in both). Between a new load and the next run of the clean table, "if it is text" is back.
+
 **Run records.** `_record_hash` is made from every column, and the files do not name them all. With the
 [lake](#lake) connected, the portal then reads the [record](../processors/SILVER_JOB_SPEC.md#run-log) of the run that
 wrote the table, and says that the answer comes from the last run and when that run ended. It is no answer when the

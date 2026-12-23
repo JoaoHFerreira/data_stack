@@ -2,11 +2,20 @@
 # published (possibly compromised) releases out. Actions stay pinned to SHAs: Dependabot
 # updates the SHA and the "# vX.Y.Z" comment together.
 version: 2
-# Dependabot blocks every host that is not on its own list. Declaring a chart repository here allows
-# it, also without credentials. ci/tests/test_dependabot.py checks that no chart repository is missing.
+# Dependabot blocks every host that is not on its own list. Declaring a chart repository here allows it.
+# Both are public, but without a user and a password Dependabot refuses this whole file and updates
+# nothing, so they get a placeholder. ci/tests/test_dependabot.py checks both rules.
 registries:
-  airflow-charts: {type: helm-registry, url: https://airflow.apache.org}
-  strimzi-charts: {type: helm-registry, url: https://strimzi.io/charts/}
+  airflow-charts:
+    type: helm-registry
+    url: https://airflow.apache.org
+    username: anonymous
+    password: anonymous
+  strimzi-charts:
+    type: helm-registry
+    url: https://strimzi.io/charts/
+    username: anonymous
+    password: anonymous
 updates:
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]

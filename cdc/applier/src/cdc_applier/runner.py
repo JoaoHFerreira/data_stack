@@ -28,6 +28,7 @@ from confluent_kafka import OFFSET_BEGINNING, OFFSET_END, Consumer, KafkaError, 
 
 from cdc_applier.batch import prepare
 from cdc_applier.changelog import ChangeLogWriter
+from cdc_applier.changelog_merge import ChangeLogMerger
 from cdc_applier.config import Job, TableConfig, secret_from_env
 from cdc_applier.events import DERIVED_SUFFIX, ChangeEvent, EventParser, KafkaRecord
 from cdc_applier.metrics import Progress
@@ -585,7 +586,7 @@ class Applier:
 
 def run_maintenance(job: Job) -> dict[str, Any]:
     maintenance = job.maintenance
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     for table in job.tables:
         uri = normalize(table.path)
         sink = DeltaSink(table, uri, delta_storage_options(uri, job.s3), job.engine, job.apply.position_guard)
@@ -597,4 +598,11 @@ def run_maintenance(job: Job) -> dict[str, Any]:
             key_columns,
             maintenance.vacuum_retention_hours,
         )
+    # After all Delta tables: the first merge of an old log can take longer than the pod may run. What is
+    # merged stays merged, and the next run goes on from there.
+    target_bytes = maintenance.target_file_size_mb * 1024 * 1024
+    for table in job.tables:
+        if table.changelog_path:
+            merger = ChangeLogMerger(table.changelog_path, job.s3, target_bytes)
+            results[table.name]["changelog"] = merger.run(utcnow().date())
     return {"tables": results}

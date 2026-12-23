@@ -164,3 +164,64 @@ def test_cache_paths_do_not_use_inputs():
         for step in load(path)["runs"]["steps"]:
             if step.get("uses", "").startswith("actions/cache@"):
                 assert "inputs." not in step["with"]["path"], f"{path.parent.name}: cache path uses inputs"
+
+
+# GitHub keeps a limited total of caches per repository and drops the least recently used beyond it. A cache
+# that a pull request writes is readable by that pull request only, but it pushes out the ones of `main`.
+ON_MAIN = "github.ref == 'refs/heads/main'"
+ONLY_ON_MAIN = "${{ " + ON_MAIN + " }}"
+# A push to main starts CD too, which writes the image cache: CI writes it on its other runs of main.
+DOCKER_CACHE_TO = (
+    "${{ " + ON_MAIN + " && github.event_name != 'push'"
+    " && format('--cache-to type=gha,mode=max,scope={0}', inputs.name) || '' }}"
+)
+CACHE_ACTIONS = {
+    "astral-sh/setup-uv": {"save-cache": ONLY_ON_MAIN, "prune-cache": "true"},
+    "Swatinem/rust-cache": {"save-if": ONLY_ON_MAIN},
+}
+
+
+def steps_of(path):
+    doc = load(path)
+    jobs = doc.get("jobs") or {"action": doc.get("runs", {})}
+    return [step for job in jobs.values() for step in job.get("steps", [])]
+
+
+def test_the_image_cache_is_written_by_runs_of_main_only():
+    for path in WORKFLOWS + ACTIONS:
+        if path.name == "_publish.yml":  # publishes: only CD and releases call it, see below
+            continue
+        for step in steps_of(path):
+            text = step.get("run", "") + " ".join(step.get("env", {}).values())
+            assert "--cache-to" not in text.replace(DOCKER_CACHE_TO, ""), (
+                f"{path.name}: writes the image cache on every run"
+            )
+    callers = {
+        path.name
+        for path in WORKFLOWS
+        for job in load(path)["jobs"].values()
+        if job.get("uses", "").endswith("/_publish.yml")
+    }
+    assert callers == {"cd.yml", "release.yml"}
+    for name in callers:
+        assert "pull_request" not in load(GITHUB / "workflows" / name)["on"], name
+
+
+def cache_step_problems(step):
+    action = step.get("uses", "").split("@")[0]
+    given = step.get("with", {})
+    for key, value in CACHE_ACTIONS.get(action, {}).items():
+        if given.get(key) != value:
+            yield f"{action} needs {key}: {value}"
+    # A key that is new in every run is saved in every run.
+    per_run = action in ("actions/cache", "actions/cache/save") and "github.run" in given["key"]
+    if per_run and (action, step.get("if")) != ("actions/cache/save", ON_MAIN):
+        yield f"{given['key']} is saved by every run"
+
+
+def test_the_other_caches_are_saved_by_runs_of_main_only():
+    """The dependency caches and the Trivy database share the limit with the image cache."""
+    steps = [(path, step) for path in WORKFLOWS + ACTIONS for step in steps_of(path)]
+    problems = [f"{path.parent.name}: {p}" for path, step in steps for p in cache_step_problems(step)]
+    assert problems == []
+    assert set(CACHE_ACTIONS) <= {step.get("uses", "").split("@")[0] for _, step in steps}

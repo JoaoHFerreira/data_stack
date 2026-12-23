@@ -50,6 +50,11 @@ boto3, moto[server]).
 - Unit tests use only `tmp_path` Delta tables and the synthetic `Factory` / real-message
   fixtures in `tests/unit/conftest.py`. No Kafka, no network. `tests/unit/fake_kafka.py` stands in for a topic
   and a group, for whole `--once` runs.
+- `changelog_merge.py`: a merged file is never changed or deleted and never gets a name again, and a small file is
+  deleted only after its rows were read back from a merged file (`_held`). With these two no order of crashes, readers
+  and parallel runs loses an event. So: no fixed names, and no clean-up of a merged file after an error,
+  because another run may have deleted small files for it already.
+- `part-merged-` sorts after `part-00000-`: a paged S3 listing during a merge finds one or the other.
 - `cli.run()` must end with `os._exit(code)` after flushing stdout and stderr.
 - Validation (`config.py`) rejects unknown keys and happens before any I/O.
 - The metrics thread only reads `Progress`; the consume loop is the only writer. Lag is computed when it
@@ -84,7 +89,10 @@ boto3, moto[server]).
 - `pa.concat_tables(promote_options="permissive")` is needed when a batch spans schema versions.
 - pyarrow ignores `AWS_ENDPOINT_URL*`, delta-rs reads them: without `S3Config`'s defaults from the environment the
   Delta tables go to MinIO and the change log to AWS.
-- Do not call `create_dir` on S3 (it creates marker objects): see `changelog.py`.
+- Do not call `create_dir` on S3 (it creates marker objects): see `changelog.py`. pyarrow's `delete_file` does it
+  too, so `storage.file_remover` deletes with delta-rs.
+- A pyarrow output stream that is left by an exception can still complete the object. `changelog_merge._store` gets the
+  whole file at once, so there is no half-written one.
 - Run ruff from `cdc/` with `--config applier/pyproject.toml`. isort sections are pinned
   there (`known-first-party`, `known-local-folder`).
 - Code style is [docs/code-style.md](../../docs/code-style.md), enforced by `make lint`

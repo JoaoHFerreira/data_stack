@@ -44,6 +44,20 @@ Most jobs have no `select`, so the job alone does not list the columns it keeps:
 `unknown` until one of the last three options is used. With `--read-lake`, the tool needs read access to bronze,
 and takes the S3 settings and credentials that the engines take.
 
+**"If it is a string, its type is not known".** `trim: true`, `empty_to_null: true` and `null_values` change every
+text column and no other, and the job does not say which columns are text. So a type decides what the answer is, and
+the tool takes it only from where it is proven:
+
+| Given | Types that are known |
+|---|---|
+| a silver job and `--read-lake` | all, from the bronze files. The answer is about the job, for bronze as it is now |
+| a silver job and the record of a bronze run | all, as that run wrote them |
+| the record of a silver run | of the columns that the job does not cast. The record has the type after the cast, not before |
+| the record of a silver run and `--read-lake` | all, while the silver files are of that run and bronze still holds the load they were made from. That is so when all rows of both have the same `_ingested_at`; the statistics in the files say it, no row is read |
+
+In every other case the answer keeps the condition, for example when bronze was loaded again since: a column can have
+had another type before. A column that a step names, such as `trim: [name]`, is text, or the job would have failed.
+
 Other reasons for `unknown`:
 
 - a bronze `query` that uses an unqualified column in a join, `SELECT *` over two tables, a function
@@ -307,7 +321,8 @@ The answer says so when that version cannot be read.
 **What it needs.** Read access to the files of the table, its `_delta_log` and its change log; no engine, and nothing is
 copied. It prints the key and the columns of the applier. It never prints another value of the row, but it does read the
 event, to name the large columns that PostgreSQL did not send. The change log has one small file per batch of the
-applier, and all are read: on a busy table with a long change log this takes minutes.
+applier, until the nightly `--maintenance` merges the days that are over. All files are read, so a busy table whose log
+is not merged takes minutes. A question asked during the merge can fail because a file is gone: ask again.
 
 ## OpenLineage events
 
