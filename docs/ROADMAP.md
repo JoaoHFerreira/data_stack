@@ -33,12 +33,15 @@ starts, and its decisions are then written here. What exists today is in
 - [ ] One table format for all of silver
 - [ ] Catalog: which tables exist, what they mean, who owns them
 - [ ] Data contracts: columns, meaning, freshness, personal data
-- [ ] Schema changes handled on purpose (O37)
-- [ ] Lineage of columns and rows (O26)
+- [x] A new column of a source is reported
+- [ ] Schema changes handled on purpose: may a new column stop the pipeline ([question 20](QUESTIONS.md#quick-yes-or-no))
+- [x] Lineage of columns
+- [ ] Lineage of rows of live tables, and of dashboards (O26)
 
 ## Chapter 4: usable data
 
-- [ ] SQL engine on the lake ([proposal](detailed-todo/query-engine.md))
+- [x] SQL and a dashboard on gold, on a laptop
+- [ ] SQL engine on the lake on AWS ([proposal](detailed-todo/query-engine.md))
 - [x] Gold layer
 - [ ] Shared metric definitions
 - [ ] Metabase on the lake instead of the source databases

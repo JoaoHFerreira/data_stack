@@ -93,7 +93,7 @@ the batch tables, so it does not need CDC.
 ## From a change to production
 
 Pull request → CI tests only the affected components ([components.toml](../ci/components.toml))
-→ merge to `main` → images are built, scanned, published and signed → deploy to aws-dev →
+→ merge to `main` → images are built, scanned, tested, published and signed → deploy to aws-dev →
 approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 
 ## What does not exist yet

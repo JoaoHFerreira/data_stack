@@ -1,12 +1,28 @@
 # Self-service: a plan to decide, one task at a time
 
-**Status: proposals. No task here is started before the owner says yes.** Every folder was used as two
-people would use it: a person who needs data, and an AI assistant that has to change something. Each
-problem below was seen in the code or by running the command that is shown.
+**This page has two parts:** [finished work](#review-what-was-built-in-this-run) to look at, and
+[15 tasks](#all-tasks) to decide. No task is started before the owner says yes.
+
+## Start here: five steps that show the most
+
+Steps 1 and 2 need no Docker, only [Node and uv](../portal/README.md#run-it), and take a few minutes together. Steps 3 to 5
+need [everything started](#start-everything-once) on a strong computer.
+
+| Step | Do | You see | Card |
+|---|---|---|---|
+| 1 | `make -C portal serve`, then open <http://localhost:8100/#table-gold-commerce-daily-sales> | what the table means, its rules, its SQL. What is not connected says so | – |
+| 2 | open <http://localhost:8100/#lineage-gold-commerce-daily-sales> and choose the column *Gross amount* | the way back to the orders in the shop's database | [Portal 7](#portal-7-follow-one-column-to-its-source) |
+| 3 | on the page of step 1, *Ask this table*, then *Explain* on a row | a real number, and the rows it was added up from | [Portal 8](#portal-8-ask-a-gold-table) |
+| 4 | open <http://localhost:3000> and log in | the dashboard *Sales and deliveries*, on the same tables | [O6](#o6-a-dashboard-on-gold) |
+| 5 | open <http://localhost:8100/#table-silver-commerce-orders> | real rows without personal columns, and what each check found | [Portal 2](#portal-2-the-real-rows-of-a-table), [Portal 3](#portal-3-what-the-checks-found) |
+
+**On a phone:** read only **Before** and **Now** of a review card, or **Today** and **After** of a task. That is enough
+for most answers. The [open questions](QUESTIONS.md) can be answered on a phone too.
 
 ## How to use this page
 
-1. Go from top to bottom. One card is one decision and takes about two minutes.
+1. Go through the [review table](#review-what-was-built-in-this-run) or the [task table](#all-tasks) from top to bottom.
+   One card is one decision and takes about two minutes.
 2. Read **Today** and **After**. Unsure? Do **Try it yourself**. On a phone, skip that part, or ask Claude:
    "show me the Try it yourself of T5".
 3. Answer the questions in **How to judge**, then choose **yes**, **later** or **no**.
@@ -17,9 +33,9 @@ Before you try the commands: be in the main folder of the repository, on Linux o
 because some end by restoring a file. Some cards use the portal: run `make -C portal serve`
 ([what it needs](../portal/README.md#run-it)), open <http://localhost:8100>, and stop it with Ctrl-C.
 
-The portal reads the lake, the check results, the alerts and the source databases now, when they are connected. Without
-settings it shows only the files, and that is enough for the cards here. **If a Try no longer shows the problem,
-somebody solved it: answer no.** Finished work to look at is in the [second half](#review-what-was-built-in-this-run).
+Without settings the portal shows only the files of the repository, and that is enough for the task cards. **If a Try no
+longer shows the problem, somebody solved it: answer no.** Each problem was seen in the code or by running the command
+that is shown, by using each folder as two people would: a person who needs data, and an AI assistant.
 
 ## All tasks
 
@@ -38,13 +54,13 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | [T7](#t7-the-first-pages-tell-the-truth) | The first pages tell the truth | LLM | S | `haiku` | – | |
 | | **What other tasks need** | | | | | |
 | [T8](#t8-one-command-checks-a-pipeline) | One command checks a pipeline | both | M | `sonnet` | – | |
-| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | T5 | |
+| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | T5, [question 22](QUESTIONS.md#needs-some-thought) | |
 | [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | T8 | |
-| [T11](#t11-lineage-answers-that-a-program-can-read) | Lineage answers that a program can read | LLM | S | `sonnet` | O26 | |
-| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | T2, portal steps 5 and 8 | |
+| [T11](#t11-lineage-answers-that-a-program-can-read) | Lineage answers that a program can read | LLM | S | `sonnet` | – | |
+| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | T2 | |
 | | **Large** | | | | | |
 | [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | T8 | |
-| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | portal steps 5 and 8 | |
+| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | T5 | |
 | [T15](#t15-a-small-practice-lake) | A small practice lake, without Docker | both | L | `opus` | – | |
 
 **No time?** Say yes to T1, T5 and T8. They are the base for the others, and nothing that people see changes.
@@ -139,11 +155,11 @@ people keep asking in person.
 
 *Trust*
 
-**Today.** The portal calls all clean tables "checked, without repeats". For the live tables that is not true: no
-rule checks them (O17), and *Shipment events (live)* keeps its repeats
-([what is in each layer](../processors/README.md#what-is-in-each-layer)). When a table has no checks, the
-page leaves the part *Checks* out and says nothing. That is still so with the lake connected: the server knows that a live table has
-no results, but the page does not show it.
+**Today.** On *Home* the portal calls all clean tables "checked, without repeats". For the live tables that is not
+true: no rule checks them (O17), and *Shipment events (live)* keeps its repeats
+([what is in each layer](../processors/README.md#what-is-in-each-layer)). With the lake connected, the page of a live
+table now says that it has "no stored results of checks". That is not the same as "nobody checks it". Without the lake,
+and for every raw table, the part *Checks* is missing without a word.
 
 **After.** The page says: "Nothing checks this table yet. It shows what the source system holds." The word
 "checked" is only used for tables that have checks.
@@ -234,10 +250,9 @@ second person uses the portal. *No*: the name stays without a meaning.
 *Work with an LLM*
 
 **Today.** [llms.txt](../llms.txt) is made for an assistant that reads one file, but it does not name the folders for
-the portal, lineage or the table descriptions. The [demo page](demo.md#what-is-not-shown-yet) says that there
-is no query engine, although Trino is in the repository. The
+the portal, lineage or the table descriptions. The
 [self-service analysis](detailed-todo/self-service.md#can-people-serve-themselves-today) still says that there is
-no catalog.
+no catalog. [CLAUDE.md](../CLAUDE.md) still says that lineage covers only the batch pipelines.
 
 **After.** The three pages describe what exists. A check fails when a component is missing from `llms.txt`, so it
 does not happen again.
@@ -246,10 +261,11 @@ does not happen again.
 
 ```bash
 grep -cE "portal|lineage|analytics" llms.txt
-grep -n "no query engine" docs/demo.md
+grep -n "there is no catalog" docs/detailed-todo/self-service.md
+grep -n "batch pipelines" CLAUDE.md
 ```
 
-The first answer is `0`: not one mention. The second finds the old sentence.
+The first answer is `0`: not one mention. The two others find the old sentences.
 
 **How to judge.**
 - Would an assistant that reads only `llms.txt` know that table descriptions exist?
@@ -258,8 +274,8 @@ The first answer is `0`: not one mention. The second finds the old sentence.
 **Done when.** Each component of `ci/components.toml` is in `llms.txt`, directly or through its group, and
 `make check-docs` fails without it. The two other pages match the repository.
 
-**Decide.** *Yes* (recommended): cheap, and each session starts better. *Later*: after the dashboard work, which may
-also edit the demo page. *No*: assistants keep searching.
+**Decide.** *Yes* (recommended): cheap, and each session starts better. *Later*: nothing breaks
+meanwhile. *No*: assistants keep searching.
 
 **How to start it.** "Do task T7 of docs/self-service-plan.md."
 
@@ -329,7 +345,8 @@ same, both say when to use which: "For reports, use *Orders*. For the state of t
 **Done when.** Each live table has a file that passes T5. A test compares its columns with the source tables of the
 simulator, and fails when a column that sounds personal is not marked. Two tables from the same source name each other.
 
-**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns.
+**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns. Say also
+who writes what each column means ([question 22](QUESTIONS.md#needs-some-thought)): Claude can propose it, a person must know it.
 *Later*: the live tables stay unclear. *No*: hide them from business users instead.
 
 **How to start it.** "Do task T9 of docs/self-service-plan.md."
@@ -377,8 +394,8 @@ use. *No*: every session starts from zero.
 **Today.** The [lineage tool](../lineage/README.md) answers well, but in text for people. A misspelled column gets
 "unknown", as if the answer could not be known. A misspelled table gets one very long line with every table.
 
-**After.** `--json` gives the same answer as data. A wrong name gets: `gran_total is not a column that this job names. Did
-you mean grand_total?`
+**After.** `--json` gives the same answer as data. A wrong name gets:
+`gran_total is not a column that this job names. Did you mean grand_total?`
 
 **Try it yourself.**
 
@@ -397,8 +414,8 @@ You see `unknown`, and not that the name is wrong.
 **Done when.** `columns` and `row` have `--json`, with a described and tested format. "Unknown" stays the answer when
 something cannot be proved. A name that is nearly right gets a suggestion, and still never a guess.
 
-**Decide.** *Yes*: T14 can use it. *Later* (recommended): after O26, which changes the same tool. *No*: people read the
-text.
+**Decide.** *Yes* (recommended): T14 can use it, and O26, which changed the same tool, is finished. *Later*: before
+T14. *No*: people read the text.
 
 **How to start it.** "Do task T11 of docs/self-service-plan.md."
 
@@ -406,26 +423,27 @@ text.
 
 *Use*
 
-**Today.** The page *Help* was written for the sample data. It says "Press Explain", but real tables have no
-such button. *Our words* explains three rules, but not "gross", "net" or "late", which are in
+**Today.** The page *Help* was written for the sample data. "Press Explain" works now for a ready-to-use table, when Trino is
+connected. Other steps still lead nowhere on a real table: "copy the Python lines" and "ask for access" are not on the
+page of a clean table. *Our words* explains three rules, but not "gross", "net" or "late", which are in
 [business-rules.md](business-rules.md).
 
 **After.** Each guide works from the first step to the last on a real table. A step that is not possible yet is not
 there. The words of the gold tables are explained, and an unconfirmed one says so.
 
-**Try it yourself.** In the portal: *Help*, "I need a number for a meeting". Do the three steps with *Daily sales*. Step 3
-is not possible.
+**Try it yourself.** In the portal: *Help*, "I want to train a model". Choose *Data scientist* at the top, then open the clean
+table *Orders*. There are no Python lines, and no way to ask for access.
 
 **How to judge.**
-- Did you reach a number that you would take into a meeting?
+- Could a new colleague finish a guide without asking you?
 - Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) right? That is
   question 10 in [QUESTIONS.md](QUESTIONS.md#needs-some-thought), and it decides what this page may say.
 
 **Done when.** A test follows each guide on the real tables and fails when a step is not there. One person who did not build it
 finishes a guide without help.
 
-**Decide.** *Yes*: after portal steps 5 and 8. *Later* (recommended): when the first real user has a name. *No*: remove the
-guides that do not work.
+**Decide.** *Yes*: the portal steps it waited for are done. *Later* (recommended): when the first real user has a
+name. *No*: remove the guides that do not work.
 
 **How to start it.** "Do task T12 of docs/self-service-plan.md."
 
@@ -468,8 +486,9 @@ documents stay the only description.
 
 *Work with an LLM*
 
-**Today.** The portal's server knows all tables, meanings and rules. It gives them in one large answer only: there is no
-way to search or to ask for one table, except for a few of its rows. An assistant reads everything, or searches the code.
+**Today.** The portal's server knows all tables, meanings and rules. It gives them in one large answer only: there is
+no way to search or to ask for one table, except for its rows and the numbers of gold. An assistant reads everything,
+or searches the code.
 
 **After.** A small read-only connection (an MCP server, which Claude can use directly) with a few questions: *search*,
 *describe one table*, *where does it come from*, *what does this word mean*. You ask Claude "which table has late
@@ -491,7 +510,7 @@ The first number is the size of the only answer there is. The second is `404`: y
 **Done when.** It uses the portal's catalog, not a second copy. It gives meanings and never rows, changes nothing, and
 listens only on this computer. A list of test questions gets the expected tables, and "I do not know" when there is none.
 
-**Decide.** *Yes* (recommended after portal steps 5 and 8): the base for questions in plain language. *Later*: assistants
+**Decide.** *Yes* (recommended; the portal steps it waited for are done): the base for questions in plain language. *Later*: assistants
 search the code. *No*: the portal is for people only.
 
 **How to start it.** "Do task T14 of docs/self-service-plan.md. Show me the questions it answers before you build."
@@ -533,16 +552,16 @@ step 11. *No*: `make demo` stays the only way.
 | Folder | For a person who needs data | For an assistant | Task |
 |---|---|---|---|
 | `airflow` | pipelines are for engineers | a wrong job passes the quick test; the guide and the contract use different names | T8, T10 |
-| `analytics` | clear meanings; one owner without an address; the live tables are missing | mistakes in silver descriptions pass | T5, T6, T9 |
+| `analytics` | clear meanings, and a dashboard; one owner without an address; the live tables are missing | mistakes in silver descriptions pass | T5, T6, T9 |
 | `cdc` | nothing new | good: the applier has `--validate`, the example for T8 | – |
 | `ci`, `.github` | the issue forms ask for components | good: `check_docs.py` says one problem per line | T3 |
 | `docs` | written for engineers | much to read; a few old sentences | T7, T10 |
 | `e2e` | nothing to use here | one more table fails here late, but with a clear message | T10 |
 | `k8s` | nothing to use here | good: every chart has a schema and a README | T13 copies the idea |
-| `lineage` | answers one of the best questions; for columns, the portal shows it too | no data output; a typo looks like "unknown" | T11 |
-| `metabase` | empty until somebody adds a database; the dashboards of O6 change that | nothing new | – |
+| `lineage` | answers one of the best questions, for live and gold tables too; the portal shows it | no data output; a typo looks like "unknown" | T11 |
+| `metabase` | this one, with Docker Compose, starts empty; the dashboard on gold comes with the chart in `k8s` | nothing new | – |
 | `oltp_simulator` | the invented shop; nothing to do | nothing new: commands have help and `--json` | T15 reads it |
-| `portal` | the best place to start, and it shows real data now; search, *Clean* and help still promise more than they do | one large answer | T2, T4, T12, T14 |
+| `portal` | the best place to start, and it shows real data and numbers now; search, *Clean* and help still promise more than they do | one large answer | T2, T4, T12, T14 |
 | `processors` | nothing to use here | good messages, but only when the job runs | T8, T13 |
 | `scripts` | nothing to use here | nothing new after O33 | – |
 | `terraform` | nothing to use here | nothing new; AWS is parked | – |
@@ -558,10 +577,9 @@ These help people the most, but they have a plan already, so they have no card h
 
 | What | Where |
 |---|---|
-| Last runs, SQL, links to dashboards, and forms that send something, in the portal | [portal-connections.md](detailed-todo/portal-connections.md) |
+| Forms that send something, and "Combine tables" with real data, in the portal | [portal-connections.md](detailed-todo/portal-connections.md) |
 | A new table from a short file, and shared rules | C1 and C2 in [self-service.md](detailed-todo/self-service.md#c-bring-data-in); step 4 in [data-quality.md](detailed-todo/data-quality.md#steps). **Decide it before portal step 12:** otherwise that form writes the long version |
 | Checks on live tables and between tables | O17 in [GAPS.md](GAPS.md#waits-for-the-owner) |
-| A new source column that nobody notices | O37 in [GAPS.md](GAPS.md#open-now) |
 | Sign-in, roles and access | A1 to A7 in [self-service.md](detailed-todo/self-service.md#a-people-and-access) |
 
 ---
@@ -569,32 +587,525 @@ These help people the most, but they have a plan already, so they have no card h
 ## Review what was built in this run
 
 **This part is about finished work, not proposals.** The cards have the same form, but here the decision means: *yes*, it
-stays; *no*, Claude takes it out again, with a new pull request if it is on `main` already. *Status* names the pull request
-where you find it.
+stays; *no*, Claude takes it out again with a new pull request. All of it is in `main`; the number is the pull request that
+brought it. What shows the most comes first.
 
-| # | What | Status | Your decision |
-|---|---|---|---|
-| [O31](#o31-the-tests-of-the-images-run) | The tests of the images run in CI | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63); proof on its next weekly run | |
-| [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O34](#o34-documents-match-the-code) | Documents match the code | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [Portal 2](#portal-2-the-real-rows-of-a-table) | The real rows of a table | ready, [#64](https://github.com/JoaoHFerreira/data_stack/pull/64); not tried on a cluster | |
-| [Portal 3](#portal-3-what-the-checks-found) | What the checks found | ready, [#64](https://github.com/JoaoHFerreira/data_stack/pull/64); not tried on a cluster | |
-| [Portal 6](#portal-6-what-is-broken-now) | What is broken now | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63); not tried on a cluster | |
-| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | ready, [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | ready, [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
-| O36 | Pull requests wait less for each other | in review, [#65](https://github.com/JoaoHFerreira/data_stack/pull/65) | |
-| O43 | Images are tested before they are published | in review, [#67](https://github.com/JoaoHFerreira/data_stack/pull/67) | |
-| O6 | A dashboard on gold in Metabase | being built | |
-| O26 | Lineage of live and gold tables | being built | |
-| O37 | A new source column is noticed | being built | |
-| Portal 5 | Airflow, only reading | being built | |
-| Portal 8 | SQL through Trino | being built | |
-| Portal 4 | Links to dashboards | after O6 | |
+| # | What | Try it with | Pull request | Your decision |
+|---|---|---|---|---|
+| | **You can see it in the portal** | | | |
+| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | a browser | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#77](https://github.com/JoaoHFerreira/data_stack/pull/77) | |
+| [Portal 8](#portal-8-ask-a-gold-table) | Ask a gold table | the cluster | [#73](https://github.com/JoaoHFerreira/data_stack/pull/73) | |
+| [O6](#o6-a-dashboard-on-gold) | A dashboard on gold | the cluster | [#68](https://github.com/JoaoHFerreira/data_stack/pull/68) | |
+| [Portal 2](#portal-2-the-real-rows-of-a-table) | The real rows of a table | the cluster | [#64](https://github.com/JoaoHFerreira/data_stack/pull/64) | |
+| [Portal 3](#portal-3-what-the-checks-found) | What the checks found | the cluster | [#64](https://github.com/JoaoHFerreira/data_stack/pull/64) | |
+| [Portal 4](#portal-4-links-to-the-dashboards) | Links to the dashboards | the cluster | [#75](https://github.com/JoaoHFerreira/data_stack/pull/75) | |
+| [Portal 5](#portal-5-the-last-run-of-a-table) | The last run of a table | Docker | [#72](https://github.com/JoaoHFerreira/data_stack/pull/72) | |
+| [Portal 6](#portal-6-what-is-broken-now) | What is broken now | Docker | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | Docker | [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
+| | **It works in the background** | | | |
+| [O37](#o37-a-new-source-column-is-noticed) | A new source column is noticed | one command | [#69](https://github.com/JoaoHFerreira/data_stack/pull/69) | |
+| [O26](#o26-lineage-of-live-and-gold-tables) | Lineage of live and gold tables | one command | [#71](https://github.com/JoaoHFerreira/data_stack/pull/71) | |
+| [O36](#o36-pull-requests-wait-less-for-each-other) | Pull requests wait less for each other | one command | [#65](https://github.com/JoaoHFerreira/data_stack/pull/65) | |
+| [O43](#o43-no-image-is-published-untested) | No image is published untested | Docker | [#67](https://github.com/JoaoHFerreira/data_stack/pull/67), [#74](https://github.com/JoaoHFerreira/data_stack/pull/74) | |
+| [CDC start](#cdc-start-the-applier-waits-for-kafka) | The applier waits for Kafka | one command | [#76](https://github.com/JoaoHFerreira/data_stack/pull/76) | |
+| [Airflow start](#airflow-start-airflow-without-a-cluster-starts-again) | Airflow without a cluster starts again | Docker | [#78](https://github.com/JoaoHFerreira/data_stack/pull/78) | |
+| [O31](#o31-the-tests-of-the-images-run-in-ci) | The tests of the images run in CI | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | GitHub | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O34](#o34-documents-match-the-code) | Documents match the code | reading | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O41](#o41-our-own-checksum-for-each-chart) | Our own checksum for each chart | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 
-### O31: The tests of the images run
+### Start everything once
+
+The cards that say so need the whole platform: a computer that can run the [demo](demo.md#what-you-need), plus about 3
+GB of memory for Trino and Metabase. The first time takes long, because all images are built. Stop other programs that
+use the ports 3000, 8080, 8081, 8100 or 9000. **These commands were read against the charts, but not run together: no
+cluster starts on the machine where this was written.**
+
+```bash
+make demo
+export KUBECONFIG=$PWD/.demo/kubeconfig PATH=$PWD/k8s/.bin:$PATH
+helm install trino k8s/charts/trino -n bi -f k8s/charts/trino/values-local.yaml --wait --timeout 10m
+helm install metabase k8s/charts/metabase -n bi -f k8s/charts/metabase/values-local.yaml --set gold.enabled=true --wait --timeout 12m
+kubectl -n bi get secret metabase-admin -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+The last line prints the password of Metabase; its user is `admin@example.com`. Then connect the portal to the lake,
+Trino, Metabase and Airflow, in the same terminal:
+
+```bash
+kubectl -n lake port-forward svc/minio 9000 &
+kubectl -n bi port-forward svc/trino 8081:8080 &
+kubectl -n bi port-forward svc/metabase 3000:80 &
+kubectl -n airflow port-forward svc/airflow-webserver 8080:8080 &
+export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
+export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
+export PORTAL_TRINO_URL=http://localhost:8081 PORTAL_AIRFLOW_URL=http://localhost:8080
+export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-reader -o jsonpath='{.data.password}' | base64 -d)"
+make -C portal serve
+```
+
+Open <http://localhost:8100>. The links to Metabase need a key: see [Portal 4](#portal-4-links-to-the-dashboards).
+Afterwards: Ctrl-C, close the terminal, and `make demo-down` in a new one.
+
+### Portal 7: Follow one column to its source
+
+*Trust*
+
+**Before.** The portal showed which table feeds which, but not where one column comes from.
+
+**Now.** Choose a column and read its way back in plain words, up to the company system: for clean, live and
+ready-to-use tables. The other way works too: which tables does a column of the source change? When nothing proves an
+answer, the page says "We cannot tell, because ..." and does not guess.
+
+**Try it yourself.**
+
+```bash
+make -C portal serve
+```
+
+1. Open <http://localhost:8100/#lineage-gold-commerce-daily-sales>, column *Gross amount*. The way ends in PostgreSQL, without "We cannot tell".
+2. Open <http://localhost:8100/#table-silver-sales-orders>, a live table. "Not every column is listed, because every column of the company
+   system is copied under its own name, and only the lake says which ones have arrived."
+3. Open <http://localhost:8100/#lineage-source-commerce-sales-orders>, column *Subtotal*. It changes *Daily sales*. Whether anything else
+   uses it the page cannot tell, and it names *Orders (live)*.
+
+**How to judge.**
+- Do you understand the way back without help?
+- Is "We cannot tell" better for you than an answer that is probably right?
+
+**Checked.** The three steps in a browser, without a lake. The tests of the portal, also with live tables written to a folder.
+
+**Not checked.** On a cluster. The answers trust the [table descriptions](../analytics/README.md): if one is wrong,
+the answer can be wrong too.
+
+**Decide.** *Yes*: keep it. *No*: say what confuses you.
+
+### Portal 8: Ask a gold table
+
+*Use and trust*
+
+**Before.** The portal said what a gold table means, but showed no number.
+
+**Now.** Choose a number, how to split it and a filter, and the real total appears. *Explain* shows the rows behind
+it, and what it is made of: net = gross - discount - refund. What would give a wrong total is not offered: an average
+cannot be added up, and two currencies are never one sum.
+
+**Try it yourself.** With [everything started](#start-everything-once), open
+<http://localhost:8100/#table-gold-commerce-daily-sales>, *Ask this table*, and press *Explain* on a row.
+
+**How to judge.**
+- Do the rows below *Explain* add up to the number?
+- Did you get your number without help and without SQL?
+- *Average order value* is not in the list. Do you understand why?
+
+**Checked.** With the Trino of the chart in Docker: known orders give the right totals; writing, clean tables and too
+large questions are refused. The page on a computer and on a phone.
+
+**Not checked.** On a cluster. The orders behind a gold row are not shown, and "Combine tables" is still a sample:
+both need clean tables in Trino, which you decide ([question 19](QUESTIONS.md#needs-some-thought)).
+
+**Decide.** *Yes*: keep it. *No*: say what confuses you.
+
+### O6: A dashboard on gold
+
+*Use*
+
+**Before.** Metabase could only read the source databases. Nobody could see the gold tables as a chart.
+
+**Now.** One dashboard, *Sales and deliveries*, shows sales and deliveries from gold. It comes from a file in Git, so
+a change is reviewed, and every installation gets the same one. On a laptop only.
+
+**Try it yourself.** With [everything started](#start-everything-once), open <http://localhost:3000> and log in with the user and
+password from there. The first page is the dashboard. Change *Currency* to USD: the cards with money change, the two cards with "all
+currencies" in their name do not.
+
+**How to judge.**
+- Are these the numbers you would look at first? Which one is missing?
+- Do you understand each card without help?
+- Is it right that a change is made in Git, and not by hand in Metabase?
+
+**Checked.** With a real Trino and Metabase in Docker: the numbers against the source rows, a wrong amount is noticed,
+and publishing twice changes nothing. The look in a browser.
+
+**Not checked.** On a cluster: the commands above were not run. On AWS there is no dashboard on gold. Two questions
+are open: who may edit ([question 21](QUESTIONS.md#quick-yes-or-no)), and whether Metabase keeps its access to the
+source databases (question 9).
+
+**Decide.** *Yes*: keep it, and say which card comes next. *No*: say which number is wrong or useless.
+
+### Portal 2: The real rows of a table
+
+*Find and trust*
+
+**Before.** The portal said "not connected yet" for rows, size and freshness. The lake had one key, and it could change everything.
+
+**Now.** A table shows its real columns, number of rows, size, when it was loaded, and a few rows without the personal columns. The
+portal has a key of its own that can only read, and that cannot open the rejected rows.
+
+**Try it yourself.** With [everything started](#start-everything-once), open
+<http://localhost:8100/#table-silver-commerce-orders>. You see "Loaded ... ago", the number of rows, the size, a few
+rows, and "6 columns not shown". Then stop the portal with Ctrl-C, run `kill %1`, which ends the connection to the
+lake, and `make -C portal serve` again: "The lake does not answer", and the rest of the page still works.
+
+**How to judge.**
+- Do you see enough to know that this is the table you need?
+- Is it right that no row is shown of a table whose personal columns nobody has marked? Today that is so for all live and raw tables.
+
+**Checked.** The tests with a real MinIO, and files written by the real silver job: the key of the portal cannot
+write. The page was also opened with the real pipeline's tables in a folder.
+
+**Not checked.** On a cluster: none starts on this machine. AWS, and large tables.
+
+**Decide.** *Yes*: keep it. *No*: say what should not be shown.
+
+### Portal 3: What the checks found
+
+*Trust*
+
+**Before.** The portal listed the rules of a table, but not whether the data follows them.
+
+**Now.** Each rule has its result of the last run, with the number of bad rows. Fourteen small boxes show the last
+days. A day without a run is grey: it is not the same as a day that passed.
+
+**Try it yourself.** With [everything started](#start-everything-once), open
+<http://localhost:8100/#table-silver-commerce-orders> and look at *Checks*. You see "All rows pass" under each rule,
+"Last run with results", and grey boxes for the days before the demo. For a bad row: `make demo-break-row`, then
+`make demo-run`, and load the page again.
+
+**How to judge.**
+- Would you use a number from this table today? Does the page help you to decide?
+- Do you see the difference between "no result" and "passed"?
+
+**Checked.** The tests with results that the real silver job wrote: one bad row for each rule, and a day without a run.
+
+**Not checked.** The commands on a cluster. Gold and live tables have no stored results, and their pages say so. That
+a live table has no checks at all is not said yet ([T4](#t4-say-when-nothing-checks-a-table)).
+
+**Decide.** *Yes*: keep it. *No*: say what confuses you.
+
+### Portal 4: Links to the dashboards
+
+*Find*
+
+**Before.** The page of a table said nothing about the dashboards that use it.
+
+**Now.** It names them, and each one opens in Metabase. Without Metabase it still names them, and makes no link.
+
+**Try it yourself.** With [everything started](#start-everything-once), make a key in Metabase that can only view
+([how](../portal/README.md#metabase)). Then stop the portal with Ctrl-C, and start it in the same terminal with that key:
+
+```bash
+PORTAL_METABASE_URL=http://localhost:3000 PORTAL_METABASE_API_KEY=<the key> make -C portal serve
+```
+
+Open <http://localhost:8100/#table-gold-commerce-daily-sales>. The link below *Dashboards that use it* opens *Sales
+and deliveries*. With a wrong key the page says that Metabase refuses the key.
+
+**How to judge.**
+- Did you land on the right dashboard?
+- Making the key takes some clicks. Is that acceptable for now?
+
+**Checked.** With a real Metabase in Docker: the link, and that the key cannot rename a dashboard. Without Metabase,
+in a browser: the name stays and there is no link.
+
+**Not checked.** On a cluster.
+
+**Decide.** *Yes*: keep it. *No*: say what you expected there.
+
+### Portal 5: The last run of a table
+
+*Trust*
+
+**Before.** Nobody could see in the portal whether the pipeline of a table had failed.
+
+**Now.** The page of a table says how its last run went. *Home* lists the pipelines that failed, run, are late or are
+switched off, and which tables were not made because of that. The portal can only read: it cannot start anything.
+
+**Try it yourself.** Without a cluster, with Docker and 2 GB of memory:
+
+```bash
+docker run -d --name portal-airflow --memory 2g -p 127.0.0.1:8080:8080 \
+  -e AIRFLOW__CORE__LOAD_EXAMPLES=False -e PORTAL_READER_PASSWORD=try-me \
+  -e AIRFLOW__API__AUTH_BACKENDS=airflow.providers.fab.auth_manager.api.auth.backend.basic_auth,airflow.api.auth.backend.session \
+  -v "$PWD/airflow/dags:/opt/airflow/dags:ro" -v "$PWD/airflow/jobs:/opt/airflow/jobs:ro" \
+  apache/airflow:2.11.0 standalone
+until curl -sf localhost:8080/health; do sleep 3; done
+docker exec portal-airflow python jobs/portal_reader.py
+docker exec portal-airflow airflow dags unpause commerce__lake_daily
+PORTAL_AIRFLOW_URL=http://localhost:8080 PORTAL_AIRFLOW_PASSWORD=try-me make -C portal serve
+```
+
+Open <http://localhost:8100>. *Runs of the pipelines* shows `commerce__lake_daily` as "Waits to try again", because
+there is no cluster for its steps. Then, in a second terminal, `docker rm -f portal-airflow` and load the page again:
+"Airflow does not answer", and the rest still works.
+
+**How to judge.**
+- Can you tell in a few seconds which tables were not made, and why?
+- Does anything look finished that has no result?
+
+**Checked.** The commands above, with that result. In the tests, with a real Airflow: a run that succeeds, one that
+fails and one that tries again. The portal's user was refused every change.
+
+**Not checked.** On a cluster. For this, Airflow accepts the password of every user on its API. That is on for a
+laptop and off on AWS. Two questions are open: 17 and 18 in [QUESTIONS.md](QUESTIONS.md#quick-yes-or-no).
+
+**Decide.** *Yes*: keep it. *No*: the portal does not know whether a pipeline failed.
+
+### Portal 6: What is broken now
+
+*Trust*
+
+**Before.** The alerts of the platform were visible only in Prometheus, in technical words.
+
+**Now.** *Home* says what each alarm means for the data, since when, and what to do. Each live table shows how far it is behind. What
+Prometheus cannot see is called unknown: silence is not good news.
+
+**Try it yourself.** Without a cluster, with an empty Prometheus:
+
+```bash
+docker run -d --name portal-demo-prom -p 127.0.0.1:9090:9090 prom/prometheus:v3.17.0
+PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
+```
+
+*Home* says "No alarm fires, but not everything can be seen". Then run `docker stop portal-demo-prom` in a second terminal and load
+the page again: this part says that Prometheus does not answer, and the rest still works. `docker rm -f portal-demo-prom` cleans up.
+
+**How to judge.**
+- Would you know what to do when an alarm shows, without asking an engineer?
+
+**Checked.** With a real Prometheus, our real alert rules and invented numbers: a failed pipeline and a late table show up. Attempts
+to change Prometheus are refused.
+
+**Not checked.** The portal next to the installed chart: no cluster starts on this machine.
+
+**Decide.** *Yes*: keep it. *No*: alarms stay for engineers.
+
+### Portal 9: The real tables to bring in
+
+*Build*
+
+**Before.** "Bring data in" offered invented tables only.
+
+**Now.** It offers the real tables of both source databases, and marks the columns that sound personal. The portal sees names and
+types. It cannot read a row. Sending is not real yet: nobody receives the request, and the page says so.
+
+**Try it yourself.** It needs Docker. **Did you use the simulator before?** Its old databases do not know the new
+user. Then run `docker compose down -v` in `oltp_simulator` first, which **deletes all data of the simulator**. The
+first line below also replaces your file `.env`.
+
+```bash
+cd oltp_simulator && cp .env.example .env
+docker compose --profile seed run --rm seed
+export PORTAL_SOURCES=postgres://catalog_reader@localhost:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
+PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
+```
+
+Open <http://localhost:8100/#create-pipeline>. Six tables are offered, such as *Suppliers* and *Purchase orders*; 12
+are *Already in the platform*. Choose *Suppliers* and press *Next* twice: the page waits until you decide about Tax
+id, Contact name, Contact email and Phone. The portal cannot read a row. To see that, in a second terminal, in
+`oltp_simulator`:
+
+```bash
+docker compose exec -e PGPASSWORD=change-me-catalog postgres \
+  psql -h 127.0.0.1 -U catalog_reader commerce -c 'SELECT * FROM crm.customers'
+```
+
+You see `permission denied`.
+
+**How to judge.**
+- Do you recognise the tables by their names?
+- Is it good that a person must decide about each column that sounds personal?
+
+**Checked.** The tests with real PostgreSQL and MySQL. For this card: the page with both databases, the refused
+`SELECT`, and one database stopped: the other one stays.
+
+**Not checked.** A cluster, AWS, and a database that asks for an encrypted connection. MySQL can show some values of a
+column to this user, if somebody made statistics of it ([how to avoid it](../portal/README.md#source-databases)).
+
+**Decide.** *Yes*: keep it. *No*: the form offers samples until step 12.
+
+### O37: A new source column is noticed
+
+*Trust*
+
+**Before.** Somebody adds a column with e-mail addresses to a source table. It went through all layers into the lake,
+and nobody was told.
+
+**Now.** Each night a step named `check_columns` lists the columns that nobody has described, and says when a name
+sounds personal. It only reports: the pipeline goes on.
+
+**Try it yourself.** About half a minute, without Docker or a database:
+
+```bash
+cd analytics
+uv run pytest -v tests/integration/test_check_columns.py
+cd ..
+```
+
+You see five tests pass. The first one adds a column to a source and finds it in the report.
+
+**How to judge.**
+- Is a report enough, or should the pipeline stop? That is [question 20](QUESTIONS.md#quick-yes-or-no).
+- Who will read the report? Today it is in the log of the step and in the lake; no page shows it.
+
+**Checked.** The command above. The real bronze and silver jobs with DuckDB on real databases.
+
+**Not checked.** On a cluster, with the Spark and Rust jobs, and on AWS. In live tables a new column is only reported
+when its name sounds personal, because nobody has described those tables yet.
+
+**Decide.** *Yes*: keep it. *No*: new columns go unnoticed again.
+
+### O26: Lineage of live and gold tables
+
+*Trust, and work with an LLM*
+
+**Before.** The lineage tool stopped at the clean tables. "Where does this total come from?" had no answer.
+
+**Now.** It goes from a column of a gold or live table back to the source database, and names the columns that decide
+which rows are counted. When it cannot prove something it says "unknown", with the reason.
+
+**Try it yourself.** Without a cluster:
+
+```bash
+cd lineage
+uv run stack-lineage columns gold.commerce.product_sales units --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+cd ..
+```
+
+You see `units`, then `quantity` in silver, in bronze and in `commerce.sales.order_items`. Below that:
+`status [WHERE]` and the others that decide the rows.
+
+**How to judge.**
+- Would this answer the question "why is this number so high?" faster?
+- The same is in the portal in plain words ([Portal 7](#portal-7-follow-one-column-to-its-source)). Which one would you use?
+
+**Checked.** The command above. Its tests change each input in turn, run the query, and fail when the tool missed a dependency.
+
+**Not checked.** A real Kafka, and live tables in S3. Rows of live tables and the dashboards cannot be followed (O26).
+
+**Decide.** *Yes*: keep it. *No*: the question goes back to an engineer.
+
+### O36: Pull requests wait less for each other
+
+*Work with an LLM*
+
+**Before.** Testing everything took 74 jobs, and GitHub runs 20 at a time, so several pull requests made each other
+wait. A part that was skipped by mistake stayed green.
+
+**Now.** The same tests run in 34 jobs. A part that is skipped without a reason is red. On `main`, a run also tests
+what an earlier, dropped run had missed.
+
+**Try it yourself.** This pretends that the tests of `cdc` were skipped although `cdc` changed:
+
+```bash
+NEEDS_JSON='{"changes":{"result":"success","outputs":{"names":"[\"cdc\"]"}},"component":{"result":"skipped"}}' \
+  python3 ci/scripts/ci_success.py --require changes --expect component=names; echo "exit $?"
+```
+
+You see `skipped although this change affects it` and `exit 1`.
+
+**How to judge.**
+- Is a red check that asks "why was this skipped?" worth it?
+
+**Checked.** The command above, and the tests of `ci`, which weaken the rules in more than twenty ways and expect each one to be found.
+
+**Not checked.** How much faster it is: 171 to about 141 machine minutes is an estimate. A red check does not stop a
+merge before you turn on the protection of `main` ([question 3](QUESTIONS.md#quick-yes-or-no)).
+
+**Decide.** *Yes*: keep it. *No*: go back to more jobs and more waiting.
+
+### O43: No image is published untested
+
+*Trust*
+
+**Before.** The tests ran on an image in the pull request. Then `main` built the image again and published that one, without a test.
+
+**Now.** The build that is published is the one that was run. When its test fails, it is not published. Four images
+that had no test got one: three for CDC and the simulator.
+
+**Try it yourself.** It needs Docker, and PostgreSQL and MySQL from `scripts/dev-services.sh up`:
+
+```bash
+make -C processors/duckdb/bronze image test-image
+make -C processors/duckdb/bronze test-image IMAGE_TAG=none
+```
+
+The first passes. The second fails, because there is no such image.
+
+**How to judge.**
+- Is it right that a failed test holds back only that image, and the others are published?
+
+**Checked.** The second command above. And it has worked on `main`: it [held back
+`rust-bronze`](https://github.com/JoaoHFerreira/data_stack/actions/runs/51161255869), whose test ended with an abort,
+and published the others. The fault was in the test and is repaired
+([#65](https://github.com/JoaoHFerreira/data_stack/pull/65)).
+
+**Not checked.** The first command, for this card; CI runs it. A release with a version number. The test of
+`rust-silver` still moves no data (O43).
+
+**Decide.** *Yes*: keep it. *No*: a broken image can be published again.
+
+### CDC start: The applier waits for Kafka
+
+*Trust*
+
+**Before.** Found during this work. The program that writes the live tables stopped with an error when Kafka had just
+started. In a rare case it could also read an error as "nothing done yet", and start at the wrong place.
+
+**Now.** It waits up to 60 seconds. Such an error is never a place to start from.
+
+**Try it yourself.** Without Docker:
+
+```bash
+cd cdc/applier
+uv run pytest -q tests/unit/test_committed_offsets.py
+cd ../..
+```
+
+**How to judge.**
+- Do the tests pass? There is nothing to see: the change is that a rare failure is gone.
+
+**Checked.** The command above.
+
+**Not checked.** Here, with a real Kafka: `make -C cdc image test-image` does that and needs Docker. Telling Kafka how
+far the applier got is still tried once per batch; a restart recovers.
+
+**Decide.** *Yes*: keep it. *No*: a start next to a new Kafka can fail.
+
+### Airflow start: Airflow without a cluster starts again
+
+*Build*
+
+**Before.** Found during this work. `docker compose up` for Airflow prepared nothing and still reported success: it
+called a program that is not in the image. The web page never came up.
+
+**Now.** It starts from an empty database, and a test in CI proves it.
+
+**Try it yourself.** It needs Docker. **Use a copy that you can throw away:** the start changes the owner of files in
+`airflow/dags`, and makes a folder `~/.kube/config` when you have no such file (O47).
+
+```bash
+git clone https://github.com/JoaoHFerreira/data_stack.git ../try-airflow
+cd ../try-airflow/airflow && docker compose up -d
+docker compose ps
+```
+
+Wait one or two minutes before the last line: the services are `healthy`. Open <http://localhost:8080>, user and
+password `airflow`. Three pipelines with `commerce__` in their name are listed. `docker compose down -v` stops it and
+deletes its data.
+
+**How to judge.**
+- Are the services healthy, and are the three pipelines there?
+
+**Checked.** By the test of the pull request, with an empty database. Not again for this card.
+
+**Not checked.** A pipeline that runs: that needs a cluster.
+
+**Decide.** *Yes*: keep it. *No*: remove this way to start Airflow; the demo has its own.
+
+### O31: The tests of the images run in CI
 
 *Trust*
 
@@ -617,7 +1128,7 @@ You see `Failed: image duckdb-silver:not-there not found`.
 **Checked.** The tests ran in CI for all seven images and passed
 ([run](https://github.com/JoaoHFerreira/data_stack/actions/runs/51093611628)). A missing image fails for all processors.
 
-**Not checked.** The tests of `duckdb/bronze` and of the two Rust images only prove that the image starts, not that it moves data (O43).
+**Not checked.** The test of `rust-silver` only proves that the image starts, not that it moves data (O43).
 
 **Decide.** *Yes*: keep it. *No*: broken images can pass again.
 
@@ -725,8 +1236,8 @@ You see the run `misspelled_stack_key_is_refused` pass for dev and for prod.
 
 *Trust*
 
-**Before.** Found during this work. We keep a checksum of each foreign Helm chart, so that a changed file is refused. Dependabot had raised
-the monitoring chart without it, and the chart was then installed without our check.
+**Before.** Found during this work. We keep a checksum of each foreign Helm chart, so that a changed file is refused.
+Dependabot had raised the monitoring chart without it, and the chart was then installed without our check.
 
 **Now.** The checksum is there, and a test fails when a chart is raised without one.
 
@@ -748,165 +1259,6 @@ You see `test_every_chart_dependency_has_its_checksum` fail.
 **Not checked.** The chart in a cluster: CI does that.
 
 **Decide.** *Yes*: keep it. *No*: remove the test, and updates need no extra line.
-
-### Portal 2: The real rows of a table
-
-*Find and trust*
-
-**Before.** The portal said "not connected yet" for rows, size and freshness. The lake had one key, and it could change everything.
-
-**Now.** A table shows its real columns, number of rows, size, when it was loaded, and a few rows without the personal columns. The
-portal has a key of its own that can only read, and that cannot open the rejected rows.
-
-**Try it yourself.** This needs the [demo](demo.md) on a strong computer:
-
-```bash
-make demo
-export KUBECONFIG=$PWD/.demo/kubeconfig
-k8s/.bin/kubectl -n lake port-forward svc/minio 9000 &
-export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
-export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
-make -C portal serve
-```
-
-Open <http://localhost:8100/#table-silver-commerce-orders>. You see "Loaded ... ago", the number of rows, the size, a few rows, and
-"6 columns not shown". Then stop the portal with Ctrl-C, run `kill %1`, start the portal and open the page again: "The lake does not
-answer", and the rest of the page still works.
-
-**How to judge.**
-- Do you see enough to know that this is the table you need?
-- Is it right that no row is shown of a table whose personal columns nobody has marked? Today that is so for all live and raw tables.
-
-**Checked.** The tests with a real MinIO, and files written by the real silver job: the key of the portal cannot write. The page was also
-opened with the real pipeline's tables in a folder.
-
-**Not checked.** The commands above on a cluster: none starts on this machine. AWS, and large tables.
-
-**Decide.** *Yes*: keep it. *No*: say what should not be shown.
-
-### Portal 3: What the checks found
-
-*Trust*
-
-**Before.** The portal listed the rules of a table, but not whether the data follows them.
-
-**Now.** Each rule has its result of the last run, with the number of bad rows. Fourteen small boxes show the last days. A day without a
-run is grey: it is not the same as a day that passed.
-
-**Try it yourself.** Use the commands of [Portal 2](#portal-2-the-real-rows-of-a-table), and look at *Checks* on the same page. You see "All
-rows pass" under each rule, "Last run with results", and grey boxes for the days before the demo. For a bad row: `make demo-break-row`,
-then `make demo-run`, and load the page again.
-
-**How to judge.**
-- Would you use a number from this table today? Does the page help you to decide?
-- Do you see the difference between "no result" and "passed"?
-
-**Checked.** The tests with results that the real silver job wrote: one bad row for each rule, and a day without a run.
-
-**Not checked.** The commands on a cluster. Gold tables have no stored results, and their page says so. Live tables have no checks, and
-their page does not say it yet ([T4](#t4-say-when-nothing-checks-a-table)).
-
-**Decide.** *Yes*: keep it. *No*: say what confuses you.
-
-### Portal 6: What is broken now
-
-*Trust*
-
-**Before.** The alerts of the platform were visible only in Prometheus, in technical words.
-
-**Now.** *Home* says what each alarm means for the data, since when, and what to do. Each live table shows how far it is behind. What
-Prometheus cannot see is called unknown: silence is not good news.
-
-**Try it yourself.** Without a cluster, with an empty Prometheus:
-
-```bash
-docker run -d --name portal-demo-prom -p 127.0.0.1:9090:9090 prom/prometheus:v3.17.0
-PORTAL_PROMETHEUS_URL=http://localhost:9090 make -C portal serve
-```
-
-*Home* says "No alarm fires, but not everything can be seen". Then run `docker stop portal-demo-prom` in a second terminal and load
-the page again: this part says that Prometheus does not answer, and the rest still works. `docker rm -f portal-demo-prom` cleans up.
-
-**How to judge.**
-- Would you know what to do when an alarm shows, without asking an engineer?
-
-**Checked.** With a real Prometheus, our real alert rules and invented numbers: a failed pipeline and a late table show up. Attempts
-to change Prometheus are refused.
-
-**Not checked.** The portal next to the installed chart: no cluster starts on this machine.
-
-**Decide.** *Yes*: keep it. *No*: alarms stay for engineers.
-
-### Portal 7: Follow one column to its source
-
-*Trust*
-
-**Before.** The portal showed which table feeds which, but not where one column comes from.
-
-**Now.** Choose a column of a clean table and read its way back in plain words, up to the company system. When the files do not
-prove an answer, the page says "We cannot tell, because ..." and does not guess.
-
-**Try it yourself.**
-
-```bash
-make -C portal serve
-```
-
-Open <http://localhost:8100/#lineage-silver-commerce-orders> and choose the column *Grand total*. You see: clean, changed to
-`decimal(12,2)`; raw copy, unchanged; starts in PostgreSQL, database `commerce`. Then choose *Status*: we cannot tell.
-
-**How to judge.**
-- Do you understand the way back without help?
-- Is "We cannot tell" better for you than an answer that is probably right?
-
-**Checked.** The tests of the portal, with the real pipelines. The page on a computer and on a phone.
-
-**Not checked.** Many columns say "we cannot tell", because the pipelines do not name them. The lake knows them: that is a next step.
-
-**Decide.** *Yes*: keep it. *No*: say what confuses you.
-
-### Portal 9: The real tables to bring in
-
-*Build*
-
-**Before.** "Bring data in" offered invented tables only.
-
-**Now.** It offers the real tables of both source databases, and marks the columns that sound personal. The portal sees names and
-types. It cannot read a row. Sending is not real yet: nobody receives the request, and the page says so.
-
-**Try it yourself.** It needs Docker. **Did you use the simulator before?** Its old databases do not know the new user. Then run
-`docker compose down -v` in `oltp_simulator` first, which **deletes all data of the simulator**. The first line below also replaces your
-file `.env`.
-
-```bash
-cd oltp_simulator && cp .env.example .env
-docker compose --profile seed run --rm seed
-export PORTAL_SOURCES=postgres://catalog_reader@localhost:15432/commerce,mysql://catalog_reader@127.0.0.1:13306/operations
-PORTAL_SOURCES_PASSWORD=change-me-catalog make -C ../portal serve
-```
-
-Open <http://localhost:8100/#create-pipeline>. Six tables are offered, such as *Suppliers* and *Purchase orders*; 12 are *Already in the
-platform*. Choose *Suppliers* and press *Next* twice: the page waits until you decide about Tax id, Contact name, Contact email and
-Phone. The portal cannot read a row. To see that, in a second terminal, in `oltp_simulator`:
-
-```bash
-docker compose exec -e PGPASSWORD=change-me-catalog postgres \
-  psql -h 127.0.0.1 -U catalog_reader commerce -c 'SELECT * FROM crm.customers'
-```
-
-You see `permission denied`.
-
-**How to judge.**
-- Do you recognise the tables by their names?
-- Is it good that a person must decide about each column that sounds personal?
-
-**Checked.** The tests with real PostgreSQL and MySQL. For this card: the page with both databases, the refused `SELECT`, and one database
-stopped: the other one stays.
-
-**Not checked.** A cluster, AWS, and a database that asks for an encrypted connection. MySQL can show some values of a column to this user, if
-somebody made statistics of it ([how to avoid it](../portal/README.md#source-databases)).
-
-**Decide.** *Yes*: keep it. *No*: the form offers samples until step 12.
 
 ### Add a card
 

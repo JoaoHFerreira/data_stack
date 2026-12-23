@@ -8,7 +8,7 @@ Only what is still open, from a review of the whole repository on 2026-12-22. St
 
 1. Choose a row of [Open now](#open-now) that waits for nothing, or the next step of
    [the data portal](#the-data-portal-step-by-step).
-2. Start the session with the model of that row, and write: `/gap-analysis run O36`.
+2. Start the session with the model of that row, and write: `/gap-analysis run O44`.
 3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
    Use one session and one branch per gap.
 
@@ -23,15 +23,13 @@ These wait for no answer from the owner, unless the column says so. Easiest firs
 
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
-| [O43](#o43-images-are-published-without-their-tests) | Images are published without their tests, and three images are never tested with data | Medium | `sonnet` | nothing | the release workflow, and tests that exist for other images |
+| [O47](#o47-airflows-compose-stack-changes-your-files) | Airflow's Compose stack changes files of the checkout and the home folder | Low | `sonnet` | nothing | one file, with a test that starts it |
+| [O43](#o43-one-image-is-tested-without-data) | The image of `rust/silver` is tested without data | Medium | `sonnet` | nothing | the test of `rust/bronze` is the example |
 | [O44](#o44-nobody-proposes-newer-images-for-the-charts) | Nobody proposes newer images for the charts | Medium | `sonnet` | nothing | the cause is in a tool we do not control |
+| [O46](#o46-the-rust-silver-image-is-slow-to-build) | The `rust-silver` image takes about ten minutes to build in CI | Medium | `sonnet` | nothing | the cause is not known; measure first |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster | the scripts are tested; the numbers of the page are not |
-| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of CDC tables | Medium | `sonnet` | nothing | one tool; needs the applier's job file understood |
-| [O26](#o26-lineage-stops-at-batch-silver) | Lineage of gold tables | High | `opus` | nothing | reads any SQL; a wrong answer looks right |
-| [O6](#o6-no-dashboard-on-gold) | A Metabase dashboard on gold | High | `opus` | nothing | Trino, Metabase and the cluster test together |
-| [O36](#o36-pull-requests-wait-for-each-other-in-ci) | Several pull requests at once make each other wait in CI | High | `opus` | nothing | a mistake here lets bad changes pass as green |
-| [O37](#o37-a-new-source-column-goes-unnoticed) | A new source column enters the lake unnoticed | High | `opus` | nothing | three engines, the definitions and CDC |
-| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables, and no check results of gold | High | `opus` | T9 of the [plan](self-service-plan.md#t9-describe-the-live-tables) for the live tables | a personal column that is not marked would be shown |
+| [O26](#o26-lineage-of-live-rows-and-of-dashboards) | Lineage of the rows of CDC tables, and of dashboards | High | `opus` | nothing | a wrong answer looks right |
+| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables, and no check results of gold | High | `opus` | for the live tables, [question 22](QUESTIONS.md#needs-some-thought) | a personal column that is not marked would be shown |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
 
@@ -56,15 +54,13 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 
 ## The data portal, step by step
 
-O30: the steps of [portal-connections.md](detailed-todo/portal-connections.md) that are not connected yet. That page
-says what each one brings and needs. **One session, one step at a time**, in
+O30: the portal reads every tool on its list now. These are the steps of
+[portal-connections.md](detailed-todo/portal-connections.md) that are left; that page says what each one brings and needs. **One session, one step at a time**, in
 this order, from the easiest to the most difficult, as the owner decided.
 
 | Step | Connect | Complexity | Model |
 |---|---|---|---|
-| 4 | Metabase: links to dashboards. Needs the dashboard of O6 | Low | `haiku` |
-| 5 | Airflow, only reading: opens its API, with a new user | High | `opus` |
-| 8 | Trino: rows and results, with a limit per query | High | `opus` |
+| 8, second half | Trino for clean tables: real results in "Combine tables", and the orders behind a number. [Question 19](QUESTIONS.md#needs-some-thought) | High | `opus` |
 | 10 | GitHub: a request becomes a pull request. Question 8 | High | `opus` |
 | 11 | Gold tables from a form | High | `opus` |
 | 12 | Bronze and silver from a form | Very high | `fable`, then `opus` |
@@ -83,7 +79,7 @@ The owner decided on 2026-12-22 to do only what runs locally, so nothing that ne
 | O1 | First AWS deployment, and a restore that was tried | High | `opus` | an AWS account |
 | [O28](#o28-pipelines-on-aws-ask-for-images-that-do-not-exist) | Pipelines on AWS ask for images that do not exist | Medium | `sonnet` | O1. Built on `claude/gap-o28-pipeline-image-tag` |
 | [O29](#o29-airflow-on-aws-finds-no-pipelines) | Airflow on AWS finds no pipelines | Medium | `sonnet` | O1 |
-| O6 | Athena and Glue, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | High | `opus` | O1 |
+| O6 | A query engine and dashboards on gold on AWS: steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | High | `opus` | O1 |
 | [O45](#o45-the-portal-has-no-rights-on-aws) | The portal has no rights on AWS | Medium | `sonnet` | O1 |
 | O5 | Kafka login with IAM | High | `opus` | O1, and only if MSK is used |
 | O7 | The security exception for Netty; it ends on 2027-03-31 | Low | `haiku` | a pyspark release with Netty 4.2.17 or newer |
@@ -96,40 +92,31 @@ of silver, become gaps after the owner has discussed them.
 ```mermaid
 flowchart LR
   subgraph now [Can start now]
-    A[O6 dashboard]
-    B[O26 lineage of CDC and gold]
-    C[O36 CI queue]
-    D[O37 new columns]
-    E["Portal steps 5 and 8"]
+    A["O43 and O46, Rust images"]
+    B[O26 lineage]
+    C[O44 images of the charts]
+    D[O47 Airflow on Compose]
+    E["O42, results of gold checks"]
   end
-  A --> P4[Portal step 4]
-  C --> F["O43 and O44, images"]
-  E --> P11[Portal step 11]
+  Q["Answers of the owner"] --> F["O42, rows of live tables"]
+  Q --> G["Portal steps 8 and 10"]
+  G --> H[Portal step 11]
 ```
 
-Portal step 11 also needs step 10, which waits for the owner ([question 8](QUESTIONS.md#needs-some-thought)).
+The questions behind the arrows: [22, 19 and 8](QUESTIONS.md#needs-some-thought).
 
 | Session | Edits | Watch out |
 |---|---|---|
-| O6 | `metabase/`, `k8s/charts/metabase/`, `e2e/` | portal step 8 also uses the `trino` chart |
+| O43 and O46 | `processors/rust/`, perhaps `ci/` | one session: both build the same image |
 | O26 | `lineage/` | the portal shows what the tool answers, so run the portal's tests too |
-| O36 | `.github/workflows/`, `ci/` | not at the same time as O43, which edits the same workflows |
-| O37 | the processors, `cdc/`, `analytics/` | O42 also edits `analytics/tables/` |
-| Portal steps 5 and 8 | `portal/`, and the chart of the tool | both add a line to `connections/known.py` and to `portal/README.md`: keep both sides |
+| O44 | `k8s/charts/`, `.github/dependabot.yml` | the charts are installed by every end-to-end test |
+| O47 | `airflow/docker-compose.yml` | `make test-compose` in `airflow/` proves it |
+| O42 | the gold spec, `processors/duckdb/gold/`, `portal/` | the spec is a contract: change it together with the job and the portal |
 
 Every fix also edits this page and [CHECKLIST.md](CHECKLIST.md), so merge one at a time and update the
-next branch first. The more pull requests are open, the longer each one waits for CI (O36).
+next branch first. The more pull requests are open, the longer each one waits for CI: GitHub runs 20 jobs at a time, and a full run has 34.
 
 ## Evidence and fixes
-
-### O6: no dashboard on gold
-
-Trino answers SQL on the gold tables on a laptop ([chart](../k8s/charts/trino/README.md)), but Metabase is not
-connected to it. The branch `claude/gap-o6-3-metabase-gold` has a first version, and is not finished.
-
-**Fix:** step 3 of [query-engine.md](detailed-todo/query-engine.md#steps): a job that connects Metabase, a first
-dashboard, and one question asked through Metabase in the cluster test. The last step, taking the source
-databases away from Metabase, waits for the owner ([question 9](QUESTIONS.md#quick-yes-or-no)).
 
 ### O9: `main` is not protected
 
@@ -188,14 +175,18 @@ stay in the lake. It is [documented](../cdc/README.md), not solved.
 **Fix, if the owner wants one:** design it first. One way is a regular comparison of the keys in the
 source and in the lake.
 
-### O26: lineage stops at batch silver
+### O26: lineage of live rows and of dashboards
 
-The [lineage tool](../lineage/README.md) follows a column or a row through batch bronze and silver, and the portal
-shows the answers for columns. The CDC tables, gold and the dashboards are not covered: there the portal says "We
-cannot tell". It says the same for columns that a job does not name. The run records in the lake know those, but the
-portal does not read them yet.
+The [lineage tool](../lineage/README.md) follows columns of batch, CDC and gold tables back to the source database, and
+the portal shows it. Three things are left:
 
-**Fix:** step 6 (CDC) and step 8 (gold) of [the design](detailed-todo/lineage.md#steps); then the run records in the portal.
+- **Rows** are followed in batch bronze and silver only. A row of a CDC table cannot be followed. Through the sums of
+  gold no single row can be.
+- **Dashboards** are not in the tool. The portal does list the dashboards that read a table.
+- For a few columns the portal says "We cannot tell". The run records in the lake know some of them, but the portal
+  does not read those records.
+
+**Fix:** what is left of steps 7 and 8 of [the design](detailed-todo/lineage.md#steps); then the run records in the portal.
 
 ### O28: pipelines on AWS ask for images that do not exist
 
@@ -214,25 +205,6 @@ deployment is approved.
 
 **Fix:** Terraform sets the repository and the deployed commit, and a credential if the repository is
 private.
-
-### O36: pull requests wait for each other in CI
-
-A full run has 74 jobs. Alone, the nightly run needed 18 minutes; a
-[push to `main`](https://github.com/JoaoHFerreira/data_stack/actions?query=branch%3Amain) while other pull
-requests were being tested needed 57.
-
-**Fix:** fewer jobs, for example lint and unit tests of a component in one job, and images built once and
-shared by the end-to-end tests. Measure before and after. `ci-success` must still fail when any part
-fails, is cancelled or is missing.
-
-### O37: a new source column goes unnoticed
-
-A missing or badly typed column fails a job. A new one does not: batch jobs that read a whole table pass
-it on to silver, and CDC adds it by itself. If it holds personal data, nobody knows
-([data-quality.md](detailed-todo/data-quality.md#what-the-tables-need)).
-
-**Fix:** compare the columns that each run wrote, which are in its [run record](../processors/BRONZE_JOB_SPEC.md),
-with the table's definition, and report what is not described. The owner decides later whether that is a warning or a stop.
 
 ### O38: every night reads every table in full
 
@@ -259,25 +231,27 @@ knows where to report a weakness. GitHub's `dependabot_security_updates` is `dis
 ### O42: the portal cannot show rows of live and raw tables
 
 - **Rows.** The portal shows rows only of tables that have a [definition](../analytics/README.md), because the definition
-  says which columns are personal. The CDC tables and the bronze tables have none, so their pages say why no row
-  is shown.
+  says which columns are personal. The eight live tables (CDC) and the bronze tables have none, so their pages say why no
+  row is shown. For the same reason the portal lists the columns of a live table only when the lake is connected, and the
+  nightly check for new columns warns about a live table only when the name of a column sounds personal.
 - **Checks.** The silver jobs store what each rule found. The gold job does not, so the page of a gold table lists its
-  rules without a result.
+  rules without a result, and says so.
 
-**Fix:** definitions for the live tables (task T9 of the [plan](self-service-plan.md#t9-describe-the-live-tables), which waits for the
-owner), then for bronze; stored results in the [gold spec](../processors/GOLD_JOB_SPEC.md), as in silver. Checks on
-CDC tables themselves are O17.
+**Fix:** stored results in the [gold spec](../processors/GOLD_JOB_SPEC.md), as in silver; this part waits for nothing.
+Definitions in `analytics/tables/silver/sales` and `operations` (task T9 of the
+[plan](self-service-plan.md#t9-describe-the-live-tables)), after the owner has said who writes them; then for bronze.
+Checks on CDC tables themselves are O17.
 
-### O43: images are published without their tests
+### O43: one image is tested without data
 
-- A pull request runs `make test-image` right after it builds an image. The release path builds the image again, in
-  `.github/workflows/_publish.yml`, scans it and publishes it, but does not run these tests.
-- The image tests of `duckdb/bronze`, `rust/bronze` and `rust/silver` only prove that the image starts. The tests of
-  the other processors also move data. The images of `cdc` and `oltp_simulator` have no such test. The end-to-end tests run
-  them all, but only with a few jobs.
+CD and releases run each image before they publish it, and stop when that fails. The test of `rust-silver` only proves
+that the image starts and refuses a wrong job. The tests of the other processors also move data. The conformance suite does
+run the Rust engine on data in CI, but not on the image that is published.
 
-**Fix:** `make test-image` in `_publish.yml`, before the push to the registry, and one small job with data for each
-of these images.
+The first [run on `main`](https://github.com/JoaoHFerreira/data_stack/actions/runs/51161255869) held back `rust-bronze`,
+because its test ended with an abort after it had passed; that test is repaired since. No release has been made this way yet.
+
+**Fix:** a `test-image` for `rust/silver` that runs a real job on Parquet files.
 
 ### O44: nobody proposes newer images for the charts
 
@@ -297,3 +271,20 @@ The portal runs on a laptop only. On AWS two things are missing that exist local
   the source tables ([contract](../k8s/RUNTIME_CONTRACT.md)). Without them that user is not created.
 
 **Fix:** both in Terraform, together with the portal's own chart, and after it has a sign-in (step 13).
+
+### O46: the `rust-silver` image is slow to build
+
+In CI it takes 10 to 14 minutes to build when it is not in the cache, most of it the compiler. The end-to-end test needs
+it too and builds it again. Why the cache does not help is not known; a guess is the size limit of GitHub's cache.
+
+**Fix:** find the cause first, from the logs of two runs with the same code. Then choose.
+
+### O47: Airflow's Compose stack changes your files
+
+`docker compose up` in `airflow/` starts from an empty database now, but:
+
+- the service `airflow-setup` changes the owner and the rights of `airflow/dags` in the checkout, which is under Git;
+- if `~/.kube/config` does not exist, Docker creates a folder with that name, and later `kubectl` cannot use it.
+
+**Fix:** mount the pipelines without changing them, and the cluster settings only when they exist.
+`airflow/compose.test.yml` already does the first, for the test.

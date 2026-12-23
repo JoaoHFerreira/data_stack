@@ -1,7 +1,7 @@
 # Connecting the portal to the platform
 
-**Status: six of the nine reading connections work; nothing can ask or change yet.** The data portal
-([portal/](../../portal/README.md)) has all its screens; those without a connection show sample data and say so. This is the list of every tool of the repository that it has to talk to, in the order we
+**Status: all nine reading connections are built; nothing can ask or change yet.** The data portal
+([portal/](../../portal/README.md)) has all its screens; Create and Requests still show sample data, and say so. This is the list of every tool of the repository that it has to talk to, in the order we
 connect them: **one at a time, from the easiest to the most difficult.** What each screen is for comes from
 [self-service.md](self-service.md); codes such as B1 below are its items.
 
@@ -16,12 +16,13 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 |---|---|---|---|---|---|
 | 1 | **The files of this repository**: pipelines, job rules, gold SQL, [business rules](../business-rules.md) | Data and One table: which tables exist, how they are made, their rules, schedule and owner. Help: the business terms (B1, B2, B6) | nothing. It also adds the small server that all other connections use, and one small file per table for what is written nowhere today: meaning, owner, personal columns | M | ✅ |
 | 2 | **The lake** (MinIO, S3) | One table: columns and types, number of rows, how fresh it is, a look at the rows (B2, B5) | 1. The key `lake-reader`, which can only read ([minio chart](../../k8s/charts/minio/README.md)). Rows of live and raw tables need a definition first (O42) | S | ✅ |
-| 3 | **Quality results** | One table: the checks of the last 14 days, and how many rows were rejected (B4) | 2. They are files in the same lake. Gold and live tables have no stored results (O42) | S | ✅ |
-| 4 | **Metabase** | One table: a link to the dashboards that use it (E2) | dashboards on gold (O6) | S | ⬜ |
-| 5 | **Airflow, only reading** | Home and One table: last run, running now, late, failed (G7) | 1. The chart does not switch on password access to the Airflow API; a user that can only read | S | ⬜ |
+| 3 | **Quality results** | One table: the checks of the last 14 days, and how many rows were rejected (B4) | 2. They are files in the same lake. Gold and live tables have no stored results, and say so (O42) | S | ✅ |
+| 4 | **Metabase** | One table: the dashboards that use it, with a link (E2) | a dashboard on gold, and a key that can only view ([how](../../portal/README.md#metabase)). Off on AWS (O6) | S | ✅ |
+| 5 | **Airflow, only reading** | Home and One table: last run, running now, late, failed (G7) | 1. A user that can only read ([chart](../../k8s/charts/airflow/README.md#the-user-of-the-data-portal)). It opens the API to every user's password, so it is on for kind and off on AWS ([question 17](../QUESTIONS.md#quick-yes-or-no)) | S | ✅ |
 | 6 | **Prometheus and its alerts** | Home: what is broken now, and how far CDC is behind (G7) | the [observability chart](../../k8s/charts/observability/README.md) | S | ✅ |
-| 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the [lineage tool](../../lineage/README.md). It covers batch bronze and silver: gold and CDC tables are extra work (O26) | M | ✅ |
-| 8 | **Trino** | One table: Explain, the rows behind a number. Create, combine tables: the real result while somebody chooses (E1, F3) | 2, and [Trino](../../k8s/charts/trino/README.md). A limit per query; silver tables are not registered yet | M | ⬜ |
+| 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the [lineage tool](../../lineage/README.md). It covers bronze, silver, gold and live tables; the columns of a live table show with the lake (2) | M | ✅ |
+| 8 | **Trino** | One table: real numbers of a gold table, and Explain: the rows behind one (E1, F3) | [Trino](../../k8s/charts/trino/README.md), with a user and limits for the portal | M | ✅ gold |
+| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino: the owner, [question 19](../QUESTIONS.md#needs-some-thought) | M | ⬜ |
 | 9 | **The source databases** (PostgreSQL, MySQL), only their list of tables | Create, bring data in: the real tables and columns to choose from (C1) | 1. The user `catalog_reader`, which sees names and types and no row ([its rights](../../portal/README.md#source-databases)) | M | ✅ |
 
 ### Then: ask (a person approves every change)

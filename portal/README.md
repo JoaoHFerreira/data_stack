@@ -10,12 +10,15 @@ they send. "Bring data in" is partly real: with the source databases it offers t
 | Connection | What it shows | Switched on by |
 |---|---|---|
 | Files of this repository | the tables, their meaning, owner, rules, schedule and SQL | always on |
-| [Lineage](#lineage) | where a column of a batch table comes from | always on |
+| [Lineage](#lineage) | where a column comes from | always on |
 | [Lake](#lake) | real columns, rows, size, freshness | `PORTAL_LAKE_URI` |
 | [Quality results](#quality-results) | what each check found, 14 days back | `PORTAL_LAKE_URI` |
 | [Prometheus](#prometheus) | alerts that fire, and how far live tables are behind | `PORTAL_PROMETHEUS_URL` |
 | [Source databases](#source-databases) | the tables that nobody brought in yet | `PORTAL_SOURCES` |
-| Metabase, Airflow, Trino, GitHub | – | not connected yet |
+| [Metabase](#metabase) | links to the dashboards that read a table | `PORTAL_METABASE_URL` |
+| [Trino](#trino) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL` |
+| [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
+| GitHub | – | not connected yet |
 
 [portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
 [self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
@@ -137,8 +140,7 @@ make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
 and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
 files are the [stored results](../processors/SILVER_JOB_SPEC.md#stored-results) of the silver jobs; they
-hold counts and rule names, never rows. Gold tables have none, and say so. Live tables have no checks at all; their
-pages do not say so yet.
+hold counts and rule names, never rows. Gold and CDC tables have none, and say so.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
 `<PORTAL_LAKE_URI>/quality/silver`. Rights: list the bucket and get `quality/*`. To try it, use the commands
@@ -306,9 +308,9 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 
 ## From the analysis to the screens
 
-"Screen" means that a person can see and use it here. B1, B2, B4 and B6 are real, and so are lineage by column of
-the batch tables (part of B3), the marks for freshness and checks (B5), what is late or broken (G7), and the list of
-source tables in the template (part of C1). The others work with sample data.
+"Screen" means that a person can see and use it here. B1 to B6 and G7 are real, once their tool is connected. So are
+the numbers of a gold table (part of E1), the links to dashboards (E2) and the list of source tables in the template
+(part of C1). B3 goes down to the rows of gold, not yet to the clean rows behind them. The others work with sample data.
 
 | Part of [self-service.md](../docs/detailed-todo/self-service.md) | Has a screen | Has no screen yet |
 |---|---|---|
@@ -316,7 +318,7 @@ source tables in the template (part of C1). The others work with sample data.
 | B. Find it and trust it | B1 catalog, B2 meaning, owner and columns per table, B3 lineage by column and rows behind a number, B4 checks of the last 14 days, B5 marks, B6 business terms | – |
 | C. Bring data in | C1 template, C2 shared rules, C3 and C4 only as a request for a new source, C7 a file (CSV) | C5 read only what changed, C6 a source column that changes |
 | D. Build something with it | D1 gold tables, D2 a new gold table without an engineer | D3 own copy to try, D4 load past days again, D5 notebooks |
-| E. Use it | E1 the SQL to copy, E4 data API | E2 Metabase, E3 shared metrics, E5 exports, E6 questions in plain language |
+| E. Use it | E1 ask a gold table, and the SQL to copy, E2 the dashboards of a table, E4 data API | E3 shared metrics, E5 exports, E6 questions in plain language |
 | F. Keep a mistake small | F4 checks on each request, F5 the owner decides (played by the visitor), F6 personal data marked and masked | F1 limits, F2 cost, F3 limit per query, F7 delete one person, F8 how long data is kept |
 | G. Keep it running | G3 who takes care of a problem, G4 the time a table is promised for, G7 what is late or broken | G1, G2, G5, G6, G8 are not screens of this portal |
 | H. Help people use it | H1 guides, H3 a front page | H2 demo, H4 a place to ask, H5 measure use |
