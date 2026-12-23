@@ -22,6 +22,7 @@ Contents:
 [Monitoring](#monitoring) ·
 [Tuning](#latency-and-throughput-tuning) ·
 [Failure scenarios](#failure-scenarios-and-recovery) ·
+[Old rows](#rows-that-an-older-version-left-wrong) ·
 [Airflow](#airflow-integration) ·
 [Deployment requirements](#deployment-requirements) ·
 [Limitations](#limitations)
@@ -125,8 +126,9 @@ The integration suite starts Kafka + Connect from `infra/docker-compose.yml` whe
 are not reachable on :19092 / :18083 and stops them afterwards (`CDC_KEEP_INFRA=1` keeps
 them). It creates `cdc_it_pg` / `cdc_it_my`, their slot, publication and connectors, and
 drops all of them at the end. It covers, for both engines: snapshot + streaming in hard
-and soft mode, a crash between the table commit and the Kafka commit, a replay from
-earliest, a new column, TOAST (Postgres), incremental snapshots, S3 + change log, the
+and soft mode, a crash between the table commit and the Kafka commit, a run from
+earliest, a new column, TOAST (Postgres), incremental snapshots, reading them again, a
+restored table, S3 + change log, the
 Docker image, maintenance and the continuous-mode latency (`CDC_IT_RESULTS=<file>` writes
 the samples). Its tables are its own. [e2e/cdc](../e2e/cdc/README.md) tests the simulator's tables, the
 connectors as the Helm charts deploy them, and all of it in a cluster.
@@ -176,9 +178,12 @@ the INSERT into the signal table.
   same name resumes from a slot position that may be gone ("no longer available on the
   server"). Reset the offsets before re-creating it. The integration tests do this
   (create STOPPED, delete offsets, resume).
-- The applier needs no reset. It resumes at the offset stored in the table.
-  `--reset-offsets earliest` re-reads the topic, but never re-applies what the table
-  already has.
+- The applier needs no reset. It resumes at the offset stored in the table, whatever the
+  consumer group says, also after a restore (see [failure scenarios](#failure-scenarios-and-recovery)).
+- `--reset-offsets earliest` reads the topic again for the **change log**. What the table
+  already has goes to the change log only and is never merged a second time. Without a
+  change log there is nothing to read again. A table without offsets, because it is new or
+  was moved away, gets the whole topic.
 
 **Ordering and delivery.** Order is guaranteed per key: Debezium partitions by key and
 the applier keeps the latest event per key by source position. Delivery from Debezium is
@@ -224,7 +229,7 @@ source commit to the row being visible in Delta:
 | `poll.interval.ms`, `max.batch.size`, `max.queue.size` | connector (`POLL_INTERVAL_MS`, ...) | Debezium's own batching (100 ms by default here) |
 | `TOPIC_PARTITIONS` | connector | more partitions give the applier more parallel fetches; order is still per key |
 | `maintenance.optimize_every` / `strategy: zorder` | job | compaction of small files; z-order by PK speeds up MERGE file pruning on big tables |
-| `target.partition_by` | job | only for very large tables with a column that MERGE can prune on; usually leave empty |
+| `target.partition_by` | job | only for very large tables, with a column of the primary key: MERGE then skips the other partitions. A column outside the key works too, but MERGE has to look for the keys in every partition, as in a table without partitions; usually leave empty |
 | `--once` interval | Airflow | `*/5 * * * *` gives ~5 min freshness with no long-running pod |
 | `snapshot.fetch.size`, `incremental.snapshot.chunk.size` | connector | snapshot speed vs source load |
 
@@ -237,13 +242,48 @@ a few big batches over many tiny ones when latency allows it.
 |----------|--------------|----------|
 | Applier crashes after the Delta commit, before the Kafka commit | on restart it seeks to the table offset + 1; nothing is applied twice (tested) | none |
 | Applier down for hours | Kafka retains 7 days; on restart it catches up in large batches | none, if the outage is shorter than the retention |
-| Applier down longer than the retention | offsets fall off the topic; `auto_offset_reset` jumps ahead, so changes are lost | incremental snapshot of the tables (`cdcctl signal-sql`) |
+| Applier down longer than the retention | offsets fall off the topic; the applier warns which messages are gone and goes on with the oldest one that is left, so changes are lost | incremental snapshot of the tables (`cdcctl signal-sql`); rows that were deleted in the gap stay: rebuild the table to lose them |
+| Table restored to an older version (Delta `RESTORE`) or copied back from a backup | the applier goes on from the offset of that older table, so the topic brings the later changes back. A change log gets those messages a second time | stop the applier during the restore. If it warns that messages left the topic: a new snapshot. If it stops with `RestoredTableError`, the log of the older version is gone: rebuild the table |
+| Consumer group reset or deleted | nothing: the table decides where to go on | none |
+| Table moved away or deleted, same group | the table starts empty at the group's offset; the applier warns which messages it leaves out | one run with `--reset-offsets earliest` applies what the topic still has; an incremental snapshot brings the older rows |
 | Connect / connector task fails | the slot or binlog keeps the changes; WAL/binlog grows | fix the cause, `cdcctl restart <name>` or `check --restart-failed` |
 | Topic deleted and recreated | Kafka offsets restart at 0 but the table holds higher offsets, so the new messages are skipped | move the table away (or delete its `_delta_log` txn by rebuilding it) and resnapshot; or create the topic under a new name |
 | Slot dropped / binlog purged / Postgres PITR / MySQL `RESET MASTER` / failover to a replica | positions restart lower than those stored, so the position guard **skips** changes to rows already seen | stop the connector, reset its offsets, rebuild the target tables (or run with `position_guard: false` during the resnapshot, then switch it back) |
 | Schema change that cannot be applied | exit 1 with `SchemaChangeError`; the offsets do not move | see "Schema changes" |
 | Two appliers on the same table | concurrent commits are retried, but ordering across writers is not guaranteed | never: one job per table set |
 | Hard delete followed by a re-emitted old event (connector restart re-sends before the delete) | a row can come back until the delete is re-sent; the guard cannot compare with a row that no longer exists | use `delete_mode: soft` for tables where this matters (the tombstone row keeps its position) |
+
+### Rows that an older version left wrong
+
+Earlier versions of the applier could leave old rows or rounded numbers in a table in three
+cases. The applier does not do it any more, but it does not look for such rows either. Compare
+the rows that these queries find with the source; the examples are in DuckDB.
+
+| Case | Which rows | Repair |
+|------|-----------|--------|
+| `--reset-offsets earliest` was used after an incremental snapshot | rows that the snapshot read and that changed or were deleted later: they show the old value, or are back. All of them have `_cdc_op = 'r'` and a position that ends in `~`, but most rows that look so are right | rebuild |
+| `target.partition_by` names a column outside the primary key | a key that is there more than once; and rows that the source deleted | rebuild |
+| a decimal of more than 28 digits | numbers that used more than 28 digits: the last ones are wrong, or zero | snapshot; rebuild when the column is part of the primary key |
+
+```sql
+-- 1. Candidates in the table; with a change log, the second query says which ones were read twice.
+SELECT * FROM delta_scan('s3://lake/silver/sales/orders') WHERE _cdc_op = 'r' AND _cdc_position LIKE '%~';
+SELECT _partition, _offset, any_value("key") AS "key"
+FROM read_parquet('s3://lake/bronze/cdc/sales/orders/*/*.parquet') WHERE op = 'r'
+GROUP BY _partition, _offset HAVING count(DISTINCT position) > 1;
+
+-- 2. More than one row for a key (`id` stands for the primary key).
+SELECT id, count(*) FROM delta_scan('s3://lake/silver/sales/orders') GROUP BY id HAVING count(*) > 1;
+```
+
+- **Rebuild**: stop the applier, move the table's folder away, start the applier again and ask for an
+  incremental snapshot of the table (`cdcctl signal-sql`, see
+  [the runbook](docs/runbook.md#resnapshot-a-table-incremental-no-locks)). The table is complete when
+  the snapshot has ended. This also removes the rows that the source no longer has.
+- **Snapshot**: ask for the same incremental snapshot, without moving the table. It writes every row
+  that the source has again, and removes none. Run the applier with `apply.position_guard: false` until
+  the snapshot has ended, then take it out: the guard leaves a row alone when its position is that of the
+  last change before the snapshot.
 
 ## Airflow integration
 
@@ -385,6 +425,8 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
 - One applier per job; parallelism is by splitting the tables over jobs.
 - MySQL does not write the rows that `ON DELETE CASCADE` removes to its binlog, so CDC never sees those deletes.
   Delete the child rows with a statement of their own, first. PostgreSQL does send them.
+- A batch in which a column changes from a decimal to a float, or the other way, reads the decimals of that
+  batch as floats: they keep about 15 digits.
 - Positions are not comparable across a source failover, PITR or binlog reset (see the failure table).
 - The change log is at-least-once; silver is exactly-once.
 - Debezium JSON with schemas is verbose. Avro or Protobuf with a schema registry would be

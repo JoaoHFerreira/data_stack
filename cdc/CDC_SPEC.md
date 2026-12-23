@@ -23,9 +23,15 @@ cdc-applier (--job FILE | --job-json JSON) [--once | --maintenance | --validate]
 | `--maintenance` | optimize (compact or z-order) + vacuum + checkpoint + log cleanup of every table, then exits |
 | `--validate` | parses and validates the job (no I/O), exits |
 
-`--reset-offsets earliest` ignores the consumer group's committed offsets (it never goes
-before the offset already applied to the Delta table, see §5), to re-read the topic for
-the change log.
+`--reset-offsets earliest` ignores the consumer group's committed offsets and, for a table
+with a change log, reads the topic from its oldest message:
+
+- a message at or below the offset already applied to the Delta table (§5) goes **to the
+  change log only** and is never merged again; it counts in `replayed_skipped`;
+- a message after it is applied as always;
+- a table that already has an offset and has no change log goes on after that offset: there is
+  nothing to read again;
+- a table (or partition) without an offset, such as a new or a moved one, gets the whole topic.
 
 `--metrics-port` (or `CDC_APPLIER_METRICS_PORT`; default 0, off) serves Prometheus metrics on
 `/metrics` in continuous mode. The other modes ignore it: they end before anything reads them.
@@ -83,7 +89,7 @@ tables:                          # required, non-empty
     topic: cdc.sales.commerce_pg.sales.orders   # unique
     target:
       path: s3://lake/silver/sales/orders       # Delta table: local path, file:// or s3://; unique
-      partition_by: []                          # only used when the table is created
+      partition_by: []                          # only used when the table is created; see §4
       table_properties: {}                      # delta.* properties at creation
     primary_key: []              # default: the Kafka message key (the table's PK / replica identity)
     delete_mode: hard            # hard | soft; default: apply.delete_mode
@@ -118,7 +124,8 @@ Primary keys, partition columns and source columns may not use the reserved name
 
 - One topic per table, `JsonConverter` with `schemas.enable=true` for key and value
   (the connector templates in `connectors/templates/` set this).
-- `decimal.handling.mode=precise` (decimals as base64 bytes + scale, or JSON numbers),
+- `decimal.handling.mode=precise` (decimals as base64 bytes + scale, or JSON numbers; every
+  digit is kept, also in a decimal of more than 38 digits, which becomes a string),
   `time.precision.mode=adaptive_time_microseconds`.
 - Ops: `r` snapshot read, `c` insert, `u` update, `d` delete; a tombstone (null value) after
   a delete is skipped; `t` (truncate) is skipped by the connector config.
@@ -143,11 +150,15 @@ Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), t
 - **Position**: Postgres `<lsn:020d>.<ts_ms:015d>`; MySQL
   `<binlog file seq:010d>.<pos:020d>.<row:010d>.<ts_ms:015d>`. Incremental-snapshot reads have
   no position of their own: they get the last real position of their partition plus `~`
-  (sorts after it, before the next change).
+  (sorts after it, before the next change). This only holds for a read at its own place in
+  the topic, which is why a message is never merged a second time (§5).
 - **Ordering within a batch**: the latest event per key by (position, Kafka offset) wins.
+- **Row identity**: the MERGE matches by the primary key alone. A partition column outside the
+  key may change: the row then moves to its new partition. MERGE only skips the files of other
+  partitions when the partition columns are part of the key.
 - **Schema evolution**: a new column in the source becomes a new nullable column; a type
-  that widens safely is cast; anything else fails with exit 1 (`SchemaChangeError`) and
-  needs a decision (see README, Failure scenarios).
+  that widens safely is cast (a decimal to a float only when no digit is lost); anything else
+  fails with exit 1 (`SchemaChangeError`) and needs a decision (see README, Failure scenarios).
 - **Postgres TOAST**: unchanged TOASTed values (`__debezium_unavailable_value`) keep the
   value already in the table.
 - Table created with `delta.logRetentionDuration=interval 7 days`,
@@ -159,9 +170,16 @@ Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), t
 - Each Delta commit stores, in the same atomic commit, the last applied Kafka offset of
   every partition it contains (Delta transaction ids `kafka/<topic>/<partition>`) and the
   last source position (`commitInfo` metadata `cdc_applier.positions`).
-- At start, each partition resumes at `max(table offset + 1, group offset)`; offsets ≤ the
-  table offset are skipped. Kafka offsets are committed **only after** the Delta commit.
+- At start, each partition resumes at `table offset + 1`: the table decides, also when the group
+  is behind (it was reset) or ahead (the table came back from a backup). The group offset only
+  counts while the table says nothing about any partition. Messages with an offset ≤ the table
+  offset are never merged. Kafka offsets are committed **only after** the Delta commit.
   → effectively exactly-once into the table, across crashes and replays.
+- After a Delta `RESTORE`, the table offset and the positions are the ones of the version that was
+  restored, so the later changes are applied again. When that version cannot be read any more, the
+  applier fails (exit 1, `RestoredTableError`).
+- When the messages after the table offset have left the topic, the applier warns and goes on with
+  the oldest one that is left.
 - Partitions are assigned manually (no consumer-group rebalancing): **one applier per job**
   (single writer per table). Run several jobs for parallelism, one table set each.
 - The change log (`changelog.path`) is written before the table commit and is

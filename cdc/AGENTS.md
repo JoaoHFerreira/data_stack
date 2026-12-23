@@ -45,7 +45,7 @@ cdc/
 ```bash
 export UV_CACHE_DIR=/tmp/<scratch>/uvcache        # optional
 make lint               # ruff check/format (config: applier/pyproject.toml), flake8 (.flake8), mypy, bash -n, JSON syntax
-make test-unit          # ~2 s, nothing external
+make test-unit          # seconds, nothing external
 make image              # all three images, as CI publishes them (needs quay.io); IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
 make image-connect image-applier   # without cdc-connect-strimzi, the image of the kafka chart (stage `strimzi`)
 make test-integration   # builds those two first, ~2 min; one test is skipped on MySQL (TOAST)
@@ -70,7 +70,10 @@ Otherwise it picks up the repo root config.
 
 1. **Kafka offsets are committed only after the Delta commit**, and every Delta commit
    carries `txn(kafka/<topic>/<partition>, offset)` for the partitions it contains. Start
-   offset = max(table offset + 1, group offset). Txn versions never go backwards.
+   offset = table offset + 1; the group offset only counts for a table without offsets. Txn
+   versions never go backwards, except after a Delta `RESTORE`. **A message the table has is never
+   merged again**, also with `--reset-offsets earliest`: the position guard cannot stop an old
+   incremental-snapshot row, because its position comes from where it is read.
 2. **Position guard**: matched MERGE clauses only fire when
    `t._cdc_position IS NULL OR s._cdc_position > t._cdc_position`. Positions are fixed-width
    strings that sort lexicographically (`events.py`); changing the format breaks existing

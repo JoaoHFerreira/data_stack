@@ -32,7 +32,7 @@ import base64
 import datetime as dt
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import MAX_EMAX, MAX_PREC, MIN_EMIN, Context, Decimal
 from typing import Any
 
 import orjson
@@ -97,6 +97,8 @@ class RowSchema:
     """The columns of a table as described by one Debezium value schema."""
 
     columns: tuple
+    # decimals with more digits than a float holds: see `events.EventParser`
+    wide_decimals: tuple[str, ...] = ()
 
     @property
     def names(self) -> list[str]:
@@ -119,7 +121,7 @@ def row_schema_from_envelope(envelope_schema: dict[str, Any]) -> RowSchema:
     row = fields.get("after") or fields.get("before")
     if row is None or row.get("type") != "struct":
         raise SchemaError(f"not a Debezium change event envelope (schema {envelope_schema.get('name')!r})")
-    return RowSchema(columns=tuple(column_for(f) for f in row.get("fields", [])))
+    return RowSchema(tuple(column_for(f) for f in row.get("fields", [])), wide_decimals(row))
 
 
 def column_for(field_schema: dict[str, Any]) -> Column:
@@ -132,6 +134,9 @@ TypeMapping = tuple[
     pa.DataType, str, Callable[[Any], Any] | None, bool
 ]  # arrow type, kind, to_py, binary_like
 MAX_DECIMAL128_PRECISION = 38
+FLOAT_DIGITS = 15  # every decimal of so many digits survives being read as a float
+# Python rounds every calculation with a Decimal to the 28 digits of its default context: use this one.
+EXACT = Context(prec=MAX_PREC, Emax=MAX_EMAX, Emin=MIN_EMIN)
 DECIMAL = "org.apache.kafka.connect.data.Decimal"
 _FIXED_LOGICAL_TYPES: dict[str, TypeMapping] = {
     **{name: (TIMESTAMP, "ts_millis", None, False) for name in _TS_MILLIS},
@@ -160,9 +165,23 @@ def _logical_type_mapping(semantic_name: str | None, params: dict[str, Any]) -> 
     return _FIXED_LOGICAL_TYPES.get(semantic_name or "")
 
 
+def _precision(params: dict[str, Any]) -> int:
+    return int(params.get("connect.decimal.precision", MAX_DECIMAL128_PRECISION))
+
+
+def wide_decimals(struct: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(f["field"] for f in (struct or {}).get("fields") or [] if _is_wide_decimal(f))
+
+
+def _is_wide_decimal(schema: dict[str, Any]) -> bool:
+    if schema.get("type") == "array":
+        return _is_wide_decimal(schema.get("items") or {})
+    return schema.get("name") == DECIMAL and _precision(schema.get("parameters") or {}) > FLOAT_DIGITS
+
+
 def _decimal_mapping(params: dict[str, Any]) -> TypeMapping:
     scale = int(params.get("scale", 0))
-    precision = int(params.get("connect.decimal.precision", MAX_DECIMAL128_PRECISION))
+    precision = _precision(params)
     if precision <= MAX_DECIMAL128_PRECISION and scale <= precision:
         return pa.decimal128(precision, scale), "py", _decimal_converter(scale), False
     return pa.string(), "py", lambda v: str(_decode_decimal(v, scale)), False
@@ -213,10 +232,10 @@ def _b64decode(value: Any) -> bytes:
 def _decode_decimal(value: Any, scale: int) -> Decimal:
     """Connect Decimal: base64 of the big-endian two's-complement unscaled value; a JSON
     number when the converter uses decimal.format=NUMERIC."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return Decimal(str(value)).quantize(Decimal(1).scaleb(-scale))
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        return Decimal(str(value)).quantize(Decimal(1).scaleb(-scale, EXACT), context=EXACT)
     unscaled = int.from_bytes(base64.b64decode(value), "big", signed=True)
-    return Decimal(unscaled).scaleb(-scale)
+    return Decimal(unscaled).scaleb(-scale, EXACT)
 
 
 def _decimal_converter(scale: int) -> Callable[[Any], Decimal]:

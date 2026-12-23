@@ -11,13 +11,15 @@ from cdc_applier.config import EngineOptions, TableConfig
 from cdc_applier.schema import UNAVAILABLE
 from cdc_applier.sink import DeltaSink, SchemaChangeError
 
-from conftest import Factory
+from conftest import Factory, base64_of
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
-def make_sink(path, delete_mode="hard", guard=True):
-    table = TableConfig(name="t", topic="cdc.t", path=str(path), delete_mode=delete_mode)
+def make_sink(path, delete_mode="hard", guard=True, partition_by=()):
+    table = TableConfig(
+        name="t", topic="cdc.t", path=str(path), delete_mode=delete_mode, partition_by=partition_by
+    )
     return DeltaSink(table, str(path), {}, EngineOptions(), guard)
 
 
@@ -150,3 +152,47 @@ def test_maintenance_compacts_and_vacuums(tmp_path):
     result = sink.maintain("zorder", 128, ("id",), 0)
     assert result["files_removed"] >= 2 and result["files_vacuumed"] >= 1
     assert rows(tmp_path / "t") == before
+
+
+@pytest.mark.parametrize("delete_mode", ["hard", "soft"])
+def test_a_partition_column_outside_the_key(tmp_path, delete_mode):
+    f, sink = Factory(), make_sink(tmp_path / "t", delete_mode, partition_by=("name",))
+    rows_before = [f.record("c", key, {"name": "x"}, pos=1) for key in (1, 2, 3)]
+    apply(sink, f.events([*rows_before, f.record("c", 4, {"name": None}, pos=1)]))
+    changes = [
+        f.record("u", 1, {"name": "y"}, pos=5),  # moves to another partition
+        f.record("d", 2, {"name": ""}, pos=6),  # does not say in which partition the row is
+        f.record("u", 3, {"name": "x", "note": "n"}, pos=7),  # stays
+        f.record("u", 4, {"name": None, "note": "n"}, pos=8),  # a partition without a value
+    ]
+    result = apply(sink, f.events(changes))
+    assert result.inserted == 0 and result.updated + result.deleted == 4
+    live = rows(tmp_path / "t", active_only=True)
+    assert {key: (row["name"], row["note"]) for key, row in live.items()} == {
+        1: ("y", None),
+        3: ("x", "n"),
+        4: (None, "n"),
+    }
+    stored = DeltaTable(str(tmp_path / "t")).to_pyarrow_dataset().count_rows()
+    assert stored == (3 if delete_mode == "hard" else 4)
+
+
+WIDE = {
+    "type": "bytes",
+    "optional": True,
+    "name": "org.apache.kafka.connect.data.Decimal",
+    "parameters": {"scale": "10", "connect.decimal.precision": "38"},
+    "field": "wide",
+}
+
+
+def test_a_decimal_does_not_become_a_rounded_float(tmp_path):
+    base = Factory()
+    f = Factory(fields=[*base.fields, {"type": "double", "optional": True, "field": "wide"}])
+    g = Factory(fields=[*base.fields, WIDE])
+    sink = make_sink(tmp_path / "t")
+    apply(sink, f.events([f.record("c", 1, {"wide": 0.5}, pos=1)]))
+    apply(sink, g.events([g.record("u", 1, {"wide": base64_of(-15 * 10**9)}, pos=2)]))
+    assert rows(tmp_path / "t")[1]["wide"] == -1.5
+    with pytest.raises(SchemaChangeError, match="wide"):
+        apply(sink, g.events([g.record("u", 1, {"wide": base64_of(10**37 + 1)}, pos=3)]))

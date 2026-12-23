@@ -4,8 +4,9 @@ Invariants (see cdc/applier/AGENTS.md):
 
 1. A Kafka offset is committed only after the Delta commit that contains it.
 2. The Delta table is the source of truth for progress: each commit stores the last
-   applied offset per partition (txn actions). Start offset of a partition =
-   max(table offset + 1, group offset); records at or below the table offset are skipped.
+   applied offset per partition (txn actions). Start offset of a partition = table offset + 1;
+   the group offset only counts for a table without offsets. Records at or below the table
+   offset are never merged; ``--reset-offsets earliest`` reads them again for the change log.
 3. One applier process per job (single writer per table): Deployment replicas=1 or
    Airflow max_active_runs=1. Partitions are assigned manually (no consumer-group
    rebalances), the group is used for committed offsets and lag monitoring only.
@@ -111,10 +112,14 @@ class PendingBatch:
 
 
 class PartitionPositions:
-    """Last real source position per partition; gives incremental-snapshot rows a derived one."""
+    """Last real source position per partition; gives incremental-snapshot rows a derived one.
 
-    def __init__(self, last: dict[int, str]) -> None:
+    ``merged``: whether the events go to the table, or only to the change log.
+    """
+
+    def __init__(self, last: dict[int, str], merged: bool = True) -> None:
         self.last = last
+        self.merged = merged
 
     def derive(self, events: list[ChangeEvent]) -> None:
         for event in events:  # offset order within each partition
@@ -126,13 +131,14 @@ class PartitionPositions:
     def _derive_snapshot_position(self, event: ChangeEvent) -> None:
         last = self.last.get(event.partition)
         if last is None:
-            log.warning(
-                "%s[%d]@%d: snapshot row before any positioned event of the partition; "
-                "it is only inserted if missing",
-                event.topic,
-                event.partition,
-                event.offset,
-            )
+            if self.merged:
+                log.warning(
+                    "%s[%d]@%d: snapshot row before any positioned event of the partition; "
+                    "it is only inserted if missing",
+                    event.topic,
+                    event.partition,
+                    event.offset,
+                )
             return
         event.position = last.rstrip(DERIVED_SUFFIX) + DERIVED_SUFFIX
 
@@ -148,8 +154,14 @@ class TableState:
         self.changelog = ChangeLogWriter(table.changelog_path, job.s3) if table.changelog_path else None
         self.applied: dict[int, int] = {}  # partition -> last applied offset (from Delta txn)
         self.positions = PartitionPositions(self.sink.last_positions())
+        # for what is read again: the table's position is a later one than those rows had
+        self.reread_positions = PartitionPositions({}, merged=False)
         self.key_columns: tuple[str, ...] = tuple(table.primary_key)
         self.stats = TableStats(target=table.path)
+
+    def has(self, partition: int, offset: int) -> bool:
+        """Whether the message is in the table already."""
+        return offset <= self.applied.get(partition, -1)
 
 
 class Applier:
@@ -270,11 +282,12 @@ class Applier:
         if table_offset is not None:
             state.applied[tp.partition] = table_offset
         low, high = self.consumer.get_watermark_offsets(tp, timeout=KAFKA_TIMEOUT_SECONDS)
-        start, reason = self._start_offset(tp, table_offset, group_offset, high)
+        start, reason = self._start_offset(tp, table_offset, group_offset, (low, high))
         begin = low if start == OFFSET_BEGINNING else (high if start == OFFSET_END else start)
+        applied = begin if table_offset is None else max(begin, table_offset + 1)
         self.partitions[(tp.topic, tp.partition)] = begin
-        self.applied_offsets[(tp.topic, tp.partition)] = begin
-        self.progress.set_backlog(tp.topic, tp.partition, max(0, high - begin))
+        self.applied_offsets[(tp.topic, tp.partition)] = applied
+        self.progress.set_backlog(tp.topic, tp.partition, max(0, high - applied))
         if self.once:
             self.drain_targets[(tp.topic, tp.partition)] = high
         log.info(
@@ -283,28 +296,45 @@ class Applier:
         return TopicPartition(tp.topic, tp.partition, start)
 
     def _start_offset(
-        self, tp: TopicPartition, table_offset: int | None, group_offset: int, high: int
+        self, tp: TopicPartition, table_offset: int | None, group_offset: int, watermarks: tuple[int, int]
     ) -> tuple[int, str]:
-        if self.reset_offsets == "earliest":
-            self.tables[tp.topic].applied.pop(tp.partition, None)
-            return OFFSET_BEGINNING, "reset to earliest"
+        low, _ = watermarks
+        state = self.tables[tp.topic]
+        if self.reset_offsets == "earliest" and (table_offset is None or state.changelog is not None):
+            return OFFSET_BEGINNING, f"reset to earliest, table offset {table_offset}"
         if table_offset is not None:
-            if table_offset + 1 > high:
-                log.error(
-                    "%s[%d]: table offset %d is beyond the topic end %d: was the topic recreated? "
-                    "Rebuild the table (see README, failure scenarios)",
-                    tp.topic,
-                    tp.partition,
-                    table_offset,
-                    high,
-                )
-            return max(table_offset + 1, group_offset, 0), f"table offset {table_offset}"
+            self._warn_about_a_gap(tp, table_offset, watermarks)
+            return max(table_offset + 1, low), f"table offset {table_offset}"
+        if group_offset >= 0 and state.sink.has_applied():
+            return OFFSET_BEGINNING, "the table has other partitions, but nothing of this one"
         if group_offset >= 0:
+            if group_offset > low:
+                log.warning(
+                    "%s[%d]: the group is at offset %d, but the table does not say what it contains: "
+                    "messages %d..%d are not applied. If they should be, run with --reset-offsets earliest",
+                    *(tp.topic, tp.partition, group_offset, low, group_offset - 1),
+                )
             return group_offset, "group offset"
         auto_reset = self.job.kafka.auto_offset_reset
         return (
             OFFSET_BEGINNING if auto_reset == "earliest" else OFFSET_END
         ), f"auto_offset_reset={auto_reset}"
+
+    @staticmethod
+    def _warn_about_a_gap(tp: TopicPartition, table_offset: int, watermarks: tuple[int, int]) -> None:
+        low, high = watermarks
+        if table_offset + 1 > high:
+            log.error(
+                "%s[%d]: table offset %d is beyond the topic end %d: was the topic recreated? "
+                "Rebuild the table (see README, failure scenarios)",
+                *(tp.topic, tp.partition, table_offset, high),
+            )
+        elif table_offset + 1 < low:
+            log.warning(
+                "%s[%d]: messages %d..%d left the topic and the table does not have them. Unless they were "
+                "only tombstones, the table needs a new snapshot (see README, failure scenarios)",
+                *(tp.topic, tp.partition, table_offset + 1, low - 1),
+            )
 
     def _drained(self) -> bool:
         return all(self.partitions.get(tp, 0) >= high for tp, high in self.drain_targets.items())
@@ -356,10 +386,11 @@ class Applier:
             self._on_consume_error(message, error)
             return
         batch.add(message)
-        self.partitions[(str(message.topic()), int(message.partition() or 0))] = (
-            int(message.offset() or 0) + 1
-        )
-        self.progress.received(str(message.topic()), int(message.timestamp()[1]))
+        topic, partition = str(message.topic()), int(message.partition() or 0)
+        offset = int(message.offset() or 0)
+        self.partitions[(topic, partition)] = offset + 1
+        if not self.tables[topic].has(partition, offset):
+            self.progress.received(topic, int(message.timestamp()[1]))
 
     def _update_backlog(self) -> None:
         """Compare what is applied with the topic ends the fetches already reported (no request)."""
@@ -397,9 +428,13 @@ class Applier:
         for message in messages:
             by_topic.setdefault(message.topic(), []).append(message)
         commit_offsets: dict[tuple[str, int], int] = {}
+        applied: dict[str, int] = {}
         summary = []
         for topic, records in by_topic.items():
-            line = self._apply_topic(self.tables[topic], records, processed_at, commit_offsets)
+            state = self.tables[topic]
+            skipped = state.stats.replayed_skipped
+            line = self._apply_topic(state, records, processed_at, commit_offsets)
+            applied[topic] = len(records) - (state.stats.replayed_skipped - skipped)
             if line:
                 summary.append(line)
         if os.environ.get(FAULT_ENV) == "after_table_commit":
@@ -409,8 +444,9 @@ class Applier:
             offsets=[TopicPartition(t, p, o + 1) for (t, p), o in commit_offsets.items()], asynchronous=False
         )
         self.batches += 1
-        self.applied_offsets.update({key: offset + 1 for key, offset in commit_offsets.items()})
-        self.progress.flushed({topic: len(records) for topic, records in by_topic.items()})
+        for key, offset in commit_offsets.items():
+            self.applied_offsets[key] = max(self.applied_offsets.get(key, 0), offset + 1)
+        self.progress.flushed(applied)
         log.info(
             "batch %d: %d messages in %.0f ms; %s",
             self.batches,
@@ -429,16 +465,17 @@ class Applier:
         """Apply one topic's records; returns the batch log summary of its MERGE, if any."""
         state.stats.messages += len(records)
         offsets: dict[int, int] = {}
-        fresh = self._fresh_events(state, records, offsets, commit_offsets)
-        if not fresh:
-            return None
+        reread, fresh = self._read(state, records, offsets, commit_offsets)
+        state.reread_positions.derive(reread)
         state.positions.derive(fresh)
+        if state.changelog is not None and (reread or fresh):
+            state.stats.changelog_files.append(state.changelog.write(reread + fresh, processed_at))
+        if not fresh:
+            return f"{state.cfg.name}: {len(reread)} read again for the change log" if reread else None
         if not state.key_columns:
             state.key_columns = next(
                 (state.parser.key_columns(e) for e in fresh if e.key_values), state.key_columns
             )
-        if state.changelog is not None:
-            state.stats.changelog_files.append(state.changelog.write(fresh, processed_at))
         prepared = prepare(fresh, self.job.connector, state.key_columns, state.cfg.delete_mode, processed_at)
         for key in ("tombstones", "skipped_ops", "deduplicated"):
             setattr(state.stats, key, getattr(state.stats, key) + prepared.stats[key])
@@ -454,23 +491,29 @@ class Applier:
             state.applied[partition] = max(state.applied.get(partition, -1), offset)
         return summary
 
-    def _fresh_events(
+    def _read(
         self,
         state: TableState,
         records: list[Any],
         offsets: dict[int, int],
         commit_offsets: dict[tuple[str, int], int],
-    ) -> list[ChangeEvent]:
+    ) -> tuple[list[ChangeEvent], list[ChangeEvent]]:
+        """(only for the change log, to apply). The table has the first ones: merging them again could bring
+        old values back, see CDC_SPEC.md, section 5."""
+        reread: list[ChangeEvent] = []
         fresh: list[ChangeEvent] = []
+        log_again = self.reset_offsets is not None and state.changelog is not None
         for record in records:
             key = (record.topic(), record.partition())
             commit_offsets[key] = max(commit_offsets.get(key, -1), record.offset())
-            if record.offset() <= state.applied.get(record.partition(), -1):
+            if state.has(record.partition(), record.offset()):
                 state.stats.replayed_skipped += 1
+                if log_again:
+                    reread.append(state.parser.parse(self._kafka_record(record)))
                 continue
             offsets[record.partition()] = max(offsets.get(record.partition(), -1), record.offset())
             fresh.append(state.parser.parse(self._kafka_record(record)))
-        return fresh
+        return reread, fresh
 
     @staticmethod
     def _kafka_record(message: Any) -> KafkaRecord:

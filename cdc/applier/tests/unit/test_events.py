@@ -1,5 +1,8 @@
 """Event parsing and ordering per connector, on real Debezium 3.8 messages (fixtures)."""
 
+import json
+from decimal import Decimal
+
 import pytest
 
 from cdc_applier.events import EventError, EventParser, KafkaRecord, mysql_position, postgres_position
@@ -87,3 +90,24 @@ def test_schema_is_parsed_once_per_version(factory):
         r = factory.record("c", i, {"name": "n"})
         parser.parse(KafkaRecord(r["topic"], 0, i, None, r["key"], r["value"]))
     assert len(parser._schemas) == 1
+
+
+def test_decimals_that_come_as_json_numbers_keep_their_digits():
+    """decimal.format=NUMERIC, in a row, in a delete and in the key; other numbers stay as they are."""
+    decimal = {"type": "bytes", "name": "org.apache.kafka.connect.data.Decimal"}
+    parameters = {"scale": "9", "connect.decimal.precision": "38"}
+    fields = [
+        {**decimal, "parameters": parameters, "field": "id"},
+        {"type": "double", "field": "ratio"},
+    ]
+    struct = {"type": "struct", "fields": fields}
+    digits = "12345678901234567890123456789.123456789"
+    payload = f'{{"id": {digits}, "ratio": 0.1}}'
+    envelope = {"type": "struct", "fields": [{**struct, "field": "before"}, {**struct, "field": "after"}]}
+    key = f'{{"schema": {json.dumps(struct)}, "payload": {payload}}}'
+    for op, image in (("c", "after"), ("d", "before")):
+        change = f'{{"op": "{op}", "source": {{"lsn": 1}}, "{image}": {payload}}}'
+        value = f'{{"schema": {json.dumps(envelope)}, "payload": {change}}}'
+        event = EventParser("postgres").parse(KafkaRecord("t", 0, 0, None, key.encode(), value.encode()))
+        assert event.row == event.key_values == {"id": Decimal(digits), "ratio": 0.1}
+        assert event.key == (Decimal(digits), 0.1)
