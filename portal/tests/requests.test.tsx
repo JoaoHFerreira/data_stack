@@ -280,6 +280,35 @@ describe('combine tables, for real', () => {
     ]);
   });
 
+  it('says at the split what the server would refuse', async () => {
+    const orders = CATALOG.tables.find(({ id }) => id === 'silver-shop-orders');
+    if (!orders) throw new Error('No orders.');
+    const named = (name: string, title: string) => ({
+      ...{ name, title, type: 'text' as const, stored: 'varchar', meaning: '', from: [] },
+    });
+    const amount = { ...named('amount', 'Amount'), type: 'number' as const, stored: 'decimal(12,2)' };
+    const others = orders.columns.filter(({ name }) => name !== 'amount');
+    const changed = { ...orders, columns: [...others, amount, named('currency', 'Currency')] };
+    const tables = CATALOG.tables.map((table) => (table === orders ? changed : table));
+    await open('create-gold', { ...CATALOG, tables });
+    await user.selectOptions(screen.getByLabelText('What is your question about?'), 'Orders');
+    await user.click(screen.getByLabelText('Total amount'));
+    await next();
+    const splits = within(screen.getByLabelText('Add a split'));
+    expect(splits.queryByRole('option', { name: 'Amount' })).toBeNull();
+    expect(
+      within(screen.getByLabelText('Add a filter')).getAllByRole('option', { name: 'Amount' }),
+    ).toHaveLength(1);
+    await next();
+    expect(screen.getByRole('alert').textContent).toContain('Choose at least one split');
+    await user.selectOptions(screen.getByLabelText('Add a split'), 'Placed at');
+    await next();
+    expect(screen.getByRole('alert').textContent).toContain('Amount is an amount: split by currency');
+    await user.selectOptions(screen.getByLabelText('Add a split'), 'Currency');
+    await next();
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+  });
+
   it('starts from the page of a table that can be combined', async () => {
     await open('table-silver-shop-orders');
     expect(screen.getByRole('link', { name: 'Combine into a new table' })).toBeTruthy();

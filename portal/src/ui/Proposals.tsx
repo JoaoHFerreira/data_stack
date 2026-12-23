@@ -5,7 +5,10 @@ import { Empty } from './parts';
 
 const STATES: Record<Proposal['state'], [state: string, next: string]> = {
   waiting: ['Waits for a person', 'Somebody of the data team reviews this branch and merges it.'],
-  accepted: ['In the platform', 'A person merged it. The table has rows after its first run.'],
+  accepted: [
+    'In the platform',
+    'A person merged it. The table has rows after somebody switched its pipeline on and it ran once.',
+  ],
   refused: ['Refused', 'A person decided against it. Nothing was made.'],
 };
 

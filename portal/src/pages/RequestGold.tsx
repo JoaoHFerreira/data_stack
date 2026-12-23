@@ -1,5 +1,5 @@
 import { recipeColumns } from '../lib/engine';
-import { recipeOf, recipeText } from '../lib/recipe';
+import { recipeOf, recipeText, splitProblem } from '../lib/recipe';
 import { buildGold, cleanTables, nameProblem, plainName } from '../lib/request';
 import { go, usePortal, useStored } from '../state';
 import type { Column, Recipe } from '../types';
@@ -100,8 +100,9 @@ export function RequestGold({ start }: { start: string }) {
         {
           title: 'Split and filter',
           problem:
-            recipe.filters.some((filter) => !filter.value.trim()) &&
-            'Give each filter a value, or remove it.',
+            splitProblem(recipe, tables) ||
+            (recipe.filters.some((filter) => !filter.value.trim()) &&
+              'Give each filter a value, or remove it.'),
           body: (
             <>
               <SplitAndFilter recipe={recipe} tables={tables} onChange={edit} valuesOf={() => undefined} />

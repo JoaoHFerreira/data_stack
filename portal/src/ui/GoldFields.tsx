@@ -73,8 +73,8 @@ export function SplitAndFilter({
         choices={[
           ...labels,
           ...numbers
-            .filter((column) => column.type === 'money')
-            .map((column) => ({ ref: `${recipe.base}.${column.name}`, label: column.title, column })),
+            .map((column) => ({ ref: `${recipe.base}.${column.name}`, label: column.title, column }))
+            .filter(({ ref }) => !labels.some((label) => label.ref === ref)),
         ]}
       />
     </>

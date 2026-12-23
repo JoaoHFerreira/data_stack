@@ -70,8 +70,8 @@ export function SendRequest({ state }: { state: Sending }) {
             <li>The files go on a new branch in {tool('code_host')}. Nothing changes on the main branch.</li>
             <li>The portal tells nobody. Ask somebody of the data team to look at the branch.</li>
             <li>
-              That person reviews the files and merges them. The table appears under Data then, and has rows
-              after its first run.
+              That person reviews the files, merges them, and switches the new pipeline on once. The table
+              appears under Data after the merge, and has rows after its first run.
             </li>
           </ul>
         </>

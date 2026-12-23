@@ -215,6 +215,7 @@ class _Files:
             f"- **Columns left out:** {_names(left_out) or 'none'}. They never reach the lake.",
             f"- **Owner:** {asked.owner}. They hear when it breaks.",
             f"- **When:** {schedule_text(_schedule(asked))}. Each run reads the whole table.",
+            "- **Switch it on:** a new pipeline starts paused. After the merge, somebody turns it on once.",
             f"- **Rules:** a row that breaks one is set aside. When more than "
             f"{ALLOWED_REJECTED:.0%} of the rows do, the run stops and the table stays as it was:",
             *rules,

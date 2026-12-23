@@ -1,4 +1,4 @@
-"""Pipelines as the files that our Airflow reads: airflow/README.md, "Pipeline files". It asks no server.
+"""Pipelines as the files that our Airflow reads: airflow/README.md, "Writing a pipeline". It asks no server.
 
 A name, a query or a meaning can hold any text of a person. In the job it becomes JSON, where a brace of a
 template is written as `\\u007b`: Airflow fills in what this module puts there, and nothing else.
