@@ -22,6 +22,7 @@ exporters, alerts and dashboards. Human docs: [README.md](README.md); per alert:
 ```bash
 make -C k8s deps && HELM_PLUGINS=k8s/.bin/helm-plugins k8s/.bin/helm unittest --strict k8s/charts/observability
 k8s/scripts/test-alerts.sh     # only the alert rules
+make -C k8s test-queries       # the query on waiting pipelines, on the database of a real Airflow (Docker)
 make -C k8s lint
 make -C e2e/observability test-integration   # on kind: real targets, dashboards and alerts
 ```
@@ -42,6 +43,11 @@ make -C e2e/observability test-integration   # on kind: real targets, dashboards
 
 ## Gotchas
 
+- `PipelineBehindTables` reads `dag_schedule_dataset_reference` and `dataset_event`, not
+  `dataset_dag_run_queue`: the queue is emptied when a run is created, so it forgets a failed run, and it gets
+  nothing while a pipeline is paused.
+- `airflow_dag_unused_tables_seconds` has a series, mostly 0, for every pipeline that is switched on, also one
+  with a time. Keep it so: e2e/observability refuses a rule that selects nothing, and no pipeline waits there.
 - `absent()` around a function returns no labels. Set the label of the object in the rule, or Alertmanager
   takes two alerts for one.
 - A pod in a crash loop answers now and then: `up == 0` with `for` never fires. Use `avg_over_time`.

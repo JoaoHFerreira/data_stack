@@ -239,7 +239,7 @@ key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`. An image is `re
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `pipelines.enabled`, `cdc.enabled` | `true` | exporters, alerts and dashboard of each part; false when it is not installed |
-| `pipelines.lateAfterSeconds` | 7200 | a run this late alerts |
+| `pipelines.lateAfterSeconds` | 7200 | a run this late alerts, and tables written this long ago that the waiting pipeline has not used |
 | `cdc.applierJobs`, `cdc.connectors` | what the other charts install | each one alerts when it does not run |
 | `cdc.behindAfterSeconds` | 300 | age of an unapplied change that alerts |
 | `cdc.slot.*` | 1 GiB, 100 MiB per hour | size and growth of the replication slot that alert |

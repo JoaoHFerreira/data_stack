@@ -30,7 +30,7 @@ and their upgrades come tested together.
 
 | Number | Source chosen | Rejected, and why |
 |---|---|---|
-| A pipeline failed or is late | SQL on Airflow's own database, with [sql_exporter](https://github.com/burningalchemist/sql_exporter) (MIT), read-only | **statsd** and **OpenTelemetry**: [the same events](https://github.com/apache/airflow/blob/2.11.0/docs/apache-airflow/administration-and-deployment/logging-monitoring/metrics.rst) in two formats. Nothing is sent when a pipeline does *not* run, or when the scheduler is dead, so "late" cannot be seen. Counters are lost when the exporter restarts. OpenTelemetry also needs a collector |
+| A pipeline failed, is late or does not use new tables | SQL on Airflow's own database, with [sql_exporter](https://github.com/burningalchemist/sql_exporter) (MIT), read-only | **statsd** and **OpenTelemetry**: [the same events](https://github.com/apache/airflow/blob/2.11.0/docs/apache-airflow/administration-and-deployment/logging-monitoring/metrics.rst) in two formats. Nothing is sent when a pipeline does *not* run, or when the scheduler is dead, so "late" cannot be seen. Counters are lost when the exporter restarts. OpenTelemetry also needs a collector |
 | Connectors run, and how far behind they are | [JMX exporter](https://github.com/prometheus/jmx_exporter) (Apache-2.0), already inside the Strimzi image | Strimzi's own metrics reporter: it shows Kafka's numbers, not Debezium's |
 | The applier is behind | a small metrics page in `cdc-applier` itself | Strimzi's Kafka Exporter: one more pod, counts messages and not seconds, and does not cover Amazon MSK |
 | Size of the replication slot | SQL again, with the same exporter | [postgres_exporter](https://github.com/prometheus-community/postgres_exporter): one more image, and its support for own queries is being removed; it recommends sql_exporter |
@@ -102,4 +102,5 @@ One pull request each.
       break a pipeline, an applier and a connector, wait for the alerts, repair them.
 - [ ] Send the alerts to people. The owner decides where: Slack, e-mail or a pager.
 - [ ] An outside check that notices when the cluster or Alertmanager is gone.
-- [ ] Alerts on the freshness and quality of tables.
+- [x] An alert for a pipeline that [waits for tables](../../airflow/README.md#waiting-for-tables) and does not use them.
+- [ ] Other alerts on the freshness and quality of tables.

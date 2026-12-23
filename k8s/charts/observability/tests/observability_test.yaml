@@ -98,12 +98,27 @@ tests:
     asserts:
       - matchRegex: {path: 'spec.groups[0].rules[1].expr', pattern: "airflow_dag_overdue_seconds > 60"}
       - matchRegex: {path: 'spec.groups[0].rules[1].annotations.runbook_url', pattern: "RUNBOOK.md#pipelinelate$"}
+  - it: a pipeline that waits for tables is late after the same time, and PipelineLate does not change
+    template: templates/alerts.yaml
+    set: {pipelines.lateAfterSeconds: 60}
+    asserts:
+      - equal: {path: 'spec.groups[0].rules[2].alert', value: PipelineBehindTables}
+      - equal: {path: 'spec.groups[0].rules[2].expr', value: "airflow_dag_unused_tables_seconds > 60\n"}
+      - notExists: {path: 'spec.groups[0].rules[2].for'}
+      - equal: {path: 'spec.groups[0].rules[1].expr', value: "airflow_dag_overdue_seconds > 60\n"}
+      - matchRegex: {path: 'spec.groups[0].rules[2].annotations.runbook_url', pattern: "RUNBOOK.md#pipelinebehindtables$"}
+  - it: the Airflow exporter reads the tables that pipelines wait for
+    template: templates/exporters.yaml
+    documentSelector: {path: "$[?(@.kind == 'ConfigMap')].metadata.name", value: airflow-exporter}
+    asserts:
+      - matchRegex: {path: 'data["sql_exporter.yml"]', pattern: "metric_name: airflow_dag_unused_tables_seconds"}
+      - matchRegex: {path: 'data["sql_exporter.yml"]', pattern: "dag_schedule_dataset_reference"}
   - it: how long the alerts wait are values, and the rules stay the same
     template: templates/alerts.yaml
     set: {alerts: {for: 1m, window: 2m}}
     asserts:
-      - matchRegex: {path: 'spec.groups[0].rules[2].expr', pattern: '^absent\(avg_over_time\(up{job="airflow-exporter"}\[2m\]\) >= 0\.5\)\n$'}
-      - equal: {path: 'spec.groups[0].rules[2].for', value: 1m}
+      - matchRegex: {path: 'spec.groups[0].rules[3].expr', pattern: '^absent\(avg_over_time\(up{job="airflow-exporter"}\[2m\]\) >= 0\.5\)\n$'}
+      - equal: {path: 'spec.groups[0].rules[3].for', value: 1m}
       - matchRegex: {path: 'spec.groups[1].rules[1].expr', pattern: '^absent\(avg_over_time\(up{job="cdc-applier", applier="operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}
       - equal: {path: 'spec.groups[1].rules[1].for', value: 1m}
       - matchRegex: {path: 'spec.groups[1].rules[3].expr', pattern: '^absent\(avg_over_time\(kafka_connect_connector_task_running{connector="cdc-operations-operations-mysql"}\[2m\]\) >= 0\.5\)\n$'}

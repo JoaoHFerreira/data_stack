@@ -34,7 +34,6 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O56 | On AWS Airflow and Metabase keep the old password when RDS replaces it | users of their own, or a copy that follows | ⏸ |
 | O57 | On AWS the spot machines are never used: no pod may run there, and nothing starts them | an autoscaler and the setting in the pods, or no such group | ⏸ |
 | O60 | Two small faults in the end-to-end tools: `make -C e2e test-unit` fails when another program uses port 23306, 25432 or 29000, and `pipeline-e2e metabase-key` works only once per Metabase | free ports in `kind-cdc-e2e.sh`; use the group that is there | 🔴 CI is not affected |
-| O62 | Nobody hears that a gold table which waits for other tables is not made any more: it has no time, so the alert on overdue runs cannot see it, and a pipeline that is still paused looks the same | an alert on the age of the table | ⬜ |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
 
