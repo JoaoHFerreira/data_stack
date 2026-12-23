@@ -34,7 +34,7 @@ processors/duckdb/bronze/
 │   └── redact.py              # strips passwords from log lines and errors
 └── tests/
     ├── unit/                  # no DB, no S3, no Docker
-    └── integration/           # real Postgres/MySQL + S3 (moto or TEST_S3_ENDPOINT)
+    └── integration/           # real Postgres/MySQL + S3 (moto or TEST_S3_ENDPOINT); test_docker.py runs the image
 ```
 
 ## Commands
@@ -45,7 +45,8 @@ make lint               # ruff check + ruff format --check + mypy (strict on src
 make test-unit
 make test-integration   # needs TEST_PG_* / TEST_MYSQL_* (defaults: localhost, test/test)
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
-make test-image         # smoke of the built image (its extensions load); fails without one; CI's image job
+make test-image         # smoke of the built image, then PostgreSQL and MySQL jobs run in it; fails without one;
+                        # needs the integration services and Docker host networking; CI, CD and releases
 ```
 
 ## Invariants: do not break
