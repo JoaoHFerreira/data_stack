@@ -436,6 +436,30 @@ describe('requests', () => {
     expect(screen.getByRole('link', { name: /^Requests ?1$/ })).toBeTruthy();
   });
 
+  it.each([
+    ['running', 'Checks are running'],
+    ['passed', 'Waits for a person'],
+    ['failed', 'A check failed'],
+  ] as const)('says that the checks of a request are %s', async (checks, words) => {
+    await open('requests', { ...CATALOG, proposals: [{ ...PROPOSAL, checks }] });
+    expect(text()).toContain(`Bring in people${words}`);
+    expect(screen.getByRole('link', { name: /^Requests ?1$/ })).toBeTruthy();
+  });
+
+  it('looks again when somebody asks, and keeps what it knows when that fails', async () => {
+    const answer = { body: { ...CATALOG, proposals: [{ ...PROPOSAL, state: 'accepted' }] } as unknown };
+    const replies: Parameters<typeof server>[0] = { catalog: { status: 503, body: { error: 'No.' } } };
+    server(replies);
+    await open('requests', { ...CATALOG, proposals: [{ ...PROPOSAL, checks: 'running' }] });
+    await user.click(screen.getByRole('button', { name: 'Look again' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('No. This is still what we saw before.');
+    expect(text()).toContain('Checks are running');
+    replies.catalog = answer;
+    await user.click(screen.getByRole('button', { name: 'Look again' }));
+    expect(await screen.findByText('In the platform')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Look again' })).toBeNull();
+  });
+
   it('says that there are none', async () => {
     await open('requests', { ...CATALOG, proposals: [] });
     expect(text()).toContain('Nobody has asked for anything yet.');

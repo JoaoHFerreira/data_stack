@@ -402,7 +402,7 @@ the first real request is [checkpoint 6](../docs/detailed-todo/portal-connection
 | Setting | |
 |---|---|
 | `PORTAL_GITHUB_REPOSITORY` | `<owner>/<name>`. Without it: not connected |
-| `PORTAL_GITHUB_TOKEN` | a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for **this repository only**: *Contents* and *Pull requests*, both *Read and write*, and nothing else. Its owner opens the pull requests |
+| `PORTAL_GITHUB_TOKEN` | a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for **this repository only**: *Contents* and *Pull requests*, both *Read and write*, *Actions*, *Read-only*, and nothing else. Its owner opens the pull requests |
 | `PORTAL_GITHUB_BRANCH` | optional: the main branch. Default `main` |
 | `PORTAL_GITHUB_API` | optional: the address of the API of your own GitHub. Default `https://api.github.com` |
 
@@ -410,6 +410,8 @@ the first real request is [checkpoint 6](../docs/detailed-todo/portal-connection
   the token can, until [the rules for `main`](../ci/README.md) are on. Give it an end date, and never write it in a file of this repository.
 - **It starts from `main` on GitHub**, not from your copy. The pages still show the tables of your copy: `git pull` shows what was merged.
 - **It leaves nothing half done.** When GitHub refuses the pull request, the branch goes away again.
+- **Requests says how far each one is**: checks are running, a check failed, waits for a person, in the platform, or refused. *Look again* asks
+  once more. These are the checks of GitHub Actions; without the right *Actions* they are not shown, and everything else works.
 - **The list has the newest 30 requests** among the last 100 pull requests of the repository. A pull request from a copy (fork) is never in it.
 - To take a request back, close its pull request. To ask for the same table again, delete the branch too.
 

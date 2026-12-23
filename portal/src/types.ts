@@ -360,6 +360,8 @@ export interface Proposal {
   /** ISO time. */
   sent: string;
   files: string[];
+  /** What the automatic checks say to one that waits. Nothing: they did not start, or nobody can see them. */
+  checks?: 'running' | 'passed' | 'failed' | null;
   link?: string | null;
 }
 

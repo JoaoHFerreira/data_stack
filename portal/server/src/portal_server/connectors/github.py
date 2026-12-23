@@ -2,7 +2,8 @@
 
     PORTAL_GITHUB_REPOSITORY   <owner>/<name>. Without it: not connected.
     PORTAL_GITHUB_TOKEN        a fine-grained token for this repository only, that may read and write its
-                               "Contents" and "Pull requests". Its owner opens the pull requests.
+                               "Contents" and "Pull requests", and read its "Actions": without that last one
+                               nobody sees the checks. Its owner opens the pull requests.
     PORTAL_GITHUB_BRANCH       the main branch. Default: main
     PORTAL_GITHUB_API          address of the API. Default: https://api.github.com
 
@@ -28,7 +29,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from portal_server.connectors import AwayError, Change, Proposal, ProposalError
+from portal_server.connectors import AwayError, Change, Checks, Proposal, ProposalError
 from portal_server.connectors.branches import PREFIX, REQUEST, check_path, is_proposed, is_there, message
 
 log = logging.getLogger("portal_server")
@@ -43,6 +44,7 @@ DOWNLOAD_SECONDS = 30.0
 LISTED = 100
 """The newest pull requests of the repository that are looked at. GitHub gives at most 100 at once."""
 MOST = 30
+GOOD = ("success", "neutral", "skipped")
 AT_ONCE = 8
 LARGEST = 5_000_000
 LARGEST_REPOSITORY = 200_000_000
@@ -109,7 +111,7 @@ class GitHub:
             # Also when no answer came: GitHub may have done it. Without its branch a pull request is closed.
             self._take_back(branch, commit)
             raise
-        return _proposal(made, tuple(file.path for file in change.files))
+        return _proposal(made, tuple(file.path for file in change.files), None)
 
     def proposals(self) -> list[Proposal]:
         end = time.monotonic() + DEADLINE
@@ -117,8 +119,9 @@ class GitHub:
         with _reading():
             ours = [pull for pull in self._get(newest) if self._is_ours(pull)][:MOST]
             with ThreadPoolExecutor(AT_ONCE, "github") as pool:
+                checks = pool.map(lambda pull: self._checks_of(pull, end), ours)
                 files = list(pool.map(lambda pull: self._files_of(pull, end), ours))
-            return [_proposal(*item) for item in zip(ours, files, strict=True)]
+                return [_proposal(*item) for item in zip(ours, files, checks, strict=True)]
 
     # -------------------------------------------------------------- the parts of a proposal
     def _commit(self, change: Change) -> str:
@@ -173,6 +176,24 @@ class GitHub:
             found = self._get(f"/pulls/{int(pull['number'])}/files?per_page=100", end - time.monotonic())
             self._files[commit] = tuple(str(file["filename"]) for file in found)
         return self._files[commit]
+
+    def _checks_of(self, pull: Any, end: float) -> Checks | None:
+        """Those of GitHub Actions: a fine-grained token cannot read the checks of other services."""
+        if pull["state"] != "open":
+            return None
+        asked = f"/actions/runs?event=pull_request&per_page=100&head_sha={_quoted(pull['head']['sha'])}"
+        try:
+            runs = self._get(asked, end - time.monotonic())["workflow_runs"]
+        except _AnswerError:
+            # The key may not see them. That is no reason to hide the request itself.
+            return None
+        # The last run of each workflow counts: somebody may have started it again.
+        last = {run["workflow_id"]: run for run in sorted(runs, key=lambda run: run["run_number"])}.values()
+        if any(run["status"] == "completed" and run["conclusion"] not in GOOD for run in last):
+            return "failed"
+        if any(run["status"] != "completed" for run in last):
+            return "running"
+        return "passed" if last else None
 
     # -------------------------------------------------------------- the questions
     def _packed(self, version: str) -> bytes:
@@ -261,7 +282,7 @@ class _reading:  # noqa: N801 - used like a function
             raise AwayError(UNREADABLE) from None
 
 
-def _proposal(pull: Any, files: tuple[str, ...]) -> Proposal:
+def _proposal(pull: Any, files: tuple[str, ...], checks: Checks | None) -> Proposal:
     with _reading():
         link = str(pull["html_url"])
         closed: str = "refused" if pull["state"] == "closed" else "waiting"
@@ -272,6 +293,7 @@ def _proposal(pull: Any, files: tuple[str, ...]) -> Proposal:
             where=str(pull["head"]["ref"]),
             sent=str(pull["created_at"]),
             files=files,
+            checks=checks,
             link=link if _is_safe(link) else None,
         )
 

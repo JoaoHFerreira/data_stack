@@ -108,6 +108,46 @@ def test_it_is_accepted_when_it_was_merged_and_refused_when_it_was_closed(fake, 
     ]
 
 
+DONE = "completed"
+
+
+@pytest.mark.parametrize(
+    ("runs", "checks"),
+    [
+        ([], None),
+        ([("queued",)], "running"),
+        ([(DONE, "success"), ("in_progress", None, 2)], "running"),
+        ([(DONE, "success"), (DONE, "skipped", 2)], "passed"),
+        ([(DONE, "success"), (DONE, "failure", 2)], "failed"),
+        # Known before the others are done.
+        ([(DONE, "timed_out"), ("in_progress", None, 2)], "failed"),
+        # Started again: only the last run of a workflow counts.
+        ([(DONE, "cancelled"), (DONE, "success")], "passed"),
+        ([(DONE, "success"), (DONE, "action_required")], "failed"),
+    ],
+)
+def test_what_the_checks_say(fake, host, change, runs, checks):
+    host.propose(change())
+    for run_ in runs:
+        fake.add_run(1, *run_)
+    assert [item.checks for item in host.proposals()] == [checks]
+
+
+def test_the_checks_of_a_closed_request_are_not_asked(fake, host, change):
+    host.propose(change())
+    fake.add_run(1, DONE, "failure")
+    fake.merge(1)
+    fake.asked.clear()
+    assert [(item.state, item.checks) for item in host.proposals()] == [("accepted", None)]
+    assert not [path for _, path in fake.asked if path.endswith("/runs")]
+
+
+def test_a_key_that_may_not_see_the_checks_still_lists_the_requests(fake, host, change):
+    made = host.propose(change())
+    fake.broken[("GET", "/actions/runs")] = 403
+    assert host.proposals() == [made]
+
+
 def test_only_the_pull_requests_of_the_portal_are_listed(fake, host, change):
     made = host.propose(change())
     commit = fake.git("rev-parse", made.where)
@@ -125,7 +165,7 @@ def test_the_files_of_a_commit_are_asked_once(fake, host, change):
     host.proposals()
     fake.asked.clear()
     host.proposals()
-    assert len(fake.asked) == 1
+    assert not [path for _, path in fake.asked if path.endswith("/files")]
 
 
 def test_the_same_twice_is_refused_and_a_deleted_branch_can_be_asked_again(fake, host, change):

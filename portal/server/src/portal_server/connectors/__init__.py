@@ -298,6 +298,9 @@ class Change(_Record):
     """The version that `CodeHost.base` gave: the files were checked against it."""
 
 
+Checks = Literal["running", "passed", "failed"]
+
+
 class Proposal(_Record):
     id: str
     title: str
@@ -307,6 +310,8 @@ class Proposal(_Record):
     sent: str
     """ISO time."""
     files: tuple[str, ...] = ()
+    checks: Checks | None = None
+    """What its automatic checks say while it waits. None: they did not start, or nobody can see them."""
     link: str | None = None
     """An address for the browser of a person. None: it has none."""
 

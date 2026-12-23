@@ -31,7 +31,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1, and a token of the owner for this repository only | M | 🔨 [checkpoints 4 to 6](#checkpoints): the connector is there, off until it has a token |
+| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1, and a token of the owner for this repository only | M | 🔨 [checkpoints 4 to 6](#checkpoints): the connector and the page are there, off until there is a token |
 | 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | – | M | ✅ as a local branch |
 | 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | – The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ✅ as a local branch, DuckDB only |
 
@@ -64,7 +64,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | 3 | "Combine tables" shows these rows while somebody chooses, with Trino and with DuckDB | the page, next to the real catalog | revert: the page works as before, without rows | 2 | ✅ |
 | | **GitHub** | | | | |
 | 4 | The GitHub connector opens a pull request, tried against a GitHub that a test plays. Off until somebody gives it a token | `make -C portal test-unit`; the settings are in the [README](../../portal/README.md#requests-as-pull-requests-on-github) | leave the setting out | – | ✅ |
-| 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ⬜ |
+| 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ✅ |
 | 6 | The first real request: a person asks for a table, a pull request opens, its checks pass, a person merges it | GitHub | close the pull request; delete the token | 5, and the owner: a token for this repository only | ⬜ |
 | | **Sign-in** | | | | |
 | 7 | Divided into checkpoints when the way to sign in is known ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
