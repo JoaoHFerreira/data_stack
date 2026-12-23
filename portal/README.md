@@ -19,8 +19,7 @@ data" are always a sample. A sample says so on top of the page, and nobody recei
 | [Metabase](#metabase) | links to the dashboards that read a table | `PORTAL_METABASE_URL` |
 | [Trino](#trino), or [DuckDB](#duckdb) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB` |
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
-| [Git on this computer](#requests-as-branches) | requests become branches, and which of them were merged | `PORTAL_GIT` |
-| GitHub | – | not connected yet |
+| [Git on this computer](#requests-as-branches), or [GitHub](#requests-as-pull-requests-on-github) | requests become branches or pull requests, and which of them were merged | `PORTAL_GIT`, or `PORTAL_GITHUB_REPOSITORY` |
 
 The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
 ([connectors](../docs/detailed-todo/connectors.md), also how to add one). One tool of each kind, and any number of databases.
@@ -394,7 +393,29 @@ What it does and does not do:
 - **Only from this computer.** There is no sign-in, so everybody who reaches the portal could make a branch: with `PORTAL_GIT` and
   another `PORTAL_HOST` the server does not start, and it refuses what another web page sends.
 
-What a request cannot do yet: hide a part of a value (no engine can mask), send a CSV file, or bring in a table of a database
+### Requests as pull requests on GitHub
+
+The same forms, files and checks. Each request becomes a branch and a pull request, so CI runs and a person merges it there. Choose this
+or `PORTAL_GIT`: with both, the server does not start. **It was only tried against a GitHub that the tests play** and, for reading, against the real one:
+the first real request is [checkpoint 6](../docs/detailed-todo/portal-connections.md#checkpoints).
+
+| Setting | |
+|---|---|
+| `PORTAL_GITHUB_REPOSITORY` | `<owner>/<name>`. Without it: not connected |
+| `PORTAL_GITHUB_TOKEN` | a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for **this repository only**: *Contents* and *Pull requests*, both *Read and write*, and nothing else. Its owner opens the pull requests |
+| `PORTAL_GITHUB_BRANCH` | optional: the main branch. Default `main` |
+| `PORTAL_GITHUB_API` | optional: the address of the API of your own GitHub. Default `https://api.github.com` |
+
+- **The token can do more than the portal does.** *Contents: write* also allows a push to `main`. The portal never does that, but whoever has
+  the token can, until [the rules for `main`](../ci/README.md) are on. Give it an end date, and never write it in a file of this repository.
+- **It starts from `main` on GitHub**, not from your copy. The pages still show the tables of your copy: `git pull` shows what was merged.
+- **It leaves nothing half done.** When GitHub refuses the pull request, the branch goes away again.
+- **The list has the newest 30 requests** among the last 100 pull requests of the repository. A pull request from a copy (fork) is never in it.
+- To take a request back, close its pull request. To ask for the same table again, delete the branch too.
+
+### What a request cannot do yet
+
+A request cannot hide a part of a value (no engine can mask), send a CSV file, or bring in a table of a database
 that no pipeline reads yet, because the portal takes the way to a database from a pipeline that uses it.
 
 ## The screens

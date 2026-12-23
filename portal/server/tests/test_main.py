@@ -23,11 +23,12 @@ def test_it_listens_on_this_computer_only(started, monkeypatch):
     assert started["host"] == "127.0.0.1"
 
 
-def test_a_portal_that_others_can_reach_makes_no_branch(started, monkeypatch):
+@pytest.mark.parametrize("setting", ["PORTAL_GIT", "PORTAL_GITHUB_REPOSITORY"])
+def test_a_portal_that_others_can_reach_sends_no_request(started, monkeypatch, setting):
     monkeypatch.setenv("PORTAL_HOST", "0.0.0.0")
     program.main()
     assert started.pop("host") == "0.0.0.0"
-    monkeypatch.setenv("PORTAL_GIT", "yes")
-    with pytest.raises(SystemExit, match="PORTAL_GIT"):
+    monkeypatch.setenv(setting, {"PORTAL_GIT": "yes"}.get(setting, "shop/data"))
+    with pytest.raises(SystemExit, match=setting):
         program.main()
     assert "host" not in started

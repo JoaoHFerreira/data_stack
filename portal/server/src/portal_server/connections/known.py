@@ -14,7 +14,7 @@ from portal_server.connections.dataviz import Dataviz
 from portal_server.connections.monitoring import Monitoring
 from portal_server.connections.orchestrator import Orchestrator
 from portal_server.connections.query_engine import QueryEngine
-from portal_server.connectors import airflow, duckdb, git, metabase, prometheus, trino
+from portal_server.connectors import airflow, duckdb, git, github, metabase, prometheus, trino
 from portal_server.connectors.airflow_files import AirflowFiles
 
 Settings = Mapping[str, str]
@@ -26,7 +26,7 @@ QUERY_ENGINES: tuple[Callable[[Settings], connectors.QueryEngine | None], ...] =
     trino.connect,
     duckdb.connect,
 )
-CODE_HOSTS: tuple[Callable[[Settings, Path], connectors.CodeHost | None], ...] = (git.connect,)
+CODE_HOSTS: tuple[Callable[[Settings, Path], connectors.CodeHost | None], ...] = (git.connect, github.connect)
 # The files of this repository are for Airflow, also when nobody connected a running one.
 WRITER: connectors.WritesPipelines = AirflowFiles()
 PLANS: Mapping[str, Planner] = {"bring-in": bring_in, "build-gold": build_gold}

@@ -1,6 +1,6 @@
 # Connectors: one interface per kind of tool
 
-**Status: steps 1 to 4 are built. Step 5 can start, and nothing needs step 6 yet.** The owner asked for it on 2026-12-23: the self-service
+**Status: steps 1 to 4 are built. Step 5 is built in [checkpoints](portal-connections.md#checkpoints), and nothing needs step 6 yet.** The owner asked for it on 2026-12-23: the self-service
 [portal](../../portal/README.md) should connect to *an orchestrator*, *an OLTP database* and *a dataviz tool*, not to Airflow,
 PostgreSQL and Metabase. What the owner [decided](#what-the-owner-decided) is at the end.
 
@@ -10,7 +10,7 @@ PostgreSQL and Metabase. What the owner [decided](#what-the-owner-decided) is at
   Airflow stays inside the Airflow connector, and nothing outside it knows the word.
 - For reading this works now. The query engine has two tools, Trino and DuckDB, and both give the same numbers.
 - For asking it works on one computer. "Bring data in" and "Combine tables" send a **request** with a schema, which becomes
-  files on a new branch in the local copy of the repository. GitHub is not connected.
+  files on a new branch in the local copy of the repository. The GitHub connector opens a pull request, but it has no token yet.
 - A connector never changes the platform by itself. It **writes files**, a person approves them in Git, and the pipelines run them.
 
 ## The words
@@ -39,7 +39,7 @@ out of a database. And [self-service.md](self-service.md#what-not-to-build-now) 
 | `query_engine` | Trino, DuckDB | list tables, run one SQL query that can be stopped | – | Athena, [proposed for AWS](query-engine.md) |
 | `lake` | MinIO, S3, a folder | describe a table, show a few rows | – | Google Cloud Storage |
 | `monitoring` | Prometheus | read alerts, and how far live tables are behind | link to its dashboards | CloudWatch |
-| `code_host` | Git on this computer | give the files to start from, propose new ones, list what was proposed | – | GitHub, GitLab |
+| `code_host` | Git on this computer, GitHub | give the files to start from, propose new ones, list what was proposed | – | GitLab |
 | `change_stream` | Debezium, Kafka and the applier | – | start to follow a table | design it with [step 15](portal-connections.md#the-list) |
 
 `oltp`, `lake` and `query_engine` work with more than one tool, so their interface is tested by real use. The others have one tool
