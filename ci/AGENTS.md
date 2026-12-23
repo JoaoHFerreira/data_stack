@@ -150,6 +150,17 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   own `paths` comes after it and can re-include a file (e.g. `processors/BRONZE_JOB_SPEC.md`).
 - Matrix outputs of reusable workflows collide between legs: per-image work (attestations)
   is a nested matrix inside `_publish.yml`, keyed on that job's own output.
+- **All caches share one limit** of the repository (GitHub's default 10 GB): image layers, uv, Rust, jars, Trivy.
+  Beyond it the least recently used entries are dropped, and a build then starts from nothing with no error: the
+  log says `importing cache manifest` also when there is none, and no step is `CACHED` (`blob ... not found` when
+  only some layers are gone). This happened when every pull request saved its own copies. So pull requests only
+  read; runs of `main` write (tested in `test_workflows.py`): CD the image cache on a push, the CI `image` job on
+  the weekday full run and a manual run, never on a push, where CD builds the same code and two builds that are
+  not byte for byte equal would store their layers twice. The price: a pull request that changes a lock file or
+  what an image installs (`Cargo.lock`, `requirements.txt`, the steps before the source is copied) builds that
+  part again on each push. A new cache needs the same rule. One full set of everything may still be larger than
+  the limit; to see it, compare `CACHED` steps in the logs, or the list under Actions, Caches.
+- A miss of the image cache is silent, and `ignore-error` is not set: a failed export fails the publish job.
 - Multi-image components share one GHA cache scope (last writer wins the index). In `cdc` the last one is
   `cdc-connect-strimzi`, so the checked Debezium download stays cached and `apk upgrade` of `cdc-connect` always runs.
 - Under `act`, compose ports bind on the Docker host, not inside the job container:
