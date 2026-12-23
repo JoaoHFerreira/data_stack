@@ -52,6 +52,8 @@ jobs:
       name: ${{ fromJSON(needs.resolve.outputs.component).name }}
       path: ${{ fromJSON(needs.resolve.outputs.component).path }}
       images: ${{ toJSON(fromJSON(needs.resolve.outputs.component).images) }}
+      toolchains: ${{ toJSON(fromJSON(needs.resolve.outputs.component).toolchains) }}
+      services: ${{ toJSON(fromJSON(needs.resolve.outputs.component).services) }}
       tags: ${{ join(fromJSON(needs.resolve.outputs.tags), ' ') }}
       release: true
 
