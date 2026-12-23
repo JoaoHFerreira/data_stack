@@ -7,8 +7,9 @@ Usage:
 Checks: relative links and their #anchors, `make -C <folder> <target>` commands, a README.md
 and AGENTS.md for every registered component and every folder of DOC_FOLDERS, both linked from
 the root README, every Markdown file reachable by links from the root README.md or AGENTS.md,
-the files that a file map names (a drawing with `├── name`), and a few Mermaid mistakes that
-GitHub refuses to render. Prints one line per problem.
+the files that a file map names (a drawing with `├── name`), every component named in llms.txt
+by its folder (or a folder above it), and a few Mermaid mistakes that GitHub refuses to render.
+Prints one line per problem.
 
 Exit codes: 0 ok, 1 problems found.
 """
@@ -25,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from registry import load
+from registry import Component, load
 
 FENCED = re.compile(r"^```.*?^```", re.M | re.S)
 MERMAID = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)
@@ -45,6 +46,21 @@ DOC_FOLDERS = ("analytics", "metabase", "processors", "scripts", "terraform/envs
 ROOT_DOCS = DOCS
 # Markdown that is read by a tool, not followed by links: GitHub loads it by its name.
 UNREACHABLE_OK = frozenset({".github/pull_request_template.md"})
+LLMS = "llms.txt"
+# A path as it is written in text (`e2e/cdc/README.md`, `processors/`). A word such as `ci` is not one.
+PATH = re.compile(r"(?<![\w./-])[\w.-]+(?:/[\w.-]+)*/?")
+
+
+def named_folders(text: str) -> tuple[set[str], set[str]]:
+    """The folders that a page names: `x/` names x and what is below it, `x/README.md` names x only."""
+    below: set[str] = set()
+    own: set[str] = set()
+    for path in PATH.findall(text):
+        if path.endswith("/"):
+            below.add(path.rstrip("/"))
+        elif path.endswith(".md") and "/" in path:
+            own.add(path.rpartition("/")[0])
+    return below, own
 
 
 def slug(heading: str) -> str:
@@ -126,6 +142,7 @@ class DocsChecker:
             yield from self._diagrams(name, text)
             yield from self._file_maps(name, text)
         yield from self._folder_docs()
+        yield from self._llms_txt()
         yield from self._unreachable()
 
     def _links(self, name: str, text: str) -> Iterator[str]:
@@ -202,17 +219,31 @@ class DocsChecker:
         full = self._relative(f"{folder}/README.md", path)
         return full in self.files or full in self.folders
 
+    def _components(self) -> list[Component]:
+        return list(load(self.root / "ci" / "components.toml").components.values())
+
     def _folder_docs(self) -> Iterator[str]:
         root_readme = self.texts.get("README.md", "")
-        components = load(self.root / "ci" / "components.toml").components.values()
         extra = [folder for folder in DOC_FOLDERS if folder in self.folders]
-        for folder in [component.path for component in components] + extra:
+        for folder in [component.path for component in self._components()] + extra:
             for doc in DOCS:
                 path = f"{folder}/{doc}"
                 if path not in self.files:
                     yield f"{path}: missing"
                 elif path not in root_readme:
                     yield f"README.md: does not link {path}"
+
+    def _llms_txt(self) -> Iterator[str]:
+        if LLMS not in self.files:
+            yield f"{LLMS}: missing"
+            return
+        below, own = named_folders((self.root / LLMS).read_text())
+        for component in self._components():
+            path = component.path
+            if path in own or path in below or any(path.startswith(f"{folder}/") for folder in below):
+                continue
+            above = f", or a folder above it such as {path.split('/')[0]}/" if "/" in path else ""
+            yield f"{LLMS}: component {component.name} is not named: add a link to {path}/README.md{above}"
 
 
 def main() -> int:

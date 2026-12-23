@@ -116,7 +116,7 @@ scripts/dev-services.sh setup     # once, on Ubuntu 24.04: install the databases
 scripts/dev-services.sh up        # PostgreSQL (logical WAL) :5432, MySQL (binlog, GTID) :3306, Docker
 make components                   # list the components (from ci/components.toml)
 make lint test-unit               # every component (keeps going, prints the failures)
-make test-unit COMPONENTS="airflow duckdb-bronze"   # some of them (names or folders)
+make test-unit COMPONENTS="airflow duckdb-bronze"   # some of them (names or folders); a misspelled name stops with an error
 make test-integration COMPONENTS=cdc                # needs scripts/dev-services.sh
 make image IMAGE_TAG=dev          # build every image (docs/component-contract.md)
 make -C oltp_simulator help       # any component directly

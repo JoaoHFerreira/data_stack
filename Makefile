@@ -12,8 +12,9 @@ SHELL      := bash
 PYTHON     ?= python3
 KEEP_GOING ?= 1
 
-# "name path" pairs of the enabled components, in registry order (tomllib: Python >= 3.11).
-REGISTRY := $(shell $(PYTHON) -c 'import tomllib; d = tomllib.load(open("ci/components.toml", "rb")); print(" ".join(n + "=" + c["path"] for n, c in d["components"].items() if c.get("enabled", True)))')
+# "name=path" of the enabled components, in registry order (ci/scripts/resolve_components.py
+# reads ci/components.toml through registry.py: the same loader and rules as CI).
+REGISTRY := $(shell $(PYTHON) ci/scripts/resolve_components.py --registry)
 ALL_NAMES := $(foreach pair,$(REGISTRY),$(firstword $(subst =, ,$(pair))))
 # COMPONENTS: registry names (cdc, duckdb-bronze) or folders (processors/duckdb/bronze).
 COMPONENTS ?= $(ALL_NAMES)
@@ -25,10 +26,14 @@ TARGETS := lint test-unit test-integration image clean
 # The steps of the demo (docs/demo.md), each a command of e2e/demo/demo.sh.
 DEMO_STEPS := demo-source demo-run demo-gold demo-break-row demo-quarantine demo-quality demo-change-order demo-ui
 
-.PHONY: $(TARGETS) check-docs components help dev-services checkpoint demo demo-full demo-down $(DEMO_STEPS)
+.PHONY: $(TARGETS) check-docs components help dev-services checkpoint demo demo-full demo-down check-components $(DEMO_STEPS)
 
 
-$(TARGETS):
+# A name that is not a component (or an empty list) stops the target before anything runs.
+check-components:
+	@$(PYTHON) ci/scripts/resolve_components.py $(COMPONENTS) >/dev/null
+
+$(TARGETS): check-components
 	@failed=(); for dir in $(DIRS); do \
 	  if [ ! -f "$$dir/Makefile" ]; then echo "== $$dir: no Makefile, skipped"; continue; fi; \
 	  echo "== make -C $$dir $@"; \
