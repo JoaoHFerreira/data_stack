@@ -37,15 +37,15 @@ src/stack_lineage/
 ├── change_log.py   # ... the change events that the applier kept
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
-tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files, and the cards in DuckDB;
-                    # live_lake.py makes the CDC lake that the row tests read
+tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files, and the cards in DuckDB
+                    # and Trino (run.sh starts it); live_lake.py makes the CDC lake that the row tests read
 ```
 
 ## Commands
 
 ```bash
 make lint test-unit         # no engine, no network
-make test-integration       # the DuckDB engines and cdc-applier, through uv; no database, Kafka or Docker
+make test-integration       # the DuckDB engines and cdc-applier, through uv; Trino in Docker; no database or Kafka
 ```
 
 `DUCKDB_BRONZE_PYTHON`, `DUCKDB_SILVER_CMD`, `DUCKDB_GOLD_CMD` and `CDC_APPLIER_PYTHON` point the
@@ -53,12 +53,16 @@ integration tests to environments that exist.
 `LINEAGE_ENGINES=duckdb,spark,rust` runs `test_every_row_has_the_fate_that_its_note_says` on the other
 silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
-The answers for cards are tried on Trino only when `LINEAGE_TRINO_URL` is set. Do it after a change to what
-`query.py` or `scope.py` do for Trino, and with a new version of Trino or `sqlglot`. It takes some minutes:
+The answers for cards are tried on Trino (`test_trino.py`), with the image of `k8s/charts/trino/values.yaml`.
+`tests/integration/run.sh` starts it on 127.0.0.1 and removes it at the end, and runs these tests beside the others,
+several at once with `pytest-xdist`. They share that Trino: a schema name holds the worker. Do not add a skip for
+them: they are the only proof of an answer about a card. `LINEAGE_TRINO_URL` uses a Trino that runs already.
+
+To work on one of them:
 
 ```bash
 docker run --detach --name lineage-trino --memory 3g --publish 127.0.0.1:18190:8080 trinodb/trino:484
-LINEAGE_TRINO_URL=http://127.0.0.1:18190 make test-integration    # once its log says SERVER STARTED
+LINEAGE_TRINO_URL=http://127.0.0.1:18190 uv run pytest tests/integration/test_trino.py -k UNION
 docker rm --force --volumes lineage-trino
 ```
 

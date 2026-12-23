@@ -193,6 +193,12 @@ def test_batch_cdc_and_observability_run_their_own_end_to_end_test(file, expecte
     assert set(cc.ChangeDetector(load(), ROOT).detect([file]).components) == expected
 
 
+def test_a_new_trino_version_runs_the_tests_that_ask_trino():
+    """lineage starts the Trino of the chart and asks it: nothing else proves its answers about a card."""
+    result = cc.ChangeDetector(load(), ROOT).detect(["k8s/charts/trino/values.yaml"])
+    assert "lineage" in result.components
+
+
 def uv_path_sources(project):
     """The folders that a pyproject.toml takes a uv path dependency from."""
     uv = tomllib.loads(project.read_text()).get("tool", {}).get("uv", {})
