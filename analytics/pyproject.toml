@@ -25,14 +25,14 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["jobs", "tests"]
+pythonpath = ["jobs", "tools", "tests"]
 markers = ["integration: needs Docker or an engine, and S3 (moto is started if TEST_S3_ENDPOINT is unset)"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["jobs", "tests"]
+src = ["jobs", "tools", "tests"]
 
 [tool.ruff.lint]
 # docs/code-style.md
@@ -52,7 +52,8 @@ max-nested-blocks = 3
 
 [tool.mypy]
 python_version = "3.12"
-files = ["jobs"]
+files = ["jobs", "tools"]
+mypy_path = "jobs"
 
 [[tool.mypy.overrides]]
 module = ["pyarrow.*"]

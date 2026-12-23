@@ -34,7 +34,9 @@ CATALOG = "lake"
 USER = "catalog-register"  # the only user that may change the catalog (access-control.json)
 PATH = re.compile(r"(?P<layer>[a-z]+)/(?P<domain>[a-z][a-z0-9_]*)/(?P<table>[a-z][a-z0-9_]*)")
 COLUMN = re.compile(r"[a-z_][a-z0-9_]*")
-TYPE = re.compile(r"varchar|integer|bigint|double|boolean|date|timestamp|decimal\(\d+,\d+\)")
+# The types of a definition; tools/check_tables.py uses them too.
+TYPE_NAMES = ("varchar", "integer", "bigint", "double", "boolean", "date", "timestamp")
+TYPE = re.compile("|".join(TYPE_NAMES) + r"|decimal\(\d+,\d+\)")
 START_TIMEOUT_SECONDS = 300
 REQUEST_TIMEOUT_SECONDS = 60
 # The protocol asks to repeat a request that is answered with one of these.

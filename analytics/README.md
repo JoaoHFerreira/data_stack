@@ -27,6 +27,38 @@ Silver: [tables/silver/commerce/](tables/silver/commerce/), one file per table o
 The descriptions are one line each. The rules behind the numbers are in
 [docs/business-rules.md](../docs/business-rules.md), which wins if the two ever differ.
 
+## Check the files
+
+After a change in `tables/`, this finds the mistakes in the form of the files, in seconds and without Docker:
+
+```bash
+make -C analytics check-tables
+```
+
+One line per mistake, all of them at once. It ends with an error when there is one:
+
+```
+silver/commerce/orders.yaml: owner "dta-team" is not known, did you mean data-team?
+silver/commerce/orders.yaml: column order_number: type "strng" is not known, did you mean varchar?
+```
+
+| It finds | |
+|---|---|
+| a file | that is not valid YAML, or does not end in `.yaml` |
+| a place | that is not `silver/<domain>/<table>.yaml` or `gold/<domain>/<table>.yaml`, or a comment at the top that names another table |
+| keys | unknown or missing, also in a column; `personal` in gold |
+| values | no description, an unknown type or owner, a column twice, a name that SQL cannot take |
+| `keys` | a key column that does not exist or is named twice |
+
+**The owners it knows** are the `default_args.owner` of the pipelines in
+[airflow/dags/domains](../airflow/dags/domains): there is no other list of teams. So a new owner is first the owner of a
+pipeline, and a typo there is accepted here.
+
+It does not know whether a meaning or a number is right, or whether a pipeline writes the table: the
+[table below](#what-keeps-them-true) says what does. For programs,
+`make -s -C analytics check-tables ARGS=--json` writes one line of JSON:
+`{"version": 1, "files": 11, "mistakes": [{"file": "...", "column": null, "message": "..."}]}`.
+
 ## Format
 
 ```yaml
@@ -48,7 +80,8 @@ columns:                      # all of them, in the order of the file
 The types are those a [gold job](../processors/GOLD_JOB_SPEC.md#query) can write, in lower case:
 `varchar`, `integer`, `bigint`, `double`, `decimal(p,s)`, `boolean`, `date`, `timestamp` (UTC). They
 name no query engine: what an engine calls them is the concern of whatever sends the definitions
-to it. Silver keeps small and unsigned integers of the source, and its engines store them in different
+to it. The list is in [jobs/register_tables.py](jobs/register_tables.py) (`TYPE_NAMES` and `TYPE`), which the check
+above uses too. Silver keeps small and unsigned integers of the source, and its engines store them in different
 widths: there the definition names the type that holds every value.
 
 ## Registration in Trino
@@ -195,7 +228,7 @@ cards:
 ## Run it
 
 ```bash
-make -C analytics lint test-unit       # no Docker
+make -C analytics lint test-unit       # no Docker; test-unit starts with check-tables
 make -C analytics test-integration     # Trino and Metabase in Docker, as in their charts; about 3 GB of memory;
                                        # and the column check on what duckdb-bronze, duckdb-silver and cdc-applier write
 ```
@@ -216,6 +249,7 @@ each file.
 
 | Check | When | Catches |
 |---|---|---|
+| [`check-tables`](#check-the-files), the first step of `make -C analytics test-unit` | every pull request that touches a definition or a pipeline | a mistake in the form of a file: keys, types, owners, key columns, place |
 | [test_table_definitions.py](../processors/duckdb/gold/tests/unit/test_table_definitions.py) runs the pipeline's jobs on a few rows and compares names, order, types and keys with the Parquet files they write | every pull request that touches a definition, a query or the gold processor | a changed query or definition, a measure that the business rules do not explain, a table without a definition |
 | the [portal](../portal/server/tests/test_repository.py) reads them together with the pipelines | every pull request that touches a definition or a pipeline | a silver or gold table without a definition, a definition without a table, other keys than the job, a column that sounds personal without the mark |
 | the [end-to-end test](../e2e/README.md#what-it-checks) compares the silver and gold files in the lake, asks Trino for every row of gold, and the dashboard for its totals | a pull request that affects the pipeline | a type that comes from the real source tables, or a gold table that Trino or Metabase cannot read |
