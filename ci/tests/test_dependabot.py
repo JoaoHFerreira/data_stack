@@ -75,6 +75,17 @@ def helm_registry_urls() -> set[str]:
     return {config["registries"][name]["url"] for name in used}
 
 
+def test_every_helm_registry_has_a_user_and_a_password():
+    """Without them Dependabot refuses the whole file. The public JSON schema accepts it."""
+    registries = yaml.safe_load(DEPENDABOT.read_text())["registries"]
+    incomplete = [
+        name
+        for name, registry in registries.items()
+        if registry["type"] == "helm-registry" and not (registry.get("username") and registry.get("password"))
+    ]
+    assert not incomplete, f"give {incomplete} a username and a password; a public repository takes any"
+
+
 def test_finds_the_chart_repositories():
     assert chart_repositories()  # guards the parsing: an empty list would pass the test below
 
