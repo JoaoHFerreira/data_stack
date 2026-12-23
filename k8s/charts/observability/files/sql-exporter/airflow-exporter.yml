@@ -31,8 +31,15 @@ collectors:
         key_labels: [dag_id]
         values: [overdue_seconds]
         query_ref: overdue
-    # Every query leaves paused DAGs out. A DAG whose file disappeared or no longer parses stays in the
-    # table, not paused: it is included on purpose, so it shows up as late.
+      - metric_name: airflow_dag_unused_tables_seconds
+        type: gauge
+        help: Seconds since all the tables that the DAG waits for were written, with no successful run since. Else 0.
+        key_labels: [dag_id]
+        values: [unused_seconds]
+        query_ref: unused_tables
+    # Every query leaves paused DAGs out, except that unused_tables keeps one that never ran. A DAG whose file
+    # disappeared or no longer parses stays in the table, not paused: it is included on purpose, so it shows
+    # up as late.
     queries:
       - query_name: last_runs
         query: |
@@ -58,3 +65,31 @@ collectors:
             greatest(0, coalesce(extract(epoch FROM now() - least(d.next_dagrun_create_after, u.since)), 0))::float8 AS overdue_seconds
           FROM dag d LEFT JOIN unfinished u USING (dag_id)
           WHERE NOT d.is_paused
+      # A DAG that waits for tables (schedule.tables) has no next run, so `overdue` cannot see that it does not
+      # start. A write counts when it came after the DAG began to wait for that table, and after the newest
+      # successful run started. The time runs from the moment the last table got such a write.
+      # 0 while a table is missing, while a run is going on (`overdue` watches that run) and for a DAG that
+      # waits for no table. A paused DAG that never ran was never switched on: it stays in.
+      - query_name: unused_tables
+        query: |
+          WITH good AS (
+            SELECT dag_id, max(coalesce(start_date, queued_at, execution_date)) AS since
+            FROM dag_run WHERE state = 'success' GROUP BY dag_id
+          ), awaited AS (
+            SELECT w.dag_id, min(e.timestamp) AS written
+            FROM dag_schedule_dataset_reference w
+            LEFT JOIN good g ON g.dag_id = w.dag_id
+            LEFT JOIN dataset_event e ON e.dataset_id = w.dataset_id AND e.timestamp >= w.created_at
+              AND (g.since IS NULL OR e.timestamp > g.since)
+            GROUP BY w.dag_id, w.dataset_id
+          ), waiting AS (
+            SELECT dag_id, CASE WHEN count(written) = count(*) THEN max(written) END AS ready_since
+            FROM awaited GROUP BY dag_id
+          )
+          SELECT d.dag_id,
+            CASE WHEN EXISTS (SELECT 1 FROM dag_run r WHERE r.dag_id = d.dag_id AND r.state IN ('queued', 'running'))
+              THEN 0 ELSE coalesce(extract(epoch FROM now() - w.ready_since), 0)
+            END::float8 AS unused_seconds
+          FROM dag d LEFT JOIN waiting w USING (dag_id)
+          WHERE NOT d.is_paused
+            OR (w.ready_since IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dag_run r WHERE r.dag_id = d.dag_id))

@@ -16,12 +16,12 @@ alerts:
   for: 5m                                  # a problem must last this long, for the alerts that can pass by themselves
   window: 10m                              # "not running" means: no answer for most of this time
 
-# Alerts PipelineFailed and PipelineLate, and the "Pipelines" dashboard.
+# Alerts PipelineFailed, PipelineLate and PipelineBehindTables, and the "Pipelines" dashboard.
 pipelines:
   enabled: true                            # false when Airflow is not installed
   namespace: airflow                       # holds the Secret below; the exporter runs there
   metadataSecret: {name: airflow-metadata, key: connection}    # RUNTIME_CONTRACT.md, section 7
-  lateAfterSeconds: 7200                   # a run that should have finished this long ago is late
+  lateAfterSeconds: 7200                   # late: a run due, or tables written and not used, this long ago
 
 # Alerts on the applier, the connectors and the replication slot, and the "CDC" dashboard.
 cdc:

@@ -31,6 +31,8 @@ k8s/
 │   ├── lint.sh               # helm lint --strict + kubeconform -strict, every chart x values file
 │   ├── sync-connectors.sh    # cdc/connectors -> charts/kafka/files/connectors (--check in lint)
 │   ├── test-alerts.sh        # alert rules of charts/observability with promtool (part of test-unit)
+│   ├── test-queries.sh       # make test-queries: PostgreSQL and Airflow in containers, runs test_queries.py
+│   ├── test_queries.py       # runs in the Airflow image: the exporter's query on waiting pipelines
 │   └── kind-smoke.sh         # make test-integration
 └── charts/
     ├── common/               # library chart data-stack-common: ds.* helpers
@@ -57,7 +59,8 @@ make -C k8s tools             # once: tools into k8s/.bin (helm built with Go if
 make -C k8s deps              # chart dependencies (network once; cached)
 make -C k8s lint              # helm lint + kubeconform, every chart x values file
 make -C k8s test-unit         # helm-unittest + promtool, no cluster
-make -C k8s test-integration  # kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
+make -C k8s test-queries      # the Airflow exporter's query on a real Airflow database (Docker)
+make -C k8s test-integration  # test-queries, then kind smoke (Docker, ~3 GB RAM, ~3 GB disk)
 make -C k8s template CHART=oltp-simulator VALUES=aws
 export PATH=$PWD/k8s/.bin:$PATH HELM_PLUGINS=$PWD/k8s/.bin/helm-plugins
 helm unittest --strict k8s/charts/kafka      # one chart

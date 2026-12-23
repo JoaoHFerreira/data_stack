@@ -323,7 +323,7 @@ Read by the Prometheus of the `observability` chart. Off by default in the chart
 |--------|-----------|-------------|-------------|---------|
 | `cdc-applier` (continuous Deployments) | `cdc` | 9108 (`metrics`) | `metrics.enabled` in `cdc-applier` | `cdc_applier_lag_seconds`, `cdc_applier_lag_messages`, `cdc_applier_messages_applied_total` ([CDC_SPEC.md](../cdc/CDC_SPEC.md#1-invocation)) |
 | Kafka Connect | `cdc` | 9404 (`tcp-prometheus`, set by Strimzi) | `connect.metrics.enabled` in `kafka` | `kafka_connect_connector_task_running`, `debezium_connected`, `debezium_snapshot_running`, `debezium_seconds_behind_source`, `debezium_seconds_since_last_event`, `debezium_events_seen_total` |
-| `airflow-exporter` | `airflow` | 9399 (`metrics`) | `pipelines.enabled` in `observability` | `airflow_dag_last_run_failed`, `airflow_dag_overdue_seconds`, `airflow_dag_last_success_timestamp_seconds`, `airflow_dag_last_run_duration_seconds` |
+| `airflow-exporter` | `airflow` | 9399 (`metrics`) | `pipelines.enabled` in `observability` | `airflow_dag_last_run_failed`, `airflow_dag_overdue_seconds`, `airflow_dag_unused_tables_seconds`, `airflow_dag_last_success_timestamp_seconds`, `airflow_dag_last_run_duration_seconds` |
 | `replication-slot-exporter` | `cdc` | 9399 (`metrics`) | `cdc.enabled` in `observability` | `postgres_replication_slot_retained_bytes`, `postgres_replication_slot_active` |
 
 Services in `observability`: `observability-prometheus:9090`, `observability-alertmanager:9093`,

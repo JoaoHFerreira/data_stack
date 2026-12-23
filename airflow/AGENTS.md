@@ -143,6 +143,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   not a job: its script comes from the ConfigMap `column-check`, and `cmds` replaces the entry point of the image, by
   which `lineage/` knows to skip it. A new silver task goes into its `upstream`, which a test checks. It is a leaf,
   next to `silver_done` and not after it: with `trigger_rule: all_done` it succeeds when a silver job failed.
+- A pipeline that waits for tables has its own alert, `PipelineBehindTables`
+  ([k8s/charts/observability](../k8s/charts/observability/AGENTS.md)). Its query reads Airflow's dataset tables.
 - **Waiting for tables** (`schedule: {tables: [...]}`, README.md): `config.py` puts them in `PipelineSpec.waits_for`,
   `builder.py` makes them Airflow Datasets and gives each task that writes a table its outlet, so a pipeline never
   declares what it writes. The name, `lake://<layer>/<domain>/<table>`, is a contract between the DAGs of one Airflow:

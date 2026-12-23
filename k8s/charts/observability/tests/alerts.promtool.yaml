@@ -17,6 +17,22 @@ tests:
           - exp_labels: {severity: critical, job: airflow-exporter, dag_id: sales__orders}
             exp_annotations: {summary: "The last run of pipeline sales__orders failed.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinefailed"}
       - {eval_time: 16m, alertname: PipelineFailed, exp_alerts: []}
+  - name: the tables of a pipeline were written, and it does not use them
+    # The exporter says 0 while a table is missing, during a run, after a good one, and for a pipeline with a time.
+    interval: 1m
+    input_series:
+      - {series: 'airflow_dag_unused_tables_seconds{job="airflow-exporter", dag_id="sales__margin"}', values: '0x9 60+60x130 0x10'}
+      - {series: 'airflow_dag_unused_tables_seconds{job="airflow-exporter", dag_id="sales__orders"}', values: '0x150'}
+      - {series: 'airflow_dag_overdue_seconds{job="airflow-exporter", dag_id="sales__margin"}', values: '0x150'}
+    alert_rule_test:
+      - {eval_time: 129m, alertname: PipelineBehindTables, exp_alerts: []}
+      - eval_time: 132m
+        alertname: PipelineBehindTables
+        exp_alerts:
+          - exp_labels: {severity: warning, job: airflow-exporter, dag_id: sales__margin}
+            exp_annotations: {summary: "Pipeline sales__margin has had no successful run since its tables were written, 2h 3m 0s ago.", runbook_url: "https://github.com/JoaoHFerreira/data_stack/blob/main/k8s/charts/observability/RUNBOOK.md#pipelinebehindtables"}
+      - {eval_time: 132m, alertname: PipelineLate, exp_alerts: []}
+      - {eval_time: 145m, alertname: PipelineBehindTables, exp_alerts: []}
   - name: a pipeline does not run any more
     interval: 1m
     input_series:

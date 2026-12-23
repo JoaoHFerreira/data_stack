@@ -28,7 +28,6 @@ The column *Needs first* says what each one waits for. Easiest first.
 |---|---|---|---|---|---|
 | [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | some days of runs since #94 | the repair is in; whether it is enough shows only in later runs |
 | O60 | Two small faults in the end-to-end tools ([row](CHECKLIST.md#open-points)) | Low | `haiku` | nothing | CI is not affected |
-| O62 | Nobody hears that a gold table which waits for other tables is not made any more ([row](CHECKLIST.md#open-points)) | Medium | `sonnet` | nothing | one alert; only such pipelines are affected, and there is none yet |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster ([question 32](QUESTIONS.md#quick-yes-or-no)) | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |

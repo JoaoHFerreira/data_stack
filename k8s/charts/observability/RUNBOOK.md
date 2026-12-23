@@ -40,9 +40,23 @@ something does not run at all.
 
 A pipeline that normally takes longer than 2 hours needs a higher `pipelines.lateAfterSeconds`.
 
+## PipelineBehindTables
+
+**Means:** all the tables that a pipeline [waits for](../../../airflow/README.md#waiting-for-tables) were written
+2 hours ago or more, and it has had no successful run since. Its tables are old. While one of its tables is still
+missing this alert stays quiet: the alert is the one of the pipeline that writes it.
+
+1. Is the pipeline paused? Then nobody ever switched it on. Unpause it, and see the next step.
+2. No run since the tables were written? Airflow forgets what is written while a pipeline is paused, so it waits
+   for the next write of **each** table. To build now, trigger a run.
+3. Did a run fail? PipelineFailed fires too: follow it.
+4. Was the pipeline removed on purpose? Run `airflow dags delete <name>` in the scheduler pod.
+
+The alert is quiet while a run is going on (a run that is stuck is PipelineLate), and ends when a run succeeds.
+
 ## PipelineDataMissing
 
-**Means:** for 10 minutes nobody could read the Airflow database, so the two alerts above are blind.
+**Means:** for 10 minutes nobody could read the Airflow database, so the three alerts above are blind.
 
 1. `kubectl -n airflow get pods -l app.kubernetes.io/component=airflow-exporter`, then its log.
 2. If the pod runs, the database is the problem, and Airflow itself will not work either: check

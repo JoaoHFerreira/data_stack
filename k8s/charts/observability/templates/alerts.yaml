@@ -41,6 +41,9 @@ spec:
         {{- include "observability.alert" (dict "ctx" . "name" "PipelineLate" "severity" "warning"
               "expr" (printf "airflow_dag_overdue_seconds > %d" (int64 $p.lateAfterSeconds))
               "summary" "Pipeline {{ $labels.dag_id }} is {{ $value | humanizeDuration }} late.") | nindent 8 }}
+        {{- include "observability.alert" (dict "ctx" . "name" "PipelineBehindTables" "severity" "warning"
+              "expr" (printf "airflow_dag_unused_tables_seconds > %d" (int64 $p.lateAfterSeconds))
+              "summary" "Pipeline {{ $labels.dag_id }} has had no successful run since its tables were written, {{ $value | humanizeDuration }} ago.") | nindent 8 }}
         {{- include "observability.alert" (dict "ctx" . "name" "PipelineDataMissing" "severity" "warning"
               "expr" (printf "absent(avg_over_time(up{job=\"airflow-exporter\"}[%s]) >= 0.5)" $a.window) "for" $a.for
               "summary" "The state of the pipelines is unknown: the Airflow database cannot be read.") | nindent 8 }}

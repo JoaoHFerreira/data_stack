@@ -301,7 +301,8 @@ GitHub becomes the second tool of the kind `code_host`, which tests its interfac
 - **A new kind of database is more than a connector.** It also needs support in the bronze processors, which accept
   `postgres` and `mysql`. The connector makes the portal ready for it, not the platform.
 - **Nobody knows who asked.** The proposal has no name of a person, because there is no sign-in. So it works on one computer only.
-- **A gold table that waits has no time**, so the alert on overdue runs does not see it (O62 in the [checklist](../CHECKLIST.md#open-points)).
+- **A gold table that waits has no time**, so it is never "late". It has an alert of its own, for tables that were
+  written and not used ([runbook](../../k8s/charts/observability/RUNBOOK.md#pipelinebehindtables)).
 - **A second pipeline in a domain is new here.** The nightly [report about columns](../../analytics/README.md#columns-that-nobody-described) belongs to one
   pipeline: it says "unknown" about the tables of another one. It is a report and stops nothing.
 - **A proposed table was never run in a cluster by a test.** Its jobs run in the tests as programs, on real databases, and its files

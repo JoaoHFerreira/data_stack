@@ -18,6 +18,7 @@ What to do for each one: [RUNBOOK.md](RUNBOOK.md).
 |---|---|
 | Did a pipeline fail? | `PipelineFailed` |
 | Is a pipeline late? | `PipelineLate` |
+| Does a pipeline that waits for tables not use them? | `PipelineBehindTables` |
 | Is CDC behind or stopped? | `CdcApplierBehind`, `CdcApplierDown`, `CdcConnectorBehind`, `CdcConnectorDown` |
 | Does the replication slot fill the disk of the source database? | `ReplicationSlotGrowing` |
 | Can we still see all this? | `PipelineDataMissing`, `ReplicationSlotDataMissing` |
@@ -97,6 +98,10 @@ With Terraform the two values go into `release_overrides.observability`.
   replication slot gives it away.
 - The Airflow tables are not a public interface. Check the queries when Airflow is upgraded.
 - A pipeline whose file was deleted counts as late until it is paused or deleted in Airflow.
+- A pipeline that waits for tables has no next run, so `PipelineLate` cannot see that it does not start.
+  `PipelineBehindTables` does: it counts from the moment the last of its tables was written, and waits
+  `pipelines.lateAfterSeconds` too. A paused pipeline is left out, like in the other alerts, unless it never ran:
+  then nobody switched it on. So a new pipeline that stays paused alerts after its tables were written.
 - Not included: logs, traces, metrics of nodes and pods, storage for more than 15 days.
 
 ## Templates
@@ -116,5 +121,7 @@ make -C k8s template CHART=observability VALUES=local
 ```
 
 [tests/alerts.promtool.yaml](tests/alerts.promtool.yaml) plays a bad and a good case for every alert.
+The query behind `PipelineBehindTables` runs against the database of a real Airflow in
+`make -C k8s test-queries` (Docker), a part of `make -C k8s test-integration`.
 [e2e/observability](../../../e2e/observability/README.md) installs the chart on kind next to Airflow and CDC, breaks
 a pipeline, an applier and a connector, and waits until their alerts arrive and end.

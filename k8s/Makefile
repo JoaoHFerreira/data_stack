@@ -3,7 +3,8 @@
 #   make deps             chart dependencies (library chart, Airflow, Strimzi, Prometheus; scripts/deps.lock)
 #   make lint             helm lint --strict + kubeconform -strict, every chart x values file
 #   make test-unit        helm-unittest suites and the alert rules with promtool (no cluster)
-#   make test-integration kind smoke test (Docker, ~3 GB RAM)
+#   make test-queries     the exporter's query on waiting pipelines, on the database of a real Airflow (Docker)
+#   make test-integration test-queries, then the kind smoke test (Docker, ~3 GB RAM)
 #   make template CHART=kafka VALUES=local   render one chart
 SHELL := /bin/bash
 BIN := $(CURDIR)/.bin
@@ -13,7 +14,7 @@ CHARTS := pipeline-runtime minio oltp-simulator kafka cdc-applier airflow trino 
 CHART ?= pipeline-runtime
 VALUES ?= local
 
-.PHONY: all tools deps lint test-unit test-integration template sync-connectors image clean
+.PHONY: all tools deps lint test-unit test-queries test-integration template sync-connectors image clean
 
 all: lint test-unit
 
@@ -34,7 +35,10 @@ test-unit: $(BIN)/helm $(BIN)/promtool deps
 	@set -e; for c in $(CHARTS); do helm unittest --strict charts/$$c; done
 	@scripts/test-alerts.sh
 
-test-integration:
+test-queries:
+	@scripts/test-queries.sh
+
+test-integration: test-queries
 	@scripts/install-tools.sh
 	@$(MAKE) --no-print-directory deps
 	@scripts/kind-smoke.sh

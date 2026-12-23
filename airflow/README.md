@@ -190,9 +190,10 @@ Good to know:
 
 - **A new pipeline is paused on the cluster**, like every other one. While it is paused, new tables do not start it.
   Turn it on; the next time that all its tables are written it runs.
-- It has no next run, so nobody can say that it is late: the alert on overdue runs
-  ([k8s/charts/observability](../k8s/charts/observability/README.md)) does not see it. When a table does not come, the
-  alert is the one of the pipeline that writes it.
+- It has no next run, so the alert on overdue runs
+  ([k8s/charts/observability](../k8s/charts/observability/README.md)) does not see that it does not start. Another one
+  does: `PipelineBehindTables`, when all its tables were written some time ago and it has had no successful run since.
+  When a table does not come, the alert is the one of the pipeline that writes it.
 - Clearing a task that writes a table, by hand, writes the table again, and starts the ones that wait.
 - A table of CDC cannot be waited for: it follows its database and is never finished. Use a cron line.
 - A job that is a file inside the pod (`--job`) does not say which table it writes, so nothing can wait for that one.
