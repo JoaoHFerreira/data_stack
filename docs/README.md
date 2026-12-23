@@ -28,8 +28,9 @@ that every link in this index and in the others works.
 | What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis) |
 | How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (the real tables; the forms still use sample data), [AGENTS](../portal/AGENTS.md), [AGENTS of its server](../portal/server/AGENTS.md) |
 | Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
-| How can the portal work with *an* orchestrator or *a* dataviz tool, and not only with Airflow and Metabase? | [detailed-todo/connectors.md](detailed-todo/connectors.md) (a design, not built: kinds of tools, interfaces, schemas, steps) |
+| How can the portal work with *an* orchestrator or *a* dataviz tool, and not only with Airflow and Metabase? | [detailed-todo/connectors.md](detailed-todo/connectors.md) (steps 1 to 4 are built: kinds of tools, interfaces, schemas, steps) |
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
+| What will the portal remember in a database of its own, and why only that? | [detailed-todo/portal-database.md](detailed-todo/portal-database.md) (a design, not built) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 | How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 

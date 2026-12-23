@@ -63,7 +63,7 @@ this order, from the easiest to the most difficult, as the owner decided.
 |---|---|---|---|
 | 8, second half | Trino for clean tables: real results in "Combine tables", and the orders behind a number. [Question 19](QUESTIONS.md#needs-some-thought) | High | `opus` |
 | 10 | GitHub: a request becomes a pull request, with a token of the owner | High | `opus` |
-| 13 | Sign-in and roles. Question 8 | Very high | `fable`, then `opus` |
+| 13 | Sign-in and roles, with [the portal's own tables](detailed-todo/portal-database.md) (designed). Question 8 | Very high | `fable`, then `opus` |
 | 14 | Start a run, load a past day (needs O39) | High | `opus` |
 | 15 | CDC from a form | Very high | `fable`, then `opus` |
 | 16 | New kinds of sources | Very high | `fable`, then `opus` |

@@ -39,7 +39,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 13 | **Sign-in and roles** | "I am a" becomes who you are, and decides what you see and approve (A1, A2, A5) | the owner: which sign-in. **Needed before anybody else uses the portal** | L | ⬜ |
+| 13 | **Sign-in and roles**, with [the portal's own tables](portal-database.md) | "I am a" becomes who you are, and decides what you see and approve (A1, A2, A5) | the owner: which sign-in. **Needed before anybody else uses the portal** | L | ⬜ |
 | 14 | **Airflow, starting runs** | run a pipeline now, or load a past day again (D4) | 5 and 13: the platform must know who asked | M | ⬜ |
 | 15 | **CDC** (Debezium, Kafka, the applier) | Create, bring data in: "within minutes" instead of "every night" | 12. One request changes three things: the connector, the rights in the source database, and the applier's job | L | ⬜ |
 | 16 | **New sources**: another database, a CSV file | Create, bring data in: a source that we do not have yet (C3, C7) | 12 and 13. Bronze reads only PostgreSQL and MySQL; passwords need a safe place | L | ⬜ |
