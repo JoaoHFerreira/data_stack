@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from '../lib/engine';
-import { traceTable, troubleBefore } from '../lib/lineage';
+import { type Health, health, traceTable, troubleBefore } from '../lib/lineage';
 import { usePortal } from '../state';
 import type { Table } from '../types';
 import { AskTable } from '../ui/AskTable';
@@ -20,10 +20,17 @@ import {
   SelectField,
   TextField,
 } from '../ui/parts';
-import { CheckDays, checkText } from '../ui/Quality';
+import { CheckDays, checkState, checkText } from '../ui/Quality';
 import { AwayDatabases, SourceColumnsNote } from '../ui/Sources';
 import { TableAlerts } from './Monitoring';
 import { LastRun } from './Runs';
+
+/** What the warning about a table before this one says after its name. */
+const TROUBLE: Partial<Record<Health, string>> = {
+  broken: 'has bad rows',
+  stopped: 'had its last run stopped',
+  late: 'is late',
+};
 
 function AskAccess({ table }: { table: Table }) {
   const { send, requests } = usePortal();
@@ -210,8 +217,7 @@ export function TablePage({ id }: { id: string }) {
           {trouble.map((other, index) => (
             <span key={other.id}>
               {index > 0 && ', '}
-              <a href={`#table-${other.id}`}>{other.title}</a>{' '}
-              {other.checks.some((c) => c.failed) ? 'has bad rows' : 'is late'}
+              <a href={`#table-${other.id}`}>{other.title}</a> {TROUBLE[health(other)]}
             </span>
           ))}
           .
@@ -364,12 +370,9 @@ export function TablePage({ id }: { id: string }) {
           <h2>Checks</h2>
           <ul className="checks">
             {table.checks.map((check) => (
-              <li
-                key={check.text}
-                className={check.failed ? 'bad' : check.failed === undefined ? 'unknown' : ''}
-              >
+              <li key={check.text} className={checkState(check, table.lastRun)}>
                 {check.text}
-                <small>{checkText(check)}</small>
+                <small>{checkText(check, table.lastRun)}</small>
               </li>
             ))}
           </ul>

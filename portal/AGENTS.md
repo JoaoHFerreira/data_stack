@@ -86,6 +86,10 @@ make -C portal format
 
 - `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
   names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
+- A run can be stopped with no broken rule (a gold query without rows), so read `lastRun.stopped`, not only the
+  checks: `health` in `src/lib/lineage.ts` puts it before the marks and the age. Every place that decides whether a
+  table is fine asks `health` or `inTrouble`. `_why_stopped` in `connections/quality.py` gives a reason only when the
+  result proves it from the gates of the two job specs: a new gate there needs a line here.
 - A gold job checks its `keys` without naming a rule for it: `_rules` in `pipelines.py` adds those two, so that a result
   about them has a line on the page. `rejected` of a gold run is null, which the page does not show as 0.
 
