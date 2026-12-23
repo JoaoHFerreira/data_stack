@@ -76,6 +76,8 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
 - **Commits.** Do not commit or push unless the user asks; never rewrite shared history.
 - **Generated and heavy files** (`.venv*`, `target/`, `data/`, images, caches) are never
   committed; see `.gitignore`.
+- **License.** [Apache 2.0](LICENSE): a package file that names a license says `Apache-2.0`. Do not copy code from elsewhere
+  into this repository without checking its license.
 
 ## Starting in a cloud session
 

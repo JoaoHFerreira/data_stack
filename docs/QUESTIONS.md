@@ -11,7 +11,6 @@ this page.
 
 | # | Question | Recommended | What it starts | Answer |
 |---|---|---|---|---|
-| 1 | Which license: Apache 2.0 or MIT? | Apache 2.0 | O15: others may use the code | |
 | 2 | Turn on private vulnerability reporting and Dependabot security updates? | yes | O40 | |
 | 3 | Turn on the protection of `main`: a pull request and green checks, no approval? | yes | O9 | |
 | 13 | Redis 8 or 7.2 in Airflow's docker compose? Only used on a laptop | 7.2, as in Airflow's own file: Redis changed its license | a one-line change | |
