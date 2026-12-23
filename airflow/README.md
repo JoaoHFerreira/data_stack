@@ -47,7 +47,7 @@ flowchart LR
 
 ```bash
 cd airflow
-cp .env.example .env          # optional: the first 'up' creates .env with the same values
+cp .env.example .env          # optional: to change the login, the user of the containers or the cluster
 docker compose up -d          # Airflow 2.11.0, CeleryExecutor, Postgres, Redis
 open http://localhost:8080    # user / password default to airflow / airflow (see .env.example)
 ```
@@ -56,9 +56,32 @@ open http://localhost:8080    # user / password default to airflow / airflow (se
 the other services wait for it to succeed. If they do not start, `docker compose logs airflow-init`
 says why. The first start takes a minute or two more, until `docker compose ps` shows them `healthy`.
 
-Pods run in the cluster of `~/.kube/config` (mounted read-only into the containers);
-locally that is a [kind](https://kind.sigs.k8s.io/) cluster, see
-[DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md) for setting it up.
+The stack writes nothing in the checkout or your home folder: `dags/` is mounted read-only, and the
+metadata database and the logs are in named volumes. Read the logs in the web page or with
+`docker compose logs`; `docker compose cp airflow-scheduler:/opt/airflow/logs <folder>` copies the files
+out. `docker compose down -v` removes the database and the logs.
+
+### The cluster of the pods
+
+The stack starts without a cluster, but `kubernetes_pod` tasks need one. Name your kubeconfig in `.env`:
+
+```bash
+AIRFLOW_KUBECONFIG=~/.kube/config
+```
+
+and run `docker compose up -d` again. The file is mounted read-only into the containers. Without the
+variable the file there is empty, and a pod task fails with a message about the kube config. A path that
+does not exist stops `up` with an error, so that Docker does not create a folder in its place.
+
+On Linux the containers read the file with their own user. When only you can read it (`ls -l` shows
+`-rw-------`), also put your user number in `.env`: `AIRFLOW_UID=` followed by what `id -u` prints.
+
+Locally the cluster is a [kind](https://kind.sigs.k8s.io/) cluster, which needs one more step for the
+network: see [DAG_DEVELOPMENT_GUIDE.md](DAG_DEVELOPMENT_GUIDE.md).
+
+If `~/.kube/config` is an empty folder, an earlier version of this stack made it: remove it with
+`rmdir ~/.kube/config`. The same version gave `dags/` to another user; `git status` shows the changed
+modes, and `sudo chown -R "$(id -u):$(id -g)" dags && chmod -R u=rwX,go=rX dags` puts them back.
 
 ## Layout
 

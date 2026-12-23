@@ -1,3 +1,5 @@
+# Development stack. `docker compose up` writes nothing in the checkout or the home folder: what is
+# mounted from here is read-only, and what Airflow writes lives in named volumes.
 x-airflow-common:
   &airflow-common
   image: apache/airflow:2.11.0
@@ -16,16 +18,22 @@ x-airflow-common:
     _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-}
     # Where kubernetes_pod tasks run. Pipelines never say it, so the same YAML works in
     # every environment; in a cloud cluster set {"in_cluster": true} instead.
+    # The kubeconfig is the file that AIRFLOW_KUBECONFIG names (see volumes and README.md).
     AIRFLOW_CONN_KUBERNETES_DEFAULT: '{"conn_type": "kubernetes", "extra": {"kube_config_path": "/home/airflow/.kube/config", "namespace": "default"}}'
     # Set AIRFLOW_UID to 50000 by default if not set
     AIRFLOW_UID: ${AIRFLOW_UID:-50000}
   volumes:
-    - ./dags:/opt/airflow/dags
-    - ./logs:/opt/airflow/logs
-    - ./config:/opt/airflow/config
-    - ./plugins:/opt/airflow/plugins
-    - ../data:/opt/airflow/data
-    - ~/.kube/config:/home/airflow/.kube/config:ro
+    - ./dags:/opt/airflow/dags:ro
+    - airflow_logs:/opt/airflow/logs
+    # Pods need a cluster: set AIRFLOW_KUBECONFIG (in .env, e.g. ~/.kube/config) to mount your
+    # kubeconfig. Unset, the file in the containers is empty. A path that does not exist is an error:
+    # docker must not create it, or kubectl later finds a directory where its file should be.
+    - type: bind
+      source: ${AIRFLOW_KUBECONFIG:-/dev/null}
+      target: /home/airflow/.kube/config
+      read_only: true
+      bind:
+        create_host_path: false
   # Use 50000 as default UID if not set
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
@@ -36,34 +44,6 @@ x-airflow-common:
       condition: service_healthy
 
 services:
-  # This service performs initial setup
-  airflow-setup:
-    image: alpine:3.25.1
-    command:
-      - /bin/sh
-      - -c
-      - |
-        echo "Creating necessary directories..."
-        mkdir -p /airflow/dags /airflow/logs /airflow/plugins /airflow/config
-        echo "Setting permissions..."
-        chown -R ${AIRFLOW_UID:-50000}:0 /airflow/dags /airflow/logs /airflow/plugins /airflow/config
-        chmod -R 775 /airflow/logs /airflow/dags /airflow/plugins /airflow/config
-        echo "Creating .env file if it doesn't exist..."
-        if [ ! -f /airflow/.env ]; then
-          echo "AIRFLOW_UID=${AIRFLOW_UID:-50000}" > /airflow/.env
-          echo "_AIRFLOW_WWW_USER_USERNAME=${_AIRFLOW_WWW_USER_USERNAME:-airflow}" >> /airflow/.env
-          echo "_AIRFLOW_WWW_USER_PASSWORD=${_AIRFLOW_WWW_USER_PASSWORD:-airflow}" >> /airflow/.env
-        fi
-        echo "Setup completed!"
-    environment:
-      AIRFLOW_UID: ${AIRFLOW_UID:-50000}
-      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
-      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
-    volumes:
-      - ./:/airflow
-    user: "0:0"
-    restart: "no"
-
   postgres:
     image: postgres:13
     environment:
@@ -119,16 +99,9 @@ services:
       _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
       _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
       _PIP_ADDITIONAL_REQUIREMENTS: ''
-    volumes:
-      - ./dags:/opt/airflow/dags
-      - ./logs:/opt/airflow/logs
-      - ./config:/opt/airflow/config
-      - ./plugins:/opt/airflow/plugins
-      - ../data:/opt/airflow/data
-    depends_on:
-      <<: *airflow-common-depends-on
-      airflow-setup:
-        condition: service_completed_successfully
+      # The replaced entrypoint is what names a user other than the image's: without a name,
+      # airflow stops when AIRFLOW_UID is not 50000
+      LOGNAME: airflow
     restart: "no"
 
   airflow-webserver:
@@ -212,3 +185,5 @@ services:
 
 volumes:
   postgres_db_volume:
+  # Task and scheduler logs, shared by the services; the image gives the folder its owner and mode
+  airflow_logs:
