@@ -28,6 +28,13 @@ def pipeline_tasks() -> list[dict[str, Any]]:
     return [task for task in tasks if task["operator"] == "kubernetes_pod"]
 
 
+def written_tables(layer: str) -> set[str]:
+    """What the pipeline under test writes: its tasks are named after the table, such as `silver_orders`."""
+    prefix = f"{layer}_"
+    names = (task["task_id"] for task in pipeline_tasks())
+    return {name.removeprefix(prefix) for name in names if name.startswith(prefix)}
+
+
 def registry_components() -> dict[str, dict[str, Any]]:
     return tomllib.loads(REGISTRY_FILE.read_text())["components"]
 

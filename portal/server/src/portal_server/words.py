@@ -31,13 +31,20 @@ def schedule_text(cron: str | None) -> str:
     every_day = day == month == "*"
     if every_day and weekday == "*" and hour == "*" and (every := re.fullmatch(r"\*/(\d+)", minute)):
         return f"Every {every[1]} minutes"
-    if every_day and minute.isdigit() and hour.isdigit():
+    if every_day and weekday == hour == "*" and minute.isdigit():
+        return f"Every hour, at minute {int(minute)}"
+    return _once_a_day_or_week(parts) or cron
+
+
+def _once_a_day_or_week(parts: list[str]) -> str | None:
+    minute, hour, day, month, weekday = parts
+    if day == month == "*" and minute.isdigit() and hour.isdigit():
         time = f"{int(hour):02}:{int(minute):02} UTC"
         if weekday == "*":
             return f"Every day at {time}"
         if re.fullmatch(r"[0-7]", weekday):
             return f"Every {WEEKDAYS[int(weekday)]} at {time}"
-    return cron
+    return None
 
 
 def rule_text(rule: Mapping[str, Any]) -> str:

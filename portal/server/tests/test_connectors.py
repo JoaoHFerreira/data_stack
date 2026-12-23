@@ -20,6 +20,8 @@ from portal_server.pipelines import SYSTEMS
 
 SOURCE = Path(connectors.__file__).parent
 SECRET = "a-secret-word"
+# What several tools share, and what writes files and asks nobody.
+NO_TOOL = {"__init__", "names", "object_store", "airflow_files", "git"}
 
 
 def engine(tool):
@@ -92,14 +94,8 @@ def website():
     server.server_close()
 
 
-WITHOUT_ADDRESS = {"git", "airflow_files"}
-"""They read and write files, and have tests of their own."""
-
-
 def test_every_tool_that_the_portal_knows_is_tested_here():
-    modules = (
-        {path.stem for path in SOURCE.glob("*.py")} - {"__init__", "names", "object_store"} - WITHOUT_ADDRESS
-    )
+    modules = {path.stem for path in SOURCE.glob("*.py")} - NO_TOOL
     assert modules == set(TOOLS)
     listed = [*known.ORCHESTRATORS, *known.DATAVIZ, *known.MONITORING, *known.QUERY_ENGINES]
     listed += oltp.DATABASES.values()
