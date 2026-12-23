@@ -44,7 +44,7 @@ manual runs have a group of their own, so they never replace a waiting push.
 flowchart LR
     M[push to main] --> CH[changes<br/>--images-only]
     CH --> P["publish (x N)<br/>_publish.yml"]
-    P --> B[make image] --> T[Trivy: fail on fixable CRITICAL] --> G["push GHCR<br/>:&lt;sha&gt; :main"] --> A[provenance attestation]
+    P --> B[make image] --> T[Trivy: fail on fixable CRITICAL] --> TI[make test-image] --> G["push GHCR<br/>:&lt;sha&gt; :main"] --> A[provenance attestation]
     P --> D["deploy aws-dev<br/>_terraform.yml: plan, promote to ECR, apply, smoke"]
     D --> PP["deploy aws-prod<br/>same, waits for reviewers"]
 ```
@@ -54,7 +54,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     TAG["tag duckdb-bronze/v1.4.0"] --> R["resolve<br/>release_info.py: on main? version file matches?"]
-    R --> P["publish (release)<br/>no cache, Trivy, GHCR :1.4.0 :1.4 :1 :latest"]
+    R --> P["publish (release)<br/>no cache, Trivy, test-image, GHCR :1.4.0 :1.4 :1 :latest"]
     P --> S[provenance + SBOM attestations<br/>cosign keyless if COSIGN_SIGN=true]
     S --> GR[GitHub Release + SBOM assets]
 ```
@@ -79,7 +79,7 @@ therefore always converges the whole stack. CD builds every image that changed s
 | `deploy.yml` | manual (environment, image-tag) | plan + apply one environment (rollback) |
 | `_component.yml` | `workflow_call` | lint, test-unit, test-integration, image of one component |
 | `_airflow.yml` | `workflow_call` | DAG factory on Airflow 2.11.0 / Python 3.12 with constraints |
-| `_publish.yml` | `workflow_call` | build, scan, push, attest one component's images |
+| `_publish.yml` | `workflow_call` | build, scan, test (`make test-image`), push, attest one component's images; only what was tested is pushed |
 | `_terraform.yml` | `workflow_call` | plan (PR comment) / plan + promote + apply + smoke of `aws-<env>` |
 
 ## Jobs per component
