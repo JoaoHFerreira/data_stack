@@ -14,6 +14,10 @@ runs:
       with:
         version: ${{ inputs.uv-version }}
         enable-cache: true
+        # All caches of the repository share one size limit (ci/AGENTS.md): only runs of main save, and without
+        # the wheels that uv can download again (with pyspark they made 2 GB for one Spark component).
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
+        prune-cache: true
         cache-suffix: ${{ inputs.working-directory }}
         cache-dependency-glob: |
           ${{ inputs.working-directory }}/**/uv.lock

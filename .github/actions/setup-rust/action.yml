@@ -26,3 +26,5 @@ runs:
         workspaces: ${{ inputs.working-directory }} -> target
         key: ${{ inputs.cache-key }}
         cache-on-failure: "true"
+        # All caches of the repository share one size limit (ci/AGENTS.md): pull requests only restore.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

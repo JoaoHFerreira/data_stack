@@ -126,7 +126,11 @@ jobs:
         env:
           COMPONENT_PATH: ${{ inputs.path }}
           IMAGES: ${{ inputs.images }}
-          DOCKER_BUILD_ARGS: --load --cache-from type=gha,scope=${{ inputs.name }} --cache-to type=gha,mode=max,scope=${{ inputs.name }}
+          # A pull request only reads the image cache. CD writes it on a push to main, this job on the other runs
+          # of main (the weekday full run, a manual run). The limit of GitHub's cache: ci/AGENTS.md.
+          DOCKER_BUILD_ARGS: >-
+            --load --cache-from type=gha,scope=${{ inputs.name }}
+            ${{ github.ref == 'refs/heads/main' && github.event_name != 'push' && format('--cache-to type=gha,mode=max,scope={0}', inputs.name) || '' }}
       - uses: ./.github/actions/scan-image
         with:
           images: ${{ steps.build.outputs.refs }}
