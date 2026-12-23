@@ -12,7 +12,7 @@ pytest.importorskip(
 )
 
 from dag_factory.builder import build_all, build_dag
-from dag_factory.config import load_pipeline
+from dag_factory.config import ConfigError, load_pipeline
 from dag_factory.operator_factory import OperatorBuildError, OperatorFactory
 
 from .conftest import DAGS_DIR, DOMAINS_DIR
@@ -152,6 +152,21 @@ def test_build_all_skips_a_broken_pipeline_unless_strict(domains):
     assert list(build_all(domains.root)) == ["sales__orders"]
     with pytest.raises(ValueError, match="unknown operator 'nope'"):
         build_all(domains.root, strict=True)
+
+
+def test_build_all_builds_neither_of_two_files_with_one_dag_id(domains, caplog):
+    text = "start_date: 2025-01-01\ntasks:\n- {task_id: a, operator: empty}\n"
+    yaml_file = domains("sales/orders.yaml", text)
+    yml_file = domains("sales/orders.yml", text)
+    domains("sales/refunds.yaml", text)
+
+    assert list(build_all(domains.root)) == ["sales__refunds"]
+    assert str(yaml_file) in caplog.text
+    assert str(yml_file) in caplog.text
+    with pytest.raises(ConfigError) as error:
+        build_all(domains.root, strict=True)
+    assert str(yaml_file) in str(error.value)
+    assert str(yml_file) in str(error.value)
 
 
 def test_registry_lists_every_operator_type():

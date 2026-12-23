@@ -98,6 +98,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
    annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside annotations.
 6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
    that context. `build_all` skips broken files (logged) unless `strict=True`.
+   Files with one dag_id (`orders.yaml` and `orders.yml` in a domain) are all skipped, never one picked.
 7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
    from the `kubernetes_default` connection; the image registry from
    `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`
@@ -169,9 +170,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   Airflow believes defines the DAG, which is another one in the tests.
 - PyYAML silently keeps the last of duplicate mapping keys; tasks are a **list** so
   duplicate task_ids can be detected. Keep it a list.
-- `discover` also reads `.yml`. `orders.yaml` and `orders.yml` in one domain have the same dag_id, and the second
-  replaces the first without an error: use `.yaml` only. A domain folder that starts with `.` or `_`, and a file that
-  starts with `_`, are left out.
+- `discover` also reads `.yml`. `orders.yaml` and `orders.yml` in one domain have the same dag_id: neither
+  is built (rule 6). A domain folder that starts with `.` or `_`, and a file that starts with `_`, are left out.
 - `.airflowignore` uses regexp syntax and matches paths **without** a trailing slash
   (`^dag_factory`, not `dag_factory/`).
 - The safe-mode heuristic only parses files containing both "airflow" and "dag":

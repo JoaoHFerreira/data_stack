@@ -6,7 +6,8 @@ module: [../../AGENTS.md](../../AGENTS.md).
 ## Invariants
 
 - The cluster is the one of [k8s/kind/cluster.yaml](../../../k8s/kind/cluster.yaml): name, node image, mount, registry
-  folder. Change both. The test compares this module with values written in the test, not with that file.
+  folder. Change both: [ci/tests/test_kind_cluster.py](../../../ci/tests/test_kind_cluster.py) compares them, and reads
+  the `.tf` files as text (`make -C ci test-unit`, without Terraform).
 
 ## Gotchas
 

@@ -353,4 +353,8 @@ paths = [
   "k8s/charts/*/templates/**",
   "terraform/modules/platform/main.tf",
   "terraform/modules/registry/variables.tf",
+  # tests/test_kind_cluster.py: kind/cluster.yaml and the Terraform of the local cluster say the same.
+  "k8s/kind/cluster.yaml",
+  "terraform/modules/local_cluster/*.tf",
+  "terraform/envs/local/*.tf",
 ]
