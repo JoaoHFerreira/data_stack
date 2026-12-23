@@ -30,11 +30,13 @@ asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions".
 | `processors/silver_conformance/` | runs the same silver jobs on the three engines against golden files |
 | `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
 | `lineage/` | command line tool: where a column or a row comes from, and which tables and dashboards use a column |
+| `analytics/` | table descriptions (what each silver and gold table and column means, its owner), dashboards on gold, and the jobs that bring them to Trino and Metabase |
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |
 | `e2e/` | end-to-end test: runs `commerce__lake_daily` on kind and compares the lake with the sources |
 | `e2e/cdc/` | end-to-end test of CDC on kind: changes both databases and compares silver with them |
+| `e2e/observability/` | end-to-end test of the alerts on kind: breaks a pipeline and CDC and checks that the alerts arrive |
 | `portal/` | self-service data portal: pages (React, TypeScript) and a server (Python) that reads this repository |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
 | `tests/dag_factory/` | tests of the Airflow DAG factory |
