@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import MAX_EMAX, MAX_PREC, MIN_EMIN, Context, Decimal
 from functools import cached_property
 from typing import Any
 
@@ -48,6 +48,9 @@ _PLAIN_TEXT = re.compile(r"^[A-Za-z0-9 _.:-]+$")
 _UNCHANGED = "__debezium_unavailable_value"
 _UNCHANGED_FORMS = (_UNCHANGED, base64.b64encode(_UNCHANGED.encode()).decode())
 _EPOCH = dt.date(1970, 1, 1)
+_DECIMAL = "org.apache.kafka.connect.data.Decimal"
+# Python rounds every calculation with a Decimal to the 28 digits of its default context.
+_EXACT = Context(prec=MAX_PREC, Emax=MAX_EMAX, Emin=MIN_EMIN)
 
 
 @dataclass(frozen=True)
@@ -168,8 +171,8 @@ def _text_in_json(value: Any) -> str | None:
     return value if isinstance(value, str) and _PLAIN_TEXT.match(value) else None
 
 
-def _payload(text: str) -> Mapping[str, Any]:
-    document = json.loads(text)
+def _payload(text: str, parse_float: Callable[[str], Any] | None = None) -> Mapping[str, Any]:
+    document = json.loads(text, parse_float=parse_float)
     has_schema = isinstance(document, dict) and "payload" in document and "schema" in document
     payload = document["payload"] if has_schema else document
     return payload if isinstance(payload, dict) else {}
@@ -187,7 +190,17 @@ def _parse_key(text: str) -> tuple[tuple[str, Any], ...]:
     schema = document.get("schema") if isinstance(document, dict) else None
     fields: Iterable[Mapping[str, Any]] = (schema or {}).get("fields") or ()
     kinds = {field.get("field"): field for field in fields}
-    return tuple((name, _decoded(name, value, kinds.get(name))) for name, value in _payload(text).items())
+    values = _payload(text)
+    # decimal.format=NUMERIC of the converter: a float has lost digits, so those are read from the text.
+    floats = [
+        name
+        for name, value in values.items()
+        if isinstance(value, float) and kinds.get(name, {}).get("name") == _DECIMAL
+    ]
+    if floats:
+        exact = _payload(text, Decimal)
+        values = {**values, **{name: exact[name] for name in floats}}
+    return tuple((name, _decoded(name, value, kinds.get(name))) for name, value in values.items())
 
 
 def _decoded(name: str, value: Any, field: Mapping[str, Any] | None) -> Any:
@@ -204,9 +217,9 @@ def _decoded(name: str, value: Any, field: Mapping[str, Any] | None) -> Any:
 
 def _decimal(value: Any, parameters: Mapping[str, str]) -> Decimal:
     if not isinstance(value, str):  # decimal.format=NUMERIC of the converter
-        return Decimal(str(value))
+        return Decimal(value)
     unscaled = int.from_bytes(base64.b64decode(value), "big", signed=True)
-    return Decimal(unscaled).scaleb(-int(parameters.get("scale", 0)))
+    return Decimal(unscaled).scaleb(-int(parameters.get("scale", 0)), _EXACT)
 
 
 def _date(value: int, _: Mapping[str, str]) -> dt.date:
@@ -220,7 +233,7 @@ def _same(value: Any, _: Mapping[str, str]) -> Any:
 _DECODERS: Mapping[str, Callable[[Any, Mapping[str, str]], Any]] = {
     "io.debezium.data.Uuid": _same,
     "io.debezium.data.Enum": _same,
-    "org.apache.kafka.connect.data.Decimal": _decimal,
+    _DECIMAL: _decimal,
     "io.debezium.time.Date": _date,
     "org.apache.kafka.connect.data.Date": _date,
 }

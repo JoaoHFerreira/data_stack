@@ -283,6 +283,10 @@ source table and is given with `--pipeline`, both answers are printed.
 3. **The older versions of the Delta table** show a deleted row until vacuum removes their files. A row that is gone is
    looked up in at most `--look-back` versions (default 1000).
 
+How far the table has applied a partition is read as the applier reads it: from the transaction ids of the table, and
+after a Delta `RESTORE` from those of the restored version ([CDC_SPEC.md](../cdc/CDC_SPEC.md), "Delivery guarantees").
+The answer says so when that version cannot be read.
+
 **What it cannot tell.**
 
 - **What is still in Kafka.** Kafka is not read. "In silver" does not say that the row is up to date.
