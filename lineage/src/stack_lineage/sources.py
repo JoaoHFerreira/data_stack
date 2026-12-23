@@ -17,6 +17,7 @@ from jinja2.sandbox import SandboxedEnvironment
 from stack_lineage.connectors import Connector, TopicTables
 from stack_lineage.errors import LineageError
 from stack_lineage.specs import Job, parse_cdc_job, parse_job
+from stack_lineage.suggest import did_you_mean, near
 
 
 @dataclass(frozen=True)
@@ -92,10 +93,19 @@ def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None, engine: str 
 
 
 def read_yaml(path: Path) -> Any:
+    if not path.exists():
+        raise _no_such_file(path)
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise LineageError(f"cannot read {path}: {exc}") from None
+
+
+def _no_such_file(path: Path) -> LineageError:
+    beside = [file.name for file in path.parent.iterdir()] if path.parent.is_dir() else []
+    found = tuple(str(path.parent / name) for name in near(path.name, beside))
+    hint = f".{did_you_mean(found)}" if found else ""
+    return LineageError(f"cannot read {path}: there is no such file{hint}", found)
 
 
 class _VariableStub:

@@ -348,3 +348,70 @@ def test_the_record_of_a_silver_run_is_enough_for_every_column(
             assert [i["field"] for i in fields[column["name"]]["inputFields"]] == [column["source"]]
     assert event["run"]["runId"] == result["run_id"]
     assert "dataStack_lineageGaps" not in event["outputs"][0]["facets"]
+
+
+@pytest.mark.parametrize("name", ["commerce.sales.orders", "bronze.commerce.orders", "silver.commerce.orders"])
+def test_the_command_gives_a_row_as_data(
+    lake_daily_orders: tuple[Stack, list[str]], name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A row asked for by the source, bronze and silver: the same answer as the text."""
+    _, arguments = lake_daily_orders
+    jobs = [argument for argument in arguments if argument != "--read-lake"]
+    command = ["row", name, "order_id=42", "--engine", "duckdb", *jobs]
+    assert main(command) == 0
+    text = capsys.readouterr().out
+    assert main([*command, "--json"]) == 0
+    output = capsys.readouterr()
+    assert output.err == "" and output.out.count("\n") == 1
+    answer = json.loads(output.out)
+    assert (answer["command"], answer["key"]) == ("row", {"order_id": "42"})
+    (batch,) = answer["answers"]
+    (row,) = batch["rows"]
+    assert (batch["kind"], row["outcome"]) == ("batch", "quarantined")
+    assert f"  {row['answer']}\n" in text
+    assert row["reasons"] == ["range:grand_total (quarantine)"]
+    for place in (row["quarantine"], row["bronze"]):
+        assert f"row {place['row']} of {place['file']}" in text
+    assert row["source"]["key"] == [{"column": "order_id", "type": "integer", "value": 42}]
+
+
+def test_a_misspelled_key_gets_a_name(
+    lake_daily_orders: tuple[Stack, list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, arguments = lake_daily_orders
+    jobs = [argument for argument in arguments if argument != "--read-lake"]
+    command = ["row", "silver.commerce.orders", "order_di=42", "--engine", "duckdb", *jobs, "--json"]
+    assert main(command) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    error = json.loads(output.err)["error"]
+    assert error["didYouMean"] == ["order_id"] and error["message"].endswith("Did you mean order_id?")
+
+
+def test_a_wide_decimal_of_a_batch_row_keeps_every_digit(
+    shop: tuple[Stack, Json, Json], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """More than the 28 digits that Python calculates with, as the key and as the order of a copy."""
+    stack, bronze, silver = shop
+    wide = "1234567890123456789012345678901234567"
+    run_sql(stack, "ALTER TABLE public.items ALTER id TYPE DECIMAL(38,0)")
+    run_sql(stack, f"INSERT INTO public.items VALUES ({wide}, 'old', 1), ({wide}, 'new', 2)")
+    silver["deduplicate"] = {"keys": ["id"], "order_by": ["id", "price"]}
+    stack.bronze(bronze)
+    stack.silver(silver)
+    job = tmp_path / "silver.json"
+    job.write_text(json.dumps(silver))
+    bronze_job = tmp_path / "bronze.json"
+    bronze_job.write_text(json.dumps(bronze))
+    arguments = ["--job", str(bronze_job), "--job", str(job), "--engine", "duckdb", "--json"]
+    assert main(["row", "silver.shop.items", f"id={wide}", *arguments]) == 0
+    (batch,) = json.loads(capsys.readouterr().out)["answers"]
+    lost, kept = sorted(batch["rows"], key=lambda row: row["outcome"] != "deduplicated")
+    assert (lost["outcome"], kept["outcome"]) == ("deduplicated", "kept")
+    exact = {"column": "id", "type": "decimal", "value": wide}
+    assert lost["source"]["key"] == kept["source"]["key"] == [exact]
+    assert lost["keptInstead"]["order"][0] == {
+        "column": "id",
+        "this": {"type": "decimal", "value": wide},
+        "kept": {"type": "decimal", "value": wide},
+    }

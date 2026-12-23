@@ -15,6 +15,7 @@ import pyarrow.compute as pc
 
 from stack_lineage.delta import DeltaCommit, DeltaFile, DeltaSnapshot
 from stack_lineage.errors import LineageError, UnresolvedError
+from stack_lineage.evidence import no_such_column
 from stack_lineage.lake import LakeDataset, LakeFile
 from stack_lineage.specs import (
     CDC_DELETED,
@@ -223,7 +224,7 @@ class LiveTable:
 
     def _type(self, name: str) -> pa.DataType:
         if name not in self._now.types:
-            raise LineageError(f"there is no column {name}: {', '.join(self._now.types)}")
+            raise no_such_column(name, list(self._now.types))
         kind = self._now.types[name]
         if kind is None:
             raise LineageError(f"{name} is a nested column, which cannot be searched")
