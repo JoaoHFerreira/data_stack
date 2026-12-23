@@ -4,18 +4,37 @@ import { count, showDay } from './format';
 
 const DAYS = Array.from({ length: 14 }, (_, index) => 13 - index);
 
-export function checkText(check: Check): string | undefined {
+type Run = Table['lastRun'];
+
+/** A rule that had no row to look at did not pass. */
+const sawNothing = (check: Check, run: Run) => check.failed === 0 && run?.why === 'no rows';
+
+export function checkState(check: Check, run: Run): 'bad' | 'unknown' | '' {
+  if (check.failed) return 'bad';
+  return check.failed === undefined || sawNothing(check, run) ? 'unknown' : '';
+}
+
+export function checkText(check: Check, run: Run): string | undefined {
   if (check.failed === undefined) return check.action;
+  if (sawNothing(check, run)) return 'No rows to check';
   if (check.failed === 0) return 'All rows pass';
-  const what = check.aside === false ? 'broke this rule' : 'set aside';
+  // A stopped run writes nothing, so it set no row aside either.
+  const what = check.aside === false || run?.stopped ? 'broke this rule' : 'set aside';
   return `${count(check.failed, 'row')} ${what} in the last run`;
 }
+
+const STOPPED = {
+  check: 'A check stopped it',
+  limit: 'More rows were rejected than the limit allows',
+  'no rows': 'The run found no rows',
+};
 
 export function CheckDays({ table }: { table: Table }) {
   if (table.noResults) return <p className="quiet">{table.noResults}</p>;
   // The sample has a result for every day.
   const ran = table.ranDays ?? DAYS;
   const bad = table.badDays ?? [];
+  const stopped = table.stoppedDays ?? [];
   const { lastRun } = table;
   return (
     <>
@@ -26,7 +45,8 @@ export function CheckDays({ table }: { table: Table }) {
           {lastRun.rejected === null
             ? `The checks read ${count(lastRun.rowsOut ?? 0, 'row')}.`
             : `${count(lastRun.rejected, 'row')} of ${count(lastRun.rowsIn ?? 0, 'row')} rejected.`}
-          {lastRun.stopped && ' A check stopped it, so the table was not changed.'}
+          {lastRun.stopped &&
+            ` ${lastRun.why ? STOPPED[lastRun.why] : 'The run was stopped'}, so the table was not changed.`}
         </p>
       )}
       <p className="days">
@@ -34,11 +54,12 @@ export function CheckDays({ table }: { table: Table }) {
         {DAYS.map((day) => {
           const state = bad.includes(day) ? 'bad' : ran.includes(day) ? '' : 'none';
           const when = day === 0 ? 'Today' : `${count(day, 'day')} ago`;
-          const what = { bad: 'a check failed', none: 'no result', '': 'all passed' }[state];
+          const failed = stopped.includes(day) ? 'a run was stopped' : 'a check failed';
+          const what = { bad: failed, none: 'no result', '': 'all passed' }[state];
           return <i key={day} className={state} title={`${when}: ${what}`} />;
         })}
         <small>
-          {count(bad.length, 'day')} with a failed check
+          {count(bad.length, 'day')} with a failed check{stopped.length > 0 && ' or a stopped run'}
           {ran.length < DAYS.length && `, ${count(DAYS.length - ran.length, 'day')} with no result (grey)`}
         </small>
       </p>

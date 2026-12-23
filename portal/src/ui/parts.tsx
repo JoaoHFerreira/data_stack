@@ -10,6 +10,7 @@ export const LayerTag = ({ layer }: { layer: Layer }) => (
 const HEALTH: Record<Exclude<Health, 'unknown'>, [sign: string, text: string]> = {
   good: ['✓', 'Up to date'],
   late: ['!', 'Late'],
+  stopped: ['×', 'Last run stopped'],
   broken: ['×', 'Bad rows found'],
   building: ['…', 'Being built'],
 };

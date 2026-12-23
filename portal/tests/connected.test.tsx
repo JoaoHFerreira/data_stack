@@ -201,7 +201,14 @@ describe('with the lake and the quality results', () => {
     checks: [{ text: 'order_id: never empty', failed: 2, aside: false }],
     ranDays: [0, 3],
     badDays: [0],
-    lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: 10, rejected: 2, rowsOut: 8, stopped: true },
+    lastRun: {
+      at: '2026-01-01T00:00:00+00:00',
+      rowsIn: 10,
+      rejected: 2,
+      rowsOut: 8,
+      stopped: true,
+      why: 'check',
+    },
   };
 
   it('shows rows, size, age, the last run, and the days without a result', async () => {
@@ -257,7 +264,14 @@ describe('with the lake and the quality results', () => {
       ],
       ranDays: [0],
       badDays: [0],
-      lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: null, rejected: null, rowsOut: 90, stopped: true },
+      lastRun: {
+        at: '2026-01-01T00:00:00+00:00',
+        rowsIn: null,
+        rejected: null,
+        rowsOut: 90,
+        stopped: true,
+        why: 'check',
+      },
     };
     const connected = lake({});
     const tables = connected.tables.map((item) => (item.layer === 'gold' ? { ...item, ...found } : item));
@@ -267,6 +281,79 @@ describe('with the lake and the quality results', () => {
     expect(text()).toContain('The checks read 90 rows. A check stopped it, so the table was not changed.');
     expect(text()).not.toContain('rejected');
     expect(screen.getByTitle('Today: a check failed').className).toBe('bad');
+  });
+
+  // As a real gold job stores it (server/integration/test_quality.py): no rows, and no rule is broken.
+  const noRows: Partial<Table> = {
+    age: 2,
+    lake: { format: 'parquet', rows: 90, bytes: 2048, written: '2026-01-01T00:00:00+00:00' },
+    checks: [{ text: 'day: never twice', failed: 0, aside: false }],
+    ranDays: [0],
+    badDays: [0],
+    stoppedDays: [0],
+    lastRun: {
+      at: '2026-01-01T00:00:00+00:00',
+      rowsIn: null,
+      rejected: null,
+      rowsOut: 0,
+      stopped: true,
+      why: 'no rows',
+    },
+  };
+  const gold = (more: Partial<Table>): Catalog => {
+    const connected = lake({});
+    const tables = connected.tables.map((item) => (item.layer === 'gold' ? { ...item, ...more } : item));
+    return { ...connected, tables };
+  };
+
+  it('says that a run found no rows, and calls no rule passed and no table up to date', async () => {
+    answer(rows);
+    await open('table-gold-shop-sales', gold(noRows));
+    expect(text()).toContain('Last run stopped');
+    expect(text()).toContain('The run found no rows, so the table was not changed.');
+    expect(text()).toContain('day: never twiceNo rows to check');
+    expect(text()).not.toMatch(/Up to date|All rows pass|A check stopped|Bad rows/);
+    expect(screen.getByTitle('Today: a run was stopped').className).toBe('bad');
+    expect(text()).toContain('1 day with a failed check or a stopped run');
+  });
+
+  it('keeps a stopped table out of the good ones on Home, in the list and in the search', async () => {
+    await open('home', gold(noRows));
+    expect(text()).toContain('Real sales×Last run stopped');
+    expect(text()).not.toContain('Everything is up to date');
+    cleanup();
+    await open('data', gold(noRows));
+    await user.type(screen.getByRole('searchbox'), 'real sales');
+    expect(text()).toContain('Last run stopped');
+    expect(text()).not.toContain('Up to date');
+  });
+
+  it('warns on the tables after a stopped one', async () => {
+    answer(rows);
+    await open('table-gold-shop-sales', lake({ ...noRows, checks: [] }));
+    expect(text()).toContain('Be careful with these numbers: Orders had its last run stopped.');
+    cleanup();
+    await open('home', lake({ ...noRows, checks: [] }));
+    expect(text()).toContain('Can change Real sales.');
+  });
+
+  it('says that a limit stopped a silver run, and that no row was set aside', async () => {
+    answer(rows);
+    const lastRun = { ...loaded.lastRun, why: 'limit' } as Table['lastRun'];
+    const checks = [{ text: 'order_id: never empty', failed: 2, aside: true }];
+    await open('table-silver-shop-orders', lake({ ...loaded, age: 2, checks, lastRun }));
+    expect(text()).toContain('More rows were rejected than the limit allows, so the table was not changed.');
+    expect(text()).toContain('2 rows broke this rule in the last run');
+    expect(text()).toContain('Last run stopped');
+    expect(text()).not.toMatch(/set aside in|Up to date|found no rows/);
+  });
+
+  it('does not say why a run stopped when its result does not show it', async () => {
+    answer(rows);
+    const lastRun = { ...noRows.lastRun, rowsOut: 5, why: undefined } as Table['lastRun'];
+    await open('table-gold-shop-sales', gold({ ...noRows, lastRun }));
+    expect(text()).toContain('The run was stopped, so the table was not changed.');
+    expect(text()).not.toMatch(/found no rows|A check stopped|the limit|Up to date/);
   });
 
   it('says why a table without rules has no results', async () => {

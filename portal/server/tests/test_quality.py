@@ -113,6 +113,42 @@ def test_a_gold_table_without_rows_is_a_bad_day_although_no_row_broke_a_rule(rep
     assert (town["badDays"], town["lastRun"]["rowsOut"], town["lastRun"]["stopped"]) == ([0], 0, True)
 
 
+@pytest.mark.parametrize(
+    ("found", "rows_out", "why"),
+    [
+        ((("not_null:town", 0), ("unique:town", 0)), 0, "no rows"),
+        ((("not_null:town", 0), ("unique:town", 2)), 3, "check"),
+        # Stopped, with rows and without a broken rule: the result does not show what did it.
+        ((("unique:town", 0),), 3, None),
+    ],
+)
+def test_why_a_gold_run_was_stopped(repository, results, found, rows_out, why):
+    gold_result(results, *found, status="failed", rows_out=rows_out)
+    town = read(repository, results)[1][TOWNS]
+    assert (town["lastRun"].get("why"), town["stoppedDays"]) == (why, [0])
+
+
+@pytest.mark.parametrize(
+    ("changed", "why"),
+    [
+        ({"violations": 3}, "limit"),
+        ({"violations": 3, "action": "fail"}, "check"),
+        # Never "no rows" for silver: every row can be rejected, and the run did find them.
+        ({"violations": 10}, "limit"),
+        ({}, None),
+    ],
+)
+def test_why_a_silver_run_was_stopped(repository, results, changed, why):
+    result(results, "a", status="failed", **changed)
+    assert read(repository, results)[1][ORDERS]["lastRun"].get("why") == why
+
+
+def test_a_run_that_was_not_stopped_has_no_reason_for_it(repository, results):
+    gold_result(results, ("unique:town", 0), rows_out=0)
+    town = read(repository, results)[1][TOWNS]
+    assert (town["stoppedDays"], "why" in town["lastRun"]) == ([], False)
+
+
 def test_the_folder_of_one_layer_and_other_files_in_the_folder(repository, results):
     result(results, "a")
     gold_result(results, ("unique:town", 0))
