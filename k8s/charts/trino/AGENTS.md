@@ -38,7 +38,8 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 - `UseG1GC` is set by hand: with this little memory Java would choose a collector that stops all queries while it cleans.
 - The image needs `/tmp` with permission to run files (it loads a native library from there) and `/data/trino` writable.
 - The smaller image `trinodb/trino-core` has no Hive connector, so it cannot read the lake.
-- The tag is written in `values.yaml` and `Chart.yaml` (`appVersion`).
+- The tag is written in `values.yaml` and `Chart.yaml` (`appVersion`); how to move to another one is in
+  [k8s/README.md](../../README.md#upgrades).
 - Helm prints `found symbolic link in path` for the links. It is information, not a problem.
 - A file added to `files/etc` is mounted by itself, but two files with the same name in different folders would collide:
   a ConfigMap has no folders.

@@ -45,7 +45,7 @@ processors/spark/silver/
 └── tests/
     ├── helpers.py             # bronze() (pyarrow), run() in-process (shared JVM), job() adds spark cores=2/1g
     ├── unit/                  # no JVM/S3/Docker: spec, types, naming, sqlgen text, session conf, writer/storage rules, CLI exit 2, jars.lock vs pyspark's Hadoop
-    └── integration/           # 78 (+2 docker) tests, need a JVM
+    └── integration/           # need a JVM
         ├── conftest.py        # TZ=UTC, shared SparkSession (stopped at the end), moto on 9104 or TEST_S3_ENDPOINT
         ├── test_casts.py      # every cast rule + canonical text, as Spark SQL (port of duckdb unit/test_casts)
         ├── test_pipeline.py   # every step/mode (port of duckdb unit/test_pipeline, same expectations) + Spark-only cases
@@ -54,9 +54,9 @@ processors/spark/silver/
         └── test_docker.py     # image end-to-end on local disk and on S3 (marker docker; make test-image)
 ```
 
-The five COPY modules (plus `errors.py`) must stay byte-identical to
-`processors/duckdb/silver/src/silver_duckdb/` apart from the package name; change them in
-both engines together (`diff <(sed s/silver_duckdb/silver_spark/ ../../duckdb/silver/src/silver_duckdb/plan.py) src/silver_spark/plan.py`).
+The modules marked COPY must stay byte-identical to `processors/duckdb/silver/src/silver_duckdb/` apart from the
+package name; change them in both engines together (`diff <(sed s/silver_duckdb/silver_spark/
+../../duckdb/silver/src/silver_duckdb/plan.py) src/silver_spark/plan.py`).
 
 ## Commands
 
@@ -72,7 +72,8 @@ make smoke
 ```
 
 In this sandbox the shell has `AWS_ACCESS_KEY_ID=proxy-injected`; the S3 tests pass their
-own `test` keys to the subprocesses, so run them as is. Keep Spark small on shared
+own `test` keys to the subprocesses, so run them as is. `SILVER_MOTO_PORT` moves moto to another port,
+`MAVEN_REPOSITORY` makes `make jars` use a mirror. Keep Spark small on shared
 machines: tests use `cores: 2`, `driver_memory: 1g`.
 
 ## Invariants: do not break

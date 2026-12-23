@@ -41,7 +41,7 @@ processors/duckdb/silver/
     │   ├── test_naming.py test_types.py test_spec.py   # pure functions and validation
     │   ├── test_casts.py      # every cast rule on in-memory DuckDB
     │   └── test_pipeline.py   # every step/mode on tmp dirs
-    └── integration/           # 6 tests
+    └── integration/
         ├── conftest.py        # S3 from TEST_S3_ENDPOINT else moto_server on 9104 (stopped after)
         ├── test_s3.py         # CLI subprocess on S3: merge, quarantine, partitions, errors
         ├── test_cli.py        # console script + examples/orders.yaml; exit 2 cases
@@ -60,8 +60,10 @@ make lint               # ruff check + ruff format --check + mypy + flake8 (docs
 make test-unit          # fast, no services
 make test-integration   # unset TEST_S3_ENDPOINT -> starts moto on 9104; CI sets it + AWS_* keys
 make image              # sandbox: DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=/root/.ccr/ca-bundle.crt"
+SILVER_MOTO_PORT=9114 make test-integration   # another port for moto, when 9104 is taken
 make test-image         # end-to-end test of the built image (CI's image job); fails without one
-make smoke
+make smoke              # the image starts and answers
+make test-unit PYTEST_ARGS="-q -k merge"   # other arguments for pytest
 ```
 
 In this sandbox the shell has `AWS_ACCESS_KEY_ID=proxy-injected`; the S3 tests set their
@@ -95,8 +97,8 @@ own `test` keys, so run them as is (or `env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_A
 - **Add a curation step**: key + validation in `spec.py` (`_TRANSFORM_KEYS`, dataclass),
   schema checks in `PlanBuilder` (`plan.py`), SQL in `sqlgen.py`, wire it at the right level in
   `StageQuery` (`pipeline.py`) (step order of the spec), a test in `test_pipeline.py`, a row in the
-  spec and README. Then the same in the Spark/Rust engines and a conformance case once
-  those exist.
+  spec and README. Then the same in the Spark/Rust engines and a case in
+  [silver_conformance](../../silver_conformance/README.md).
 - **Add a quality rule type**: `RULE_TYPES`/`_RULE_KEYS` + a method in `RuleParser.parse` (default name),
   literal checks in `plan._check_rule`, predicate in `sqlgen.violation` (must be TRUE/FALSE,
   never NULL; NULL input passes except for `not_null`), unit tests, spec table.

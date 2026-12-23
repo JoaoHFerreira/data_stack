@@ -6,7 +6,8 @@ EKS cluster with access entries (authentication mode API, no aws-auth), KMS enve
 
 - The VPC CNI policy is on the aws-node IRSA role, never on the node role.
 - Public endpoint only when `endpoint_public_access_cidrs` is non-empty.
-- `desired_size` is ignored after creation (the autoscaler owns it).
+- `desired_size` is ignored after creation, so that an autoscaler could own it. No autoscaler is installed yet, and no
+  pod tolerates the taint of `batch`: that group stays at 0 nodes.
 
 ## Usage
 

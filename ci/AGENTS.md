@@ -23,7 +23,7 @@ ci/
 ├── rulesets/release-tags.json # tags */v* immutable (admins can bypass)
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
-│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, Mermaid pitfalls
+│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, names in file maps, Mermaid pitfalls
 │   ├── check_ignored.py       # no tracked file is ignored by .gitignore (git ls-files -ci); the ci.yml `hygiene` job
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)

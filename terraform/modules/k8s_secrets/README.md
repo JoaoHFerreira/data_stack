@@ -5,6 +5,7 @@ Copies Secrets Manager / RDS master secrets into the Kubernetes Secrets of RUNTI
 ## Notes
 
 - `strict_json=false` only in unit tests (ephemeral resources cannot be mocked).
+- Bump `revision` to copy the values again: write-only data is only sent when it changes.
 - Needs the database `metabase` on the platform instance (create it once).
 
 ## Usage

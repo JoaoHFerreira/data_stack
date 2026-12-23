@@ -108,7 +108,8 @@ airflow/
 ## Writing a pipeline
 
 Create `dags/domains/<domain>/<pipeline>.yaml`. Airflow picks it up at the next parse of
-`generate_dags.py` (about 30 s); nothing else changes. The `sales` pipeline below is a made-up
+`generate_dags.py` (about 30 s); nothing else changes. Names of domains and pipelines have only letters,
+digits, `_` and `-`; a file that starts with `_` is not a pipeline. The `sales` pipeline below is a made-up
 example; a complete real one is
 [commerce/lake_daily.yaml](dags/domains/commerce/lake_daily.yaml).
 
@@ -373,6 +374,7 @@ volumes:                        # → volumes + volume_mounts
   - {name: data, host_path: /tmp/airflow-data, mount_path: /app/data}   # host_path_type: DirectoryOrCreate
   - {name: jobs, pvc: jobs-claim, mount_path: /jobs, read_only: true}
   - {name: cdc, config_map: cdc-applier-jobs, mount_path: /jobs}       # read-only unless read_only: false
+                                # any volume: sub_path; config_map: optional: true when it may be absent
 secrets:                        # Kubernetes secrets
   - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
   - {secret: lake-s3}                                               # every key → env vars
@@ -380,6 +382,7 @@ secrets:                        # Kubernetes secrets
 env_from:                       # every key of a ConfigMap or Secret → env vars
   - {config_map: lake-config}
   - {secret: lake-s3-credentials, optional: true}   # optional: may be absent in an environment
+                                # prefix: LAKE_ puts LAKE_ before each name
 security_context: {}            # pod securityContext; default runAsNonRoot + seccomp RuntimeDefault
 container_security_context: {}  # default allowPrivilegeEscalation: false, drop ALL; {} = none
 ```
@@ -489,3 +492,4 @@ docker run --rm -v "$PWD/airflow/dags:/opt/airflow/dags:ro" apache/airflow:2.11.
 | airflow-triggerer | | deferrable operators |
 | postgres | | Airflow metadata database |
 | redis | | Celery broker |
+| airflow-cli | | not started by `up` (profile `debug`): one command, `docker compose run --rm airflow-cli dags list` |

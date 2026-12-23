@@ -154,7 +154,9 @@ checks them (see [Testing](#testing)).
 
 Shared by every chart: `global.environment` (`local`/`dev`/`prod`, label `data-stack.io/env`),
 `global.imageRegistry` (prefix of **our** images; images of Docker Hub have no `registry`
-key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
+key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`. An image is `registry`, `repository`, `tag`,
+`pullPolicy` and optionally `digest`, which wins over the tag; an empty tag means the `appVersion` of the chart.
+`podSecurityContext` and `securityContext` are added to the safe defaults of the library chart.
 
 ### pipeline-runtime
 
@@ -183,6 +185,8 @@ key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
 | `bootstrap.enabled` | `true` | hook Jobs creating `oltp`, `bronze_reader`, `debezium`, `catalog_reader`, signal/heartbeat tables |
 | `seed.enabled`, `seed.args`, `seed.env` | true, `seed --apply-schema --if-empty` | seed hook Job |
 | `workload.enabled`, `workload.env` | false (true local/aws) | `simulate` Deployment |
+| `configMapNamespaces`, `consumerNamespaces` | see values.yaml | who gets the `db-<source>` ConfigMaps, and which user's Secret goes where |
+| `networkPolicy.clientNamespaces` | data-pipelines, cdc, sources, bi | who may connect to the databases |
 | `image.*` | `oltp-simulator`, tag = appVersion | our image |
 
 ### kafka
@@ -193,7 +197,8 @@ key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
 | `kafkaVersion` | `4.4.0` | Kafka and Connect version (Strimzi 1.4.0 supports 4.3.x, 4.4.0) |
 | `kafka.nodePools` | `split` (local `dual`) | `controller` + `broker` pools or one dual-role pool |
 | `kafka.replicas`, `kafka.storage`, `kafka.config` | 3, 20Gi, RF 3 / min ISR 2 | |
-| `external.enabled` / `bootstrapServers` | false | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
+| `external.enabled` / `bootstrapServers` / `securityProtocol` | false, empty, `SSL` | MSK: no Kafka CRs, Connect + `kafka-config` use the given brokers |
+| `kafka.clientNamespaces`, `kafkaConfig.namespaces` | cdc, data-pipelines | who may connect, and who gets the ConfigMap `kafka-config` |
 | `connect.build.enabled` / `output.image` | true (local, aws: false) | Strimzi build of the Debezium plugins from Maven Central |
 | `connect.image.{registry,repository,tag}` | none, `cdc-connect-strimzi`, none | the image when `connect.build` is off (local, aws): from `global.imageRegistry` like our other images. The tag is required; Terraform sets the deployed one |
 | `connect.secretEnv` | `CDC_PG_PASSWORD`, `CDC_MYSQL_PASSWORD` | Secret refs exposed as env (`${env:...}`) |
@@ -209,16 +214,22 @@ key), `global.imagePullSecrets`, `nameOverride`, `commonLabels`.
 | `jobs.<name>.once` / `maintenance` | off / nightly | CronJobs with `--once` / `--maintenance` |
 | `serviceAccount.create` | `false` | uses `cdc-applier` from pipeline-runtime |
 | `resources`, `maintenanceResources` | 250m/512Mi–1Gi, 2Gi | |
+| `logLevel`, `extraEnv` | `INFO`, `{}` | environment of every applier pod |
+| `terminationGracePeriodSeconds` | 60 | time to finish the batch that is being applied |
+| `metrics.enabled` | `false` | port 9108 on the Deployments |
 
 ### airflow
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `runtime.imageRegistry` | `""` | `DAG_FACTORY_IMAGE_REGISTRY` |
+| `runtime.imageTag` | `dev` | `AIRFLOW_VAR_DATA_STACK_IMAGE_TAG`: the tag of the images that the pipelines run |
+| `runtime.extraEnv` | `{}` | more variables for every Airflow container |
 | `runtime.podNamespace` | `data-pipelines` | `kubernetes_default` namespace |
 | `runtime.lake.*` | bucket `lake` | `AIRFLOW_VAR_LAKE_*` |
 | `runtime.logs.*` | `s3://<bucket>/airflow-logs` | remote logging; keys only locally |
 | `metadataDb.enabled` | `true` (false in aws) | local Postgres → Secret `airflow-metadata` |
+| `webserverSecret.create` | true (false in aws) | Secret `airflow-webserver-secret`, the same after an upgrade |
 | `localDags.enabled` | false (true local) | hostPath PV of the repo's `airflow/dags` |
 | `portalReader.*` | off (on locally) | user of the data portal, and passwords on the API: [read this first](charts/airflow/README.md#the-user-of-the-data-portal) |
 | `airflow.*` | see values.yaml | values of the official chart |
@@ -265,8 +276,8 @@ kubectl -n data-pipelines logs -f job/try-processor-job
 
 Every task is a `KubernetesPodOperator` that only starts and watches a processor pod.
 The KubernetesExecutor needs no broker (no Redis/ElastiCache to run), scales to zero
-between runs, isolates each task in its own short-lived pod and lets the cluster
-autoscaler absorb bursts. The cost is one extra pod (~10 s start) per task; tasks can use
+between runs and isolates each task in its own short-lived pod. (No autoscaler is installed yet: a burst waits for
+room on the nodes.) The cost is one extra pod (~10 s start) per task; tasks can use
 `deferrable: true` so the wait moves to the triggerer. CeleryExecutor stays available
 (`airflow.executor: CeleryExecutor`, `airflow.redis.enabled: true`) for sub-second
 latency needs. No processing library is installed in Airflow.
@@ -276,7 +287,8 @@ latency needs. No processing library is installed in Airflow.
 - **Identities**: one service account per runtime role; in AWS each maps to an IAM role
   (IRSA) scoped to its lake prefixes (contract §2). Processor accounts never mount a
   Kubernetes token. No static cloud keys anywhere outside local MinIO.
-- **RBAC**: Airflow may only manage pods (and read logs/events) in `data-pipelines`.
+- **RBAC**: Airflow may only manage pods (start, delete, exec, read logs and events) in `data-pipelines` and `cdc`
+  (`rbac.namespaces` of pipeline-runtime).
 - **Pod security**: namespaces enforce PSA `baseline` and warn/audit `restricted`; every pod
   of our charts is restricted-compliant (non-root, `RuntimeDefault` seccomp, no privilege
   escalation, all capabilities dropped, read-only root filesystem with `emptyDir` for
@@ -295,12 +307,16 @@ make -C k8s test-unit         # helm-unittest, and promtool for the alert rules;
 make -C k8s test-integration  # kind: runtime + minio + oltp-simulator with seed and workload, contract checks
 ```
 
+The smoke test uses a cluster of its own, `data-stack-smoke` (`KIND_CLUSTER`), and deletes it; `KEEP_CLUSTER=1` leaves
+it and prints its kubeconfig. For one chart: `k8s/scripts/deps.sh kafka`, then `k8s/scripts/lint.sh kafka`.
+
 kubeconform validates against Kubernetes 1.34.1 schemas and the CRD schemas of Strimzi and
 the Prometheus operator, generated from the pinned charts (`scripts/crd-schemas.sh`), with
 datreeio/CRDs-catalog as fallback.
 
-Tool versions (`scripts/install-tools.sh`): helm v3.22.2, helm-unittest 1.1.0,
-kubeconform v0.7.0, promtool 3.17.0, kind v0.30.0 (node v1.34.0), kubectl v1.34.1.
+Tool versions (`scripts/install-tools.sh`): helm v3.22.2, helm-unittest 1.1.0, kubeconform v0.7.0, promtool 3.17.0,
+kind v0.30.0 (node v1.34.0), kubectl v1.34.1. `BIN_DIR` installs them elsewhere; each version has a variable of its
+own at the top of the script.
 
 ## Upgrades
 

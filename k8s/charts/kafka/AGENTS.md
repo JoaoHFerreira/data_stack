@@ -35,4 +35,10 @@ make -C k8s lint
 
 ## Gotchas
 
+- `connectors.items[].vars` win over the instance file. The chart sets the host, the user and, for `commerce`, the
+  publication `dbz_commerce` there, which the simulator creates: the file in `cdc/connectors/instances` has the values
+  for a laptop.
+- The chart refuses to render an unknown instance, an empty required variable, JSON that is broken after the
+  replacement, and a Connect image without a tag.
+
 KafkaConnector names replace `_` by `-` (Kubernetes names), e.g. `cdc-sales-commerce-pg` for cdcctl's `cdc-sales-commerce_pg`; Strimzi uses the resource name as connector name. The `cdc-connect` image (apache/kafka base) does not work with Strimzi: use `cdc-connect-strimzi` (`make -C cdc image-strimzi`; local and aws) or `connect.build`. `connect.image` has the same shape as `image` in our other charts, but its tag is required: `ds.image` would fall back to the appVersion, which here is Kafka's version, not a tag of ours. Strimzi images live on quay.io. A Strimzi or Kafka version bump also changes the ARGs of `cdc/infra/connect/Dockerfile` (a unit test of `e2e/cdc` compares them).

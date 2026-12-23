@@ -10,7 +10,6 @@ Local S3 lake: single-node MinIO StatefulSet (non-root, read-only root fs) and a
 - `templates/minio.yaml` — SA, root and reader Secrets, Service `minio` (9000/9001), StatefulSet, bucket Job, NetworkPolicy
 - `templates/NOTES.txt` — post-install summary
 - `tests/*_test.yaml` — helm-unittest suites
-
 - `files/read-only-policy.json` — rights of the reader user; `__BUCKET__` is filled in per bucket. The portal's
   integration tests (`portal/server/integration/test_lake.py`) create a user from the same file and check that
   it cannot write or read `quarantine/`. `test_run_records.py` there checks that of `_runs/` it reads only `silver/`.

@@ -2,6 +2,22 @@
 
 For AI coding agents. Human docs: [README.md](README.md).
 
+## Layout
+
+```
+analytics/
+├── tables/<layer>/<domain>/<table>.yaml    # what a table and its columns mean, for gold and silver
+├── dashboards/<domain>/<dashboard>.yaml    # a Metabase dashboard: filter, cards with SQL, place and look
+├── jobs/
+│   ├── register_tables.py       # makes Trino equal to tables/; run by the chart trino
+│   ├── publish_dashboards.py    # makes Metabase equal to dashboards/; run by the chart metabase
+│   └── check_columns.py         # the columns nobody described; run by the DAG, from the chart pipeline-runtime
+└── tests/
+    ├── lake.py                  # the definitions as the charts pass them to the jobs
+    ├── unit/                    # also: the charts hold links to these files (test_chart_files.py)
+    └── integration/             # Trino and Metabase in Docker; cdc_table.py writes a Delta table and runs in the environment of cdc/applier
+```
+
 ## Commands
 
 ```bash
@@ -47,8 +63,10 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 - **Add or change a gold table**: with the query, in the same pull request; the steps are in
   [the gold processor's AGENTS.md](../processors/duckdb/gold/AGENTS.md#how-to). The test says which column differs.
 - **Change a dashboard**: edit the YAML. For the look, change the card in a local Metabase, read its
-  `visualization_settings` through `GET /api/card/<id>`, and copy them. A dashboard is 24 wide. Then look at it in a browser:
-  the tests check numbers, not the look.
+  `visualization_settings` through `GET /api/card/<id>`, and copy them. A dashboard is 24 wide. Then look at it in a
+  browser: the tests check numbers, not the look. The keys of a card are those that `_card` and `_placed` in
+  `jobs/publish_dashboards.py` read; one it does not read is ignored without an error. The look that several cards
+  share is written once, with a YAML anchor.
 - **Support a new column type**: add it to `TYPE` in `jobs/register_tables.py`, and check how `SHOW CREATE TABLE` prints it.
 
 ## Decisions and gotchas

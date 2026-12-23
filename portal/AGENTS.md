@@ -1,6 +1,7 @@
 # AGENTS.md — portal/
 
-For AI coding agents. Human docs, with the screens and what is missing: [README.md](README.md).
+For AI coding agents. Human docs, with the screens and what is missing: [README.md](README.md). Modules, settings,
+routes and tests of the server: [server/AGENTS.md](server/AGENTS.md).
 
 ## Layout
 
@@ -14,7 +15,7 @@ portal/
 ├── src/state.tsx                # the real catalog or the sample; requests and drafts in localStorage, the page in location.hash
 ├── src/ui/                      # shared parts: Wizard, Graph, fields, tables, bars
 ├── src/pages/                   # one file per screen
-├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog)
+├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog), one per tool
 ├── integration/                 # starts the server on this repository and opens every real table
 └── server/                      # Python: the page and GET /api/catalog
     ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
@@ -30,7 +31,12 @@ make -C portal run                      # the sample, reloads while you edit
 make -C portal lint test-unit
 make -C portal test-integration         # needs Docker for the tools
 make -C portal format
+make -C portal build                    # dist/index.html: opened as a file, it shows the sample
+cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tests
 ```
+
+`make -C portal test-integration` first runs `integration/run.sh`: it starts the server on port 18100 (another one with
+`PORTAL_PORT`), and the tests of `integration/` render the page in Node with the catalog that this server gives.
 
 ## Invariants — do not break
 

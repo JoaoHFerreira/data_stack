@@ -7,7 +7,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 ```
 .github/
 ├── workflows/
-│   ├── ci.yml            # entry: docs; changes -> component (matrix) / airflow / terraform-plan -> ci-success
+│   ├── ci.yml            # entry: docs; hygiene; changes -> component (matrix) / airflow / terraform-plan -> ci-success
 │   ├── cd.yml            # entry: push main -> publish (matrix, --images-only) -> deploy-dev -> deploy-prod
 │   ├── release.yml       # entry: tag <component>/vX.Y.Z -> resolve -> publish(release) -> GitHub Release
 │   ├── chart-images.yml  # entry: weekly, fails when a chart image with a date tag has a newer one
@@ -26,7 +26,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── setup-docker-build/   # buildx (docker-container) + GHA cache runtime env
 │   ├── start-test-services/  # ci/scripts/test-services.sh up --github-env
 │   └── scan-image/           # Trivy, fail on fixable CRITICAL, ci/trivyignore
-├── dependabot.yml        # actions, uv, cargo, docker, docker-compose, terraform, helm; 7-day cooldown
+├── dependabot.yml        # actions, uv, npm, cargo, docker, docker-compose, terraform, helm; 7-day cooldown
 ├── CODEOWNERS            # the maintainer; asks for review, does not require it
 ├── pull_request_template.md, ISSUE_TEMPLATE/
 ├── actionlint.yaml       # known repository variables

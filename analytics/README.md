@@ -205,9 +205,12 @@ make -C analytics test-integration     # Trino and Metabase in Docker, as in the
 | `TEST_S3_ENDPOINT` | none | an S3 for the tests, with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; without it a moto server is started |
 | `ANALYTICS_TRINO_PORT`, `ANALYTICS_METABASE_PORT`, `ANALYTICS_MOTO_PORT` | 18085, 18086, 9121 | ports of the test's containers and moto |
 
-`register_tables.py` needs `TRINO_URL` and `LAKE_GOLD_URI` (one
-`LAKE_<LAYER>_URI` for each layer that has definitions). `publish_dashboards.py` needs `METABASE_URL`,
-`METABASE_ADMIN_EMAIL`, `METABASE_ADMIN_PASSWORD`, `TRINO_HOST` and `TRINO_PORT`.
+`register_tables.py` needs `TRINO_URL` and `LAKE_GOLD_URI` (one `LAKE_<LAYER>_URI` for each layer that has
+definitions). `publish_dashboards.py` needs `METABASE_URL`, `METABASE_ADMIN_EMAIL`, `METABASE_ADMIN_PASSWORD`,
+`TRINO_HOST` and `TRINO_PORT`. `check_columns.py` reads the names of the ConfigMap `lake-config` (`LAKE_BUCKET`,
+`LAKE_SILVER_URI`, `LAKE_QUALITY_URI`, `AWS_REGION`, `AWS_ENDPOINT_URL_S3`) and the keys that AWS programs read. With
+`--lake s3://bucket` or `--lake <folder>` it needs none of the first three. What each exit code means is at the top of
+each file.
 
 ## What keeps them true
 
