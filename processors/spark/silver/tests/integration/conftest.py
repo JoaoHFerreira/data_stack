@@ -17,7 +17,7 @@ import pytest
 from pyspark.sql import SparkSession
 
 from helpers import SPARK_OPTIONS
-from silver_spark.pipeline import ENGINE, OPTIONS
+from silver_spark.engine_options import ENGINE, OPTIONS
 from silver_spark.session import build_session
 from silver_spark.spec import parse_job
 

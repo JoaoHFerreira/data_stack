@@ -1,7 +1,7 @@
 import pytest
 
+from silver_duckdb.engine_options import ENGINE, OPTIONS
 from silver_duckdb.errors import InvalidJobError
-from silver_duckdb.pipeline import ENGINE, OPTIONS
 from silver_duckdb.spec import parse_job
 
 BASE = {"version": 1, "source": {"path": "/lake/bronze/a"}, "target": {"path": "/lake/silver/a"}}

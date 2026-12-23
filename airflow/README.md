@@ -38,6 +38,7 @@ flowchart LR
 - [Where a column or a row comes from](#where-a-column-or-a-row-comes-from)
 - [Pipeline reference](#pipeline-reference)
 - [Operator types](#operator-types)
+- [Checking a pipeline](#checking-a-pipeline)
 - [Validation and errors](#validation-and-errors)
 - [Testing](#testing)
 - [Adding an operator type](#adding-an-operator-type)
@@ -99,6 +100,8 @@ airflow/
 │           ├── _defaults.yaml  # optional: settings shared by the domain's pipelines
 │           ├── <pipeline>.yaml # one DAG, named <domain>__<pipeline>
 │           └── gold/<table>.sql # optional: the query of each gold table
+├── check_pipelines.py          # make check-pipelines: what is wrong with a pipeline, before it runs
+├── pipeline_check/             # its code
 ├── jobs/portal_reader.py       # the user with which the data portal reads runs (k8s/charts/airflow)
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
@@ -413,6 +416,54 @@ mounts:
 The compose setup does not mount the Docker socket into the workers; add
 `/var/run/docker.sock:/var/run/docker.sock` before using this type locally.
 
+## Checking a pipeline
+
+```bash
+make -C airflow check-pipelines                                           # every pipeline
+make -C airflow check-pipelines FILE=dags/domains/commerce/lake_daily.yaml
+```
+
+It takes a few seconds and needs no Docker, cluster, database or credentials (the first time, `uv` downloads
+its libraries). Each mistake is one line that says the file, the task, the place and the nearest right name,
+and the command then fails:
+
+```
+commerce/lake_daily.yaml, task bronze_products: target.mode "overwite" is not known. Use overwrite, append or error_if_exists.
+```
+
+`make -C airflow test-unit` runs it too, so CI does for every domain. For programs, from the root of the
+repository: `uv run airflow/check_pipelines.py --json [FILE ...]`. The exit code is 0 without a mistake, 1 with
+one, and 2 when the check cannot run.
+
+| It checks | With |
+|---|---|
+| the structure of the file, and that no two files have one dag_id | the DAG factory (next section) |
+| the job after `--job-json` | the code of the processor that will run it |
+| that the image exists | [ci/components.toml](../ci/components.toml) |
+| the namespace and the service account, and that the account fits the image | the values of the charts `pipeline-runtime` and `airflow` |
+| that no password or key is written in the file | names such as `password` or `token`, connection strings, and keys known by their shape |
+
+A processor stops at the first mistake of a job, so a job with two can show the second one on the next run.
+
+### What it does not check
+
+A line that starts with `not checked:` names a task that the command cannot judge:
+
+- the jobs of `cdc-applier`, and a job that is a file inside the pod (`--job`);
+- a task with a command of its own (`cmds`), such as `check_columns`;
+- an image that is not built in this repository;
+- a job whose template uses something that only Airflow knows, such as `macros`;
+- `engine_options.rust`. The rest of a Rust job is checked with the rules of the DuckDB engine, not with the Rust
+  code itself: both follow the same [job specs](../processors/BRONZE_JOB_SPEC.md).
+
+It says nothing about these, because no single task shows them:
+
+- whether a table, a column, a bucket, a Kubernetes Secret or an Airflow variable exists, or a password is right;
+- what an engine finds only when it runs, such as a wrong function in a gold query, or a type that the source does
+  not have;
+- a misspelled Airflow argument (`retires`): Airflow refuses it when it builds the DAG, which CI tests;
+- a password in a place or under a name that does not look like one.
+
 ## Validation and errors
 
 Definitions are validated when they are loaded, with the file and the task in every
@@ -433,7 +484,7 @@ Two files with one dag_id, such as `orders.yaml` and `orders.yml` in one domain,
 ## Testing
 
 ```bash
-make -C airflow test-unit          # YAML validation (+ DAG building with the Airflow venv)
+make -C airflow test-unit          # check-pipelines, YAML validation (+ DAG building with the Airflow venv)
 make -C airflow airflow-venv       # once: Airflow 2.11.0 / Python 3.12, as in the image
 make -C airflow test-integration   # start the compose stack (test-compose), parse the DAGs in apache/airflow:2.11.0
 make -C airflow lint               # ruff + flake8 (docs/code-style.md) + compose syntax
@@ -442,7 +493,8 @@ make -C airflow lint               # ruff + flake8 (docs/code-style.md) + compos
 What those run, from the repository root:
 
 ```bash
-uv run pytest tests/dag_factory      # YAML validation; DAG-building tests skip without Airflow
+uv run airflow/check_pipelines.py                         # check-pipelines
+uv run pytest tests/dag_factory tests/pipeline_check      # YAML validation; DAG-building tests skip without Airflow
 ```
 
 To run all of them, use an environment with Airflow 2.11.0 (the image's version; its

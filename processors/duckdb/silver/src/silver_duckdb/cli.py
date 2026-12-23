@@ -11,8 +11,9 @@ import uuid
 from typing import Any
 
 from . import __version__
+from .engine_options import ENGINE, OPTIONS
 from .errors import InvalidJobError, QualityGateError, SilverError
-from .pipeline import ENGINE, OPTIONS, Pipeline
+from .pipeline import Pipeline
 from .run_log import RECORDED_STATUSES, record_file
 from .spec import Job, load_raw, parse_job
 from .storage import Storage

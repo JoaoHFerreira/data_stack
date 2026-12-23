@@ -17,6 +17,8 @@ airflow/
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
+├── check_pipelines.py             # make check-pipelines: command line, exit codes, --json
+├── pipeline_check/                # its code: jobs.py (asks the processors), pipeline.py, repository.py, templates.py, credentials.py
 ├── jobs/portal_reader.py          # makes the user with which the data portal reads runs; the airflow chart runs it
 ├── compose.test.yml               # overrides for test-compose: no published port, quicker health checks
 ├── test_compose.sh                # make test-compose: the stack from a copy of this folder, with an empty home
@@ -39,7 +41,7 @@ airflow/
             └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
 ```
 
-Tests: `tests/dag_factory/` at the repository root; what each file tests is in
+Tests: `tests/dag_factory/` and `tests/pipeline_check/` at the repository root; what each file tests is in
 [tests/AGENTS.md](../tests/AGENTS.md).
 
 `commerce__lake_daily` also runs for real on kind in [e2e/](../e2e/AGENTS.md): a change to its tables,
@@ -50,8 +52,9 @@ its `drop` rules or its images can need a change there (`make -C e2e test-unit` 
 Targets from [docs/component-contract.md](../docs/component-contract.md):
 
 ```bash
-make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 target) on dags/ and tests/dag_factory + compose syntax
-make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
+make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 target) on the Python code and its tests + compose syntax
+make -C airflow check-pipelines   # one line per mistake in the pipelines; FILE=dags/domains/<domain>/<pipeline>.yaml for one
+make -C airflow test-unit         # check-pipelines, tests/dag_factory, tests/pipeline_check; DAG-building tests too if the Airflow venv exists
 make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
 make -C airflow test-integration  # test-compose, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
 make -C airflow test-compose      # docker-compose.yml on an empty database: healthy, writes nothing outside, finds the kubeconfig
@@ -137,7 +140,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   not a job: its script comes from the ConfigMap `column-check`, and `cmds` replaces the entry point of the image, by
   which `lineage/` knows to skip it. A new silver task goes into its `upstream`, which a test checks. It is a leaf,
   next to `silver_done` and not after it: with `trigger_rule: all_done` it succeeds when a silver job failed.
-- **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
+- **Add a pipeline**: YAML file in the domain folder; run `make -C airflow check-pipelines FILE=...` until it finds nothing,
+  then `make -C airflow test-unit`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
   least `start_date`, `tags` and `default_args.owner`.
@@ -146,6 +150,13 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   its rights. A right added there is an exposure: ask the owner. Its test, with the real Airflow, is
   `portal/server/integration/test_airflow.py`. It calls the security manager of the FAB provider, so a new major
   version of Airflow needs a look at it.
+- **`check-pipelines`** (`pipeline_check/`): it copies no rule and no name. A job goes to `parse_job` of its
+  processor, a name comes from `ci/components.toml` or the values of a chart. A new processor image needs a line in
+  `_RULES` of `jobs.py` (a test says so), and its rules must import without its engine: that is why the silver
+  engines keep `ENGINE` and `OPTIONS` in `engine_options.py`. `_UNKNOWN_KEYS` and `_CHOICE` read the messages of the
+  processors: another wording is still shown, but without the nearest name. The Rust jobs are read with the rules of
+  DuckDB. What it cannot judge must be a `not checked:` line, never silence. A password never reaches the output.
+  It runs in the environment of the root `pyproject.toml`, not in the Airflow image (invariant 2).
 - **Add an operator type**: builder + `@OperatorFactory.register("name")` in
   `operator_factory.py`; a test in `test_builder.py`; update
   `test_registry_lists_every_operator_type`; document it in README.md's operator table.
