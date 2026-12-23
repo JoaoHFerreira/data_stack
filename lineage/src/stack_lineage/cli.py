@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from stack_lineage.catalog import LineageCatalog
+from stack_lineage.connectors import read_connectors
 from stack_lineage.errors import LineageError
 from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
@@ -19,8 +20,8 @@ from stack_lineage.openlineage import job_event, run_event
 from stack_lineage.replay import ENGINES
 from stack_lineage.report import dataset_lines, row_lines, trace_lines
 from stack_lineage.row_report import answer_lines
-from stack_lineage.sources import JobRun, PipelineReader, read_job_file, read_records
-from stack_lineage.specs import BronzeJob, Job
+from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs, read_job_file, read_records
+from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job
 
 
 class JobArguments:
@@ -32,6 +33,20 @@ class JobArguments:
         group.add_argument("--pipeline", type=Path, action="append", default=[], help="pipeline YAML")
         group.add_argument("--job", type=Path, action="append", default=[], help="job file (YAML or JSON)")
         group.add_argument("--record", type=Path, action="append", default=[], help="run record, or a folder")
+        group.add_argument(
+            "--cdc",
+            type=Path,
+            action="append",
+            default=[],
+            help="values of the cdc-applier chart, or a job file of the applier",
+        )
+        parser.add_argument(
+            "--connectors",
+            type=Path,
+            action="append",
+            default=[],
+            help="the connectors behind --cdc: values of the kafka chart, an instance file, or rendered JSON",
+        )
         parser.add_argument(
             "--var", action="append", default=[], metavar="NAME=VALUE", help="Airflow variable of a pipeline"
         )
@@ -41,10 +56,12 @@ class JobArguments:
         variables = dict(_name_and_value(text, "--var") for text in options.var)
         runs = [run for path in options.pipeline for run in PipelineReader(variables).read(path)]
         runs += [read_job_file(path) for path in options.job]
+        connectors = [found for path in options.connectors for found in read_connectors(path)]
+        runs += [run for path in options.cdc for run in read_cdc_jobs(path, connectors)]
         records = [run for path in options.record for run in read_records(path)]
         runs += sorted(records, key=lambda run: run.finished_at)  # the latest wins, as it does in the lake
         if not runs:
-            raise LineageError("no job: give --pipeline, --job or --record")
+            raise LineageError("no job: give --pipeline, --job, --record or --cdc")
         return runs
 
 
@@ -57,6 +74,8 @@ def _name_and_value(text: str, option: str) -> tuple[str, str]:
 
 def read_bronze_columns(dataset: Dataset, job: Job) -> Sequence[Column] | None:
     """The schema of the files in the lake: names and types only, no row is read."""
+    if isinstance(job, CdcTable | GoldJob):
+        return LakeDataset(dataset, job.raw.get("s3")).columns()
     block = job.raw.get("target" if isinstance(job, BronzeJob) else "source") or {}
     return LakeDataset(dataset, block.get("s3")).columns()
 
@@ -124,7 +143,9 @@ def _parser() -> argparse.ArgumentParser:
     for command in (columns, events):
         JobArguments.add_to(command)
         command.add_argument(
-            "--read-lake", action="store_true", help="read the column names and types of the bronze files"
+            "--read-lake",
+            action="store_true",
+            help="read the column names and types of the tables in the lake",
         )
     return parser
 

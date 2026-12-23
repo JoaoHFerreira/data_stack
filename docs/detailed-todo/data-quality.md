@@ -65,7 +65,7 @@ Counted from the 18 simulator tables (255 columns), the four silver jobs in
 | Freshness | all 18 tables have `updated_at` | **missing** |
 | Row count compared with the last run | every table | **missing** |
 | Comparison with the source | every table | **missing** in production; only a test does it |
-| Schema change | every table | **partly**: a missing or badly typed column fails, but a new source column passes into silver unnoticed |
+| Schema change | every table | **partly**: a missing or badly typed column fails. A new source column passes into silver; the task `check_columns` reports it, and does not stop it |
 | Any check on CDC tables | 8 tables | **missing**: none has a check |
 | History of results | every job | being built in another branch |
 

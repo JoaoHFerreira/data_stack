@@ -1,8 +1,14 @@
 """Lineage: the columns a column comes from, and the ones that decide which rows are there.
 
 `stack-lineage` (lineage/) answers; this module only puts its answers in the names of the portal. It reads
-the pipeline files of the repository and nothing else, so it needs no settings and is always on. The bronze
-files of the lake and the run records would answer more columns: not used yet.
+the files of the repository: the pipelines, the jobs of the applier that keeps the live tables, and the
+connectors that say which table of a company system is behind them. So it needs no settings and is always on.
+
+A job often copies every column without naming one. Which columns a table has is then taken from its
+definition in analytics/tables, which has all of them (a job of analytics/ reports each night where the
+lake differs), or from the lake connection. The columns of the company system are no proof for a live
+table: a new one arrives with the first change of a row, and one that was removed stays. The bronze files
+and the run records would answer more: not used yet.
 
 Each table is asked about by its path. A table the tool has no answer for says so, and a column it cannot
 prove carries the reason: unknown is never turned into "starts here".
@@ -17,27 +23,44 @@ from typing import Any
 
 from fastapi import APIRouter
 from stack_lineage.catalog import ColumnTrace, LineageCatalog
+from stack_lineage.connectors import read_connectors
 from stack_lineage.errors import LineageError
-from stack_lineage.model import Dataset, InputField, OutputLineage, Transformation
-from stack_lineage.sources import JobRun, PipelineReader
+from stack_lineage.model import Column, Dataset, InputField, OutputLineage, Transformation
+from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
 
 from portal_server.connections import Additions, AwayError, Connection
+from portal_server.pipelines import APPLIER
 
 Json = dict[str, Any]
 PIPELINES = "airflow/dags/domains"
+INSTALLED_CONNECTORS = "k8s/charts/kafka/values.yaml"
 NOT_COVERED = "the lineage tool does not follow this table"
 # The reasons of the tool that a business user would not understand, in plain words.
 PLAIN = {
     "the job has no `select`, and neither a result line nor the bronze files were given": (
-        "the job does not list the columns it keeps, and the portal does not look into the lake"
+        "the job does not list the columns it keeps, and nobody has written down which ones there are"
     ),
     "the job names no columns, and neither a result line nor the bronze files were given": (
-        "the job copies the columns without naming them, and the portal does not look into the lake"
+        "the job copies the columns without naming them, and nobody has written down which ones there are"
+    ),
+    "the query has a `*` or an expression without alias": (
+        "the job does not name every column it copies, and nobody has written down which ones there are"
     ),
     "it hashes every column, and not all are known": (
         "it is made from every column, and not all of them are known"
     ),
     "bronze may not have this column": "the raw table may not have this column",
+    "the columns of the table are not known": "nobody has written down which columns the table has",
+    (
+        "the job names no columns, and the Delta table was not read (--read-lake); if it has this column,"
+        " it is a copy of the source column with the same name"
+    ): (
+        "every column of the company system is copied under its own name, "
+        "and only the lake says which ones have arrived"
+    ),
+    "a job reads this column, and the job that writes the table does not make it": (
+        "the job that writes it gives no column with this name"
+    ),
 }
 STEPS = {
     "trim": "spaces at the ends removed",
@@ -53,12 +76,25 @@ ROWS = {
     "source.where": "a filter keeps only some rows",
     "filter": "a filter keeps only some rows",
     "deduplicate key": "rows with the same value are kept once",
+    **dict.fromkeys(("WHERE", "HAVING", "QUALIFY"), "a filter keeps only some rows"),
+    **dict.fromkeys(("JOIN ON", "JOIN USING"), "rows of two tables are put together by it"),
+    **dict.fromkeys(("GROUP BY", "GROUP BY ALL"), "there is one row for each of its values"),
     "deduplicate order; a tie is decided by the other columns": "says which of two copies of a row stays",
+}
+
+
+# What a query did with a value, when the tool gives no steps.
+KINDS = {
+    "TRANSFORMATION": "calculated from it",
+    "AGGREGATION": "calculated over many rows",
+    "CONDITIONAL": "only decides which value or which rows count",
 }
 
 
 class Lineage:
     name = "lineage"
+    after_others = True
+    """The lake knows the columns of tables that nobody has described."""
 
     def __init__(self, repository: Path) -> None:
         self._repository = repository
@@ -66,7 +102,7 @@ class Lineage:
     def read(self, tables: Sequence[Json]) -> Additions:
         # Read again on each visit, like the files: it takes a fraction of a second.
         runs, unread = self._jobs()
-        return _Answers(LineageCatalog(runs), unread, tables).additions()
+        return _Answers(runs, unread, tables).additions()
 
     def routes(self) -> APIRouter | None:
         return None
@@ -81,7 +117,7 @@ class Lineage:
             try:
                 found = reader.read(path)
             except LineageError as error:
-                unread[pipeline] = [str(error).replace(f"{self._repository}/", "")]
+                unread[pipeline] = [self._text(error)]
                 continue
             runs += found
             for run in found:
@@ -90,21 +126,48 @@ class Lineage:
                     unread.setdefault(pipeline, []).append(f"{task}: {run.problem}")
         if unread and not runs:
             raise AwayError("The lineage tool cannot read any pipeline.")
-        return runs, unread
+        return runs + self._live_jobs(unread), unread
+
+    def _live_jobs(self, unread: dict[str, list[str]]) -> list[JobRun]:
+        """What the CDC applier writes, one entry per table."""
+        applier = self._repository / APPLIER
+        try:
+            runs = read_cdc_jobs(applier)
+        except LineageError:
+            return []  # the catalog has no live table then, and says why when the file is there
+        problem = ""
+        try:
+            runs = read_cdc_jobs(applier, read_connectors(self._repository / INSTALLED_CONNECTORS))
+        except LineageError as error:
+            problem = self._text(error)
+        for run in runs:
+            if reason := problem or run.problem:
+                job = run.label.removeprefix(f"{applier}.").split(": ")[0]
+                unread[f"cdc-applier {job}"] = [reason]
+        return [] if problem else runs
+
+    def _text(self, error: LineageError) -> str:
+        return str(error).replace(f"{self._repository}/", "")
 
 
 class _Answers:
-    def __init__(self, catalog: LineageCatalog, unread: dict[str, list[str]], tables: Sequence[Json]):
-        self._catalog = catalog
+    def __init__(self, runs: Sequence[JobRun], unread: dict[str, list[str]], tables: Sequence[Json]):
         self._unread = unread
         self._tables = {table["id"]: table for table in tables}
         self._by_path = {table["path"]: table for table in tables if "path" in table}
+        self._catalog = LineageCatalog(runs, self._described_columns)
         self._news: dict[str, Json] = {}
 
     def additions(self) -> Additions:
         for table in self._by_path.values():
             self._table(table)
         return Additions(self._news)
+
+    def _described_columns(self, dataset: Dataset, _job: Any) -> list[Column] | None:
+        table = self._by_path.get(dataset.name)
+        if table is None or not table["described"]:
+            return None
+        return [Column(column["name"]) for column in table["columns"] if not column.get("missing")]
 
     def _table(self, table: Json) -> None:
         news = self._of(table["id"])
@@ -115,10 +178,23 @@ class _Answers:
             return
         output = self._catalog.output(dataset)
         assert output is not None, "find_dataset names only datasets that a job writes"
-        listed = [column["name"] for column in table["columns"]]
-        for name in listed or [name for name in output.columns if not name.startswith("_")]:
-            self._ask(table, dataset, name, exists=False)
+        self._columns(table, dataset, output)
         self._rows(table, output)
+
+    def _columns(self, table: Json, dataset: Dataset, output: OutputLineage) -> None:
+        gaps = {gap.column: gap.reason for gap in reversed(output.gaps) if gap.scope == "columns"}
+        has_all = table["described"] or "lake" in table
+        if None in gaps and not has_all:
+            self._of(table["id"])["columnsUnknown"] = _plain(gaps[None])
+        for column in table["columns"]:
+            name, missing = column["name"], column.get("missing", False)
+            self._ask(table, dataset, name, exists=has_all and not missing)
+            if missing and "unknown" in self._column(table, name):
+                self._unknown(table, name, "it is not in the files of the lake")
+        if not table["columns"]:
+            named = [name for name in dict.fromkeys([*output.columns, *gaps]) if name]
+            for name in (name for name in named if not name.startswith("_")):
+                self._ask(table, dataset, name, exists=False)
 
     def _why_not(self, table: Json) -> str:
         unread = self._unread.get(table.get("madeBy", {}).get("pipeline", ""))
@@ -143,7 +219,7 @@ class _Answers:
             news["rowsUnknown"] = list(dict.fromkeys(unknown))
 
     def _ask(self, table: Json, dataset: Dataset, name: str, exists: bool) -> None:
-        """``exists``: a job reads the column, so the table has it."""
+        """``exists``: the table has the column, says a job that reads it, its definition or the lake."""
         try:
             step = self._catalog.trace(dataset, name, exists=exists)
         except LineageError:
@@ -226,7 +302,7 @@ def _how(how: Transformation) -> str:
         return "unchanged"
     if how.subtype is None:
         return f"maybe changed: {_steps(how.description)}" if how.description else "we cannot tell how"
-    return _steps(how.description) or how.subtype.lower().replace("_", " ")
+    return _steps(how.description) or KINDS.get(how.subtype, how.subtype.lower().replace("_", " "))
 
 
 def _steps(description: str) -> str:

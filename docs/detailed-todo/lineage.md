@@ -130,7 +130,7 @@ There is no silver job, so the mapping is simple: every source column keeps its 
   chart's jobs only `orders` has it.
 - **Hard deletes** remove the row; only the change log still knows it.
 - **Names must match.** `_source` holds the topic prefix for CDC and the host for batch. The tool
-  needs a short map from prefix to host, or `sales.orders` appears as two sources.
+  takes the host from the connector that fills the topic, or `sales.orders` would appear as two sources.
 
 ## The tool that shows it
 
@@ -182,9 +182,9 @@ needs no contract change.
 | 3 (done) | `run_log` in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; runs that end with an error leave no record |
 | 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
 | 5 (done) | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
-| 6 | CDC in the tool | all of silver | nothing after silver |
+| 6 (done) | CDC in the tool: columns | all of silver | no rows of CDC tables |
 | 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
-| 8 | after gold and a query engine: SQL lineage for gold, and Metabase | the whole path, dashboard to source | rows cannot be followed through aggregates |
+| 8 | SQL lineage for gold (done); Metabase, after a query engine | the whole path, dashboard to source | the dashboards; rows cannot be followed through aggregates |
 
 ## Cost
 
@@ -311,6 +311,9 @@ How a job becomes column lineage:
 | `source.where`, `filters`, rules with `drop` or `quarantine`, `on_cast_error` with the same | `dataset`, `INDIRECT` / `FILTER` |
 | `deduplicate` keys and order | `dataset`, `INDIRECT` / `WINDOW` |
 | rules with `warn` or `fail` | nothing: they change no row |
+| gold `query`: a value, an aggregate | `fields`, `DIRECT` / `IDENTITY`, `TRANSFORMATION`, `AGGREGATION` |
+| gold `query`: the condition of a `CASE` or `FILTER`, the order in a window or an aggregate | `fields`, `INDIRECT` / `CONDITIONAL`, `WINDOW`, `SORT` |
+| gold `query`: `WHERE`, `JOIN`, `GROUP BY`, `ORDER BY` with a limit | `dataset`, `INDIRECT` / `FILTER`, `JOIN`, `GROUP_BY`, `SORT` |
 
 A job that was not run has no `runId`. For it the tool prints a `JobEvent`, which not every catalog
 takes. What the tool cannot prove is absent from `columnLineage` and listed in a facet of our own,

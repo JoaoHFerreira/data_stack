@@ -4,16 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 
 from stack_lineage.bronze import BronzeLineage
-from stack_lineage.errors import LineageError
+from stack_lineage.cdc import CdcLineage
+from stack_lineage.errors import LineageError, UnresolvedError
+from stack_lineage.gold import GoldLineage
 from stack_lineage.mapping import ColumnMapping
 from stack_lineage.model import Column, Dataset, Gap, InputField, JobLineage, OutputLineage
 from stack_lineage.silver import SilverLineage
 from stack_lineage.sources import JobRun
-from stack_lineage.specs import BronzeJob, SilverJob, result_columns
+from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job, SilverJob, result_columns
 
-ColumnReader = Callable[[Dataset, BronzeJob | SilverJob], Sequence[Column] | None]
+ColumnReader = Callable[[Dataset, Job], Sequence[Column] | None]
 
 
 @dataclass
@@ -34,7 +37,7 @@ class ColumnTrace:
 
 
 class LineageCatalog:
-    """The lineage of a set of jobs. ``read_columns`` looks at the bronze files, if allowed."""
+    """The lineage of a set of jobs. ``read_columns`` looks at the files in the lake, if allowed."""
 
     def __init__(self, runs: Iterable[JobRun], read_columns: ColumnReader | None = None):
         self._read_columns = read_columns
@@ -48,6 +51,11 @@ class LineageCatalog:
         try:
             if isinstance(run.job, BronzeJob):
                 return ResolvedRun(run, BronzeLineage(run.job, self._bronze_columns(run, run.job)).resolve())
+            if isinstance(run.job, CdcTable):
+                columns = self._read_columns(run.job.target, run.job) if self._read_columns else None
+                return ResolvedRun(run, CdcLineage(run.job, columns).resolve())
+            if isinstance(run.job, GoldJob):
+                return ResolvedRun(run, GoldLineage(run.job, partial(self._gold_input, run.job)).resolve())
             return ResolvedRun(run, SilverLineage(run.job, self._mapping(run, run.job)).resolve())
         except LineageError as reason:
             return ResolvedRun(run, _without_answers(run.job, str(reason)))
@@ -82,6 +90,20 @@ class LineageCatalog:
         ]
         return writers[-1] if writers else None
 
+    def _gold_input(self, job: GoldJob, dataset: Dataset) -> Sequence[Column] | None:
+        """The columns that the query finds: those of the files, or of the only job that fills them."""
+        writers = [r for r in self._runs if r.wrote and r.job is not None and r.job.target == dataset]
+        if any(isinstance(run.job, CdcTable) for run in writers):
+            raise UnresolvedError(f"{dataset} is written by CDC, and a gold job refuses a Delta table")
+        columns = self._read_columns(dataset, job) if self._read_columns else None
+        if columns is not None or not writers:
+            return columns
+        writer = writers[-1]
+        if isinstance(writer.job, SilverJob) and not writer.job.target_holds_one_run:
+            return None  # the table can still have columns of an earlier run
+        output = self._resolve(writer).lineage.output(dataset)
+        return output.schema if output is not None else None
+
     def output(self, dataset: Dataset) -> OutputLineage | None:
         """The latest job that writes the dataset wins, as it does in the lake."""
         written = [resolved.lineage.output(dataset) for resolved in self.written]
@@ -112,26 +134,22 @@ class LineageCatalog:
         if inputs is None and exists and output.other_column is not None:
             inputs = output.other_column(column)
         if inputs is None:
-            step.unknown = _reason_for(output, column)
+            step.unknown = _reason_for(output, column, exists)
             return step
         step.parents = [(found, self.trace(found.dataset, found.column, exists=True)) for found in inputs]
         return step
 
 
-def _reason_for(output: OutputLineage, column: str) -> str:
+def _reason_for(output: OutputLineage, column: str, exists: bool) -> str:
     named = [gap.reason for gap in output.gaps if gap.scope == "columns" and gap.column == column]
-    if named:
-        return named[0]
-    if output.schema is not None:
-        raise LineageError(f"{output.dataset} has no column {column}")
     general = [gap.reason for gap in output.gaps if gap.scope == "columns" and gap.column is None]
-    if general:
-        return general[0]
+    if named or (general and output.schema is None):
+        return (named or general)[0]
+    if exists:
+        return "a job reads this column, and the job that writes the table does not make it"
     raise LineageError(f"{output.dataset} has no column {column}")
 
 
-def _without_answers(job: BronzeJob | SilverJob, reason: str) -> JobLineage:
+def _without_answers(job: Job, reason: str) -> JobLineage:
     gaps = (Gap("columns", reason), Gap("rows", reason))
-    layer = "bronze" if isinstance(job, BronzeJob) else "silver"
-    inputs = () if isinstance(job, BronzeJob) else (job.source,)
-    return JobLineage(job.name, layer, inputs, (OutputLineage(job.target, gaps=gaps),))
+    return JobLineage(job.name, job.layer, job.inputs, (OutputLineage(job.target, gaps=gaps),))

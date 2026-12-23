@@ -90,9 +90,10 @@ def _official(name: str, version: str, **content: Any) -> Json:
 
 
 def _job(lineage: JobLineage) -> Json:
+    kind = "STREAMING" if lineage.is_stream else "BATCH"
     facets = {
         "jobType": _official(
-            "JobTypeJobFacet", "2-0-4", processingType="BATCH", integration="DATA_STACK", jobType="JOB"
+            "JobTypeJobFacet", "2-0-4", processingType=kind, integration="DATA_STACK", jobType="JOB"
         )
     }
     if lineage.query is not None:

@@ -21,7 +21,7 @@ The parts have their own `AGENTS.md`: [infra](infra/AGENTS.md) (local Kafka and 
 cdc/
 ├── AGENTS.md / README.md / CDC_SPEC.md
 ├── .flake8                     # complexity plugins (docs/code-style.md)
-├── Makefile                    # lint, test-unit, test-integration, image, test-image (nothing to do), clean (+ infra-up/down, plugin-checksums)
+├── Makefile                    # lint, test-unit, test-integration, image, test-image (the three images, `tests/integration/test_images.py`), clean (+ infra-up/down, plugin-checksums)
 ├── .dockerignore               # build context is cdc/ for every image: a whitelist
 ├── docs/{design,runbook}.md
 ├── infra/                      # local Kafka (KRaft) + Connect + optional Kafka UI; the cdc-connect image
@@ -49,6 +49,7 @@ make test-unit          # ~2 s, nothing external
 make image              # all three images, as CI publishes them (needs quay.io); IMAGE_REGISTRY, IMAGE_TAG=dev, DOCKER_BUILD_ARGS
 make image-connect image-applier   # without cdc-connect-strimzi, the image of the kafka chart (stage `strimzi`)
 make test-integration   # builds those two first, ~2 min; one test is skipped on MySQL (TOAST)
+make test-image         # the three built images; needs Docker, a free :19092 or a Kafka there, S3 or a local moto
 make clean
 ```
 
@@ -115,6 +116,8 @@ Otherwise it picks up the repo root config.
   ([oltp_simulator/README.md](../oltp_simulator/README.md#debezium--already-enabled)). The integration
   tests here use their own tables and publication, so they do not cover it;
   [e2e/cdc](../e2e/cdc/AGENTS.md) does.
+- `make test-image` starts its own Connect worker and never uses one that listens: it tests the image it is
+  given.
 - `quay.io` is blocked here (403), so only CI builds and scans `cdc-connect-strimzi`. `image-strimzi` is its only
   recipe: `make image` (pull requests, CD) and `e2e/cdc` both call it. `cdc-connect` is built from `apache/kafka` plus the
   plugin tarballs from Maven Central (`infra/connect/fetch-plugin.sh`: retries, also from

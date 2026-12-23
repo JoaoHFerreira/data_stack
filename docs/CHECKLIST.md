@@ -12,29 +12,28 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 |---|---|---|---|
 | O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⏸ |
 | O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⏸ if MSK is used |
-| O6 | Query engine on the lake, and Metabase on gold | on a laptop: two branches to merge. On AWS: parked, steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | 🟡 local half |
+| O6 | No query engine on AWS, and no dashboard on gold there | O1; then steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps). Taking the source databases away from Metabase also waits for question 9 | ⏸ done on a laptop: Trino, and one dashboard in Metabase |
 | O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
 | O15 | No license | the owner's choice: Apache 2.0 or MIT | ⬜ |
 | O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
-| O18 | No demo of the whole platform | merge the branch; then try it on a laptop | 🟡 |
+| O18 | The demo of the whole platform was never run on a laptop, so its memory is not measured | `make demo` and `make demo-full` on a laptop ([demo.md](demo.md)) | 🟡 runs in CI |
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
-| O26 | No lineage of columns and rows | merge the branch (batch bronze and silver); then CDC and gold | 🟡 |
+| O26 | Lineage does not follow a row of a CDC table, nor a dashboard | steps 7 and 8 of [lineage.md](detailed-todo/lineage.md#steps); the portal could also read the run records | 🟡 columns done: batch, CDC and gold |
 | O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | merge the branch `claude/gap-o28-pipeline-image-tag`, then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
-| O30 | The data portal reads the files of this repository, and no tool yet: no rows, no freshness, no requests | one connection at a time, in the order of [portal-connections.md](detailed-todo/portal-connections.md) | 🟡 step 1 done |
-| O31 | The tests of the processor images are skipped in CI | run them in the `image` job; a missing image fails | ⬜ |
-| O32 | Dependabot runs fail for the Helm charts and for DuckDB in bronze | a group for DuckDB; a configuration that skips our own chart library | ⬜ |
-| O33 | `scripts/checkpoint.sh` fails in a linked worktree, and CI does not check `scripts/` | a fix, and the folder in the `ci` component | ⬜ |
-| O34 | Four documents contradict the code; one image has a moving tag | corrections | ⬜ |
-| O35 | Terraform ignores a misspelled key of `stack` | a check that refuses unknown keys | ⬜ |
-| O36 | Several pull requests at once make each other wait in CI | fewer jobs, and images built once | ⬜ |
-| O37 | A new source column enters the lake unnoticed | the table definitions and the run records on `main` | ⬜ |
+| O30 | The data portal only reads: nobody receives a request, and "Combine tables" shows a sample | requests: the owner, question 8. Combine tables: clean tables in Trino, question 19. Order of the rest: [portal-connections.md](detailed-todo/portal-connections.md) | 🟡 steps 1 to 9 done, 8 for gold only |
 | O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
 | O39 | No safe way to load a past day again | O38 | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
+| O42 | The portal shows no rows of live (CDC) and raw tables, and no check results of gold | rows: definitions that mark personal columns; for the eight live tables the owner says who writes them (question 22). Results: the gold job has to store them, which waits for nothing | ⬜ |
+| O43 | The image of `rust/silver` is tested without data: its test only proves that it starts | a test with a real job | 🟡 every image is run before CD or a release publishes it; seen on `main`, not yet in a release |
+| O44 | Dependabot proposes no newer images for the charts; they are checked by hand | image names that it can look up, or a check of our own | ⬜ |
+| O45 | The portal has no rights on AWS: no role that reads the lake, and Terraform does not create the Secrets `db-*-catalog-reader` | O1, and a chart for the portal | ⏸ |
+| O46 | The `rust-silver` image takes 10 to 14 minutes to build in CI when it is not in the cache, and the end-to-end test builds it again | the cause; it is not known | ⬜ |
+| O47 | Airflow's Compose stack changes owner and mode of `airflow/dags`, and creates a missing `~/.kube/config` as a folder | other mounts in `airflow/docker-compose.yml` | ⬜ |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again.
 
@@ -74,7 +73,7 @@ services after a restart.
 
 | Component | Folder | Status | What it does | Limits |
 |---|---|---|---|---|
-| Airflow DAG factory | `airflow/` | ✅ | One DAG file builds every DAG from YAML; operator factory; pipelines for `commerce`; Airflow 2.11.0 | — |
+| Airflow DAG factory | `airflow/` | ✅ | One DAG file builds every DAG from YAML; operator factory; pipelines for `commerce`; Airflow 2.11.0. Each night it also reports columns that nobody described. Compose stack: starts from a clean database; checked by `make test-compose` in `airflow/` | `airflow-setup` changes owner and mode of the checkout's `airflow/dags`; a missing `~/.kube/config` is created as a directory (O47) |
 | OLTP simulator | `oltp_simulator/` | ✅ | PostgreSQL `commerce` and MySQL `operations`, 9 tables each; repeatable seed with pinned digests; 16 workload scenarios | writes to the two databases are not one transaction |
 | Bronze DuckDB | `processors/duckdb/bronze/` | ✅ | Full bronze spec; the default for small and medium tables | image about 725 MB |
 | Bronze Spark | `processors/spark/bronze/` | ✅ | Full bronze spec; parallel JDBC reads for large tables | image about 2.6 GB; one extra copy per file on S3 |
@@ -84,12 +83,14 @@ services after a restart.
 | Silver Rust | `processors/rust/silver/` | ✅ | Same results as DuckDB; 178 MB image | holds the data in memory; `merge` rewrites the table; no private CA for MinIO |
 | DuckDB gold | `processors/duckdb/gold/` | ✅ | Builds the gold tables of `commerce` from silver | DuckDB only; the result must fit in memory; reads Parquet, not Delta |
 | Silver conformance | `processors/silver_conformance/` | ✅ | Runs the same jobs on the three engines against golden files; no known differences | CI builds the three engines and fails when one is missing or differs; local disk only, no S3 case |
-| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table; MySQL cascaded deletes are not captured (O24) |
-| Kubernetes charts | `k8s/` | ✅ | 8 Helm charts and a shared library; smoke test on kind in CI | the smoke test covers runtime, MinIO and databases, with seed and workload, not Kafka; Airflow is covered by `e2e/` |
-| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze and silver are compared with the sources | compares primary keys, not values; one batch pipeline, no CDC, no AWS |
-| Data portal | `portal/` | 🟡 | shows the real tables from the files of this repository: meaning, owner, schedule, rules, SQL, lineage by table. The forms and requests use sample data | connected to no running tool; no sign-in, so it listens on this computer only; no image or chart; no pull requests |
+| CDC | `cdc/` | ✅ | Debezium 3.8 on Kafka 4.4, applier into Delta, about 0.5 s end to end | no MSK IAM login (O5); JSON only; one applier per table; MySQL cascaded deletes are not captured (O24); nothing checks the tables (O17). The offsets are committed to Kafka once per batch, without a second try; a restart recovers |
+| Kubernetes charts | `k8s/` | ✅ | 10 Helm charts and a shared library; smoke test on kind in CI; Trino, the dashboards on gold and the monitoring are optional | the smoke test covers runtime, MinIO and databases, with seed and workload; Airflow, Trino and Metabase are covered by `e2e/`, Kafka by `e2e/cdc/`, the monitoring by `e2e/observability/`. Images are updated by hand (O44). On kind the API of Airflow takes the password of every user (question 17); off on AWS |
+| End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze, silver and gold are compared with the sources, gold also in SQL through Trino and in the dashboard of Metabase. It uses the commands of the [demo](demo.md) | bronze and silver by primary key, gold by value; one batch pipeline, no CDC, no AWS |
+| Data portal | `portal/` | 🟡 | shows the real tables: meaning, owner, schedule, rules and SQL from the files; rows, size, freshness and check results from the lake; alerts from Prometheus; the last run from Airflow; numbers of gold through Trino, with the rows behind them; links to the dashboards in Metabase; the way back of a column; the tables of the source databases. Nobody receives the forms and requests | tested with each real tool in Docker, not next to the installed charts; no clean tables in Trino (O30); no rows of live and raw tables (O42); no sign-in, so it listens on this computer only; no image or chart |
+| Lineage | `lineage/` | 🟡 | command line tool: where a column comes from (batch, CDC and gold) or a row (batch); also used by the portal | no rows of CDC tables, no dashboards (O26) |
+| Table definitions | `analytics/` | ✅ | one file per batch silver and gold table: meaning, columns, owner, personal data. Three jobs: register gold in Trino, publish the dashboard to Metabase, report columns that nobody described | live and raw tables have none (O42), so a new column there is only reported when its name sounds personal |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
-| CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components. `main`: build, scan, publish, sign, deploy | deployments not configured (O1) |
+| CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components; the images just built are tested. `main`: build, scan, test, publish, sign, deploy. A part that is skipped without a reason is red. Also checks `scripts/` | deployments not configured (O1); one image tested without data (O43); a slow build (O46) |
 | End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |
 | Alerts test | `e2e/observability/` | ✅ | Breaks a pipeline, an applier and a connector on kind, and waits until their alerts arrive and end | the other alerts are only tested without a cluster; no receiver (O20); no AWS |
 

@@ -114,6 +114,17 @@ def test_components_with_images_can_test_them():
     assert not missing, f"no 'test-image' target: {missing}"
 
 
+def test_no_published_image_goes_untested():
+    """CD and releases push what `test-image` ran: with images it cannot be an empty target."""
+    recipe = re.compile(r"^test-image\s*:.*\n((?:\t.*\n)*)", re.M)
+    idle = []
+    for comp in load().enabled():
+        found = recipe.search((ROOT / comp.path / "Makefile").read_text())
+        if comp.images and found and "nothing to do" in found.group(1):
+            idle.append(comp.path)
+    assert not idle, f"'test-image' tests nothing: {idle}"
+
+
 def test_unregistered_makefiles_are_reported():
     """A folder that follows the contract but is not in the registry would never run in CI."""
     registered = {c.path for c in load().components.values()}

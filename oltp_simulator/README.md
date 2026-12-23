@@ -559,6 +559,7 @@ are errors. `${VAR}` / `${VAR:-default}` are expanded from the environment.
 | From the compose network | `postgres:5432` | `mysql:3306` |
 | Application user (owner) | `oltp` / `$OLTP_PG_PASSWORD` (superuser in compose) | `oltp` / `$OLTP_MYSQL_PASSWORD` (ALL on `operations`) |
 | Read-only (bronze) | `bronze_reader` / `$OLTP_READER_PASSWORD` | `bronze_reader` / `$OLTP_READER_PASSWORD` |
+| Names only (data portal) | `catalog_reader` / `$OLTP_CATALOG_READER_PASSWORD`: every table and column, no row | `catalog_reader` / `$OLTP_CATALOG_READER_PASSWORD`, the same |
 | CDC | `debezium` / `$OLTP_DEBEZIUM_PASSWORD` (LOGIN REPLICATION + SELECT) | `debezium` (SELECT, RELOAD, SHOW DATABASES, LOCK TABLES, REPLICATION SLAVE/CLIENT) |
 
 Other containers reach the databases through the host ports (or by joining the
@@ -649,6 +650,7 @@ Targets follow [`docs/component-contract.md`](../docs/component-contract.md):
 | `make lint` | `ruff format --check`, `ruff check`, `flake8` (complexity, via `uv tool run`), `mypy` | nothing external |
 | `make test-unit` | **~3 s, no database**: config validation, DDL rendering, generator determinism and shapes, cross-db key consistency of generated data (the same invariant checks, in memory), messiness bounds, rate limiter, mix picker, pools, CLI | nothing external (no DB, no Docker, no network) |
 | `make test-integration` | **~30 s** on live servers: schema apply/drop idempotency, seed determinism, `--reset/--if-empty`, cross-db consistency, `updated_at` triggers, LOAD DATA fallback, workload c/u/d mix, invariants after workload, workload determinism, rate limiting, SIGTERM shutdown | PostgreSQL 16 + MySQL 8.0 from `TEST_PG_*` / `TEST_MYSQL_*` (defaults `localhost:5432 test/test`, `127.0.0.1:3306 test/test`); creates and drops its own `oltp_it_*` databases, roles and replication slot (needs `wal_level=logical` and a superuser) |
+| `make test-image` | the built image: applies the schema, seeds, runs a short workload and the cross-db checks | Docker, and the servers of `test-integration` |
 | `make image` | `docker build` → `${IMAGE_REGISTRY}/oltp-simulator:${IMAGE_TAG}` (default `oltp-simulator:dev`); extra flags via `DOCKER_BUILD_ARGS` | Docker |
 | `make clean` | remove caches and build outputs | |
 
@@ -705,6 +707,7 @@ For the Helm charts (`k8s/`) and Terraform (`terraform/`, RDS) owners.
 | `oltp` (simulator) | owner of database `commerce` (CREATE on it), or `rds_superuser`; creates schemas `crm`/`sales`, the function `public.oltp_set_updated_at`, the publication (table owner may create `FOR TABLE`) | `ALL` on `operations.*` (CREATE DATABASE only if the DB does not exist) |
 | `debezium` | `LOGIN REPLICATION` (`rds_replication` on RDS) + `CONNECT`; `USAGE`/`SELECT` granted by `schema apply` | `SELECT, RELOAD, SHOW DATABASES, LOCK TABLES, REPLICATION SLAVE, REPLICATION CLIENT ON *.*` |
 | `bronze_reader` | `CONNECT`; `USAGE`/`SELECT` granted by `schema apply` | `SELECT, SHOW VIEW ON operations.*` |
+| `catalog_reader` | `CONNECT` only: `pg_catalog` shows every user the names of tables and columns. Never in `grant_select_to` | `REFERENCES ON operations.*`: shows the columns in `information_schema`; `SELECT` is refused |
 
 The simulator creates no users: in compose the init scripts in `docker/*/initdb/` do; in the
 cloud, Terraform should. Role names in `postgres.cdc.grant_select_to` are granted only if they exist.

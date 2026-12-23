@@ -60,6 +60,21 @@ def test_two_tools_add_to_the_same_table(content):
     assert after["columns"][1]["from"] == ["a.b"]
 
 
+def test_a_tool_that_reads_the_others_is_asked_after_them(content):
+    class Reader:
+        name = "lineage"
+        after_others = True
+
+        def read(self, tables):
+            assert table({"tables": tables})["age"] == 3
+            return Additions({"silver-shop-orders": {"columns": {"new_one": {"from": ["a.b"]}}}})
+
+    lake = Tool("lake", Additions({"silver-shop-orders": {"age": 3, "columns": {"new_one": {}}}}))
+    result = add_connections(content, [Reader(), lake, Tool("trino", AwayError("Away."))])
+    assert (result["connected"], result["away"]) == (["files", "lake", "lineage"], {"trino": "Away."})
+    assert table(result)["columns"][-1]["from"] == ["a.b"]
+
+
 def test_a_tool_that_is_away_says_why_and_the_others_go_on(content):
     tools = [
         Tool("airflow", AwayError("Airflow does not answer.")),

@@ -1,0 +1,234 @@
+"""Trino itself, with the files, version and memory of the chart, on a small lake in the chart's MinIO.
+
+The gold files are written by the gold processor with the SQL of the pipeline, and the tables are registered
+by the job of analytics/. So what is tested here is the way of a real number, from an order to the page.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+import yaml
+from fastapi.testclient import TestClient
+
+from portal_server.app import create_app
+from portal_server.connections import AwayError
+from portal_server.connections.trino import Query, Trino
+from portal_server.pipelines import Job, read_jobs
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+CHARTS = REPOSITORY / "k8s/charts"
+GOLD = REPOSITORY / "processors/duckdb/gold"
+KEYS = {"AWS_ACCESS_KEY_ID": "test-user", "AWS_SECRET_ACCESS_KEY": "test-password", "AWS_REGION": "us-east-1"}
+START = (
+    "rm -rf /etc/trino/* && echo $FILES | base64 -d | tar x -C /etc/trino && "
+    "exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino"
+)
+SALES, PRODUCTS = "gold-commerce-daily-sales", "gold-commerce-product-sales"
+ENDLESS = (
+    "SELECT count(*) FROM UNNEST(sequence(1, 10000)) AS a (x), UNNEST(sequence(1, 10000)) AS b (y), "
+    "UNNEST(sequence(1, 10000)) AS c (z) WHERE x + y + z = 0"
+)
+
+
+def run(*command: str | Path, **environment: str) -> str:
+    # The gold processor has an environment of its own.
+    inherited = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
+    result = subprocess.run(
+        command, env={**inherited, **environment}, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def image_of(chart: str) -> str:
+    image = yaml.safe_load((CHARTS / chart / "values.yaml").read_text())["image"]
+    return f"{image['repository']}:{image['tag']}"
+
+
+def chart_files() -> str:
+    content = io.BytesIO()
+    with tarfile.open(fileobj=content, mode="w") as archive:
+        archive.add(CHARTS / "trino/files/etc", arcname=".")
+    return base64.b64encode(content.getvalue()).decode()
+
+
+def address_inside(published: str) -> str:
+    """How another container reaches a container whose port is published on this computer."""
+    name = run("docker", "ps", "--filter", f"publish={published.split(':')[1]}", "--format", "{{.Names}}")
+    networks = "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"
+    return run("docker", "inspect", name.strip(), "--format", networks).strip()
+
+
+@pytest.fixture(scope="module")
+def minio(start_tool):
+    keys = {
+        "MINIO_ROOT_USER": KEYS["AWS_ACCESS_KEY_ID"],
+        "MINIO_ROOT_PASSWORD": KEYS["AWS_SECRET_ACCESS_KEY"],
+    }
+    return start_tool(
+        image_of("minio"), 9000, "server", "/data", env=keys, ready="/minio/health/live", memory="512m"
+    )
+
+
+def gold_job(job: Job, silver: Path) -> dict:
+    inputs = {item.name: {"path": str(silver / item.name)} for item in job.inputs}
+    target = {"path": f"s3://lake/gold/{job.target.domain}/{job.target.name}"}
+    return {"version": 1, "inputs": inputs, "query": job.query, "keys": job.keys, "target": target}
+
+
+@pytest.fixture(scope="module")
+def gold(minio, tmp_path_factory):
+    silver = tmp_path_factory.mktemp("lake") / "silver"
+    jobs = [gold_job(job, silver) for job in read_jobs(REPOSITORY).found if job.target.layer == "gold"]
+    script = Path(__file__).with_name("write_gold.py")
+    lake = {"AWS_ENDPOINT_URL_S3": f"http://{minio}", "AWS_ALLOW_HTTP": "true", "PYTHONPATH": str(GOLD)}
+    python = ["uv", "run", "--quiet", "--frozen", "--directory", GOLD, "python"]
+    run(*python, script, silver, json.dumps(jobs), **KEYS, **lake)
+
+
+@pytest.fixture(scope="module")
+def url(start_tool, minio, gold, tmp_path_factory):
+    limits = yaml.safe_load((CHARTS / "trino/values.yaml").read_text())["resources"]["limits"]
+    lake = {"AWS_ENDPOINT_URL_S3": f"http://{address_inside(minio)}:9000", "LAKE_BUCKET": "lake"}
+    address = start_tool(
+        image_of("trino"),
+        8080,
+        "sh",
+        "-c",
+        START,
+        env={**KEYS, **lake, "FILES": chart_files()},
+        ready="/v1/info",
+        memory=limits["memory"].replace("Mi", "m"),
+    )
+    folder = REPOSITORY / "analytics/tables"
+    definitions = {
+        path.relative_to(folder).with_suffix("").as_posix(): yaml.safe_load(path.read_text())
+        for path in (folder / "gold").rglob("*.yaml")
+    }
+    file = tmp_path_factory.mktemp("definitions") / "tables.json"
+    file.write_text(json.dumps(definitions))
+    job = REPOSITORY / "analytics/jobs/register_tables.py"
+    run(sys.executable, "-I", job, file, TRINO_URL=f"http://{address}", LAKE_GOLD_URI="s3://lake/gold")
+    return f"http://{address}"
+
+
+@pytest.fixture(scope="module")
+def app(url):
+    return create_app(REPOSITORY, REPOSITORY / "page", ["localhost"], [Trino(url, REPOSITORY)])
+
+
+@pytest.fixture(scope="module")
+def client(app):
+    return TestClient(app, base_url="http://localhost")
+
+
+def recipe(table, numbers, groups=(), filters=()):
+    return {
+        "base": table,
+        "measures": [{"operation": "sum", "column": f"{table}.{name}"} for name in numbers],
+        "groups": [{"column": f"{table}.{name}", **({"by": by} if by else {})} for name, by in groups],
+        "filters": [
+            {"column": f"{table}.{name}", "is": sign, "value": value} for name, sign, value in filters
+        ],
+    }
+
+
+def ask(client, *question):
+    answer = client.post("/api/trino/ask", json=recipe(*question))
+    assert answer.status_code == 200, answer.text
+    return answer.json()["rows"]
+
+
+def test_every_gold_table_of_the_platform_can_be_asked(client):
+    content = client.get("/api/catalog").json()
+    assert content["connected"] == ["files", "trino"], content["away"]
+    gold = {table["id"]: table for table in content["tables"] if table["layer"] == "gold"}
+    assert set(gold) >= {SALES, PRODUCTS, "gold-commerce-delivery-performance"}
+    for table in gold.values():
+        groups = [("currency", None)] if table["ask"]["money"] else []
+        assert ask(client, table["id"], table["ask"]["numbers"], groups), table["id"]
+    assert not any("ask" in table for table in content["tables"] if table["layer"] != "gold")
+
+
+def test_the_numbers_are_those_of_the_orders(client):
+    """write_gold.py has the orders. The cancelled one is in no number, and a refund counts on its own day."""
+    numbers = ["orders", "gross_amount", "discount_amount", "refund_amount", "net_amount"]
+    assert ask(client, SALES, numbers, [("day", "month"), ("currency", None)]) == [
+        ["2026-06-01", "BRL", 2, 70.0, 0.0, 50.0, 20.0],
+        ["2026-06-01", "USD", 1, 9.5, 0.0, 0.0, 9.5],
+        ["2026-05-01", "BRL", 2, 270.0, 15.0, 0.0, 255.0],
+    ]
+    only = [("currency", "is", "BRL"), ("day", "at most", "2026-05-31"), ("channel", "is not", "mobile")]
+    assert ask(client, SALES, ["net_amount"], [], only) == [[135.0]]
+    assert ask(client, PRODUCTS, ["units"], [("product_name", None)]) == [["Ball", 6], ["Cube", 4]]
+
+
+def test_a_number_is_explained_with_the_rows_that_it_is_made_of(client):
+    question = recipe(SALES, ["net_amount"], [("day", "month"), ("currency", None)])
+    answer = client.post(
+        "/api/trino/explain", json={"recipe": question, "labels": ["2026-06-01", "BRL"]}
+    ).json()
+    signs = [(part["sign"], part["column"], part["value"]) for part in answer["numbers"][0]["parts"]]
+    assert signs == [(1, "gross_amount", 70.0), (-1, "discount_amount", 0.0), (-1, "refund_amount", 50.0)]
+    rows = [dict(zip(answer["columns"], row, strict=True)) for row in answer["rows"]]
+    assert [row["day"] for row in rows] == ["2026-06-20", "2026-06-02", "2026-06-01"]
+    assert answer["count"] == len(rows)
+    assert sum(row["net_amount"] for row in rows) == answer["numbers"][0]["value"] == 20.0
+    assert "_gold_processed_at" not in answer["columns"]
+
+
+def test_a_name_with_a_quote_is_a_value(client):
+    names = client.get(f"/api/trino/values/{SALES}/channel").json()["values"]
+    assert names == ["mobile", "partner's shop", "web"]
+    assert ask(client, SALES, ["orders"], [], [("channel", "is", names[1])]) == [[1]]
+    assert ask(client, SALES, ["orders"], [], [("channel", "is", "x' OR '1'='1")]) == [[None]]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "INSERT INTO lake.gold_commerce.daily_sales (orders) VALUES 1",
+        "DROP TABLE lake.gold_commerce.daily_sales",
+        "CREATE TABLE lake.gold_commerce.copy AS SELECT 1 AS one",
+        "SELECT * FROM system.runtime.queries",
+    ],
+)
+def test_the_portal_cannot_change_anything(url, statement, caplog):
+    query = Query(url, statement)
+    with pytest.raises(AwayError):
+        while query.is_running:
+            query.advance()
+    assert "PERMISSION_DENIED" in caplog.text
+
+
+def test_a_query_stops_in_trino_when_the_person_leaves(app, url, monkeypatch):
+    monkeypatch.setattr("portal_server.questions.Question.result", lambda _: ENDLESS)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.02)
+    (listening,) = server.servers[0].sockets
+    address = f"http://localhost:{listening.getsockname()[1]}/api/trino/ask"
+    with pytest.raises(httpx.ReadTimeout):
+        httpx.post(address, json=recipe(SALES, ["orders"]), timeout=3, trust_env=False)
+    end = time.monotonic() + 15
+    states: list[dict] = []
+    while not any(state.get("errorCode", {}).get("name") == "USER_CANCELED" for state in states):
+        assert time.monotonic() < end, [state["state"] for state in states]
+        time.sleep(0.5)
+        found = httpx.get(f"{url}/v1/query", headers={"X-Trino-User": "portal"}, trust_env=False).json()
+        states = [state for state in found if state["query"].startswith("SELECT count(*) FROM UNNEST")]
+    server.should_exit = True

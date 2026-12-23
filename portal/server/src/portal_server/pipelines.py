@@ -83,6 +83,8 @@ class Job:
     keys: tuple[str, ...] = ()
     query: str | None = None
     continuous: bool = False
+    task: str = ""
+    """The task of the pipeline that writes the table. Empty for CDC: Airflow does not make it."""
 
 
 @dataclass
@@ -142,6 +144,7 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
                     engine=image["engine"],
                     **_reads(image["layer"], job),
                     rules=tuple(job.get("quality", {}).get("rules", [])),
+                    task=str(task.get("task_id", "")),
                 )
             )
         except (jinja2.TemplateError, SqlglotError, ValueError, KeyError, TypeError) as error:

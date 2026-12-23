@@ -56,6 +56,10 @@ def _port_open(hostport: str) -> bool:
         return False
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "docker: runs a built image (test_images.py)")
+
+
 @pytest.fixture(scope="session")
 def stack():
     started = False

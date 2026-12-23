@@ -1,5 +1,6 @@
 {{- if .Values.enabled }}
 {{- $secret := .Values.auth.existingSecret | default "minio-root" }}
+{{- $reader := .Values.auth.reader.existingSecret | default "minio-reader" }}
 {{- if .Values.serviceAccount.create }}
 apiVersion: v1
 kind: ServiceAccount
@@ -19,6 +20,18 @@ type: Opaque
 stringData:
   rootUser: {{ .Values.auth.rootUser | quote }}
   rootPassword: {{ .Values.auth.rootPassword | quote }}
+---
+{{- end }}
+{{- if and .Values.auth.reader.enabled (not .Values.auth.reader.existingSecret) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-reader
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "server") | nindent 4 }}
+type: Opaque
+stringData:
+  accessKey: {{ .Values.auth.reader.accessKey | quote }}
+  secretKey: {{ .Values.auth.reader.secretKey | quote }}
 ---
 {{- end }}
 apiVersion: v1
@@ -124,10 +137,25 @@ spec:
               {{- range .Values.buckets }}
               mc mb --ignore-existing lake/{{ . }}
               {{- end }}
+              {{- if .Values.auth.reader.enabled }}
+              # The second user only reads. These three commands succeed when they are repeated.
+              mc admin user add lake "$READER_ACCESS_KEY" "$READER_SECRET_KEY"
+              {{- range .Values.buckets }}
+              cat > /tmp/read-only-{{ . }}.json <<'POLICY'
+              {{- $.Files.Get "files/read-only-policy.json" | replace "__BUCKET__" . | nindent 14 }}
+              POLICY
+              mc admin policy create lake read-only-{{ . }} /tmp/read-only-{{ . }}.json
+              mc admin policy attach lake read-only-{{ . }} --user "$READER_ACCESS_KEY"
+              {{- end }}
+              {{- end }}
           env:
             - {name: MC_CONFIG_DIR, value: /tmp/mc}
             - {name: MINIO_ROOT_USER, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootUser}}}
             - {name: MINIO_ROOT_PASSWORD, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: rootPassword}}}
+            {{- if .Values.auth.reader.enabled }}
+            - {name: READER_ACCESS_KEY, valueFrom: {secretKeyRef: {name: {{ $reader }}, key: accessKey}}}
+            - {name: READER_SECRET_KEY, valueFrom: {secretKeyRef: {name: {{ $reader }}, key: secretKey}}}
+            {{- end }}
           resources:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {cpu: 200m, memory: 128Mi}

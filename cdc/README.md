@@ -112,6 +112,7 @@ Per [docs/component-contract.md](../docs/component-contract.md); CI calls `make 
 | `make lint` | ruff check + format check, flake8 complexity plugins ([code style](../docs/code-style.md)), mypy, `bash -n` on the Connect entrypoint, JSON syntax of the templates | nothing external |
 | `make test-unit` | applier (events, schema mapping, dedup/TOAST, merge plan, Delta sink on a temp dir, config, CLI) + `cdcctl` rendering | nothing external (seconds) |
 | `make test-integration` | builds `cdc-connect` and `cdc-applier`, then the end-to-end suite (~2 min) | Docker; Postgres/MySQL from `TEST_PG_*` / `TEST_MYSQL_*`; S3 from `TEST_S3_ENDPOINT` or its own moto |
+| `make test-image` | the three built images: the applier applies recorded changes to S3, `cdc-connect` starts and offers both connectors, `cdc-connect-strimzi` loads them | Docker; a Kafka of the compose file is started when none listens; S3 from `TEST_S3_ENDPOINT` or its own moto |
 | `make image` | the three images CI publishes: `cdc-connect`, `cdc-applier` and `cdc-connect-strimzi`, context `cdc/`; one of them: `make image-connect`, `image-applier`, `image-strimzi` | Docker, quay.io (Strimzi); `IMAGE_REGISTRY`, `IMAGE_TAG` (default `dev`), `DOCKER_BUILD_ARGS` |
 | `make clean` | removes the venv, caches and `__pycache__` | |
 | `make infra-up` / `infra-down` | local Kafka + Connect | Docker |

@@ -88,6 +88,11 @@ run "silver_runner_reads_bronze_writes_silver_quarantine_and_quality" {
   }
 
   assert {
+    condition     = contains(one([for s in jsondecode(output.policies["silver-runner"]).Statement : s.Resource if s.Sid == "ReadObjects"]), "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/_runs/bronze/*")
+    error_message = "silver-runner must read _runs/bronze/: the task check_columns compares the columns of bronze"
+  }
+
+  assert {
     condition = !contains(flatten([for s in jsondecode(output.policies["silver-runner"]).Statement : s.Resource if s.Sid == "WriteObjects"]),
     "arn:aws:s3:::data-stack-dev-lake-1a2b3c4d/bronze/*")
     error_message = "silver-runner must not write bronze/"

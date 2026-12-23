@@ -55,12 +55,13 @@ export function traceColumn(ref: Ref, tables: Tables, apis: DataApi[]): Trace {
 export const columnsIn = (refs: Iterable<Ref>, table: string) =>
   [...refs].filter((ref) => splitRef(ref)[0] === table).map((ref) => splitRef(ref)[1]);
 
-export type Health = 'good' | 'late' | 'broken' | 'building';
+export type Health = 'good' | 'late' | 'broken' | 'building' | 'unknown';
 const LIMIT = { 'Every hour': 2, 'Every day': 26, 'Every week': 170, Once: Infinity };
 
 export function health(table: Table): Health {
-  if (table.age === null) return 'building';
   if (table.checks.some((check) => (check.failed ?? 0) > 0)) return 'broken';
+  if (table.age === null) return table.requested ? 'building' : 'unknown';
+  if (table.changesOnly) return 'unknown';
   return table.layer !== 'source' && table.age > LIMIT[table.refresh] ? 'late' : 'good';
 }
 
@@ -93,12 +94,17 @@ export function whyUnknown(table: Table, column: Step['column']): string | null 
   return table.lineage ?? 'nothing says which column it is made from';
 }
 
-/** Tables after this one where a column, or the choice of rows, may use it without us knowing. */
-export function mayUse(id: string, tables: Tables): Table[] {
-  return [...traceTable(id, tables, []).after]
+/** Tables after this column where a column, or the choice of rows, may use it without us knowing. */
+export function mayUse(ref: Ref, tables: Tables): Table[] {
+  // A column that nobody named is a copy: it is only in doubt where this one was not followed.
+  const followed = new Set([...traceColumn(ref, tables, []).after].map((after) => splitRef(after)[0]));
+  return [...traceTable(splitRef(ref)[0], tables, []).after]
     .flatMap((after) => tables.get(after) ?? [])
     .filter(
       (table) =>
-        table.lineage || table.rowsUnknown || table.columns.some((column) => whyUnknown(table, column)),
+        table.lineage ||
+        table.rowsUnknown ||
+        (table.columnsUnknown && !followed.has(table.id)) ||
+        table.columns.some((column) => whyUnknown(table, column)),
     );
 }

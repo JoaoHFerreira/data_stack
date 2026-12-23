@@ -21,6 +21,7 @@ The values tables are in [k8s/README.md](../../README.md#values-reference).
 - `templates/serviceaccounts.yaml`: one SA per runtime role, IRSA annotation from `roleArn`
 - `templates/rbac.yaml`: Role/RoleBinding `airflow-pod-launcher` in each namespace of `rbac.namespaces` (data-pipelines, cdc)
 - `templates/lake-config.yaml`: `lake-config` ConfigMap (+ `lake-s3-credentials`) per namespace
+- `templates/column-check.yaml`: ConfigMap `column-check`, the script and the table definitions of [analytics/](../../../analytics/README.md#columns-that-nobody-described), for the task `check_columns`
 - `templates/quota.yaml`: ResourceQuota + LimitRange of data-pipelines
 - `templates/networkpolicies.yaml`: default-deny-ingress + allow-same-namespace
 

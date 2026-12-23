@@ -39,6 +39,22 @@ METADATA_REFRESH_SECONDS = 30
 POLL_SECONDS = 0.2
 MAX_MESSAGES_PER_CONSUME = 1000
 NO_COMMITTED_OFFSET = -1001
+# A broker that just started, or a coordinator that moves, cannot say for a while what the group committed.
+# The client does not mark these as retriable.
+COORDINATOR_ERRORS = frozenset(
+    {
+        KafkaError.COORDINATOR_NOT_AVAILABLE,
+        KafkaError.COORDINATOR_LOAD_IN_PROGRESS,
+        KafkaError.NOT_COORDINATOR,
+    }
+)
+COMMITTED_WAIT_SECONDS = 60
+COMMITTED_FIRST_PAUSE_SECONDS = 0.5
+COMMITTED_LONGEST_PAUSE_SECONDS = 5.0
+
+
+def _may_pass(error: KafkaError) -> bool:
+    return error.retriable() or error.code() in COORDINATOR_ERRORS
 
 
 def utcnow() -> dt.datetime:
@@ -191,15 +207,46 @@ class Applier:
             )
         if not wanted:
             return
-        committed = {
-            (tp.topic, tp.partition): tp.offset
-            for tp in self.consumer.committed(wanted, timeout=KAFKA_TIMEOUT_SECONDS)
-        }
+        committed = self._committed_offsets(wanted)
         assignment = [
             self._assign_partition(tp, committed.get((tp.topic, tp.partition), NO_COMMITTED_OFFSET))
             for tp in wanted
         ]
         self.consumer.assign(self.consumer.assignment() + assignment)
+
+    def _committed_offsets(self, wanted: list[TopicPartition]) -> dict[tuple[str, int], int]:
+        """What the group committed. Waits while Kafka cannot say yet, at most ``COMMITTED_WAIT_SECONDS``;
+        then, or on a stop signal, Kafka's error goes out."""
+        deadline = time.monotonic() + COMMITTED_WAIT_SECONDS
+        pause = COMMITTED_FIRST_PAUSE_SECONDS
+        while True:
+            timeout = max(1.0, min(KAFKA_TIMEOUT_SECONDS, deadline - time.monotonic()))
+            try:
+                return self._ask_committed(wanted, timeout)
+            except KafkaException as exc:
+                error = exc.args[0]
+                if not _may_pass(error) or time.monotonic() + pause >= deadline:
+                    raise
+                log.warning("kafka: no committed offsets yet (%s); asking again in %.1f s", error, pause)
+                if not self._pause(pause):
+                    raise
+            pause = min(pause * 2, COMMITTED_LONGEST_PAUSE_SECONDS)
+
+    def _ask_committed(self, wanted: list[TopicPartition], timeout: float) -> dict[tuple[str, int], int]:
+        assert self.consumer is not None
+        answers = self.consumer.committed(wanted, timeout=timeout)
+        # an error of one partition comes with no offset: not to be read as "nothing committed"
+        errors = [tp.error for tp in answers if tp.error is not None]
+        if errors:
+            raise KafkaException(next((e for e in errors if not _may_pass(e)), errors[0]))
+        return {(tp.topic, tp.partition): tp.offset for tp in answers}
+
+    def _pause(self, seconds: float) -> bool:
+        """Sleep in small steps; False as soon as a stop is requested."""
+        until = time.monotonic() + seconds
+        while not self.stop_requested and time.monotonic() < until:
+            time.sleep(min(POLL_SECONDS, until - time.monotonic()))
+        return not self.stop_requested
 
     def _new_partitions(self, metadata: Any) -> list[TopicPartition]:
         self.missing_topics = []

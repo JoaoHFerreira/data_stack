@@ -1,0 +1,71 @@
+{{- /* The administrator, the connection to Trino and the dashboards of analytics/dashboards. */}}
+{{- if .Values.gold.enabled }}
+{{- $secret := .Values.gold.admin.existingSecret | default "metabase-admin" }}
+{{- $dashboards := dict }}
+{{- range $path, $_ := .Files.Glob "files/dashboards/**.yaml" }}
+{{- $_ := set $dashboards ($path | trimPrefix "files/dashboards/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
+{{- end }}
+{{- if not .Values.gold.admin.existingSecret }}
+{{- /* Made once and then kept: Metabase stores the password at its first start and does not read it again. */}}
+{{- $made := lookup "v1" "Secret" .Release.Namespace $secret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 4 }}
+  annotations: {helm.sh/resource-policy: keep}
+type: Opaque
+data:
+  {{- if $made }}
+  {{- toYaml $made.data | nindent 2 }}
+  {{- else }}
+  email: {{ .Values.gold.admin.email | b64enc }}
+  password: {{ printf "%s-%s" (randAlphaNum 24) (randNumeric 4) | b64enc }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metabase-dashboards
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 4 }}
+data:
+  dashboards.json: {{ $dashboards | toJson | quote }}
+  publish_dashboards.py: {{ .Files.Get "files/publish_dashboards.py" | toJson }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: metabase-dashboards
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: publish
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.gold.image) }}
+          imagePullPolicy: {{ .Values.gold.image.pullPolicy }}
+          command: [python3, -I, /job/publish_dashboards.py, /job/dashboards.json]
+          env:
+            - {name: METABASE_URL, value: "http://metabase:{{ .Values.service.port }}"}
+            - {name: METABASE_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: email}}}
+            - {name: METABASE_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: password}}}
+            - {name: TRINO_HOST, value: {{ .Values.gold.trino.host | quote }}}
+            - {name: TRINO_PORT, value: {{ .Values.gold.trino.port | quote }}}
+          resources: {{- toYaml .Values.gold.resources | nindent 12 }}
+          securityContext: {{- include "ds.containerSecurityContext" .Values.securityContext | nindent 12 }}
+          volumeMounts: [{name: job, mountPath: /job, readOnly: true}]
+      volumes: [{name: job, configMap: {name: metabase-dashboards}}]
+{{- end }}

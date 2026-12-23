@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A cluster whose Airflow has the runs of $STATE/runs, "<id> <state>" per line, newest last.
 # A started run gets the state in $STATE/outcome, and its tasks are $STATE/bad-task. The second
-# registration of the tables in Trino answers $STATE/registered.
+# registration of the tables in Trino answers $STATE/registered, and the second publishing of the
+# dashboard $STATE/published.
 echo "kubectl $* [$KUBECONFIG]" | tr '\n' ' ' >>"$STATE/calls"; echo >>"$STATE/calls"
 runs="$STATE/runs"
 start_run() { echo "$1 $(cat "$STATE/outcome" 2>/dev/null || echo success)" >>"$runs"; }
@@ -22,6 +23,7 @@ case "$*" in
   *"psql -X"*) sql="$(cat)"; if [[ "$sql" == *"RETURNING order_id"* ]]; then echo 7; else echo "SQL ran"; fi ;;
   *"exec mysql"*) cat >/dev/null; echo "MySQL ran" ;;
   *"logs job/catalog-register"*) cat "$STATE/registered" 2>/dev/null || echo '{"tables": {"gold_commerce.daily_sales": "unchanged"}, "unreadable": {}}' ;;
+  *"logs job/metabase-dashboards"*) cat "$STATE/published" 2>/dev/null || echo '{"actions": {"Net sales": "updated"}, "failing": {}}' ;;
   *"get secret"*) printf secret | base64 ;;
   *endpointslices*observability-prometheus*)
     # The operator makes this pod after Helm is done: it is not there when somebody asks for the first time.

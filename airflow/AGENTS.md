@@ -17,6 +17,7 @@ airflow/
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
+├── jobs/portal_reader.py          # makes the user with which the data portal reads runs; the airflow chart runs it
 ├── compose.test.yml               # overrides for test-compose: no writes to the checkout, no published port
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 └── dags/
@@ -124,10 +125,19 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
   `overwrite` deletes what is in it (`test_example_pipelines.py`). An image from before `run_log`
   refuses the job (exit 2): deploy images first. What reads them: [lineage/](../lineage/README.md).
+- **New columns** (`commerce__lake_daily`): the task `check_columns` reads the run records of its DAG run. It is
+  not a job: its script comes from the ConfigMap `column-check`, and `cmds` replaces the entry point of the image, by
+  which `lineage/` knows to skip it. A new silver task goes into its `upstream`, which a test checks. It is a leaf,
+  next to `silver_done` and not after it: with `trigger_rule: all_done` it succeeds when a silver job failed.
 - **Add a pipeline**: YAML file in the domain folder; run `uv run pytest tests/dag_factory`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
   least `start_date`, `tags` and `default_args.owner`.
+- **The user of the portal** (`jobs/portal_reader.py`): the chart holds a link to it and runs it as a Job
+  ([k8s/charts/airflow](../k8s/charts/airflow/README.md#the-user-of-the-data-portal)). `READS` is the whole list of
+  its rights. A right added there is an exposure: ask the owner. Its test, with the real Airflow, is
+  `portal/server/integration/test_airflow.py`. It calls the security manager of the FAB provider, so a new major
+  version of Airflow needs a look at it.
 - **Add an operator type**: builder + `@OperatorFactory.register("name")` in
   `operator_factory.py`; a test in `test_builder.py`; update
   `test_registry_lists_every_operator_type`; document it in README.md's operator table.

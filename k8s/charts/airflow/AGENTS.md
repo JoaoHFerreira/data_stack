@@ -10,6 +10,8 @@ Airflow as orchestrator only: the official apache-airflow chart 1.22.0 (dependen
 - `templates/runtime-env.yaml` — airflow-runtime-env, airflow-runtime-secrets, airflow-webserver-secret
 - `templates/metadata-db.yaml` — local Postgres + Secret airflow-metadata
 - `templates/local-dags.yaml` — PV/PVC airflow-dags-local (kind hostPath /data-stack/airflow/dags)
+- `templates/portal-reader.yaml` — user of the data portal: Secret, ConfigMap and hook Job; off by default
+- `files/portal_reader.py` — a **link** to [airflow/jobs/portal_reader.py](../../../airflow/jobs/portal_reader.py); edit there
 - `templates/NOTES.txt` — post-install summary
 - `tests/*_test.yaml` — helm-unittest suites
 
@@ -28,5 +30,11 @@ make -C k8s lint
 - A new values switch needs a unit test for both branches, local and aws.
 
 ## Gotchas
+
+- `portalReader.enabled` opens the API to the password of every user, not only the portal's (README.md, "The user of
+  the data portal"). Keep it off in `values.yaml` and `values-aws.yaml`; the tests check both.
+- `AIRFLOW__API__AUTH_BACKENDS` has the session last. The last one answers a request without a sign-in, and basic
+  auth would open a password window of the browser on the web pages.
+- A changed `airflow-runtime-env` does not restart the pods: `kubectl rollout restart` does.
 
 Release name must be `airflow` and the service accounts keep their pinned names (RBAC in pipeline-runtime). The chart requires Airflow >= 2.11.0 (airflow/docker-compose.yml uses 2.11.0 too). IRSA annotations go on each `airflow.<component>.serviceAccount.annotations` (values-aws.yaml). Baked DAGs: `airflow.dags.gitSync.enabled=false` + `airflow.images.airflow`.

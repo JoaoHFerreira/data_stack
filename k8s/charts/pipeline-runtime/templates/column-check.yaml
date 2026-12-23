@@ -1,0 +1,15 @@
+{{- /* The task `check_columns` of a pipeline runs this file. analytics/tables describes silver and gold; only
+silver has run records to compare with. */}}
+{{- $tables := dict }}
+{{- range $path, $_ := .Files.Glob "files/tables/silver/**.yaml" }}
+{{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: column-check
+  namespace: data-pipelines
+  labels: {{- include "ds.labels" (dict "ctx" . "component" "column-check") | nindent 4 }}
+data:
+  tables.json: {{ $tables | toJson | quote }}
+  check_columns.py: {{ .Files.Get "files/check_columns.py" | toJson }}

@@ -1,7 +1,9 @@
 """The engines run as their images do: a command, a job, a result line. No part of them is faked
-except the connection to the source database (``duckdb_file_bronze.py``).
+except the connection to the source database (``duckdb_file_bronze.py``) and to Kafka
+(``brokerless_applier.py``).
 
-``DUCKDB_BRONZE_PYTHON`` and ``DUCKDB_SILVER_CMD`` replace the commands, to reuse environments.
+``DUCKDB_BRONZE_PYTHON``, ``DUCKDB_SILVER_CMD``, ``DUCKDB_GOLD_CMD`` and ``CDC_APPLIER_PYTHON``
+replace the commands, to reuse environments.
 """
 
 from __future__ import annotations
@@ -25,14 +27,14 @@ ROOT = HERE.parents[2]
 PIPELINE = ROOT / "airflow/dags/domains/commerce/lake_daily.yaml"
 
 
-def _command(variable: str, project: str, program: str) -> list[str]:
+def engine_command(variable: str, project: str, program: str) -> list[str]:
     if os.environ.get(variable):
         return shlex.split(os.environ[variable])
     return ["uv", "run", "--quiet", "--frozen", "--project", str(ROOT / project), program]
 
 
 def silver_command() -> list[str]:
-    return _command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver")
+    return engine_command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver")
 
 
 def _refuse_a_real_bucket(job: dict[str, Any]) -> None:
@@ -42,9 +44,14 @@ def _refuse_a_real_bucket(job: dict[str, Any]) -> None:
     assert is_local or "s3://" not in json.dumps(job), f"this job would write to a real bucket: {job}"
 
 
+def engine_environment() -> dict[str, str]:
+    """Without the variables that would make uv use the environment of these tests."""
+    return {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV")}
+
+
 def run_engine(command: list[str], job: dict[str, Any]) -> dict[str, Any]:
     _refuse_a_real_bucket(job)
-    environment = {k: v for k, v in os.environ.items() if k not in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV")}
+    environment = engine_environment()
     environment["SOURCE_DB_PASSWORD"] = "unused"  # named by the pipeline's job; a file needs none
     process = subprocess.run(
         [*command, "--job-json", json.dumps(job)],
@@ -69,7 +76,7 @@ class Stack:
         return self.folder / "source.duckdb"
 
     def bronze(self, job: dict[str, Any]) -> dict[str, Any]:
-        python = _command("DUCKDB_BRONZE_PYTHON", "processors/duckdb/bronze", "python")
+        python = engine_command("DUCKDB_BRONZE_PYTHON", "processors/duckdb/bronze", "python")
         return run_engine([*python, str(HERE / "duckdb_file_bronze.py"), str(self.source_file)], job)
 
     def silver(self, job: dict[str, Any]) -> dict[str, Any]:

@@ -3,20 +3,26 @@
 Instructions for AI coding agents. Human docs: [README.md](README.md). Design and its steps:
 [docs/detailed-todo/lineage.md](../docs/detailed-todo/lineage.md). Contracts it reads:
 [BRONZE_JOB_SPEC.md](../processors/BRONZE_JOB_SPEC.md),
-[SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md).
+[SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md),
+[GOLD_JOB_SPEC.md](../processors/GOLD_JOB_SPEC.md), [CDC_SPEC.md](../cdc/CDC_SPEC.md).
 
 ## Layout
 
 ```
 src/stack_lineage/
-├── specs.py        # the keys of both specs, parsed only as far as lineage needs; dataset and job names
-├── sources.py      # job file, pipeline YAML (Airflow templates), run record -> JobRun
+├── specs.py        # the keys of the specs, parsed only as far as lineage needs; dataset and job names
+├── sources.py      # job file, pipeline YAML (Airflow templates), run record, applier job -> JobRun
+├── connectors.py   # which table is behind a topic: the Debezium connectors of cdc/connectors
 ├── lake.py         # Parquet datasets on disk or S3: files, columns, hive partitions
-├── query.py        # bronze `source.query`: any PostgreSQL/MySQL SELECT (sqlglot)
+├── delta.py        # the columns of a Delta table, from its transaction log
+├── query.py        # a SELECT: bronze `source.query` (PostgreSQL, MySQL), gold `query` (DuckDB) (sqlglot)
+├── scope.py        # what a name means at one place of a query
 ├── predicate.py    # silver `where`, `filters`, `expression`: the portable subset (sqlglot)
 ├── bronze.py       # source -> bronze
 ├── mapping.py      # silver name -> bronze column, from a result line, the bronze files or the job
 ├── silver.py       # bronze -> silver and quarantine
+├── gold.py         # silver -> gold, through one query
+├── cdc.py          # source -> silver Delta table and change log, through the applier
 ├── catalog.py      # all jobs together; follows a column through them
 ├── openlineage.py  # events; report.py: text; cli.py: commands
 ├── replay.py       # rows: marked copy of bronze, the silver job run again on it (the engine's command)
@@ -25,27 +31,31 @@ src/stack_lineage/
 ├── follow.py       # rows: from any dataset's key to the jobs; row_report.py: text
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
-tests/integration/  # runs duckdb-bronze and duckdb-silver on local files
+tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files
 ```
 
 ## Commands
 
 ```bash
 make lint test-unit         # no engine, no network
-make test-integration       # duckdb-bronze and duckdb-silver, through uv; no database, no Docker
+make test-integration       # the DuckDB engines and cdc-applier, through uv; no database, Kafka or Docker
 ```
 
-`DUCKDB_BRONZE_PYTHON` and `DUCKDB_SILVER_CMD` point the integration tests to environments that exist.
+`DUCKDB_BRONZE_PYTHON`, `DUCKDB_SILVER_CMD`, `DUCKDB_GOLD_CMD` and `CDC_APPLIER_PYTHON` point the
+integration tests to environments that exist.
 `LINEAGE_ENGINES=duckdb,spark,rust` runs `test_every_row_has_the_fate_that_its_note_says` on the other
 silver engines too; they need `SPARK_SILVER_CMD` and `RUST_SILVER_CMD`. Do it after a change to `replay.py`.
 
 ## Used as a library
 
 The portal server imports this package (`portal/server/src/portal_server/connections/lineage.py`):
-`PipelineReader`, `LineageCatalog` (`find_dataset`, `output`, `trace`), the types of `model.py` and
-`LineageError`. It also puts some reasons and transformation descriptions into plain words by their text, so
-after a change to them or to those names run `make -C portal test-unit test-integration`. A change in `src/`
-or `pyproject.toml` makes CI test the portal too.
+`PipelineReader` (bronze, batch silver and gold), `read_cdc_jobs` with `read_connectors` (CDC), `LineageCatalog`
+(`find_dataset`, `output`, `trace`), the types of `model.py` and `LineageError`. Its `read_columns` gives the
+columns of the definitions in `analytics/tables`, and it asks for a column with `exists=True` when a definition or
+the lake has it: `other_column` must then be right for every name, the reserved ones too. It also puts some
+reasons and transformation descriptions into plain words by their text, so after a change to them or to
+those names run `make -C portal test-unit test-integration`. A change in `src/` or `pyproject.toml` makes CI
+test the portal too.
 
 ## Invariants: do not break
 
@@ -71,6 +81,18 @@ or `pyproject.toml` makes CI test the portal too.
     (`JobRun.wrote`). Among records of the same table the latest `finished_at` answers.
 11. In a pipeline, a value of the DAG run (`{{ ds }}`) makes the job unknown, except inside `run_log` and
     `quality.results`.
+12. A connector property that is not in `connectors.py` makes its tables unknown: a transform or a mask
+    changes what a topic holds. `test_every_property_of_the_templates_is_known` fails when a template
+    gets a new one.
+13. **DuckDB has its own rules for names** (`scope.py`): capitals do not matter, a source column wins over an
+    output name, the first of two equal names wins, a subquery in `FROM` sees the tables before it. Each was
+    tried in DuckDB. An answer given without the columns of a table must hold for every table:
+    `test_every_change_was_named` runs each query on tables with more columns too. Add a query there for
+    every new construct, and see the test fail before the fix.
+14. `test_no_function_of_duckdb_loses_an_argument` runs all functions of the installed DuckDB through the
+    parser. When a new version fails it, make the function unknown.
+15. The expected answers in `tests/unit/test_gold.py` are derived by hand from the SQL in
+    `airflow/dags/domains/commerce/gold/`. When a query changes, derive them again; do not paste the output.
 
 ## Gotchas
 
@@ -79,4 +101,6 @@ or `pyproject.toml` makes CI test the portal too.
 
 - `sqlglot` is limited to one major version: node names (`from_`, `with_`) change between majors.
 - `query.py` refuses any clause it does not list, because the parser accepts far more than is handled.
-- The tests replace only the connection of duckdb-bronze (`tests/integration/duckdb_file_bronze.py`).
+- The tests replace only the connection of duckdb-bronze (`tests/integration/duckdb_file_bronze.py`)
+  and the Kafka consumer of cdc-applier (`brokerless_applier.py`).
+- `connectors.py` renders an instance as `cdc/connectors/cdcctl.py` does; a test compares both.

@@ -32,13 +32,16 @@ test-unit:  ## parsing, dedup/ordering, merge planning, Delta semantics on a tem
 # The two images it runs; cdc-connect-strimzi is tested in a cluster, by e2e/cdc.
 test-integration: image-connect image-applier
 	CDC_APPLIER_IMAGE=$(APPLIER_IMAGE) IMAGE_PREFIX=$(PREFIX) IMAGE_TAG=$(IMAGE_TAG) \
-	  $(UV) pytest $(PYTEST_ARGS) -s tests/integration
+	  $(UV) pytest $(PYTEST_ARGS) -s tests/integration --ignore=tests/integration/test_images.py
 
 # Strimzi last: its base is on quay.io, which some networks block, and the others are built by then.
 image: image-connect image-applier image-strimzi  ## every image CI publishes; build context: this folder
 
-test-image:
-	@echo "nothing to do: test-integration builds and runs the images"
+# Each of the three images: the applier applies recorded changes, Connect offers both connectors (a Kafka of the
+# compose file is started when none listens), the Strimzi image loads them. S3 from TEST_S3_ENDPOINT or moto.
+test-image:  ## run the three built images (build them first with `make image`); a missing image fails
+	REQUIRE_IMAGE=1 CDC_APPLIER_IMAGE=$(APPLIER_IMAGE) CDC_CONNECT_IMAGE=$(CONNECT_IMAGE) \
+	  CDC_STRIMZI_IMAGE=$(STRIMZI_IMAGE) $(UV) pytest $(PYTEST_ARGS) tests/integration/test_images.py
 
 image-connect:
 	docker build $(DOCKER_BUILD_ARGS) -f infra/connect/Dockerfile -t $(CONNECT_IMAGE) .
