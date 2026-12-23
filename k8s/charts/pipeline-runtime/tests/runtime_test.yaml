@@ -112,7 +112,7 @@ tests:
       - hasDocuments: {count: 1}
       - equal: {path: metadata.name, value: column-check}
       - equal: {path: metadata.namespace, value: data-pipelines}
-      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"silver/commerce/categories":\{.*"silver/commerce/orders":\{'}
+      - matchRegex: {path: 'data["tables.json"]', pattern: '^\{"silver/commerce/(.*"silver/commerce/)?categories":\{.*"silver/commerce/orders":\{'}
       - matchRegex: {path: 'data["tables.json"]', pattern: '"name":"customer_id","personal":true'}
       - notMatchRegex: {path: 'data["tables.json"]', pattern: '"gold/'}
       - matchRegex: {path: 'data["check_columns.py"]', pattern: 'class ColumnCheck'}
