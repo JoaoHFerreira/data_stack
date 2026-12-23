@@ -25,7 +25,8 @@ it (one whose images have no test of their own prints `nothing to do`).
 
 A test of the image may be part of `test-integration` too and skip there when the image is not
 built; `test-image` must run it and fail instead. CI runs `test-image` in the job that built the
-images.
+images. CD and releases build the images once more, run it on
+that build, and push only what it has run (`ci/scripts/test-images.sh`).
 
 ### Image variables
 
