@@ -103,6 +103,8 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 - The data portal comes last, because it reads all the others. Its server gets no `AWS_*` key: `use_lake` exports the one of
   the pipeline, and with it a missing right of `lake-reader` would not show.
 - `check-portal` needs a run that rejected a row, and compares its counts: that tells the last run from the one before.
+- `check-portal` fails when lineage says "if it is text". Right after a run the lake proves the type of every column, for the
+  files of all three engines; without the statistics of `_ingested_at` it does not (`portal/server/.../connections/lineage.py`).
 - `check-portal` needs no cluster, only the variables of `use_portal` and `with_sources`. Where kind does not start, try a
   change against containers: MinIO with the chart's policy file, the databases of `oltp_simulator/docker`, the DuckDB
   processors for every job, and Trino, Metabase and Airflow as in `portal/server/integration`. Then give it a wrong right and see
