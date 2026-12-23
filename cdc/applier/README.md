@@ -55,7 +55,11 @@ maintenance: {optimize_every: 1h, vacuum_every: 24h, vacuum_retention_hours: 168
 s3: {endpoint_url: http://minio:9000, allow_http: true}   # omit on AWS
 ```
 
-Every key, with defaults: [../CDC_SPEC.md](../CDC_SPEC.md#2-job-file). Examples: `examples/`.
+Every key, with defaults: [../CDC_SPEC.md](../CDC_SPEC.md#2-job-file). Examples are in `examples/`:
+`local-postgres.yaml` is what the compose profile `applier` runs ([../infra](../infra/README.md)), and the two others
+show the tables of each source database on S3. No test reads them, so after a change of the job format run
+`cdc-applier --job <file> --validate` on each. The jobs that run in Kubernetes are in the values of the [cdc-applier
+chart](../../k8s/charts/cdc-applier/README.md).
 
 ## Credentials
 

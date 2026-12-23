@@ -41,7 +41,7 @@ oltp_simulator/
 │   ├── db.py                     connect_pg (UTC) / connect_mysql (UTC, strict sql_mode), database-exists helpers
 │   ├── rng.py                    derive_seed (BLAKE2), Rand helpers, seeded Faker factory, zipf weights
 │   ├── stats.py                  row counts, table stats, fingerprints, table formatting
-│   ├── checks.py                 7 cross-db invariants (rows in memory or live DBs)
+│   ├── checks.py                 cross-db invariants (rows in memory or live DBs)
 │   ├── schema/tables.py          table catalogue (db, schema, name, temperature hot/warm/cold)
 │   ├── schema/postgres.py        PG enums, DDL, updated_at trigger, REPLICA IDENTITY/publication, drop script
 │   ├── schema/mysql.py           MySQL DDL (ON UPDATE CURRENT_TIMESTAMP(6)), apply/drop statements
@@ -60,10 +60,10 @@ oltp_simulator/
 │   ├── seed/loaders.py           PgLoader (COPY), MySqlLoader (multi-row INSERT / LOAD DATA LOCAL with fallback)
 │   ├── seed/runner.py            seed(): reset / if_empty / apply_schema, truncate, sequence reset, ANALYZE
 │   ├── workload/context.py       key pools, per-tx Context, op counting, MySQL-then-PG commit
-│   ├── workload/scenarios.py     16 scenarios registered with @scenario
+│   ├── workload/scenarios.py     scenarios registered with @scenario
 │   └── workload/engine.py        RateLimiter, MixPicker, ProgressReporter, WorkloadStats, Simulator (signals, retries)
 └── tests/
-    ├── unit/                     68 fast tests: no DB, Docker or network
+    ├── unit/                     fast tests: no DB, Docker or network
     │   ├── conftest.py           shared fixtures (small datasets, fake config)
     │   ├── test_config.py        config parsing, env expansion, validation, yaml == defaults
     │   ├── test_ddl.py           DDL shape: PKs, timestamps, triggers, indexes, catalogue coverage
@@ -73,7 +73,9 @@ oltp_simulator/
     └── integration/              tests against real PG and MySQL servers
         ├── conftest.py           creates/drops throwaway DBs `oltp_it_<pid>_<n>_commerce|_operations`
         ├── test_schema_seed.py   apply/drop, seed counts, idempotence, invariants on DB
-        └── test_workload.py      --once runs, invariants after workload, stats
+        ├── test_workload.py      --once runs, invariants after workload, stats
+        ├── test_cdc_publication.py publication with Debezium's signal and heartbeat tables, before and after `schema apply`
+        └── test_docker.py        the built image; `make test-image` runs it, and fails without the image
 ```
 
 ## Commands (run from `oltp_simulator/`)
@@ -92,6 +94,7 @@ make clean                                # remove caches, build output
 
 cp .env.example .env
 docker compose up -d postgres mysql       # databases only
+#   the profiles below run `${OLTP_SIM_IMAGE:-oltp-simulator:latest}`; `seed` builds it when it is missing
 docker compose --profile seed run --rm seed          # schema + seed (scale from env)
 docker compose --profile simulate up -d simulator    # long-running workload
 docker compose down -v                    # tear down and remove volumes

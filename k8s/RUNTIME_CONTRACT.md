@@ -103,7 +103,7 @@ loads them with `env_from` and the standard SDK variables just work.
 | `LAKE_BUCKET` | `lake` | `<name_prefix>-lake-<hash>` (Terraform adds a short hash so the name is globally unique; read it from Terraform output `lake_bucket`) | the lake bucket |
 | `LAKE_RAW_URI` | `s3://lake/raw` | `s3://<bucket>/raw` | landing files |
 | `LAKE_BRONZE_URI` | `s3://lake/bronze` | `s3://<bucket>/bronze` | bronze layer (Parquet) |
-| `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer (Delta) |
+| `LAKE_SILVER_URI` | `s3://lake/silver` | `s3://<bucket>/silver` | silver layer: Parquet from the batch jobs, Delta from CDC |
 | `LAKE_GOLD_URI` | `s3://lake/gold` | `s3://<bucket>/gold` | gold layer (Parquet, one file per table) |
 | `LAKE_QUARANTINE_URI` | `s3://lake/quarantine` | `s3://<bucket>/quarantine` | silver rows rejected by quality rules (30-day expiry) |
 | `LAKE_QUALITY_URI` | `s3://lake/quality` | `s3://<bucket>/quality` | what the quality rules of each run found (`silver/` and `gold/`, the same columns: see [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results)), and the columns that nobody described (`columns/`: see [the report](../analytics/README.md#the-report)); never expires |
@@ -311,7 +311,7 @@ the job's `target.s3` omits them.
 5. RDS parameter groups: Postgres `rds.logical_replication=1`; MySQL `binlog_format=ROW`,
    `binlog_row_image=FULL`, `gtid-mode=ON`, `enforce_gtid_consistency=ON`, binlog retention
    ≥ 24 h (`mysql.rds_set_configuration`).
-6. kind: one control-plane + one worker node is enough; our images are loaded with
+6. kind: one control-plane node runs everything (`kind/cluster.yaml`); our images are loaded with
    `kind load`, no registry is needed; see
    `k8s/README.md` (Quickstart on kind).
 

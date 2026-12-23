@@ -10,6 +10,7 @@ Instructions for AI coding agents. Human docs: [README.md](README.md). Design an
 
 ```
 src/stack_lineage/
+├── model.py        # the types of an answer; errors.py: LineageError, UnresolvedError
 ├── specs.py        # the keys of the specs, parsed only as far as lineage needs; dataset and job names
 ├── sources.py      # job file, pipeline YAML (Airflow templates), run record, applier job -> JobRun
 ├── connectors.py   # which table is behind a topic: the Debezium connectors of cdc/connectors
@@ -36,7 +37,8 @@ src/stack_lineage/
 ├── change_log.py   # ... the change events that the applier kept
 schemas/            # our facet for what is unknown
 tests/openlineage/  # copies of the schemas in OpenLineage's repository (spec/), Apache-2.0
-tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files, the cards in DuckDB and Trino
+tests/integration/  # runs duckdb-bronze, -silver, -gold and cdc-applier on local files, and the cards in DuckDB
+                    # and Trino (run.sh starts it); live_lake.py makes the CDC lake that the row tests read
 ```
 
 ## Commands

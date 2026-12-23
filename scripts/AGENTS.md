@@ -13,6 +13,10 @@ Instructions for AI coding agents. Human docs: [README.md](README.md).
 
 - The services are shared by every session on the machine. `setup` restarts both databases, and
   `up` replaces a Docker daemon that does not answer. Let one agent manage them.
+- `setup` and `up` hold a lock (`/tmp/data-stack-dev-services.lock`): two starts would delete each other's Docker
+  socket. A server started by the script gets `9>&-`, or it would keep the lock until it stops.
+- MySQL ignores a configuration file that everyone may write, with only a warning. `setup` therefore sets the mode of
+  its files, and reads the settings back from both servers before it says that it worked.
 - In a linked worktree `.git` is a file: `checkpoint.sh save` finds the index with
   `git rev-parse --git-path index` (covered by `ci/tests/test_checkpoint.py`).
 - Checkpoint refs, `latest` included, are shared by all worktrees of a clone: `restore` without a
