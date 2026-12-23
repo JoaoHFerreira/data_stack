@@ -203,6 +203,13 @@ def test_a_new_trino_version_runs_the_tests_that_ask_trino():
     assert "lineage" in result.components
 
 
+def test_a_changed_alert_runs_the_tests_of_the_portal():
+    """The portal has a sentence for each alert. A new one without it was found one pull request too late."""
+    for file in ("templates/alerts.yaml", "RUNBOOK.md"):
+        result = cc.ChangeDetector(load(), ROOT).detect([f"k8s/charts/observability/{file}"])
+        assert "portal" in result.components
+
+
 def uv_path_sources(project):
     """The folders that a pyproject.toml takes a uv path dependency from."""
     uv = tomllib.loads(project.read_text()).get("tool", {}).get("uv", {})

@@ -334,6 +334,9 @@ paths = [
     # The connectors that are installed, and their templates: the lineage of the live tables.
     "k8s/charts/kafka/files/connectors/**",
     "k8s/charts/kafka/values.yaml",
+    # The portal says what each alert means, and shows the steps of the runbook.
+    "k8s/charts/observability/RUNBOOK.md",
+    "k8s/charts/observability/templates/alerts.yaml",
     # A test asks it whether the description of a new gold table is right.
     "analytics/tools/check_tables.py",
     # The integration test asks Trino, with the files of the chart, for gold tables that the processor wrote.

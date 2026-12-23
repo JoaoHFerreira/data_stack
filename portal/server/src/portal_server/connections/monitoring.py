@@ -33,6 +33,10 @@ PLAIN = {
         "A pipeline did not run or finish on time. Its tables may miss the newest data.",
         "Check how old the data is before you use it, or ask the owner of the table.",
     ),
+    "PipelineBehindTables": (
+        "A pipeline did not use the newest data of the tables it reads. The tables it makes are old.",
+        "Check how old the data is before you use it, or ask the owner of the table.",
+    ),
     "PipelineDataMissing": (
         "Nobody can see whether the pipelines run. A failed or late pipeline would not show.",
         "Do not read the absence of pipeline alerts as good news. Tell the data team.",
@@ -62,7 +66,7 @@ PLAIN = {
         "Tell the data team.",
     ),
 }
-PIPELINE_RULES = ("PipelineFailed", "PipelineLate")
+PIPELINE_RULES = ("PipelineFailed", "PipelineLate", "PipelineBehindTables")
 CDC_RULES = ("CdcApplierBehind", "CdcApplierDown", "CdcConnectorDown", "CdcConnectorBehind")
 SLOT_RULES = ("ReplicationSlotGrowing",)
 OF_RUNS: tuple[Measure, ...] = ("run_failed", "run_overdue_seconds")
