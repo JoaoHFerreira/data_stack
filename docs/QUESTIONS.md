@@ -44,6 +44,7 @@ this page.
 | 27 | Should lineage also read the questions that people save in Metabase itself? | wait until people use Metabase | a connection with a key that can read all of Metabase | |
 | 28 | Should the silver engines also write down the type that each column had before the cleaning? Then lineage knows it for older runs too | wait: with the lake connected the portal knows it for the last run | a change of the job contract, in three engines | |
 | 33 | How does somebody reach the data team? One shared address or channel; the repository is public, so not a private one | later, while you are the only owner | T6 of the [plan](self-service-plan.md#t6-an-owner-you-can-reach); the same address can serve question 4 | |
+| 38 | Do the [words of the portal's search](../portal/search-words.txt) mean what your company means? For example *revenue*, *turnover* and *income* find *Daily sales* | yes for now; correct them when somebody searches in vain | nothing; a changed word is one line | |
 | 34 | On AWS, how do Airflow and Metabase get a new database password when RDS replaces it: users of their own, or something that copies it? | users of their own, with passwords that only we replace | O56, with O1 | |
 | 35 | On AWS, keep the group of cheaper machines, which needs an autoscaler, or remove it? | remove it until one night's work does not fit on the normal machines | O57, with O1 | |
 

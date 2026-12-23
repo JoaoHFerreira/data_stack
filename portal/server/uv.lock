@@ -819,6 +819,7 @@ dev = [
     { name = "moto", extras = ["server"], specifier = ">=5.1" },
     { name = "mypy", specifier = ">=1.18" },
     { name = "pytest", specifier = ">=8.4" },
+    { name = "pytest-xdist", specifier = ">=3.8" },
     { name = "ruff", specifier = ">=0.14" },
     { name = "types-jsonschema" },
     { name = "types-pyyaml" },
