@@ -26,6 +26,7 @@ processors/duckdb/silver/
 │   ├── errors.py              # InvalidJobError(2) / JobRuntimeError(1) / QualityGateError(1, status "failed")
 │   ├── spec.py                # ENGINE-NEUTRAL: strict parsing -> frozen dataclasses; TransformParser,
 │   │                          #   CastSpecParser, RuleParser, S3OptionsResolver, EngineOptionsValidator
+│   ├── engine_options.py      # ENGINE, OPTIONS: what engine_options.duckdb takes; imports no DuckDB (make -C airflow check-pipelines)
 │   ├── silver_types.py        # ENGINE-NEUTRAL: types, grammars, FormatCompiler (strftime->regex), LiteralConverter
 │   ├── naming.py              # ENGINE-NEUTRAL: snake_case, partition value escaping/parsing
 │   ├── plan.py                # ENGINE-NEUTRAL: PlanBuilder resolves job vs bronze schema; all schema checks (exit 1)
@@ -105,7 +106,7 @@ own `test` keys, so run them as is (or `env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_A
 - **Add a target type**: `silver_types.KINDS` + `parse_type`, `plan.SUPPORTED_CASTS` and
   `output_kind`, `sqlgen.sql_type` / `_CAST_TEMPLATES` / `_CANONICAL_TEMPLATES`, `silver_types.LiteralConverter`, `writer.normalise_schema` if the
   Arrow type needs normalising, tests in `test_casts.py`.
-- **Add an engine option**: `pipeline.OPTIONS`, use it in `Pipeline._connect` or the
+- **Add an engine option**: `engine_options.OPTIONS`, use it in `Pipeline._connect` or the
   writer, a test, the README table.
 - **Bump DuckDB/pyarrow**: change the pins, `uv lock`, `make lint test-unit test-integration image test-image`.
 

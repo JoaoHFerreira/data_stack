@@ -1,7 +1,7 @@
 import pytest
 
+from silver_spark.engine_options import ENGINE, OPTIONS
 from silver_spark.errors import InvalidJobError
-from silver_spark.pipeline import ENGINE, OPTIONS
 from silver_spark.spec import parse_job
 
 BASE = {"version": 1, "source": {"path": "/lake/bronze/a"}, "target": {"path": "/lake/silver/a"}}

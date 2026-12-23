@@ -19,6 +19,7 @@ import pyspark.sql.types as spark_types
 from pyspark import StorageLevel
 
 from . import sqlgen as q
+from .engine_options import ENGINE
 from .errors import JobRuntimeError, QualityGateError, SilverError
 from .parquet_types import NANOS_CONF, FooterTypes, nanos_to_timestamp, restore_unsigned, scan_footers
 from .plan import (
@@ -37,7 +38,7 @@ from .plan import (
     build_plan,
 )
 from .results import Run, result_file
-from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job, options_validator
+from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job
 from .storage import DataFile, Storage, is_hidden
 from .writer import (
     WriteResult,
@@ -54,17 +55,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-ENGINE = "spark"
-OPTIONS = options_validator(
-    {
-        "cores": ("int", None),
-        "driver_memory": ("str", "1g"),
-        "shuffle_partitions": ("int", None),
-        "output_files": ("int", None),
-        "max_rows_per_file": ("int", None),
-        "conf": ("map", {}),
-    }
-)
 CODECS = {"snappy": "snappy", "zstd": "zstd", "gzip": "gzip", "none": "none"}
 
 

@@ -39,7 +39,7 @@ asked or has decided: docs/QUESTIONS.md, and docs/CHECKLIST.md, "Decisions".
 | `e2e/observability/` | end-to-end test of the alerts on kind: breaks a pipeline and CDC and checks that the alerts arrive |
 | `portal/` | self-service data portal: pages (React, TypeScript) and a server (Python) that reads this repository |
 | `ci/`, `.github/` | CI/CD registry `ci/components.toml`, scripts, workflows |
-| `tests/dag_factory/` | tests of the Airflow DAG factory |
+| `tests/dag_factory/`, `tests/pipeline_check/` | tests of the Airflow DAG factory, and of `check-pipelines` |
 
 Every component follows [docs/component-contract.md](docs/component-contract.md):
 `make -C <folder> lint | test-unit | test-integration | image | clean`.
@@ -58,6 +58,7 @@ scripts/checkpoint.sh save "msg"    # snapshot the working tree (refs/checkpoint
 
 # Airflow DAG factory
 make -C airflow airflow-venv        # once: Airflow 2.11.0 / Python 3.12 venv
+make -C airflow check-pipelines     # one line per mistake in the pipelines; FILE=... for one
 make -C airflow test-unit           # YAML validation + DAG building
 make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 ```

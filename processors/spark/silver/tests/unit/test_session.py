@@ -2,8 +2,8 @@
 
 import pytest
 
+from silver_spark.engine_options import ENGINE, OPTIONS
 from silver_spark.errors import JobRuntimeError
-from silver_spark.pipeline import ENGINE, OPTIONS
 from silver_spark.session import S3_CREDENTIALS_PROVIDER, jars_dir, s3a_conf, spark_conf
 from silver_spark.spec import parse_job
 

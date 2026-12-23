@@ -1,7 +1,7 @@
 # AGENTS.md: tests/
 
-Instructions for AI coding agents. Human docs: [README.md](README.md). `tests/dag_factory/` is
-part of the Airflow component: rules and gotchas are in
+Instructions for AI coding agents. Human docs: [README.md](README.md). `tests/dag_factory/` and
+`tests/pipeline_check/` are part of the Airflow component: rules and gotchas are in
 [airflow/AGENTS.md](../airflow/AGENTS.md).
 
 | File in `dag_factory/` | Tests | Needs Airflow |
@@ -11,8 +11,11 @@ part of the Airflow component: rules and gotchas are in
 | `test_builder.py` | the DAG and its operators | yes |
 | `conftest.py` | puts `airflow/dags` on the path; `domains` is a folder where a test writes its own pipelines | |
 
+`pipeline_check/` tests `make -C airflow check-pipelines`, without Airflow: its pipelines are written by the test,
+the processors, the charts and `ci/components.toml` are the real ones.
+
 ```bash
-make -C airflow lint test-unit     # covers airflow/dags and tests/dag_factory
+make -C airflow lint test-unit     # covers the Python code of airflow/ and both folders
 make -C airflow test-integration
 ```
 

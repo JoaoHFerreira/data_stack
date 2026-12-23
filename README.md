@@ -151,7 +151,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 
 ```
 .
-├── tests/dag_factory/        tests of the Airflow DAG factory
+├── tests/                    tests of the Airflow DAG factory and of the check of the pipelines
 ├── oltp_simulator/           PostgreSQL + MySQL source simulator (schema, seed, workload)
 ├── processors/
 │   ├── BRONZE_JOB_SPEC.md    bronze job contract (all engines)
@@ -208,6 +208,6 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Propo
 | Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |
-| DAG factory tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |
+| Airflow pipeline tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |
 | Developer scripts | [scripts/README.md](scripts/README.md) | [AGENTS.md](scripts/AGENTS.md) |
 | Metabase (Compose) | [metabase/README.md](metabase/README.md) | [AGENTS.md](metabase/AGENTS.md) |

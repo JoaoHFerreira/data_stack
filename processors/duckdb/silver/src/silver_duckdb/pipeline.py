@@ -19,6 +19,7 @@ import duckdb
 import pyarrow as pa
 
 from . import sqlgen as q
+from .engine_options import ENGINE
 from .errors import JobRuntimeError, QualityGateError
 from .plan import (
     BINARY,
@@ -36,22 +37,12 @@ from .plan import (
     build_plan,
 )
 from .results import Run, result_file
-from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job, options_validator
+from .spec import PROCESSED_AT, RECORD_HASH, REJECTION_REASON, Job
 from .storage import Storage
 from .writer import DatasetWriter, FileOptions, WriteResult, check_error_if_exists, commit, existing_files
 
 log = logging.getLogger(__name__)
 
-ENGINE = "duckdb"
-OPTIONS = options_validator(
-    {
-        "threads": ("int", None),
-        "memory_limit": ("str", None),
-        "temp_directory": ("str", None),
-        "max_rows_per_file": ("int", None),
-        "row_group_size": ("int", None),
-    }
-)
 BATCH_ROWS = 64 * 1024
 
 
