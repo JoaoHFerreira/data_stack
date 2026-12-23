@@ -34,8 +34,9 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O56 | On AWS Airflow and Metabase keep the old password when RDS replaces it | users of their own, or a copy that follows | ⏸ |
 | O57 | On AWS the spot machines are never used: no pod may run there, and nothing starts them | an autoscaler and the setting in the pods, or no such group | ⏸ |
 | O60 | Two small faults in the end-to-end tools: `make -C e2e test-unit` fails when another program uses port 23306, 25432 or 29000, and `pipeline-e2e metabase-key` works only once per Metabase | free ports in `kind-cdc-e2e.sh`; use the group that is there | 🔴 CI is not affected |
+| O61 | The portal knows each tool by its name, so another orchestrator or dataviz tool changes the pages too; and a form saves sentences, from which no program can build a table | the owner: questions 41 to 43 | 🟡 [designed](detailed-todo/connectors.md), not built |
 
-Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O61.
+Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O62.
 
 ## Waiting for the owner
 
@@ -59,6 +60,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-22 | [GAPS.md](GAPS.md) names a model for each gap, so that every session starts with the right one |
 | 2026-12-23 | Finish what is open and start nothing new. Everything that needs the owner waits in [QUESTIONS.md](QUESTIONS.md), to be answered together later |
 | 2026-12-23 | For that day's parallel work the owner allowed five agents at a time, one pull request for each, merged by the coordinating session when green. It is not a standing permission: a new session asks |
+| 2026-12-23 | Self-service is the focus. The portal connects to kinds of tools (an orchestrator, an OLTP database, a dataviz tool), and one connector per tool handles what is special about it ([design](detailed-todo/connectors.md)) |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per

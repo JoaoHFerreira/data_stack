@@ -27,6 +27,9 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 ### Then: ask (a person approves every change)
 
+[connectors.md](connectors.md) proposes to build these as abilities of connectors, one interface per kind of tool, and a way
+to start 11 and 12 before 10.
+
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
 | 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1. The owner: which GitHub identity the portal uses | M | ⬜ |
