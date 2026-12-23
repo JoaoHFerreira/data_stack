@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from dag_factory.config import ConfigError, discover, load_pipeline, parse_duration
+from dag_factory.config import ConfigError, discover, find_clashes, load_pipeline, parse_duration
 
 from .conftest import DOMAINS_DIR
 
@@ -25,6 +25,23 @@ def test_discover_skips_defaults_and_private_folders(domains):
     found = [p.relative_to(domains.root).as_posix() for p in discover(domains.root)]
 
     assert found == ["finance/ledger.yml", "sales/orders.yaml"]
+
+
+@pytest.mark.parametrize(
+    "one, other, dag_id",
+    [
+        ("sales/orders.yaml", "sales/orders.yml", "sales__orders"),
+        ("sales__eu/orders.yaml", "sales/eu__orders.yaml", "sales__eu__orders"),
+    ],
+)
+def test_two_files_with_one_dag_id_are_found(domains, one, other, dag_id):
+    files = {domains(one, MINIMAL), domains(other, MINIMAL)}
+    domains("finance/orders.yaml", MINIMAL)
+
+    clashes = find_clashes(discover(domains.root))
+
+    assert list(clashes) == [dag_id]
+    assert set(clashes[dag_id]) == files
 
 
 def test_dag_id_tags_and_factory_defaults(domains):
@@ -208,5 +225,6 @@ def test_every_pipeline_in_the_repository_is_valid():
     paths = list(discover(DOMAINS_DIR))
 
     assert paths, "no pipelines found"
+    assert find_clashes(paths) == {}
     for path in paths:
         load_pipeline(path)

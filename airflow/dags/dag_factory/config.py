@@ -14,7 +14,7 @@ This module does not import Airflow, so the definitions can be validated anywher
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -76,6 +76,24 @@ def discover(domains_dir: Path) -> Iterator[Path]:
                 yield path
 
 
+def dag_id_of(path: Path) -> str:
+    """The dag_id of a pipeline file: its folder is the domain, its name the pipeline."""
+    return f"{path.parent.name}{DAG_ID_SEPARATOR}{path.stem}"
+
+
+def find_clashes(paths: Iterable[Path]) -> dict[str, list[Path]]:
+    """The dag_ids that more than one file defines, such as orders.yaml and orders.yml of one domain."""
+    files: dict[str, list[Path]] = {}
+    for path in paths:
+        files.setdefault(dag_id_of(path), []).append(path)
+    return {dag_id: found for dag_id, found in files.items() if len(found) > 1}
+
+
+def clash_message(dag_id: str, files: list[Path]) -> str:
+    names = " and ".join(str(path) for path in files)
+    return f"dag_id {dag_id!r} is defined by {names}: keep one of these files or rename it"
+
+
 def load_pipeline(path: Path) -> PipelineSpec:
     """Read one pipeline file, merge its domain defaults and validate the result."""
     path = Path(path)
@@ -95,7 +113,7 @@ def load_pipeline(path: Path) -> PipelineSpec:
     if not isinstance(raw_tasks, list) or not raw_tasks:
         raise ConfigError(f"{path}: 'tasks' must be a non-empty list")
 
-    dag_id = f"{domain}{DAG_ID_SEPARATOR}{name}"
+    dag_id = dag_id_of(path)
     try:
         dag_args = _merge_dag_args(domain_defaults, raw, domain, path)
         tasks = _parse_tasks(raw_tasks)

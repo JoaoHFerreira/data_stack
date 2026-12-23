@@ -93,6 +93,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
    annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside annotations.
 6. **Errors name the file and the task.** Raise `ConfigError` / `OperatorBuildError` with
    that context. `build_all` skips broken files (logged) unless `strict=True`.
+   Files with one dag_id (`orders.yaml` and `orders.yml` in a domain) are all skipped, never one picked.
 7. **No environment details in pipelines.** Cluster, namespace and in-cluster mode come
    from the `kubernetes_default` connection; the image registry from
    `DAG_FACTORY_IMAGE_REGISTRY`; credentials from Kubernetes secrets (use `optional: true`

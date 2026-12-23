@@ -423,6 +423,10 @@ rather than breaking all domains: the scheduler log shows
 `Skipping pipeline <path>: <reason>` and that DAG does not appear. The tests (below) load
 every pipeline strictly, so run them before merging.
 
+Two files with one dag_id, such as `orders.yaml` and `orders.yml` in one domain, are an error:
+**neither** is built, so that the pipeline never runs from the wrong file. The scheduler log shows
+`Skipping pipelines: dag_id ...` with both paths, and the tests fail.
+
 ## Testing
 
 ```bash

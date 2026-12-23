@@ -6,5 +6,6 @@ Purpose: kind cluster (tehcyx/kind) equivalent to k8s/kind/cluster.yaml: pinned 
 - Test: `cd terraform/modules/local_cluster && terraform init -backend=false && terraform test` (or `make -C terraform test-unit`).
 - Conventions: see [../../AGENTS.md](../../AGENTS.md) (naming `<project>-<env>-<component>`, tags, policies with `jsonencode`, no secrets in state).
 - Invariants:
+- The cluster is the one of [k8s/kind/cluster.yaml](../../../k8s/kind/cluster.yaml): name, node image, mount, registry folder. Change both: [ci/tests/test_kind_cluster.py](../../../ci/tests/test_kind_cluster.py) compares the two, reading the `.tf` files as text (`make -C ci test-unit`, no Terraform needed).
 - Images are loaded with `kind load docker-image <img> --name data-stack` (registry empty locally).
 - After changing variables/outputs: regenerate the README tables; add or update an assertion in `tests/`.

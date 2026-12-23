@@ -52,6 +52,7 @@ ci/
     ├── test_chart_images.py   # every chart image of others is watched by Dependabot or newer_image_tags.py
     ├── test_shell_scripts.py  # the .sh scripts against fake docker/make/terraform on PATH
     ├── test_metabase_version.py  # Compose file and chart run one fixed Metabase tag
+    ├── test_kind_cluster.py   # k8s/kind/cluster.yaml and Terraform's local_cluster describe one kind cluster
     ├── test_rulesets.py       # main: no approval (one maintainer), ci-success required and reported
     ├── test_ci_strict.py      # ci.yml and _component.yml cannot pass a part that did not run; weaker copies must be found
     ├── test_workflows.py      # policy: SHA pins, permissions, timeouts, concurrency, ci-success needs
@@ -142,6 +143,8 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `ci` also runs when chart values, chart templates or Terraform's image lists change: `test_image_names.py` reads them.
   An image with `registry: ""` counts as ours, one without a `registry` key is of Docker Hub, as `ds.image`
   renders them.
+- `test_kind_cluster.py` reads the `.tf` files with regular expressions, so that `ci` needs no Terraform. A block
+  written in another way fails the test: update the expression.
 - `scripts/newer_image_tags.py` (workflow `chart-images.yml`, weekly) watches the chart images with a date
   tag, which Dependabot cannot compare. It fails when there is a newer one, and when it could not look: it
   is not part of `ci-success`, so a new release of MinIO never blocks a pull request.
