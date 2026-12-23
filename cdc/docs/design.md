@@ -12,7 +12,7 @@ sequenceDiagram
   participant D as Delta table
   participant B as change log (bronze)
   A->>D: load: txn versions kafka/TOPIC/PARTITION (last applied offset), cdc_applier.positions
-  A->>K: assign partitions manually, seek max(table offset + 1, group offset)
+  A->>K: assign partitions manually, seek table offset + 1 (without one: group offset)
   loop until max_batch_messages or max_batch_seconds
     K-->>A: messages
   end
@@ -34,6 +34,20 @@ replays the batch. The replay is harmless because:
    offset ≤ it.
 2. Even without (1), the MERGE only overwrites a row when the incoming `_cdc_position` is
    greater than the stored one (`position_guard`), so an older or equal event changes nothing.
+
+(2) alone is not enough. The row of an incremental snapshot has no position of its own: it gets
+one from its place in the topic (see below), and a message that is read again is not at that
+place any more. With the last position of the table, an old snapshot row would beat every
+newer change, and a deleted row would come back. So a message the table has is never merged
+again, whatever the group or `--reset-offsets` says; it can only go to the change log, with a
+position derived from the messages before it.
+
+A Delta `RESTORE` brings the rows of an older version back but keeps the newest `txn` actions.
+The applier therefore looks for the last commit that moved the offsets. When that is a
+`RESTORE`, it takes offsets and positions from the version that was restored. The first commit
+after it is then the last one that moved the offsets, so it stores the offsets of all partitions,
+not only those of its batch. Otherwise a stop right after it would leave the other partitions with
+their offsets from before the `RESTORE`, and the changes in between would be lost.
 
 (1) makes replays cheap; (2) protects against re-emission by Debezium itself (a connector
 restart re-sends changes since its last flushed offset, with new Kafka offsets).
@@ -75,6 +89,11 @@ offset breaks ties between events with an equal position.
 | hard | delete | update all columns | insert unless op d |
 | soft | update `_deleted`, `_deleted_at`, `_cdc_*` only | update all, `_deleted=false` | insert all (a delete never seen as a row becomes a soft-deleted row) |
 
+Rows match by the primary key alone. A partition column outside the key is left out on purpose:
+it can have another value in the table than in the event, and a delete does not carry it, so
+matching on it would miss the old row. The price is that MERGE cannot skip partitions then.
+When the partition columns are part of the key they are in the predicate anyway.
+
 All matched clauses carry the position guard. Delete events only bring key columns.
 With `REPLICA IDENTITY DEFAULT`, Debezium fills the other NOT NULL columns of the
 before-image with defaults (`''`, `1970-01-01`), which must never reach the table.
@@ -92,6 +111,13 @@ unless the table has `REPLICA IDENTITY FULL`. Debezium writes the placeholder
 1. carries forward the value from an earlier event of the same key in the batch, if any;
 2. otherwise adds a hidden flag column `__unavailable__<col>`, and the MERGE uses
    `CASE WHEN flag THEN target.col ELSE source.col END`.
+
+## Decimals
+
+Connect sends a decimal as an integer of any size and a scale. Python rounds every calculation
+with a `Decimal` to 28 digits unless it is told otherwise, and a JSON number becomes a float with
+about 15. `schema.py` calculates with a context that never rounds (`EXACT`), and `events.py` reads
+a message a second time when a decimal of more than 15 digits came as a JSON number.
 
 ## Schema evolution
 

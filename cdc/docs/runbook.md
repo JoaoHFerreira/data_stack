@@ -98,6 +98,7 @@ FROM pg_replication_slots WHERE slot_type = 'logical';
 | `no broker reachable` | Kafka / network / bootstrap servers |
 | `topic(s) not found yet` (warning, `missing_topics` in the result) | connector not deployed or no snapshot yet; continuous mode picks the topic up within 30 s, `--once` skips it and exits 0 |
 | `SchemaChangeError` | an incompatible source change: see README "Schema changes" |
+| `RestoredTableError` | "while the applier was running": start the applier again. Otherwise the table was restored to a version whose log is gone: rebuild it (README, "Rows that an older version left wrong") |
 | `CommitFailedError` after retries | another writer on the table: there must be one applier per table |
 | S3 `AccessDenied` | IAM policy / IRSA role / MinIO keys (README, Deployment requirements) |
 | exit 2 `invalid` | job file: the message names the key path |
@@ -111,8 +112,20 @@ applied twice.
 cdc-applier --job x.yaml --once --reset-offsets earliest
 ```
 
-The silver table is not changed: those offsets are already applied. Only use this when
-the change-log path is empty or deduplicated by `(_topic, _partition, _offset)`.
+The silver table does not get those messages again: they are already applied, and go to the
+change log only (`replayed_skipped` in the result). Newer messages are applied as always. Only
+use this when the change-log path is empty or deduplicated by `(_topic, _partition, _offset)`,
+and not next to a running applier of the same job. A table without a change log is not read again.
+
+## Restore a table to an older version
+
+1. Stop the applier. One that keeps running has read past the messages that the table needs again.
+   It stops with `RestoredTableError` when it notices the restore at its next commit.
+2. Restore the table (`DeltaTable(path).restore(version)`, or `RESTORE` in Spark), or copy a
+   backup of the whole folder back, `_delta_log` included.
+3. Start the applier. It logs `restored to version N` and applies again what came after that
+   version. `messages A..B left the topic` means that the topic no longer has all of it: ask
+   for a snapshot (above).
 
 ## Kafka topic lost or recreated
 

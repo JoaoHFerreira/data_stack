@@ -45,8 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reset-offsets",
         choices=["earliest"],
-        help="start every partition at its earliest retained offset, ignoring table and group offsets "
-        "(rebuild a table from the topic; the position guard keeps it idempotent)",
+        help="read every partition from its earliest retained offset, whatever the group committed. What a "
+        "table already has goes to its change log only and is never merged again; without a change log it is "
+        "not read. A table without offsets, such as a new one, gets the whole topic",
     )
     parser.add_argument(
         "--metrics-port",

@@ -20,7 +20,8 @@ boto3, moto[server]).
 ## Data flow (one batch)
 
 `runner.Applier._flush` → `_apply_topic` per topic:
-1. drop offsets ≤ the applied offset (`_fresh_events`);
+1. `_read`: split off offsets ≤ the applied offset. They are dropped, or with `--reset-offsets` and a
+   change log kept for step 4 only;
 2. `EventParser.parse(KafkaRecord)`;
 3. derive incremental-snapshot positions (`PartitionPositions.derive`);
 4. write the change log;
@@ -30,6 +31,14 @@ boto3, moto[server]).
 
 ## Invariants: do not break
 
+- What step 1 split off never reaches step 5. A re-read incremental-snapshot row would get the newest
+  position and overwrite newer rows; `TableState.reread_positions` gives it the one of its own place, for
+  the change log.
+- Offsets and positions of a table come from `DeltaSink.applied`, not from `delta_table`: after a Delta
+  `RESTORE` they are the ones of the version that was restored. The first commit after it stores the
+  offsets of all partitions of the topic (`DeltaSink.partitions`, filled by the runner).
+- The MERGE predicate is the key alone, never a partition column outside it.
+- Calculate with a `Decimal` only with `schema.EXACT`; the default context rounds to 28 digits.
 - Step 7 comes after step 6, always. The fault hook `CDC_APPLIER_FAULT=after_table_commit`
   (used by the e2e crash test) sits between them.
 - `sink.MergePlanner.plan()` stays pure (no I/O) and fully unit-tested. The position guard
@@ -39,7 +48,8 @@ boto3, moto[server]).
 - Position strings: fixed width, lexicographically ordered, `~` suffix for derived ones.
   Changing them is a breaking change for existing tables.
 - Unit tests use only `tmp_path` Delta tables and the synthetic `Factory` / real-message
-  fixtures in `tests/unit/conftest.py`. No Kafka, no network.
+  fixtures in `tests/unit/conftest.py`. No Kafka, no network. `tests/unit/fake_kafka.py` stands in for a topic
+  and a group, for whole `--once` runs.
 - `cli.run()` must end with `os._exit(code)` after flushing stdout and stderr.
 - Validation (`config.py`) rejects unknown keys and happens before any I/O.
 - The metrics thread only reads `Progress`; the consume loop is the only writer. Lag is computed when it
@@ -64,6 +74,10 @@ boto3, moto[server]).
 
 ## Gotchas
 
+- `DeltaTable.history()` of an older version also lists the newer commits, numbered from that version down.
+  Ask the newest version and filter by number, as `sink._last_progress` does.
+- A batch of nothing but tombstones makes no Delta commit, so the table offset stays before them and the next
+  start reads them again (and logs them again).
 - `streamed_exec=True` disables delta-rs early file pruning in MERGE. Keep the default `False`.
 - Postgres incremental snapshot events have no `lsn`. See `runner.PartitionPositions` and
   `test_incremental_snapshot.py`.

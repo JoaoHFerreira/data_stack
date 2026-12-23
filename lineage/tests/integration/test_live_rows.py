@@ -306,13 +306,14 @@ def test_an_old_change_that_was_sent_again_after_the_delete(lake: LiveLake) -> N
 
 
 def test_a_partition_column_outside_the_key(lake: LiveLake) -> None:
-    """The applier then finds no row to update or to delete, and the old one stays."""
+    """An older applier also matched by it: it found no row to update or to delete, and the old one stayed."""
     split = lake.with_(table_keys={"target": {"partition_by": ["city"]}})
     topic = Topic()
-    split.apply(
+    older = split.with_(table_keys={**split.table_keys, "primary_key": ["id", "city"]})
+    older.apply(
         [topic.event("c", {"id": 1, "city": "São Paulo/BR"}), topic.event("c", {"id": 2, "city": "x"})]
     )
-    split.apply([topic.event("u", {"id": 1, "city": "Rio"})], [topic.event("d", {"id": 2, "city": ""})])
+    older.apply([topic.event("u", {"id": 1, "city": "Rio"})], [topic.event("d", {"id": 2, "city": ""})])
     assert len(split.stored_rows()) == 3
     stories = {story.key: story for story in split.ask(id=1).stories}
     old = stories[(("id", 1), ("city", "São Paulo/BR"))]

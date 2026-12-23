@@ -5,6 +5,7 @@ import json
 from decimal import Decimal
 
 import pyarrow as pa
+import pytest
 
 from cdc_applier.schema import (
     TIMESTAMP,
@@ -14,7 +15,7 @@ from cdc_applier.schema import (
     row_schema_from_envelope,
 )
 
-from conftest import decimal_b64, load_fixture
+from conftest import base64_of, decimal_b64, load_fixture
 
 
 def build(field, values):
@@ -41,6 +42,22 @@ def test_decimal_precise_and_numeric():
 def test_variable_scale_decimal_is_exact_text():
     field = {"type": "struct", "name": "io.debezium.data.VariableScaleDecimal", "fields": []}
     assert build(field, [{"scale": 5, "value": "BMsv"}]) == ["3.14159"]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize(
+    ("precision", "scale"), [(38, 0), (38, 10), (38, 38), (29, 2), (65, 30), (1000, 400)]
+)
+def test_no_digit_of_a_decimal_is_lost(precision, scale, sign):
+    unscaled = sign * int(("123456789" * (precision // 9 + 1))[:precision])
+    expected = Decimal((0 if sign > 0 else 1, tuple(map(int, str(abs(unscaled)))), -scale))
+    parameters = {"scale": str(scale), "connect.decimal.precision": str(precision)}
+    field = {"type": "bytes", "name": "org.apache.kafka.connect.data.Decimal", "parameters": parameters}
+    column = build(field, [base64_of(unscaled)])
+    in_a_list = build({"type": "array", "items": field}, [[base64_of(unscaled)]])[0]
+    assert [Decimal(value) for value in column + in_a_list] == [expected] * 2
+    variable = {"type": "struct", "name": "io.debezium.data.VariableScaleDecimal", "fields": []}
+    assert Decimal(build(variable, [{"scale": scale, "value": base64_of(unscaled)}])[0]) == expected
 
 
 def test_temporal_types():

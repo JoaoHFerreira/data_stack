@@ -8,7 +8,9 @@ fast path from CDC to silver. Contract: [../CDC_SPEC.md](../CDC_SPEC.md). Design
 - Latest change per primary key by source position (LSN / binlog position), then Kafka offset.
 - Hard or soft deletes (`_deleted`, `_deleted_at`).
 - Exactly-once into the table: Kafka offsets are stored in the Delta commit itself, and
-  committed to Kafka only afterwards. Replays and crashes change nothing.
+  committed to Kafka only afterwards. Replays and crashes change nothing. The table decides
+  where to go on, also after it was restored or the consumer group was reset.
+- Decimals keep every digit.
 - Position guard: an older event never overwrites a newer row.
 - New nullable columns are added automatically. Postgres TOAST placeholders keep the
   stored value.
@@ -23,6 +25,7 @@ cdc-applier --job job.yaml --validate        # no I/O
 cdc-applier --job job.yaml --once            # apply everything up to now, exit
 cdc-applier --job job.yaml                   # continuous (SIGTERM finishes the batch and exits 0)
 cdc-applier --job job.yaml --maintenance
+cdc-applier --job job.yaml --once --reset-offsets earliest   # read the topic again, for the change log only
 cdc-applier --job-json '{"version": 1, ...}' --once
 ```
 

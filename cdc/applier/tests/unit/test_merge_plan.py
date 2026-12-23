@@ -8,7 +8,7 @@ COLS = ["id", "name", "note", "_cdc_op", "_cdc_position"]
 
 
 def test_hard_delete_plan_with_guard():
-    plan = MergePlanner(["id"], [], "hard", True).plan(COLS, [])
+    plan = MergePlanner(["id"], "hard", True).plan(COLS, [])
     assert plan.predicate == 't."id" = s."id"'
     kinds = [c.kind for c in plan.clauses]
     assert kinds == ["delete", "update", "insert"]
@@ -23,7 +23,7 @@ def test_hard_delete_plan_with_guard():
 
 
 def test_soft_delete_plan_marks_rows():
-    plan = MergePlanner(["id"], [], "soft", True).plan(
+    plan = MergePlanner(["id"], "soft", True).plan(
         COLS + ["_deleted", "_deleted_at", "_cdc_source_ts", "_silver_processed_at", "_source"], []
     )
     tombstone, upsert, insert = plan.clauses
@@ -33,26 +33,21 @@ def test_soft_delete_plan_marks_rows():
 
 
 def test_guard_can_be_disabled():
-    plan = MergePlanner(["id"], [], "hard", False).plan(COLS, [])
+    plan = MergePlanner(["id"], "hard", False).plan(COLS, [])
     assert all("_cdc_position" not in (c.predicate or "") for c in plan.clauses)
 
 
-def test_composite_keys_partitions_and_quoting():
-    plan = MergePlanner(["order_id", "Line No"], ["region"], "hard", True).plan(
-        ["order_id", "Line No", "region", "x"], []
-    )
-    assert (
-        plan.predicate
-        == 't."order_id" = s."order_id" AND t."Line No" = s."Line No" AND t."region" = s."region"'
-    )
+def test_composite_keys_and_quoting():
+    plan = MergePlanner(["order_id", "Line No"], "hard", True).plan(["order_id", "Line No", "region"], [])
+    assert plan.predicate == 't."order_id" = s."order_id" AND t."Line No" = s."Line No"'
 
 
 def test_unavailable_columns_keep_target_value():
-    plan = MergePlanner(["id"], [], "hard", True).plan(COLS, ["note"])
+    plan = MergePlanner(["id"], "hard", True).plan(COLS, ["note"])
     update = plan.clauses[1]
     assert update.assignments['"note"'] == 'CASE WHEN s."__unavailable__note" THEN t."note" ELSE s."note" END'
 
 
 def test_needs_a_key():
     with pytest.raises(ValueError):
-        MergePlanner([], [], "hard", True).plan(COLS, [])
+        MergePlanner([], "hard", True).plan(COLS, [])

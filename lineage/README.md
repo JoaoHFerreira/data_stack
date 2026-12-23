@@ -295,8 +295,8 @@ source table and is given with `--pipeline`, both answers are printed.
 - **Old history.** The change log starts when it was switched on, and vacuum and `--look-back` limit the versions. The
   answer says how far it looked.
 - **`TRUNCATE`.** The connectors skip it, so the rows stay in silver.
-- A table with a partition column that is not in the key: the applier does not find the old row when that column changes,
-  nor on a delete. The tool shows both rows and says which one is newer.
+- A table with a partition column that is not in the key: older versions of the applier did not find the old row when that
+  column changed, nor on a delete. Where such rows are left, the tool shows both and says which one is newer.
 - With `skipped.operations`, `snapshot.mode` or `auto_offset_reset: latest`, rows can be left out on purpose; for a row
   that is not found, the answer repeats what the connector and the job say.
 

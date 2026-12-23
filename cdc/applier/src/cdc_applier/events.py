@@ -22,13 +22,15 @@ remaining ones (same key -> same partition -> offset order is emission order).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import orjson
 
-from cdc_applier.schema import RowSchema, SchemaError, row_schema_from_envelope
+from cdc_applier.schema import RowSchema, SchemaError, row_schema_from_envelope, wide_decimals
 
 OPS_WITH_AFTER = ("c", "u", "r")
 # An incremental snapshot row is correct as of its place in the topic (Debezium's DBLog
@@ -117,6 +119,20 @@ def _hashable(value: Any) -> Any:
     return value
 
 
+def _has_float(value: Any) -> bool:
+    return any(map(_has_float, value)) if isinstance(value, list) else isinstance(value, float)
+
+
+def _with_all_digits(values: Any, decimals: tuple[str, ...], message: bytes, image: str | None = None) -> Any:
+    """``values`` with every digit of its ``decimals`` when they came as JSON numbers
+    (decimal.format=NUMERIC): orjson reads those as floats. Slow, so only then."""
+    if not values or not decimals or not _has_float([values.get(name) for name in decimals]):
+        return values
+    exact = json.loads(message, parse_float=Decimal)["payload"]
+    exact = exact if image is None else exact[image]
+    return {**values, **{name: exact[name] for name in decimals if name in values}}
+
+
 class EventParser:
     """Turns raw Kafka records of one table topic into :class:`ChangeEvent` objects.
 
@@ -146,8 +162,9 @@ class EventParser:
         row: dict[str, Any] | None = None
         schema: RowSchema | None = None
         if op in OPS_WITH_AFTER or op == OP_DELETE:
-            row = payload.get("before") if op == OP_DELETE else payload.get("after")
+            image = "before" if op == OP_DELETE else "after"
             schema = self._schema(schema_bytes, record.topic, record.offset)
+            row = _with_all_digits(payload.get(image), schema.wide_decimals, record.value, image)
         return ChangeEvent(
             topic=record.topic,
             partition=record.partition,
@@ -246,11 +263,13 @@ class EventParser:
             document = orjson.loads(key)
         except orjson.JSONDecodeError as exc:
             raise EventError(f"{topic}:{offset}: key is not JSON: {exc}") from None
+        names: tuple[str, ...] = ()
         if isinstance(document, dict) and "payload" in document and "schema" in document:
+            names = wide_decimals(document["schema"])
             document = document["payload"]
         if not isinstance(document, dict):
             raise EventError(f"{topic}:{offset}: key is not a struct")
-        return document
+        return _with_all_digits(document, names, key)
 
     def _key_tuple(
         self, key_values: dict[str, Any], row: dict[str, Any] | None, topic: str, offset: int

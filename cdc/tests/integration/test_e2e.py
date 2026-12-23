@@ -45,6 +45,7 @@ CUSTOMERS = [
     "name",
     "email",
     "balance",
+    "amount",
     "active",
     "birth_date",
     "created_at",
@@ -56,6 +57,11 @@ ITEMS = ["order_id", "line_no", "sku", "qty"]
 
 
 # ---------------------------------------------------------------------------- sources
+
+
+def wide_amount(i: int) -> str:
+    """38 digits, for a numeric(38,10)."""
+    return f"{'-' if i % 2 else ''}1234567890123456789012345678.{i:010d}"
 
 
 class PgSource(Source):
@@ -83,7 +89,7 @@ class PgSource(Source):
             "CREATE TABLE public.debezium_signal "
             "(id varchar(64) PRIMARY KEY, type varchar(32) NOT NULL, data text)",
             """CREATE TABLE public.customers (id int PRIMARY KEY, name text NOT NULL, email varchar(200),
-               balance numeric(12,2), active boolean, birth_date date,
+               balance numeric(12,2), amount numeric(38,10), active boolean, birth_date date,
                created_at timestamptz NOT NULL DEFAULT now(),
                updated_at timestamp(6), tags text[], profile jsonb, note text)""",
             """CREATE TABLE public.order_items (order_id bigint, line_no int, sku text, qty int,
@@ -105,7 +111,7 @@ class PgSource(Source):
 
     def customer_values(self, i: int, name: str) -> str:
         return (
-            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {'true' if i % 2 else 'false'}, "
+            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {wide_amount(i)}, {'true' if i % 2 else 'false'}, "
             f"'1990-01-{i % 28 + 1:02d}',"
             f" now(), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}', ARRAY['t{i}', 'x'])"
         )
@@ -168,7 +174,7 @@ class MySource(Source):
         self.execute(
             "CREATE TABLE debezium_signal (id VARCHAR(64) PRIMARY KEY, type VARCHAR(32) NOT NULL, data TEXT)",
             """CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100) NOT NULL, email VARCHAR(200),
-               balance DECIMAL(12,2), active TINYINT(1), birth_date DATE,
+               balance DECIMAL(12,2), amount DECIMAL(38,10), active TINYINT(1), birth_date DATE,
                created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), updated_at DATETIME(6),
                profile JSON, note TEXT)""",
             "CREATE TABLE order_items (order_id BIGINT, line_no INT, sku VARCHAR(50), qty INT, "
@@ -199,7 +205,8 @@ class MySource(Source):
 
     def customer_values(self, i: int, name: str) -> str:
         return (
-            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {i % 2}, '1990-01-{i % 28 + 1:02d}',"
+            f"({i}, '{name}', 'c{i}@x.io', {i * 1.25:.2f}, {wide_amount(i)}, {i % 2}, "
+            f"'1990-01-{i % 28 + 1:02d}',"
             f" CURRENT_TIMESTAMP(6), '2024-01-01 10:00:00.{i:06d}', '{{\"i\": {i}}}', 'note {i}')"
         )
 
@@ -395,7 +402,7 @@ def test_02_crash_after_table_commit_is_replayed_without_effect(src):
     assert_equal(src, hard)
 
 
-def test_03_full_replay_from_earliest_is_idempotent(src):
+def test_03_a_run_from_earliest_changes_nothing(src):
     for variant in ("hard", "soft"):
         document = src.jobs[variant]
         path = first_target_path(document)
@@ -403,7 +410,6 @@ def test_03_full_replay_from_earliest_is_idempotent(src):
         before = sorted((r["id"], r["_cdc_position"], r["name"]) for r in read_delta(path))
         code, result, stderr = run_applier(document, "--once", "--reset-offsets", "earliest")
         assert code == 0, stderr
-        assert result["messages"] > 0 and result["replayed_skipped"] == 0
         assert result["inserted"] == result["updated"] == result["deleted"] == 0, (variant, result["tables"])
         assert sorted((r["id"], r["_cdc_position"], r["name"]) for r in read_delta(path)) == before
         assert_equal(src, document, soft=variant == "soft")
@@ -577,3 +583,26 @@ def test_10_latency_continuous(src):
     record_result(f"latency_{src.kind}", stats)
     print(f"\n{src.kind} end-to-end latency (commit -> visible in Delta): {stats}")
     assert stats["p50_ms"] < 15000
+
+
+def test_11_reading_a_snapshot_again_brings_no_old_value_back(src):
+    document = job(src, "reread", "hard", changelog=True)
+    apply_until_equal(src, document)
+    src.execute(
+        "UPDATE customers SET name = 'after the snapshot' WHERE id = 11",
+        "DELETE FROM customers WHERE id = 12",
+    )
+    wait_settled(topics(src))
+    apply_until_equal(src, document)
+    code, result, stderr = run_applier(document, "--once", "--reset-offsets", "earliest")
+    assert code == 0, stderr
+    assert_equal(src, document)
+    assert result["replayed_skipped"] > 0
+    assert result["inserted"] == result["updated"] == result["deleted"] == 0, result
+
+    # what a restored table lost comes again from the topic, although the group is past it
+    DeltaTable(first_target_path(document)).restore(1)
+    assert 12 in {row["id"] for row in read_delta(first_target_path(document))}
+    code, result, stderr = run_applier(document, "--once")
+    assert code == 0, stderr
+    assert_equal(src, document)

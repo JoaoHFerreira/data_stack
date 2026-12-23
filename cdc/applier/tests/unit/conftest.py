@@ -29,10 +29,14 @@ FIELDS = [
 ]
 
 
-def decimal_b64(value: str) -> str:
-    unscaled = int(Decimal(value).scaleb(2))
+def base64_of(unscaled: int) -> str:
+    """As Connect writes a decimal without its scale."""
     length = max(1, (unscaled.bit_length() + 8) // 8)
     return base64.b64encode(unscaled.to_bytes(length, "big", signed=True)).decode()
+
+
+def decimal_b64(value: str) -> str:
+    return base64_of(int(Decimal(value).scaleb(2)))
 
 
 class Factory:
