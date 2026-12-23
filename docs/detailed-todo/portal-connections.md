@@ -22,7 +22,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | 6 | **Prometheus and its alerts** | Home: what is broken now, and how far CDC is behind (G7) | the [observability chart](../../k8s/charts/observability/README.md) | S | ✅ |
 | 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the [lineage tool](../../lineage/README.md). It covers bronze, silver, gold and live tables; the columns of a live table show with the lake (2), and so does what only the run records of a clean table know | M | ✅ |
 | 8 | **Trino** | One table: real numbers of a gold table, and Explain: the rows behind one (E1, F3) | [Trino](../../k8s/charts/trino/README.md), with a user and limits for the portal | M | ✅ gold |
-| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino, only those without personal columns ([decided](../CHECKLIST.md#decisions)). [Checkpoints 1 to 3](#checkpoints) | M | 🔨 |
+| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino, only those without personal columns ([decided](../CHECKLIST.md#decisions)). [Checkpoints 1 to 3](#checkpoints). *Explain* stops at the gold table: the orders are closed | M | ✅ |
 | 9 | **The source databases** (PostgreSQL, MySQL), only their list of tables | Create, bring data in: the real tables and columns to choose from (C1) | 1. The user `catalog_reader`, which sees names and types and no row ([its rights](../../portal/README.md#source-databases)) | M | ✅ |
 
 ### Then: ask (a person approves every change)
@@ -32,7 +32,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
 | 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1, and a token of the owner for this repository only | M | ⬜ |
-| 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | – (its real rows wait for clean tables in Trino, 8) | M | ✅ as a local branch |
+| 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | – | M | ✅ as a local branch |
 | 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | – The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ✅ as a local branch, DuckDB only |
 
 ### Last: needs a design, or does not exist yet
@@ -61,7 +61,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | | **Real rows in "Combine tables"** | | | | |
 | 1 | Clean tables without personal columns can be read with SQL, by people and by the portal | in [Trino](../../k8s/charts/trino/README.md#install): `SELECT count(*) FROM lake.silver_commerce.refunds` | revert, and `helm upgrade trino`: the tables leave the list, the files stay | – | ✅ |
 | 2 | The portal's server tries a combined table before somebody asks for it: it answers with the first rows, or says why it cannot | `POST /api/query_engine/try` ([README](../../portal/README.md#trino)); no page changes | revert | 1 | ✅ |
-| 3 | "Combine tables" shows these rows while somebody chooses, with Trino and with DuckDB | the page, next to the real catalog | revert: the page works as today, without rows | 2 | ⬜ |
+| 3 | "Combine tables" shows these rows while somebody chooses, with Trino and with DuckDB | the page, next to the real catalog | revert: the page works as before, without rows | 2 | ✅ |
 | | **GitHub** | | | | |
 | 4 | The GitHub connector opens a pull request, tried against a GitHub that a test plays. Off until somebody gives it a token | the shared tests of the kind `code_host` | leave the setting out | – | ⬜ |
 | 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ⬜ |

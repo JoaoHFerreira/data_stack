@@ -285,9 +285,9 @@ A gold table has "Ask this table": choose numbers, splits and filters, and Trino
 - The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
 - The rows behind a gold row are in the clean tables. Those with personal columns, such as the orders, are not in Trino
   ([decided](../docs/CHECKLIST.md#decisions)), so *Explain* stops at the gold table.
-- The server can show the first 20 rows of a table that somebody is still choosing in "Combine tables": `POST /api/query_engine/try`. It runs
-  the query that the new pipeline would run. When this needs a table with personal columns, it says so and reads nothing. The page
-  does not use it yet ([checkpoint 3](../docs/detailed-todo/portal-connections.md#checkpoints)).
+- "Combine tables" shows the first 20 rows of the new table while somebody still chooses: `POST /api/query_engine/try` runs the query that
+  the new pipeline would run. When this needs a table with personal columns, the page names the table and nothing is read. The page needs a
+  [place for requests](#requests-as-branches) too; without one it shows the sample.
 
 | Setting | |
 |---|---|

@@ -1,8 +1,8 @@
-import { recipeColumns } from '../lib/engine';
 import { recipeOf, recipeText, splitProblem } from '../lib/recipe';
 import { buildGold, cleanTables, nameProblem, plainName } from '../lib/request';
 import { go, usePortal, useStored } from '../state';
-import type { Column, Recipe } from '../types';
+import type { Recipe } from '../types';
+import { FirstRows } from '../ui/FirstRows';
 import { AskWhat, SplitAndFilter } from '../ui/GoldFields';
 import { PlaceFields, usePlace } from '../ui/PlaceFields';
 import { TextField } from '../ui/parts';
@@ -19,17 +19,6 @@ interface Draft {
 }
 const EMPTY: Draft = { step: 0, recipe: recipeOf(''), title: '', meaning: '', owner: '', domain: '' };
 const LAST_STEP = 3;
-
-const Result = ({ columns }: { columns: Column[] }) => (
-  <>
-    <ul className="summary">
-      {columns.map((column) => (
-        <li key={column.name}>{column.title}</li>
-      ))}
-    </ul>
-    <p className="quiet">These are the columns. The numbers are there after the first run.</p>
-  </>
-);
 
 /** Combine clean tables of the platform, for real: the request becomes files that a person reviews. */
 export function RequestGold({ start }: { start: string }) {
@@ -54,6 +43,9 @@ export function RequestGold({ start }: { start: string }) {
 
   const place = { ...usePlace(draft), name: plainName(draft.title.replaceAll('.', ' ')) };
   const base = tables.get(recipe.base);
+  const splitWrong =
+    splitProblem(recipe, tables) ||
+    (recipe.filters.some((filter) => !filter.value.trim()) && 'Give each filter a value, or remove it.');
   const sentence = base ? recipeText(recipe, tables) : '';
   const request = base ? buildGold(place, draft.meaning, recipe) : undefined;
   const sending = useSending(request, draft.step === LAST_STEP, () => setDraft(EMPTY));
@@ -99,18 +91,12 @@ export function RequestGold({ start }: { start: string }) {
         },
         {
           title: 'Split and filter',
-          problem:
-            splitProblem(recipe, tables) ||
-            (recipe.filters.some((filter) => !filter.value.trim()) &&
-              'Give each filter a value, or remove it.'),
+          problem: splitWrong,
           body: (
             <>
               <SplitAndFilter recipe={recipe} tables={tables} onChange={edit} valuesOf={() => undefined} />
               {recipe.filters.length > 0 && (
-                <p className="quiet">
-                  Write a value exactly as it is stored: the portal does not see the rows, so it cannot check
-                  it.
-                </p>
+                <p className="quiet">Write a value exactly as it is stored: the portal does not check it.</p>
               )}
             </>
           ),
@@ -159,9 +145,9 @@ export function RequestGold({ start }: { start: string }) {
       ]}
       preview={
         base && recipe.measures.length > 0 ? (
-          <Result columns={recipeColumns(recipe, tables)} />
+          <FirstRows recipe={recipe} tables={tables} open={splitWrong} />
         ) : (
-          <p>Choose a table and a number, and the columns appear here.</p>
+          <p>Choose a table and a number, and the result appears here.</p>
         )
       }
     />
