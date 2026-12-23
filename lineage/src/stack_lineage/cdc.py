@@ -77,7 +77,7 @@ class CdcLineage:
         output = OutputLineage(
             self._job.target, dict.fromkeys(self._generated_names, ()), schema=self._columns
         )
-        gaps = [Gap("rows", reason) for reason in self._missing_rows()]
+        gaps = [Gap("rows", reason) for reason in self._job.missing_rows]
         if table is None:
             gaps += [Gap("columns", unknown, name) for name in self._source_names]
         else:
@@ -95,12 +95,6 @@ class CdcLineage:
         if name in CDC_METADATA:
             return ()  # reserved: the source cannot have it
         return None if table is None else (InputField(table, name, _COPIED),)
-
-    def _missing_rows(self) -> tuple[str, ...]:
-        if not self._job.reads_from_latest:
-            return self._job.source.missing_rows
-        reason = "auto_offset_reset latest: changes from before the first run of the applier are left out"
-        return (*self._job.source.missing_rows, reason)
 
     def _change_log(self, dataset: Dataset) -> OutputLineage:
         """One row per message: ``value`` holds the whole row, before and after the change."""

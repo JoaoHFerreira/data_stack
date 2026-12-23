@@ -37,7 +37,7 @@ def silver_command() -> list[str]:
     return engine_command("DUCKDB_SILVER_CMD", "processors/duckdb/silver", "duckdb-silver")
 
 
-def _refuse_a_real_bucket(job: dict[str, Any]) -> None:
+def refuse_a_real_bucket(job: dict[str, Any]) -> None:
     """The jobs of the pipeline name s3://lake. Without a local S3 they would reach AWS."""
     endpoint = os.environ.get("AWS_ENDPOINT_URL_S3", "")
     is_local = urllib.parse.urlsplit(endpoint).hostname in ("127.0.0.1", "0.0.0.0", "localhost")
@@ -50,7 +50,7 @@ def engine_environment() -> dict[str, str]:
 
 
 def run_engine(command: list[str], job: dict[str, Any]) -> dict[str, Any]:
-    _refuse_a_real_bucket(job)
+    refuse_a_real_bucket(job)
     environment = engine_environment()
     environment["SOURCE_DB_PASSWORD"] = "unused"  # named by the pipeline's job; a file needs none
     process = subprocess.run(

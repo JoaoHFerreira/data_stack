@@ -19,6 +19,7 @@ from stack_lineage.sources import PipelineReader
 from stack_lineage.specs import lake_dataset
 
 from .conftest import PIPELINE, Stack
+from .live_lake import KAFKA_VALUES, LiveLake, Topic
 
 TS_NODASH = "20261221T021700"
 
@@ -92,3 +93,25 @@ def test_a_row_of_lake_daily_with_its_run_records(
     record = f"_runs/silver/commerce/orders/{TS_NODASH}/{silver_result['run_id']}.json"
     silver_row = next(line for line in capsys.readouterr().out.splitlines() if "silver: " in line)
     assert silver_row.endswith(f", run record {tmp_path / record}")
+
+
+def test_a_row_of_a_live_table(
+    filesystem: fs.S3FileSystem, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The applier writes to the bucket too; the job names neither the endpoint nor a credential."""
+    filesystem.create_dir("lake")
+    paths = {
+        "target": {"path": "s3://lake/silver/sales/orders", "partition_by": ["city"]},
+        "changelog": {"path": "s3://lake/bronze/cdc/sales/orders"},
+    }
+    live, topic = LiveLake(tmp_path, table_keys=paths), Topic(key=("id", "city"))
+    first = [topic.event("c", {"id": key, "city": "São Paulo/BR"}) for key in (1, 2)]
+    live.apply(first, [topic.event("d", {"id": 2, "city": "São Paulo/BR"})])
+    arguments = ["--cdc", str(live.job_file()), "--connectors", str(KAFKA_VALUES)]
+    assert main(["row", "silver.sales.orders", "id=1", *arguments]) == 0
+    assert "  id=1, city='São Paulo/BR': in silver\n" in capsys.readouterr().out
+    unlogged = live.with_(table_keys={"target": paths["target"]}, logs=False)
+    assert main(["row", "silver.sales.orders", "id=2", "--cdc", str(unlogged.job_file())]) == 0
+    text = capsys.readouterr().out
+    assert "  id=2: not in silver: deleted in the source\n" in text
+    assert "source row unknown: it comes from the Kafka topic" in text
