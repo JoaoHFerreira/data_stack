@@ -172,7 +172,7 @@ None of this is needed for our own company, and it is as much work as everything
 | I4 | A service agreement, support, status page | cannot be promised with one maintainer |
 | I5 | Security proof: penetration test, SOC 2 or ISO 27001 | larger customers ask for it before they sign; it takes months |
 | I6 | Privacy contracts, data region, deletion on request | needs a lawyer for LGPD and GDPR, not only code |
-| I7 | A license, and the licenses of what we include | ours is not chosen yet (O15). Check that each included tool allows this use before selling; Metabase first |
+| I7 | The licenses of what we include | ours is [Apache 2.0](../../LICENSE). Check that each included tool allows this use before selling; Metabase first |
 | I8 | Upgrades for many installations | releases exist per image, not for the platform as a whole |
 | I9 | What makes it different | Databricks, Snowflake, BigQuery and Fabric are already self-service. An answer is needed before the code |
 

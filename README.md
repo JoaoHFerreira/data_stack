@@ -211,3 +211,7 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Propo
 | Airflow pipeline tests | [tests/README.md](tests/README.md) | [AGENTS.md](tests/AGENTS.md) |
 | Developer scripts | [scripts/README.md](scripts/README.md) | [AGENTS.md](scripts/AGENTS.md) |
 | Metabase (Compose) | [metabase/README.md](metabase/README.md) | [AGENTS.md](metabase/AGENTS.md) |
+
+## License
+
+[Apache 2.0](LICENSE). The tools that the platform installs and the libraries that it uses keep their own licenses.

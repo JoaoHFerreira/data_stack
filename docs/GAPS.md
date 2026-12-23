@@ -38,7 +38,6 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 
 | ID | Gap | Complexity | Model | Question |
 |---|---|---|---|---|
-| [O15](#o15-no-license) | No license | Low | `haiku` | 1 |
 | [O40](#o40-security-settings-of-the-repository) | No way to report a weakness; security updates are off | Low | `haiku` | 2 |
 | [O9](#o9-main-is-not-protected) | `main` is not protected | Medium | `sonnet` | 3 |
 | [O20](#o20-alerts-reach-nobody) | Alerts reach nobody | Medium | `sonnet` | 4 |
@@ -117,10 +116,6 @@ GitHub has no rulesets, so a pull request with failing checks can be merged. The
 `ci-success`, without an approval.
 
 **Fix:** an administrator runs `ci/scripts/apply-rulesets.sh` ([how, and how to undo it](../ci/README.md)).
-
-### O15: no license
-
-The repository is public without a `LICENSE` file, so by default nobody else may reuse the code.
 
 ### O17: tables without quality checks
 

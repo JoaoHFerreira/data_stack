@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Generic OLTP source simulator: a fictional retailer split across PostgreSQL (commerce) and MySQL (operations), with deterministic fake data and a CDC-friendly workload."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 dependencies = [
     "faker>=40.0,<41",
     "psycopg[binary]>=3.2,<4",

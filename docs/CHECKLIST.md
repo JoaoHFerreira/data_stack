@@ -15,7 +15,6 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O6 | No query engine on AWS, and no dashboard on gold there | O1; then steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps). Taking the source databases away from Metabase also waits for question 9 | ⏸ done on a laptop: Trino, and one dashboard in Metabase |
 | O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
-| O15 | No license | the owner's choice: Apache 2.0 or MIT | ⬜ |
 | O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
 | O18 | The demo of the whole platform was never run on a laptop, so its memory is not measured | `make demo` and `make demo-full` on a laptop ([demo.md](demo.md)) | 🟡 runs in CI |
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
@@ -62,6 +61,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-23 | Self-service is the focus. The portal connects to kinds of tools (an orchestrator, an OLTP database, a dataviz tool), and one connector per tool handles what is special about it ([design](detailed-todo/connectors.md)) |
 | 2026-12-23 | The connectors come before new features of the portal. Until GitHub is connected, the portal may write a branch in the local copy: only new files, never on `main`, nothing pushed. The second query engine is DuckDB, because it can be tried without AWS ([answers](detailed-todo/connectors.md#what-the-owner-decided)) |
 | 2026-12-23 | People may ask a clean table with SQL and in the portal only when it has no personal columns. A table with one stays closed as a whole ([why](detailed-todo/query-engine.md#what-the-owner-decides)) |
+| 2026-12-23 | The license is [Apache 2.0](../LICENSE), and the repository stays public |
 | 2026-12-23 | The portal opens its pull requests on GitHub with the owner's own account ([what follows](detailed-todo/connectors.md#what-the-owner-decided)) |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
