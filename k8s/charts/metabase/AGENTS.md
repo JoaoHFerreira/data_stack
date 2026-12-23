@@ -29,8 +29,8 @@ make -C k8s lint
 - The Metabase version is pinned in three places that change together: `image.tag` in `values.yaml`,
   `appVersion` in `Chart.yaml` and the image of `metabase/docker-compose.yml`. The tag is a fixed open
   source release (`v0.` and three or four numbers); `.x` tags and `latest` move with every patch.
-  `ci/tests/test_metabase_version.py` checks both. Dependabot proposes only the Compose file: add the chart's
-  two lines to the same pull request.
+  `ci/tests/test_metabase_version.py` checks both. Dependabot proposes the Compose file and `values.yaml`
+  separately and never `appVersion`: put all three in one pull request.
 - Before merging a new version, start it on an application database of the old one, and measure its
   memory: CI starts Metabase only on an empty database (`analytics` and `e2e`). Keep the upgrade steps of [README.md](README.md#upgrade) true.
 - `gold.enabled` stays false by default and on AWS: it needs the trino chart.

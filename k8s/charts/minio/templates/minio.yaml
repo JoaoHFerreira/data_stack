@@ -128,8 +128,8 @@ spec:
       securityContext: {{- include "ds.podSecurityContext" .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: mc
-          image: {{ include "ds.image" (dict "ctx" . "image" .Values.clientImage) }}
-          imagePullPolicy: {{ .Values.clientImage.pullPolicy }}
+          image: {{ include "ds.image" (dict "ctx" . "image" .Values.client.image) }}
+          imagePullPolicy: {{ .Values.client.image.pullPolicy }}
           command: [/bin/sh, -ec]
           args:
             - |

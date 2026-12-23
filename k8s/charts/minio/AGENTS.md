@@ -38,8 +38,10 @@ make -C k8s lint
   ones. MinIO stopped publishing free images: `minio/minio` is gone from Docker Hub and quay.io
   answers `unauthorized`. Approved by the owner on 2026-12-21 for local and CI use only; AWS
   uses S3. Pin a `RELEASE.*` tag, never `latest`.
-- The two tags are written in `values.yaml` and in `k8s/scripts/kind-smoke.sh` (which preloads
-  them into kind): change both together.
+- The two tags are written in `values.yaml` (`image.tag`, `client.image.tag`) and in
+  `k8s/scripts/kind-smoke.sh` (which preloads them into kind): change them together. They are also in
+  `portal/server/integration/test_lake.py`. Dependabot cannot compare these date tags;
+  `.github/workflows/chart-images.yml` tells about newer ones.
 
 ## Gotchas
 

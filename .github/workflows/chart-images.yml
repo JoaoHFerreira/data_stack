@@ -1,0 +1,28 @@
+# Dependabot updates the images of the charts except those with a date tag (MinIO): this run fails
+# while one of them has a newer tag, and GitHub tells whoever watches scheduled runs. It changes nothing.
+name: Chart images
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: chart-images
+  cancel-in-progress: false
+
+jobs:
+  newer-tags:
+    name: newer-tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: newer tags of the images with a date tag
+        run: python3 ci/scripts/newer_image_tags.py
