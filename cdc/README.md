@@ -128,7 +128,7 @@ them). It creates `cdc_it_pg` / `cdc_it_my`, their slot, publication and connect
 drops all of them at the end. It covers, for both engines: snapshot + streaming in hard
 and soft mode, a crash between the table commit and the Kafka commit, a run from
 earliest, a new column, TOAST (Postgres), incremental snapshots, reading them again, a
-restored table, S3 + change log, the
+restored table, S3 + change log and the merge of its files, the
 Docker image, maintenance and the continuous-mode latency (`CDC_IT_RESULTS=<file>` writes
 the samples). Its tables are its own. [e2e/cdc](../e2e/cdc/README.md) tests the simulator's tables, the
 connectors as the Helm charts deploy them, and all of it in a cluster.

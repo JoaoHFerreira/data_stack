@@ -94,8 +94,9 @@ class ChangeLogMerger:
             small = self._without_merged(small, merged)
         for path, files in self._write(folder, small):
             self._delete_merged(path, files)
-        log.info("change log %s: %s", folder, self.result)
-        return self.result.files_removed + self.result.files_added > before
+        removed, added = self.result.files_removed, self.result.files_added
+        log.info("change log %s: done; %d small files in %d merged ones so far", folder, removed, added)
+        return removed + added > before
 
     def _without_merged(
         self, small: list[pafs.FileInfo], merged: Iterable[pafs.FileInfo]
