@@ -191,11 +191,12 @@ services = ["s3"]
 images = []
 # The integration tests run Trino and Metabase with the image, memory and configuration of the charts, and a
 # unit test looks at the links of pipeline-runtime. The column check is tested on what the jobs of the pipeline write.
+# The check of the table descriptions takes the known owners from the pipelines.
 paths = [
   "k8s/charts/trino/**",
   "k8s/charts/metabase/**",
   "k8s/charts/pipeline-runtime/files/**",
-  "airflow/dags/domains/commerce/lake_daily.yaml",
+  "airflow/dags/domains/**",
   "lineage/tests/integration/duckdb_file_bronze.py",
 ]
 depends_on = ["duckdb-bronze", "duckdb-silver"]

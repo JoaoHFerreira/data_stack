@@ -1,21 +1,25 @@
 # analytics — targets from docs/component-contract.md (CI calls `make -C analytics <target>`).
 #
 #   make lint              ruff + flake8 (complexity plugins) + mypy
-#   make test-unit         the jobs without Trino, and that the chart runs these files
+#   make check-tables      the mistakes in analytics/tables, one line each; ARGS=--json for programs
+#   make test-unit         check-tables, then the jobs without Trino, and that the chart runs these files
 #   make test-integration  the jobs against Trino and Metabase in Docker, as in their charts (~3 GB RAM)
 UV     := uv run --quiet --frozen --all-groups
 PYTEST := $(UV) pytest -q -p no:cacheprovider
 FLAKE8 := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
-.PHONY: lint test-unit test-integration image clean
+.PHONY: check-tables lint test-unit test-integration image clean
 
 lint:
-	$(UV) ruff check jobs tests
-	$(UV) ruff format --check jobs tests
-	$(FLAKE8) jobs tests
-	$(UV) mypy jobs
+	$(UV) ruff check jobs tools tests
+	$(UV) ruff format --check jobs tools tests
+	$(FLAKE8) jobs tools tests
+	$(UV) mypy
 
-test-unit:  ## no Docker, no network
+check-tables:  ## no Docker, no network, seconds
+	@PYTHONPATH=jobs $(UV) python tools/check_tables.py $(ARGS)
+
+test-unit: check-tables  ## no Docker, no network
 	$(PYTEST) tests/unit
 
 test-integration:  ## S3 from TEST_S3_ENDPOINT, else a moto server
