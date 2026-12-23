@@ -10,13 +10,15 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { readCatalog } from './connection';
 import type { Tables } from './lib/engine';
 import { APIS, REQUESTS, TABLES, TERMS } from './samples/catalog';
 import {
   type Catalog,
   type DataApi,
-  type Part,
+  type Kind,
   type PortalRequest,
+  type Proposal,
   type Role,
   STAGES,
   type Table,
@@ -73,9 +75,11 @@ interface Portal {
   /** The real catalog of the platform. Null: everything on the page is a sample. */
   catalog: Catalog | null;
   /** Whether this part of the page has something to show. A sample has everything. */
-  has: (part: Part) => boolean;
+  has: (kind: Kind) => boolean;
   /** Why a tool that is connected cannot be read now. */
-  away: (part: Part) => string | undefined;
+  away: (kind: Kind) => string | undefined;
+  /** The name of the connected tool of this kind, such as Airflow. */
+  tool: (kind: Kind) => string;
   terms: Term[];
   tables: Tables;
   apis: DataApi[];
@@ -87,7 +91,11 @@ interface Portal {
   advance: (id: string) => void;
   cancel: (id: string) => void;
   canRead: (table: Table) => boolean;
+  /** The server made this proposal. The catalog has it from now on. */
+  proposed: (proposal: Proposal) => void;
 }
+
+const find = ({ connections }: Catalog, kind: Kind) => connections.find((one) => one.kind === kind);
 
 const Context = createContext<Portal | null>(null);
 const SampleContext = createContext<Portal | null>(null);
@@ -109,7 +117,8 @@ export const SampleWorld = ({ children }: { children: ReactNode }) => (
 );
 
 /** With a catalog the pages show the real tables, and nothing of the sample gets between them. */
-export function PortalProvider({ children, catalog }: { children: ReactNode; catalog?: Catalog }) {
+export function PortalProvider({ children, catalog: first }: { children: ReactNode; catalog?: Catalog }) {
+  const [catalog, setCatalog] = useState(first);
   const [requests, setRequests] = useStored<PortalRequest[]>('requests', REQUESTS);
   const [role, setRole] = useStored<Role>('role', 'business');
 
@@ -139,6 +148,18 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
     [setRequests],
   );
 
+  const proposed = useCallback((proposal: Proposal) => {
+    setCatalog(
+      (now) =>
+        now && {
+          ...now,
+          proposals: [proposal, ...(now.proposals ?? []).filter(({ id }) => id !== proposal.id)],
+        },
+    );
+    // When this fails, the page goes on with the proposal that it has.
+    readCatalog().then(setCatalog, () => undefined);
+  }, []);
+
   const sample = useMemo<Portal>(() => {
     const tables = new Map(TABLES.map((table) => [table.id, table]));
     const apis = [...APIS];
@@ -159,6 +180,7 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
       catalog: null,
       has,
       away: () => undefined,
+      tool: () => 'The tool',
       terms: TERMS,
       tables,
       apis,
@@ -169,16 +191,18 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
       advance,
       cancel,
       canRead,
+      proposed,
     };
-  }, [requests, role, setRole, send, advance, cancel]);
+  }, [requests, role, setRole, send, advance, cancel, proposed]);
   const real = useMemo<Portal | null>(
     () =>
       catalog
         ? {
             ...sample,
             catalog,
-            has: (part) => catalog.connected.includes(part),
-            away: (part) => catalog.away[part],
+            has: (kind) => find(catalog, kind)?.state === 'connected',
+            away: (kind) => find(catalog, kind)?.why,
+            tool: (kind) => find(catalog, kind)?.title ?? 'The tool',
             terms: catalog.terms,
             tables: new Map(
               [...catalog.tables, ...(catalog.sourceTables ?? [])].map((table) => [table.id, table]),

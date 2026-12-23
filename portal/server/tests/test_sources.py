@@ -8,10 +8,12 @@ import psycopg
 import pymysql
 import pytest
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
-from portal_server.connections import AwayError, add_connections
-from portal_server.connections import sources as module
-from portal_server.connections.sources import Database, connect, sounds_personal
+from portal_server.connections import add_connections
+from portal_server.connections import oltp as module
+from portal_server.connections.oltp import connect, sounds_personal
+from portal_server.connectors import CONNECT_SECONDS, QUERY_SECONDS, mysql, postgres
 
 SETTINGS = {
     "PORTAL_SOURCES": "postgres://names@pg.example/shop, mysql://names@my.example:3307/warehouse",
@@ -39,19 +41,19 @@ def answers(monkeypatch):
     found = {"shop": SHOP, "warehouse": STOCK}
 
     def rows(database):
-        answer = found[database.name]
+        answer = found[database.address.database]
         if isinstance(answer, Exception):
             raise answer
         return answer() if callable(answer) else answer
 
-    monkeypatch.setattr(Database, "_postgres", rows)
-    monkeypatch.setattr(Database, "_mysql", rows)
+    monkeypatch.setattr(postgres.Postgres, "_rows", rows)
+    monkeypatch.setattr(mysql.Mysql, "_rows", rows)
     return found
 
 
 @pytest.fixture
 def read(repository, answers):
-    return lambda: add_connections(read_catalog(repository), [connect(SETTINGS, repository)])
+    return lambda: add_connections(read_catalog(repository), [connect(SETTINGS)])
 
 
 def by_id(tables):
@@ -60,7 +62,7 @@ def by_id(tables):
 
 def test_a_known_table_gets_its_columns(read):
     result = read()
-    assert (result["connected"], result["away"]) == (["files", "sources"], {})
+    assert (answered(result), away(result)) == (["files", "oltp"], {})
     orders = by_id(result["tables"])["source-shop-sales-orders"]
     assert [(c["name"], c["type"], c["stored"]) for c in orders["columns"]] == [
         ("order_id", "number", "bigint"),
@@ -98,7 +100,7 @@ def test_a_table_that_nobody_brought_in_is_offered(read):
 def test_one_database_away_does_not_hide_the_other(read, answers, caplog):
     answers["warehouse"] = pymysql.OperationalError(1045, "Access denied for user 'names'")
     result = read()
-    assert result["connected"] == ["files", "sources"]
+    assert answered(result) == ["files", "oltp"]
     assert by_id(result["tables"])["source-shop-sales-orders"]["columns"]
     shop, warehouse = result["databases"]
     assert "away" not in shop
@@ -119,8 +121,8 @@ def test_without_any_database_the_part_is_away(read, answers):
     answers["shop"] = psycopg.OperationalError('connection to server at "pg.example" failed')
     answers["warehouse"] = []
     result = read()
-    assert result["connected"] == ["files"]
-    assert result["away"]["sources"] == (
+    assert answered(result) == ["files"]
+    assert away(result)["oltp"] == (
         "The database shop does not answer, or does not let the portal in. "
         "The database warehouse shows no table to the portal."
     )
@@ -128,31 +130,32 @@ def test_without_any_database_the_part_is_away(read, answers):
 
 
 def test_it_waits_less_than_the_page_does():
-    assert max(module.WAIT_SECONDS, module.CONNECT_SECONDS + module.QUERY_SECONDS) < 10
+    assert max(module.WAIT_SECONDS, CONNECT_SECONDS + QUERY_SECONDS) < 10
 
 
 @pytest.mark.parametrize(
     "word", ["reltuples", "table_rows", "size", "default", "statistic", "pg_attrdef", "*"]
 )
 def test_it_never_asks_for_rows_sizes_or_default_values(word):
-    questions = module.POSTGRES + module.MYSQL.replace("/*+", "").replace("*/", "")
+    questions = postgres.QUESTION + mysql.QUESTION.replace("/*+", "").replace("*/", "")
     assert word not in questions.lower()
 
 
 # ------------------------------------------------------------------ settings
-def test_without_an_address_there_is_no_connection(repository):
-    assert connect({"PORTAL_SOURCES_PASSWORD": "x"}, repository) is None
-    assert connect({"PORTAL_SOURCES": " "}, repository) is None
+def test_without_an_address_there_is_no_connection():
+    assert connect({"PORTAL_SOURCES_PASSWORD": "x"}) is None
+    assert connect({"PORTAL_SOURCES": " "}) is None
 
 
-def test_each_database_has_its_address_and_password(repository):
-    shop, warehouse = connect(SETTINGS, repository).databases
-    assert (shop.kind, shop.host, shop.port, shop.name, shop.user) == (
-        *("postgres", "pg.example", 5432, "shop", "names"),
+def test_each_database_has_its_address_and_password():
+    shop, warehouse = connect(SETTINGS).databases
+    assert (shop.title, warehouse.title) == ("PostgreSQL", "MySQL")
+    assert (shop.address.host, shop.address.port, shop.address.database, shop.address.user) == (
+        *("pg.example", None, "shop", "names"),
     )
-    assert (warehouse.kind, warehouse.port) == ("mysql", 3307)
-    assert (shop.password, warehouse.password) == ("for-all", "its-own")
-    assert "for-all" not in repr(shop)
+    assert warehouse.address.port == 3307
+    assert (shop.address.password, warehouse.address.password) == ("for-all", "its-own")
+    assert "for-all" not in repr(shop.address)
 
 
 @pytest.mark.parametrize(
@@ -166,15 +169,15 @@ def test_each_database_has_its_address_and_password(repository):
         ("postgres://names@pg.example/shop?sslmode=disable", "the only option"),
     ],
 )
-def test_a_wrong_address_is_explained_without_repeating_it(repository, address, problem):
+def test_a_wrong_address_is_explained_without_repeating_it(address, problem):
     with pytest.raises(ValueError, match=problem) as error:
-        connect({"PORTAL_SOURCES": address, "PORTAL_SOURCES_PASSWORD": "x"}, repository)
+        connect({"PORTAL_SOURCES": address, "PORTAL_SOURCES_PASSWORD": "x"})
     assert "hunter2" not in str(error.value)
 
 
-def test_a_missing_password_is_named(repository):
+def test_a_missing_password_is_named():
     with pytest.raises(ValueError, match="PORTAL_SOURCES_SHOP_PASSWORD or PORTAL_SOURCES_PASSWORD"):
-        connect({"PORTAL_SOURCES": "postgres://names@pg.example/shop"}, repository)
+        connect({"PORTAL_SOURCES": "postgres://names@pg.example/shop"})
 
 
 # ------------------------------------------------------------------ personal
@@ -200,7 +203,6 @@ def test_names_that_do_not(name):
     assert not sounds_personal(name)
 
 
-def test_a_database_that_shows_nothing_says_so(answers):
+def test_a_database_that_shows_nothing_says_so(read, answers):
     answers["shop"] = []
-    with pytest.raises(AwayError, match="shows no table"):
-        Database("postgres", "h", 1, "shop", "u", "p").rows()
+    assert read()["databases"][0]["away"] == "The database shop shows no table to the portal."

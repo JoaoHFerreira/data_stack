@@ -9,11 +9,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from conftest import answered
 from portal_server.catalog import read_catalog
 from portal_server.connections import add_connections, run_records
 from portal_server.connections.known import connections
-from portal_server.connections.lake import Store
 from portal_server.connections.run_records import same_job
+from portal_server.connectors.object_store import Store
 from test_lineage import DEFINITIONS, PIPELINE, columns, complete_jobs, copy_without_names  # noqa: F401
 
 RUN = "11111111-2222-4333-8444-555555555555"
@@ -77,7 +78,7 @@ def write_record(folder, job, result, dag_run="20261222T021700"):
 def catalog(repository, folder):
     found = connections({"PORTAL_LAKE_URI": str(folder)}, repository)
     content = add_connections(read_catalog(repository), found)
-    assert "lineage" in content["connected"]
+    assert "lineage" in answered(content)
     return content
 
 

@@ -1,10 +1,10 @@
-"""The tools that the portal reads, one module each. docs/detailed-todo/portal-connections.md has the order.
+"""What the portal asks its tools, one module per kind: this is where an answer meets our tables.
 
-A module has a class with the shape of `Connection`, and a function `connect(settings, repository)` that
-returns None when nobody has given the address of the tool. To add one: write it, and put it in KNOWN of
-known.py.
+The tools themselves are in portal_server/connectors. Here is what they have in common: a step belongs to a
+table, an alert to a pipeline. Some modules have no tool behind them (lineage, quality): only this platform
+has these answers. known.py has the list.
 
-- A tool only adds to the catalog. It never changes what the files of the repository say.
+- A connection only adds to the catalog. It never changes what the files of the repository say.
 - A tool that cannot be read raises `AwayError`: its part of the page says so, and the rest goes on.
 - Every request to a tool has a time limit shorter than LIMIT. LIMIT gives up on the answer, not on the
   thread that waits for it.
@@ -20,17 +20,16 @@ from typing import Any, Protocol
 
 from fastapi import APIRouter
 
+from portal_server.connectors import AwayError
 from portal_server.words import title_of
+
+__all__ = ["Additions", "AwayError", "Connection", "Json", "add_connections"]
 
 log = logging.getLogger("portal_server")
 
 Json = dict[str, Any]
 LIMIT = 10.0
 """Seconds that one visit waits for the tools. They are asked at the same time."""
-
-
-class AwayError(Exception):
-    """The tool cannot be read now. The message is for a person, without an address or a password."""
 
 
 @dataclass
@@ -43,8 +42,10 @@ class Additions:
 
 
 class Connection(Protocol):
-    name: str
-    """One of `Part` in portal/src/types.ts."""
+    kind: str
+    """One of `Kind` in portal/src/types.ts."""
+    title: str
+    """The name of the tool for a person, such as Airflow."""
 
     def read(self, tables: Sequence[Json]) -> Additions:
         """Called on each visit, with the tables of the repository. Do not change them.
@@ -54,13 +55,13 @@ class Connection(Protocol):
         """
 
     def routes(self) -> APIRouter | None:
-        """More questions that the page may ask, below /api/<name>."""
+        """More questions that the page may ask, below /api/<kind>."""
 
 
 def add_connections(content: Json, found: Sequence[Connection], limit: float = LIMIT) -> Json:
     """The catalog with everything that the tools know, which ones answered, and why the others did not."""
-    result = {**content, "tables": [dict(table) for table in content["tables"]], "connected": ["files"]}
-    result["away"] = {}
+    files = {"kind": "files", "title": "The files of the platform", "state": "connected"}
+    result = {**content, "tables": [dict(table) for table in content["tables"]], "connections": [files]}
     last = [connection for connection in found if getattr(connection, "after_others", False)]
     for some in ([connection for connection in found if connection not in last], last):
         _ask(result, some, limit)
@@ -69,22 +70,25 @@ def add_connections(content: Json, found: Sequence[Connection], limit: float = L
 
 def _ask(result: Json, found: Sequence[Connection], limit: float) -> None:
     pool = ThreadPoolExecutor(max_workers=max(len(found), 1), thread_name_prefix="connection")
-    asked = [(connection.name, pool.submit(connection.read, result["tables"])) for connection in found]
+    asked = [(connection, pool.submit(connection.read, result["tables"])) for connection in found]
     wait([answer for _, answer in asked], timeout=limit)
     pool.shutdown(wait=False, cancel_futures=True)
     tables = {table["id"]: dict(table) for table in result["tables"]}
-    away, extra = result["away"], Json()
-    for name, answer in asked:
+    extra = Json()
+    for connection, answer in asked:
+        about = {"kind": connection.kind, "title": connection.title}
+        why = ""
         if not answer.done():
-            away[name] = "It does not answer in time."
+            why = "It does not answer in time."
         elif isinstance(error := answer.exception(), AwayError):
-            away[name] = str(error)
+            why = str(error)
         elif error:
-            log.error("%s: unexpected answer", name, exc_info=error)
-            away[name] = "Its answer cannot be understood. The log of the portal says why."
+            log.error("%s: unexpected answer", connection.title, exc_info=error)
+            why = "Its answer cannot be understood. The log of the portal says why."
         else:
-            result["connected"].append(name)
             _merge(tables, extra, answer.result())
+        state = {"state": "away", "why": why} if why else {"state": "connected"}
+        result["connections"].append({**about, **state})
     # What the files say wins, and a tool that is still working keeps the list that it was given.
     result["tables"] = list(tables.values())
     for key, value in extra.items():

@@ -28,6 +28,7 @@ The column *Needs first* says what each one waits for. Easiest first.
 |---|---|---|---|---|---|
 | [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | some days of runs since #94 | the repair is in; whether it is enough shows only in later runs |
 | O60 | Two small faults in the end-to-end tools ([row](CHECKLIST.md#open-points)) | Low | `haiku` | nothing | CI is not affected |
+| O62 | Nobody hears that a gold table which waits for other tables is not made any more ([row](CHECKLIST.md#open-points)) | Medium | `sonnet` | nothing | one alert; only such pipelines are affected, and there is none yet |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster ([question 32](QUESTIONS.md#quick-yes-or-no)) | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
@@ -61,10 +62,8 @@ this order, from the easiest to the most difficult, as the owner decided.
 | Step | Connect | Complexity | Model |
 |---|---|---|---|
 | 8, second half | Trino for clean tables: real results in "Combine tables", and the orders behind a number. [Question 19](QUESTIONS.md#needs-some-thought) | High | `opus` |
-| 10 | GitHub: a request becomes a pull request. Question 8 | High | `opus` |
-| 11 | Gold tables from a form | High | `opus` |
-| 12 | Bronze and silver from a form | Very high | `fable`, then `opus` |
-| 13 | Sign-in and roles. Question 8 | Very high | `fable`, then `opus` |
+| 10 | GitHub: a request becomes a pull request, with a token of the owner | High | `opus` |
+| 13 | Sign-in and roles, with [the portal's own tables](detailed-todo/portal-database.md) (designed). Question 8 | Very high | `fable`, then `opus` |
 | 14 | Start a run, load a past day (needs O39) | High | `opus` |
 | 15 | CDC from a form | Very high | `fable`, then `opus` |
 | 16 | New kinds of sources | Very high | `fable`, then `opus` |

@@ -6,10 +6,11 @@ import logging
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -31,7 +32,7 @@ HEADERS = {
 
 
 class AddHeaders:
-    """Not `@app.middleware`: behind that, a route cannot see that the person left (connections/trino.py)."""
+    """Not `@app.middleware`: behind that, a route cannot see that the person left (query_engine.py)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -45,9 +46,37 @@ class AddHeaders:
         await self._app(scope, receive, send_with_headers)
 
 
+class OnlyThisPage:
+    """Another web page in the same browser can send something to this computer. The browser says so."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["method"] not in ("GET", "HEAD")
+            and not _from_here(Headers(scope=scope))
+        ):
+            answer = JSONResponse({"error": "Only a page of the portal may send this."}, status_code=403)
+            await answer(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
+
+
+def _from_here(headers: Headers) -> bool:
+    """A browser sends `Origin` with each POST, and another program has none. A form cannot send JSON."""
+    origin = headers.get("origin")
+    if origin is not None and urlsplit(origin).netloc != headers.get("host"):
+        return False
+    kind = headers.get("content-type", "").partition(";")[0]
+    return kind.strip().lower() == "application/json"
+
+
 def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[Connection] = ()) -> FastAPI:
     app = FastAPI(title="Data portal", docs_url=None, redoc_url=None, openapi_url=None)
     # Without a sign-in only this computer may ask: another web site must not reach it under its own name.
+    app.add_middleware(OnlyThisPage)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.add_middleware(AddHeaders)
 
@@ -79,7 +108,7 @@ def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[C
 
     for connection in found:
         if router := connection.routes():
-            app.include_router(router, prefix=f"/api/{connection.name}")
+            app.include_router(router, prefix=f"/api/{connection.kind}")
 
     return app
 

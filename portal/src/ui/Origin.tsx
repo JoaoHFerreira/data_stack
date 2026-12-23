@@ -73,7 +73,7 @@ export function RowDeciders({ table, tables }: { table: Table; tables: Tables })
       <summary>Which rows are here</summary>
       {rowDeciders.length === 0 && !rowsUnknown && (
         <p>
-          {table.madeBy?.engine === 'cdc'
+          {table.madeBy?.kind === 'change_stream'
             ? 'Every row of the company system. When a row is changed or deleted there, it is changed, taken out or marked as deleted here.'
             : 'Every row that comes in stays.'}
         </p>

@@ -239,3 +239,60 @@ def test_json_for_programs(checkout):
         "suggestion": "overwrite",
     }
     assert [item["task"] for item in report["not_checked"]] == ["b"]
+
+
+# ------------------------------------------------------------------ waiting for tables
+def writing(table):
+    job = {**JOBS["silver"], "target": {"path": f"s3://lake/silver/{table}"}}
+    return task(image="duckdb-silver", job=job)
+
+
+def waiting_for(*tables):
+    return {"schedule": {"tables": [f"silver/{table}" for table in tables]}}
+
+
+def test_a_pipeline_that_waits_for_tables_of_others(checkout):
+    checkout.pipeline(writing("shop/orders"), name="shop/orders.yaml")
+    checkout.pipeline(writing("shop/refunds"), name="shop/refunds.yaml", schedule="@daily")
+    path = checkout.pipeline(writing("shop/sales"), **waiting_for("shop/orders", "shop/refunds"))
+    assert checkout.mistakes() == []
+    assert checkout.run(str(path))[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("table", "message"),
+    [
+        ("shop/order", 'no pipeline writes "silver/shop/order". Use silver/shop/orders.'),
+        ("hr/zebra", 'no pipeline writes "silver/hr/zebra". The jobs of the pipelines name the tables'),
+        ("sales/orders", '"silver/sales/orders" is a live table: it follows a database'),
+    ],
+)
+def test_a_table_that_no_pipeline_finishes(checkout, table, message):
+    checkout.pipeline(writing("shop/orders"), name="shop/orders.yaml")
+    checkout.pipeline(writing("shop/sales"), **waiting_for(table))
+    (line,) = checkout.mistakes()
+    assert line.startswith(f"hr/daily.yaml: schedule.tables {message}")
+
+
+def test_pipelines_that_wait_for_each_other(checkout):
+    checkout.pipeline(writing("a/one"), name="a/one.yaml", **waiting_for("a/three"))
+    checkout.pipeline(writing("a/two"), name="a/two.yaml", **waiting_for("a/one"))
+    checkout.pipeline(writing("a/three"), name="a/three.yaml", **waiting_for("a/two"))
+    checkout.pipeline(writing("a/after"), name="a/after.yaml", **waiting_for("a/one"))
+    lines = checkout.mistakes()
+    assert [line.split(":")[0] for line in lines] == ["a/one.yaml", "a/three.yaml", "a/two.yaml"]
+    circle = ("a/one.yaml", "a/three.yaml", "a/two.yaml", "a/one.yaml.")
+    assert lines[0].endswith(": " + ", which waits for ".join(circle))
+
+
+def test_a_pipeline_that_waits_for_itself_is_one_mistake(checkout):
+    checkout.pipeline(writing("a/one"), **waiting_for("a/one"))
+    (line,) = checkout.mistakes()
+    assert line.startswith("hr/daily.yaml, task load: writes silver/a/one, and 'schedule.tables' waits")
+
+
+def test_a_mistake_in_one_pipeline_is_not_one_of_those_that_wait_for_it(checkout):
+    checkout.pipeline({**writing("shop/orders"), "retry_delay": "soon"}, name="shop/orders.yaml")
+    checkout.pipeline(writing("shop/sales"), **waiting_for("shop/orders"))
+    (line,) = checkout.mistakes()
+    assert line.startswith("shop/orders.yaml, task load: 'retry_delay'")

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { usePortal } from '../state';
+import { SampleWorld, usePortal } from '../state';
 import { type PortalRequest, type RequestKind, STAGES } from '../types';
 import { showDay } from '../ui/format';
+import { Proposals } from '../ui/Proposals';
 import { Empty } from '../ui/parts';
 
 const KINDS: Record<RequestKind, string> = {
@@ -91,14 +92,10 @@ function Item({ request, first }: { request: PortalRequest; first: boolean }) {
   );
 }
 
-export function Requests() {
+function SampleRequests() {
   const { requests } = usePortal();
   return (
-    <div className="page">
-      <header className="head">
-        <h1>Requests</h1>
-        <p>The portal checks each request first. Then the owner of the data decides.</p>
-      </header>
+    <>
       {requests.length === 0 && (
         <Empty>
           You have not asked for anything. <a href="#create">Create something</a>
@@ -109,6 +106,37 @@ export function Requests() {
           <Item key={request.id} request={request} first={index === 0} />
         ))}
       </ul>
-    </div>
+    </>
   );
 }
+
+const Head = () => (
+  <header className="head">
+    <h1>Requests</h1>
+    <p>The portal checks each request first. Then the owner of the data decides.</p>
+  </header>
+);
+
+export const Requests = () => (
+  <div className="page">
+    <Head />
+    <SampleRequests />
+  </div>
+);
+
+/** With a tool that receives requests: the real ones first, and then the sample, which nobody receives. */
+export const RealRequests = () => (
+  <div className="page">
+    <Head />
+    <Proposals />
+    <section aria-labelledby="sample-requests">
+      <h2 id="sample-requests">Sample requests</h2>
+      <p className="sample inside" role="note">
+        <strong>Sample.</strong> These are not real. They are in this browser only, and nobody receives them.
+      </p>
+      <SampleWorld>
+        <SampleRequests />
+      </SampleWorld>
+    </section>
+  </div>
+);

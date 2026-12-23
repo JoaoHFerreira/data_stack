@@ -13,10 +13,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from portal_server.connectors import CATALOG
 from portal_server.gold_sql import Parts, read_totals
 
 Json = dict[str, Any]
-CATALOG = "lake"
 CURRENCY = "currency"
 PATH_SLASHES = 2  # layer/domain/table
 MOST_RESULTS = 1000

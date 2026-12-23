@@ -2,7 +2,7 @@
 
     PORTAL_QUALITY_URI   the folder of the results, all layers; default <PORTAL_LAKE_URI>/quality
 
-The endpoint and the key are the ones of the lake (connections/lake.py). The files have counts and rule
+The endpoint and the key are the ones of the lake (connectors/object_store.py). The files have counts and rule
 names only ("Stored results" in processors/SILVER_JOB_SPEC.md and GOLD_JOB_SPEC.md). Rejected rows are in
 another folder, which the portal never reads. A day without a result is told apart from a day on which all
 checks passed. A run that was stopped is told apart from both: a gold run without rows breaks no rule.
@@ -20,7 +20,8 @@ import pyarrow.fs as pafs
 import pyarrow.parquet as pq
 
 from portal_server.connections import Additions, AwayError, Json
-from portal_server.connections.lake import DEADLINE, LAKE_ERRORS, Store, away
+from portal_server.connections.lake import DEADLINE
+from portal_server.connectors.object_store import LAKE_ERRORS, Store, away
 from portal_server.pipelines import dataset, read_jobs
 from portal_server.words import ACTIONS, rule_text
 
@@ -35,7 +36,7 @@ NO_RESULTS = "Tables that follow a database live have no stored results of check
 
 
 class Quality:
-    name = "quality"
+    kind, title = "quality", "The results of the checks"
 
     def __init__(self, store: Store, folder: str, repository: Path):
         self.store, self.folder, self.repository = store, folder, repository
@@ -46,9 +47,11 @@ class Quality:
         rules = {job.target.id: job.rules for job in read_jobs(self.repository).found}
         news = {}
         for table in tables:
-            if table.get("madeBy", {}).get("engine") == "cdc":
+            if table["layer"] not in LAYERS:
+                continue
+            if not table["checksStored"]:
                 news[table["id"]] = {"noResults": NO_RESULTS}
-            elif table["layer"] in LAYERS:
+            else:
                 news[table["id"]] = _news(rules[table["id"]], results.get(table["path"], []), now.date())
         return Additions(news)
 

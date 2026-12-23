@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from portal_server.dashboards import read_dashboards
-from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml
+from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml, source_system
 from portal_server.words import ACTIONS, rule_text, schedule_text, title_of
 
 DEFINITIONS = Path("analytics/tables")
@@ -50,6 +50,8 @@ def read_catalog(root: Path) -> Json:
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
         "terms": _terms(root),
+        "owners": sorted({job.owner for job in jobs.found if job.owner}),
+        "domains": sorted(path.name for path in (root / "airflow/dags/domains").iterdir() if path.is_dir()),
         "problems": jobs.problems + problems,
     }
 
@@ -83,7 +85,7 @@ def _path(dataset: Dataset) -> str:
 
 
 def source_table(source: SourceTable) -> Json:
-    system = f"{source.system}, database {source.database}"
+    system = source_system(source.system, source.database)
     return {
         "id": source.id,
         "name": source.name,
@@ -109,7 +111,7 @@ def _action(rule: Mapping[str, Any]) -> str:
 
 def _table(job: Job, definition: Json | None) -> Json:
     target = job.target
-    live = job.engine == "cdc"
+    live = job.follows_changes
     inputs = [source.id for source in job.sources] + [item.id for item in job.inputs]
     keys = definition["keys"] if definition else job.keys
     table: Json = {
@@ -121,13 +123,20 @@ def _table(job: Job, definition: Json | None) -> Json:
         "owner": definition["owner"] if definition else job.owner,
         "meaning": definition["description"] if definition else _meaning(job),
         "refresh": "Every day",
-        "schedule": "All the time" if job.continuous else schedule_text(job.schedule),
+        "schedule": "All the time" if job.continuous else schedule_text(job.schedule, job.waits_for),
         "age": None,
         "checks": [{"text": rule_text(rule), "action": _action(rule)} for rule in job.rules],
         "columns": _columns(job, definition, keys),
         "inputs": inputs,
         "path": _path(target),
-        "madeBy": {"pipeline": job.pipeline, "engine": job.engine, "file": job.file},
+        "format": "delta" if live else "parquet",
+        "checksStored": not live,
+        "madeBy": {
+            "kind": "change_stream" if live else "orchestrator",
+            "pipeline": job.pipeline,
+            "engine": job.engine,
+            "file": job.file,
+        },
         "described": definition is not None,
     }
     if job.task:
@@ -139,7 +148,7 @@ def _table(job: Job, definition: Json | None) -> Json:
 
 def _meaning(job: Job) -> str:
     names = " and ".join(source.name for source in job.sources)
-    if job.engine == "cdc":
+    if job.follows_changes:
         return f"The rows of {names} as they are now: each change in the database arrives here by itself."
     return f"Copy of {names} from {job.sources[0].system}, before anything is done to it." if names else ""
 

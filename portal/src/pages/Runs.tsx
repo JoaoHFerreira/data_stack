@@ -1,4 +1,4 @@
-/** What Airflow did: the last run of the pipeline that makes a table. It never says how old the data is. */
+/** What the orchestrator did: the last run of the pipeline that makes a table. It never says how old the data is. */
 import { usePortal } from '../state';
 import type { Pipeline, Run, Step, Table } from '../types';
 import { count } from '../ui/format';
@@ -108,6 +108,7 @@ function stepText(step: Step, pipeline: Pipeline) {
 
 function RunOfTable({ pipeline, step }: { pipeline: Pipeline; step?: Step }) {
   const { run } = pipeline;
+  const { tool } = usePortal();
   if (pipeline.unknown) return <p className="notice">We cannot tell: {pipeline.unknown}</p>;
   if (!run)
     return (
@@ -120,7 +121,9 @@ function RunOfTable({ pipeline, step }: { pipeline: Pipeline; step?: Step }) {
     <>
       <p>
         <RunMark state={step?.state ?? 'unknown'} />{' '}
-        {step ? stepText(step, pipeline) : 'Airflow does not say how the step that makes this table ended.'}
+        {step
+          ? stepText(step, pipeline)
+          : `${tool('orchestrator')} does not say how the step that makes this table ended.`}
       </p>
       <p className="quiet">
         The pipeline: {MARKS[run.state][2].toLowerCase()}. {times(run)}
@@ -138,25 +141,27 @@ function RunOfTable({ pipeline, step }: { pipeline: Pipeline; step?: Step }) {
 
 /** One table: how its last run went. */
 export function LastRun({ table }: { table: Table }) {
-  const { catalog, has } = usePortal();
+  const { catalog, has, tool } = usePortal();
   // The sample has no runs, and no pipeline makes a table of a company system.
   if (!catalog || !table.madeBy) return null;
-  const { engine, pipeline: id } = table.madeBy;
+  const { kind, pipeline: id } = table.madeBy;
   const pipeline = catalog.pipelines?.find((one) => one.id === id);
   return (
     <section>
       <h2>Last run</h2>
-      {engine === 'cdc' ? (
+      {kind === 'change_stream' ? (
         <p>
-          There are no runs to show: no pipeline of Airflow makes this table. Another program brings each
-          change of the database here.
+          There are no runs to show: no pipeline makes this table. Another program brings each change of the
+          database here.
         </p>
-      ) : !has('airflow') ? (
-        <NoTool part="airflow">when this table was last made, and whether that failed.</NoTool>
+      ) : !has('orchestrator') ? (
+        <NoTool kind="orchestrator">when this table was last made, and whether that failed.</NoTool>
       ) : pipeline ? (
         <RunOfTable pipeline={pipeline} step={table.step} />
       ) : (
-        <p className="notice">We cannot tell: Airflow said nothing about the pipeline {id}.</p>
+        <p className="notice">
+          We cannot tell: {tool('orchestrator')} said nothing about the pipeline {id}.
+        </p>
       )}
     </section>
   );
@@ -212,7 +217,7 @@ const names = (pipelines: Pipeline[]) => pipelines.map(({ id }) => id).join(', '
 
 /** Home: the pipelines that failed, run now or are late; the others in one line per kind. */
 export function PipelinesNow() {
-  const { catalog, has, tables } = usePortal();
+  const { catalog, has, tables, tool } = usePortal();
   if (!catalog) return null;
   const all = catalog.pipelines ?? [];
   const known = all.filter(({ unknown }) => !unknown);
@@ -228,8 +233,8 @@ export function PipelinesNow() {
   return (
     <section>
       <h2>Runs of the pipelines</h2>
-      {!has('airflow') ? (
-        <NoTool part="airflow">which pipelines failed, and which run now.</NoTool>
+      {!has('orchestrator') ? (
+        <NoTool kind="orchestrator">which pipelines failed, and which run now.</NoTool>
       ) : (
         <>
           <ul className="rows">
@@ -242,7 +247,7 @@ export function PipelinesNow() {
               />
             ))}
           </ul>
-          {all.length === 0 && <p>Airflow has no pipelines.</p>}
+          {all.length === 0 && <p>{tool('orchestrator')} has no pipelines.</p>}
           {done.length > 0 && <p>The last run succeeded: {names(done)}.</p>}
           {never.length > 0 && <p>Never ran: {names(never)}.</p>}
           {off.length > 0 && <p>Switched off, so no run starts by itself: {names(off)}.</p>}

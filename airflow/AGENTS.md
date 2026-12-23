@@ -18,9 +18,10 @@ airflow/
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
 ├── check_pipelines.py             # make check-pipelines: command line, exit codes, --json
-├── pipeline_check/                # its code: jobs.py (asks the processors), pipeline.py, repository.py, templates.py, credentials.py
+├── pipeline_check/                # its code: jobs.py (asks the processors), pipeline.py, waiting.py (schedule.tables), repository.py, templates.py, credentials.py
 ├── jobs/portal_reader.py          # makes the user with which the data portal reads runs; the airflow chart runs it
 ├── compose.test.yml               # overrides for test-compose: no published port, quicker health checks
+├── test_waiting.py                # make test-waiting: a real scheduler, and pipelines that wait for tables
 ├── test_compose.sh                # make test-compose: the stack from a copy of this folder, with an empty home
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 ├── .env.example                   # settings of the compose stack: login, user of the containers, kubeconfig
@@ -30,6 +31,7 @@ airflow/
     ├── dag_factory/
     │   ├── __init__.py
     │   ├── config.py              # discover/load/validate YAML → PipelineSpec; no Airflow import
+    │   ├── tables.py              # the table that a task writes, from its job; no Airflow import
     │   ├── operator_factory.py    # OperatorFactory registry + one builder per operator type
     │   └── builder.py             # build_dag(spec), build_all(dir, strict)
     └── domains/
@@ -56,8 +58,9 @@ make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 targ
 make -C airflow check-pipelines   # one line per mistake in the pipelines; FILE=dags/domains/<domain>/<pipeline>.yaml for one
 make -C airflow test-unit         # check-pipelines, tests/dag_factory, tests/pipeline_check; DAG-building tests too if the Airflow venv exists
 make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
-make -C airflow test-integration  # test-compose, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
+make -C airflow test-integration  # test-compose, test-waiting, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
 make -C airflow test-compose      # docker-compose.yml on an empty database: healthy, writes nothing outside, finds the kubeconfig
+make -C airflow test-waiting      # a real scheduler: `schedule: {tables: [...]}` starts a run after all tables, never for a failed task
 ```
 
 Variables of these targets, for another version or a virtual environment elsewhere: `AIRFLOW_VERSION`,
@@ -95,7 +98,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 3. **All operator logic in `operator_factory.py`.** `config.py` validates structure,
    `builder.py` only assembles. A builder converts what YAML can't express and passes the
    rest through untouched, so Airflow keeps rejecting unknown arguments.
-4. **`config.py` and `operator_factory.py` import without Airflow.** Airflow/provider
+4. **`config.py`, `tables.py` and `operator_factory.py` import without Airflow.** Airflow/provider
    imports go inside builder functions or under `TYPE_CHECKING`.
 5. **Python 3.9 syntax** (the oldest Python of the `apache/airflow:2.11.0` images): `from __future__ import
    annotations`, `typing.Dict/List/Tuple` at runtime, no `match`, no `X | Y` outside annotations.
@@ -140,6 +143,13 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   not a job: its script comes from the ConfigMap `column-check`, and `cmds` replaces the entry point of the image, by
   which `lineage/` knows to skip it. A new silver task goes into its `upstream`, which a test checks. It is a leaf,
   next to `silver_done` and not after it: with `trigger_rule: all_done` it succeeds when a silver job failed.
+- **Waiting for tables** (`schedule: {tables: [...]}`, README.md): `config.py` puts them in `PipelineSpec.waits_for`,
+  `builder.py` makes them Airflow Datasets and gives each task that writes a table its outlet, so a pipeline never
+  declares what it writes. The name, `lake://<layer>/<domain>/<table>`, is a contract between the DAGs of one Airflow:
+  it holds no Variable, bucket or environment. `tables.py` reads it by rendering the job without Airflow; what it
+  cannot read has no outlet and breaks no DAG. `check-pipelines` (`waiting.py`) then says that no pipeline writes it.
+  The data portal reads the same key (`portal/server`, `pipelines.py`), and plans its gold tables with it
+  (`build_gold.py`).
 - **Add a pipeline**: YAML file in the domain folder; run `make -C airflow check-pipelines FILE=...` until it finds nothing,
   then `make -C airflow test-unit`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).

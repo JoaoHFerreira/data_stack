@@ -62,6 +62,7 @@ def test_how_a_table_is_made(repository):
     ]
     assert found["gold-shop-orders-per-town"]["sql"].startswith('SELECT town, count(*) AS "orders"')
     assert found["gold-shop-orders-per-town"]["madeBy"] == {
+        "kind": "orchestrator",
         "pipeline": "shop__daily",
         "engine": "duckdb",
         "file": PIPELINE,
@@ -70,6 +71,15 @@ def test_how_a_table_is_made(repository):
     assert found["gold-shop-orders-per-town"]["schedule"] == "Every day at 02:17 UTC"
     assert found["silver-live-orders"]["schedule"] == "All the time"
     assert found["silver-live-stock"]["schedule"] == "Every 15 minutes"
+
+
+def test_a_pipeline_that_waits_for_tables(repository):
+    file = repository / PIPELINE
+    file.write_text(
+        file.read_text().replace('"17 2 * * *"', "{tables: [silver/live/items, silver/live/refunds]}")
+    )
+    found = tables(repository)
+    assert found["gold-shop-orders-per-town"]["schedule"] == "When items and refunds are new"
 
 
 def test_only_the_rules_the_owner_decided_are_terms(repository):
@@ -105,6 +115,7 @@ def test_a_rule_without_an_action_stops_the_job(repository):
         (PIPELINE, "orders_per_town.sql", "gone.sql", "TemplateNotFound"),
         (PIPELINE, "s3://lake/gold/shop/orders_per_town", "/tmp/x", "/tmp/x is not a table of the lake"),
         (PIPELINE, "schedule:", "schedule: [", "daily.yaml"),
+        (PIPELINE, '"17 2 * * *"', "{table: silver/a/b}", "daily.yaml: schedule must be a cron line or"),
         (DEFINITION, "owner: sales-team", "", "orders.yaml: owner is missing"),
         (DEFINITION, ", description: The order", "", "each column needs a name, a type and a description"),
         (

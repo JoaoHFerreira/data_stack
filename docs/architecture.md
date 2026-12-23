@@ -14,7 +14,8 @@ Data from two operational databases is copied into a lake and cleaned, in layers
 [What is in each layer](../processors/README.md#what-is-in-each-layer) lists the tables, and
 [business-rules.md](business-rules.md) says what the numbers in gold mean.
 
-There are two ways in. **Batch** jobs copy whole tables or queries on a schedule. **CDC**
+There are two ways in. **Batch** jobs copy whole tables or queries on a schedule; a pipeline that only reads tables of the lake
+can [wait for them](../airflow/README.md#waiting-for-tables) instead. **CDC**
 (change data capture) follows every insert, update and delete within about a second, for
 tables that change all the time. These decisions shape everything else:
 

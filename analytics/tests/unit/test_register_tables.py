@@ -52,11 +52,9 @@ def test_text_is_quoted():
 
 
 def test_the_definitions_in_git_are_accepted():
-    assert [table.full_name for table in read_tables(git_definitions(), LAKE)] == [
-        "gold_commerce.daily_sales",
-        "gold_commerce.delivery_performance",
-        "gold_commerce.product_sales",
-    ]
+    """There can be more: the data portal proposes gold tables."""
+    ours = {"gold_commerce.daily_sales", "gold_commerce.delivery_performance", "gold_commerce.product_sales"}
+    assert ours <= {table.full_name for table in read_tables(git_definitions(), LAKE)}
 
 
 @pytest.mark.parametrize(

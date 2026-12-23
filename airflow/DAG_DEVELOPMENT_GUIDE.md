@@ -103,6 +103,9 @@ tasks:
     execution_timeout: 1h
 ```
 
+A pipeline that needs the tables of others can wait for them in place of a time:
+[Waiting for tables](README.md#waiting-for-tables).
+
 Check it before you push, from the root of the repository ([what it checks](README.md#checking-a-pipeline)):
 
 ```bash

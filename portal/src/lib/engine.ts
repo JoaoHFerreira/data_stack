@@ -19,6 +19,7 @@ export function columnOf(ref: Ref, tables: Tables): Column | undefined {
  *
  * Only ways that give at most one row are followed (a customer number leads to one customer). So
  * combining tables can never count a row twice, which is the usual mistake with sales and refunds.
+ * One column of a key of two is no such way: several rows have the same value there.
  */
 export function lookups(base: string, tables: Tables): Map<string, Ref[]> {
   const found = new Map<string, Ref[]>([[base, []]]);
@@ -26,11 +27,17 @@ export function lookups(base: string, tables: Tables): Map<string, Ref[]> {
   for (const [id, path] of found) {
     for (const column of tables.get(id)?.columns ?? []) {
       if (column.key) continue;
-      const target = clean.find((table) => table.columns.some((c) => c.key && c.name === column.name));
+      const target = clean.find((table) => keyOf(table) === column.name);
       if (target && !found.has(target.id)) found.set(target.id, [...path, `${id}.${column.name}`]);
     }
   }
   return found;
+}
+
+/** The column that names each row by itself. */
+function keyOf(table: Table): string | undefined {
+  const keys = table.columns.filter((column) => column.key);
+  return keys.length === 1 ? keys[0]?.name : undefined;
 }
 
 const indexes = new WeakMap<Row[], Map<Value, Row>>();

@@ -8,6 +8,7 @@ Instructions for AI coding agents. Human docs: [README.md](README.md). `tests/da
 |---|---|---|
 | `test_config.py` | reading and checking the YAML | no |
 | `test_example_pipelines.py` | the pipelines of the repository: job specs, names, rules that every job follows | only to build them |
+| `test_tables.py` | which table a job writes, and a schedule that waits for tables | no |
 | `test_builder.py` | the DAG and its operators | yes |
 | `conftest.py` | puts `airflow/dags` on the path; `domains` is a folder where a test writes its own pipelines | |
 

@@ -18,8 +18,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
-from portal_server.connections import add_connections, prometheus
+from portal_server.connections import add_connections
+from portal_server.connections.monitoring import Monitoring
+from portal_server.connectors import prometheus
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CHART = REPOSITORY / "k8s/charts/observability"
@@ -109,7 +112,8 @@ class Platform:
             path.write_text(files.get(path.name, ""))
 
     def look(self, **settings: str) -> dict:
-        found = prometheus.connect({"PORTAL_PROMETHEUS_URL": self.address, **settings}, REPOSITORY)
+        tool = prometheus.connect({"PORTAL_PROMETHEUS_URL": self.address, **settings})
+        found = Monitoring(tool, REPOSITORY)
         result = add_connections(read_catalog(REPOSITORY), [found])
         result["byId"] = {table["id"]: table for table in result["tables"]}
         return result
@@ -120,7 +124,7 @@ class Platform:
             result = self.look()
             if ready(result):
                 return result
-            assert time.monotonic() < end, result.get("monitoring", result["away"])
+            assert time.monotonic() < end, result.get("monitoring", away(result))
             time.sleep(1)
 
 
@@ -217,8 +221,8 @@ def test_the_portal_cannot_change_prometheus(platform):
 
 
 def test_prometheus_that_is_away_says_so():
-    found = prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://127.0.0.1:9"}, REPOSITORY)
+    found = Monitoring(prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://127.0.0.1:9"}), REPOSITORY)
     result = add_connections(read_catalog(REPOSITORY), [found])
-    assert result["away"] == {"prometheus": "Prometheus does not answer."}
-    assert result["connected"] == ["files"]
+    assert away(result) == {"monitoring": "Prometheus does not answer."}
+    assert answered(result) == ["files"]
     assert prometheus.TIMEOUT * 2 < 10

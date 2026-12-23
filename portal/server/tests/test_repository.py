@@ -26,19 +26,23 @@ def test_every_file_can_be_read(catalog):
 
 def test_every_table_of_the_batch_pipeline_that_people_use_is_described(catalog):
     batch = [
-        t for t in catalog["tables"] if t["layer"] in ("silver", "gold") and t["madeBy"]["engine"] != "cdc"
+        t
+        for t in catalog["tables"]
+        if t["layer"] in ("silver", "gold") and t["madeBy"]["kind"] == "orchestrator"
     ]
     assert batch
     assert [table["path"] for table in batch if not table["described"]] == []
 
 
 def test_columns_that_sound_personal_are_marked(catalog):
+    """Not in a table that somebody asked for in the portal: there a person answered for each column, and
+    the text of the proposal lists the doubtful ones."""
     unmarked = [
         f"{table['path']}.{column['name']}"
         for table in catalog["tables"]
         for column in table["columns"]
         if table.get("described") and any(word in column["name"] for word in SOUNDS_PERSONAL)
-        if not column.get("personal")
+        if not column.get("personal") and table["madeBy"]["pipeline"] == "commerce__lake_daily"
     ]
     assert unmarked == []
 

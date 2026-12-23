@@ -1,7 +1,7 @@
 # Connecting the portal to the platform
 
-**Status: all nine reading connections are built; nothing can ask or change yet.** The data portal
-([portal/](../../portal/README.md)) has all its screens; Create and Requests still show sample data, and say so. This is the list of every tool of the repository that it has to talk to, in the order we
+**Status: all nine reading connections are built. Two forms propose real tables, as branches in the copy of the repository on one computer; GitHub
+is not connected.** The data portal ([portal/](../../portal/README.md)) has all its screens; what still shows sample data says so. This is the list of every tool of the repository that it has to talk to, in the order we
 connect them: **one at a time, from the easiest to the most difficult.** What each screen is for comes from
 [self-service.md](self-service.md); codes such as B1 below are its items.
 
@@ -27,17 +27,19 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 
 ### Then: ask (a person approves every change)
 
+[connectors.md](connectors.md) built 11 and 12 before 10: a request becomes a branch in the local copy of the repository.
+
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1. The owner: which GitHub identity the portal uses | M | ⬜ |
-| 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | 8 and 10 | M | ⬜ |
-| 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | 9 and 10. The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ⬜ |
+| 10 | **GitHub** | "Send for approval" opens a pull request. Requests: its checks, and how far it is (F4, F5) | 1, and a token of the owner for this repository only | M | ⬜ |
+| 11 | **The gold processor** (`duckdb-gold`) | Create, combine tables: the form writes the SQL, its checks and the pipeline step (D2) | – (its real rows wait for clean tables in Trino, 8) | M | ✅ as a local branch |
+| 12 | **The bronze and silver processors** (DuckDB, Spark, Rust) | Create, bring data in: the form writes the jobs and picks the engine (C1, C2) | – The jobs can leave a personal column out, but **cannot mask it**: that is new work in three engines (F6) | L | ✅ as a local branch, DuckDB only |
 
 ### Last: needs a design, or does not exist yet
 
 | # | Connect | What becomes real in the portal | Before it can start | Size | Status |
 |---|---|---|---|---|---|
-| 13 | **Sign-in and roles** | "I am a" becomes who you are, and decides what you see and approve (A1, A2, A5) | the owner: which sign-in. **Needed before anybody else uses the portal** | L | ⬜ |
+| 13 | **Sign-in and roles**, with [the portal's own tables](portal-database.md) | "I am a" becomes who you are, and decides what you see and approve (A1, A2, A5) | the owner: which sign-in. **Needed before anybody else uses the portal** | L | ⬜ |
 | 14 | **Airflow, starting runs** | run a pipeline now, or load a past day again (D4) | 5 and 13: the platform must know who asked | M | ⬜ |
 | 15 | **CDC** (Debezium, Kafka, the applier) | Create, bring data in: "within minutes" instead of "every night" | 12. One request changes three things: the connector, the rights in the source database, and the applier's job | L | ⬜ |
 | 16 | **New sources**: another database, a CSV file | Create, bring data in: a source that we do not have yet (C3, C7) | 12 and 13. Bronze reads only PostgreSQL and MySQL; passwords need a safe place | L | ⬜ |

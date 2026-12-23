@@ -11,12 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
-from portal_server.connections import add_connections, prometheus
+from portal_server.connections import add_connections, monitoring
+from portal_server.connections.monitoring import Monitoring
+from portal_server.connectors import prometheus
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SINCE = "2026-05-01T10:00:00Z"
-ALL_RULES = tuple(prometheus.PLAIN)
+ALL_RULES = tuple(monitoring.PLAIN)
 CONNECTOR = "cdc-live-shop-pg"
 
 
@@ -82,20 +85,21 @@ class Answers:
 def look(repository, monkeypatch, rules=None, series=HEALTHY, **settings):
     answers = Answers([rule(name) for name in ALL_RULES] if rules is None else rules, series)
     monkeypatch.setattr(prometheus.urllib.request, "urlopen", answers)
-    found = prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://prometheus:9090", **settings}, repository)
+    tool = prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://prometheus:9090", **settings})
+    found = Monitoring(tool, repository)
     result = add_connections(read_catalog(repository), [found])
     result["asked"] = answers.asked
     result["byId"] = {table["id"]: table for table in result["tables"]}
     return result
 
 
-def test_without_an_address_nothing_is_connected(repository):
-    assert prometheus.connect({}, repository) is None
+def test_without_an_address_nothing_is_connected():
+    assert prometheus.connect({}) is None
 
 
 def test_all_is_quiet_and_known(repository, monkeypatch):
     result = look(repository, monkeypatch)
-    assert result["connected"] == ["files", "prometheus"]
+    assert answered(result) == ["files", "monitoring"]
     assert result["monitoring"] == {"alerts": [], "unknown": []}
     assert result["asked"] == ["/api/v1/rules", "/api/v1/query"]
     assert result["byId"]["silver-shop-orders"]["watch"] == {"unknown": []}
@@ -168,7 +172,8 @@ def test_the_link_to_grafana_is_a_web_address_without_a_password(repository, mon
         ("javascript:alert(1)", None),
     ]:
         result = look(repository, monkeypatch, PORTAL_PROMETHEUS_GRAFANA_URL=address)
-        assert result["monitoring"].get("grafana") == shown
+        link = {"dashboards": {"title": "Grafana", "link": shown}} if shown else {}
+        assert {k: v for k, v in result["monitoring"].items() if k == "dashboards"} == link
 
 
 @pytest.mark.parametrize(
@@ -191,27 +196,28 @@ def test_prometheus_that_is_away_costs_only_its_part(repository, monkeypatch, fa
         return failure
 
     monkeypatch.setattr(prometheus.urllib.request, "urlopen", ask)
-    found = prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://u:secret@prometheus:9090"}, repository)
+    tool = prometheus.connect({"PORTAL_PROMETHEUS_URL": "http://u:secret@prometheus:9090"})
+    found = Monitoring(tool, repository)
     result = add_connections(read_catalog(repository), [found])
-    assert result["away"] == {"prometheus": said}
+    assert away(result) == {"monitoring": said}
     assert result["tables"] and "monitoring" not in result
 
 
 def test_every_rule_of_the_chart_has_plain_words_and_steps():
     chart = REPOSITORY / "k8s/charts/observability"
     names = set(re.findall(r'"name" "(\w+)"', (chart / "templates/alerts.yaml").read_text()))
-    assert names == set(prometheus.PLAIN)
-    assert names == set(prometheus.PIPELINE_RULES + prometheus.CDC_RULES + prometheus.SLOT_RULES) | {
+    assert names == set(monitoring.PLAIN)
+    assert names == set(monitoring.PIPELINE_RULES + monitoring.CDC_RULES + monitoring.SLOT_RULES) | {
         "PipelineDataMissing",
         "ReplicationSlotDataMissing",
     }
-    steps = prometheus._runbook(REPOSITORY)
+    steps = monitoring._runbook(REPOSITORY)
     assert all(steps[name] for name in names)
     assert not any("](" in step or "`" in step for found in steps.values() for step in found)
 
 
 def test_the_live_tables_of_this_repository_are_matched():
-    live = prometheus._live(REPOSITORY)
+    live = monitoring._live(REPOSITORY)
     assert live
     assert all(item.connector and item.table_id.startswith("silver-") for item in live)
     chart = (REPOSITORY / "k8s/charts/observability/values.yaml").read_text()

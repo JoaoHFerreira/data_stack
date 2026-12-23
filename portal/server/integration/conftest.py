@@ -60,3 +60,13 @@ def _wait(url: str, name: str, seconds: int = 180) -> None:
     logs = ["docker", "logs", "--tail", "30", name]
     log = subprocess.run(logs, capture_output=True, text=True, check=False)
     pytest.fail(f"{url} did not answer in {seconds} s:\n{log.stdout}{log.stderr}")
+
+
+def answered(content: dict) -> list[str]:
+    """The kinds of tools that answered."""
+    return [one["kind"] for one in content["connections"] if one["state"] == "connected"]
+
+
+def away(content: dict) -> dict[str, str]:
+    """The kinds of tools that did not, and why."""
+    return {one["kind"]: one["why"] for one in content["connections"] if one["state"] == "away"}

@@ -863,6 +863,18 @@ aside h3 {
   grid-area: 1 / 2 / 3 / 3;
   align-self: center;
 }
+/* What a column means belongs to the choice above it. */
+.column .field:has(+ .field) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.column .field + .field label {
+  font-weight: 400;
+  color: var(--soft);
+}
+.column .field > input {
+  grid-area: 1 / 2 / 3 / 3;
+}
 .line {
   display: flex;
   flex-wrap: wrap;
@@ -1188,6 +1200,21 @@ button.node.api:hover:not(:disabled) {
   margin-top: 20px;
 }
 
+/* The files of a request. Their text is long and wide: it scrolls in its own box. */
+.files {
+  margin: 28px 0;
+}
+.files details {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.files summary code {
+  word-break: break-all;
+}
+.files pre {
+  max-height: 420px;
+}
+
 /* Above a page that is not connected, next to pages that are. */
 .sample {
   max-width: calc(1240px - 2 * max(3vw, 16px));
@@ -1196,4 +1223,12 @@ button.node.api:hover:not(:disabled) {
   padding: 0.6rem 1rem;
   border: 1px dashed currentColor;
   border-radius: 8px;
+}
+button.main:disabled {
+  background: var(--field);
+  color: var(--soft);
+}
+.sample.inside {
+  width: auto;
+  margin: 0 0 16px;
 }

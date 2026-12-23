@@ -5,6 +5,7 @@ import shutil
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import answered
 from portal_server.app import create_app
 
 
@@ -22,7 +23,7 @@ def test_the_page_knows_that_it_comes_from_the_server(client):
 
 def test_the_catalog_says_what_is_connected_and_is_read_again_each_time(client, repository):
     before = client.get("/api/catalog").json()
-    assert before["connected"] == ["files"]
+    assert answered(before) == ["files"]
     assert before["version"] is None, "this copy is not in Git"
     path = repository / "analytics/tables/silver/shop/orders.yaml"
     path.write_text(path.read_text().replace("One row per order", "Changed"))

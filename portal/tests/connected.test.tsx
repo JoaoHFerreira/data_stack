@@ -7,6 +7,7 @@ import { readCatalog } from '../src/connection';
 import { PortalProvider } from '../src/state';
 import type { Catalog, Table } from '../src/types';
 import { NoConnection } from '../src/ui/NoConnection';
+import { tools } from './tools';
 
 const user = userEvent.setup();
 const table = (id: string, layer: Table['layer'], more: Partial<Table>): Table => ({
@@ -26,8 +27,9 @@ const table = (id: string, layer: Table['layer'], more: Partial<Table>): Table =
   ...more,
 });
 const CATALOG: Catalog = {
-  connected: ['files'],
-  away: {},
+  connections: tools(),
+  owners: ['data-team'],
+  domains: ['shop'],
   version: 'abc1234',
   tables: [
     table('source-shop-orders', 'source', { owner: '', system: 'PostgreSQL, database shop' }),
@@ -56,7 +58,7 @@ const CATALOG: Catalog = {
     table('gold-shop-sales', 'gold', {
       title: 'Real sales',
       sql: 'SELECT 1 AS answer',
-      madeBy: { pipeline: 'shop__daily', engine: 'duckdb', file: 'daily.yaml' },
+      madeBy: { kind: 'orchestrator', pipeline: 'shop__daily', engine: 'duckdb', file: 'daily.yaml' },
       inputs: ['silver-shop-orders'],
     }),
   ],
@@ -118,7 +120,7 @@ describe('with the real catalog', () => {
   });
 
   it('says that a tool is away, and not that it was never connected', async () => {
-    const away = { ...CATALOG, away: { lake: 'The lake does not answer.' } };
+    const away = { ...CATALOG, connections: tools([], { lake: 'The lake does not answer.' }) };
     for (const route of ['home', 'table-silver-shop-orders']) {
       await open(route, away);
       expect(text()).toContain('Cannot be read now. The lake does not answer. Missing here:');
@@ -192,7 +194,7 @@ describe('with the lake and the quality results', () => {
   };
   const lake = (more: Partial<Table>): Catalog => ({
     ...CATALOG,
-    connected: ['files', 'lake', 'quality'],
+    connections: tools(['lake', 'quality']),
     tables: CATALOG.tables.map((item) => (item.id === 'silver-shop-orders' ? { ...item, ...more } : item)),
   });
   const loaded: Partial<Table> = {
@@ -379,8 +381,8 @@ describe('with the lake and the quality results', () => {
 
   it('says that the results are away, and keeps the rest', async () => {
     answer(rows);
-    const away = { ...lake(loaded), connected: ['files', 'lake'] as Catalog['connected'] };
-    await open('table-silver-shop-orders', { ...away, away: { quality: 'The lake does not answer.' } });
+    const connections = tools(['lake'], { quality: 'The lake does not answer.' });
+    await open('table-silver-shop-orders', { ...lake(loaded), connections });
     expect(text()).toContain('the results of these checks');
     expect(text()).toContain('1,200 rows');
     expect(screen.queryByTitle(/no result|all passed/)).toBeNull();
@@ -429,13 +431,22 @@ describe('with Prometheus', () => {
   };
   const watched: Catalog = {
     ...CATALOG,
-    connected: ['files', 'prometheus'],
-    monitoring: { alerts: [alert], unknown: [], grafana: 'http://localhost:3001' },
+    connections: tools(['monitoring']),
+    monitoring: {
+      alerts: [alert],
+      unknown: [],
+      dashboards: { title: 'Grafana', link: 'http://localhost:3001' },
+    },
     tables: CATALOG.tables.map((item) =>
       item.id === 'silver-live-orders'
         ? {
             ...item,
-            madeBy: { pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
+            madeBy: {
+              kind: 'change_stream',
+              pipeline: 'cdc-applier shop',
+              engine: 'cdc',
+              file: 'values.yaml',
+            },
             watch: { unknown: [], delaySeconds: 720, waiting: 3 },
           }
         : item.id === 'gold-shop-sales'
@@ -474,7 +485,10 @@ describe('with Prometheus', () => {
   });
 
   it('says that Prometheus is away, and shows the rest', async () => {
-    await open('home', { ...CATALOG, away: { prometheus: 'Prometheus does not answer.' } });
+    await open('home', {
+      ...CATALOG,
+      connections: tools([], { monitoring: 'Prometheus does not answer.' }),
+    });
     expect(text()).toContain('Cannot be read now. Prometheus does not answer.');
     expect(text()).not.toContain('No alarm fires');
     expect(screen.getByRole('link', { name: 'Real sales' })).toBeTruthy();
@@ -493,7 +507,7 @@ describe('with Metabase', () => {
   });
 
   it('links each dashboard that reads the table, and says which is not in Metabase yet', async () => {
-    await open('table-silver-shop-orders', withDashboards({ connected: ['files', 'metabase'] }));
+    await open('table-silver-shop-orders', withDashboards({ connections: tools(['dataviz']) }));
     expect(text()).toContain('Dashboards that use it');
     const link = screen.getByRole('link', { name: 'Open in Metabase' });
     expect(link.getAttribute('href')).toBe('http://localhost:3000/dashboard/7');
@@ -502,7 +516,7 @@ describe('with Metabase', () => {
   });
 
   it('names the dashboards without a link when Metabase is not connected', async () => {
-    await open('table-silver-shop-orders', withDashboards({ connected: ['files'] }));
+    await open('table-silver-shop-orders', withDashboards({ connections: tools() }));
     expect(text()).toContain('Sales and deliveries');
     expect(screen.queryByRole('link', { name: 'Open in Metabase' })).toBeNull();
     expect(text()).toContain('Not connected yet: the links to these dashboards.');
@@ -511,14 +525,14 @@ describe('with Metabase', () => {
   it('says when Metabase is away, and shows no link', async () => {
     await open(
       'table-silver-shop-orders',
-      withDashboards({ connected: ['files'], away: { metabase: 'Metabase does not answer.' } }),
+      withDashboards({ connections: tools([], { dataviz: 'Metabase does not answer.' }) }),
     );
     expect(text()).toContain('Cannot be read now. Metabase does not answer.');
     expect(screen.queryByRole('link', { name: 'Open in Metabase' })).toBeNull();
   });
 
   it('shows nothing about dashboards for a table that has none', async () => {
-    await open('table-silver-live-orders', withDashboards({ connected: ['files', 'metabase'] }));
+    await open('table-silver-live-orders', withDashboards({ connections: tools(['dataviz']) }));
     expect(text()).not.toContain('Dashboards that use it');
   });
 });

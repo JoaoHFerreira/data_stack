@@ -65,6 +65,9 @@ def batch_table(layer, name):
     }
 
 
+AWAY = {"kind": "orchestrator", "title": "Airflow", "state": "away", "why": "Airflow does not answer."}
+
+
 def right_answer():
     """What the server says when everything is right, with only the keys that are read."""
     tables = {table_id(layer, name): batch_table(layer, name) for layer, name in BATCH}
@@ -84,8 +87,7 @@ def right_answer():
     tables[SALES]["dashboards"] = [{"name": "Sales and deliveries", "link": LINK}]
     run = {"state": "done", "started": STARTED.isoformat()}
     return {
-        "connected": list(CONNECTED),
-        "away": {},
+        "connections": [{"kind": kind, "title": kind, "state": "connected"} for kind in CONNECTED],
         "problems": [],
         "databases": [{"system": "PostgreSQL, database commerce"}],
         "sourceTables": [{"id": "source-commerce-crm-addresses"}],
@@ -130,7 +132,8 @@ def change(path, value=None):
 @pytest.mark.parametrize(
     ("path", "value", "check", "text"),
     [
-        (("connected",), ["files"], "connections", "trino: not connected"),
+        (("connections",), [], "connections", "query_engine: not connected"),
+        (("connections", 2), AWAY, "connections", "orchestrator: Airflow does not answer."),
         (("databases", 0, "away"), "It does not answer.", "connections", "It does not answer."),
         (("problems",), ["a file cannot be read"], "connections", "a file cannot be read"),
         (("tables", SALES, "lake"), None, "lake", "nothing is known of its files"),
@@ -166,6 +169,11 @@ def test_what_is_wrong_is_named_by_its_check(path, value, check, text):
     found = problems(change(path, value))
     assert text in found.pop(check)
     assert found == {}, "one mistake is one failed check"
+
+
+def test_every_table_can_be_brought_in_by_a_pipeline_of_somebody_else():
+    other = {"bronze-commerce-addresses": {"layer": "bronze", "madeBy": {"pipeline": "commerce__addresses"}}}
+    assert list(source_problems({"sourceTables": []}, other, {})) == []
 
 
 def test_a_run_that_rejected_nothing_cannot_be_told_from_an_earlier_one():

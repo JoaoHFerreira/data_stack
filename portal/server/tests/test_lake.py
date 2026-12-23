@@ -13,10 +13,12 @@ import pytest
 from deltalake import DeltaTable, write_deltalake
 from fastapi.testclient import TestClient
 
+from conftest import away
 from portal_server.app import create_app
 from portal_server.connections import add_connections, lake
 from portal_server.connections.known import connections
 from portal_server.connections.lake import connect
+from portal_server.connectors import object_store
 
 ORDERS = "silver-shop-orders"
 
@@ -52,7 +54,7 @@ def client(repository, bucket) -> TestClient:
 
 def tables(repository, bucket) -> dict:
     content = client(repository, bucket).get("/api/catalog").json()
-    assert not {"lake", "quality"} & set(content["away"])
+    assert not {"lake", "quality"} & set(away(content))
     return {table["id"]: table for table in content["tables"]}
 
 
@@ -98,7 +100,7 @@ def test_partitions_are_columns(repository, bucket):
 def test_many_files_leave_the_number_of_rows_unknown(repository, bucket, monkeypatch):
     for number in range(3):
         write(bucket / f"silver/shop/orders/part-{number}.parquet", order_id=[number])
-    monkeypatch.setattr(lake, "FOOTERS", 2)
+    monkeypatch.setattr(object_store, "FOOTERS", 2)
     assert tables(repository, bucket)[ORDERS]["lake"]["rows"] is None
 
 
@@ -167,4 +169,4 @@ def test_one_broken_table_does_not_hide_the_others(repository, bucket):
 def test_a_missing_bucket_says_so(repository, tmp_path):
     found = connections({"PORTAL_LAKE_URI": str(tmp_path / "nothing")}, repository)
     content = add_connections({"tables": []}, found)
-    assert content["away"]["lake"] == "The bucket of the lake is not there."
+    assert away(content)["lake"] == "The bucket of the lake is not there."

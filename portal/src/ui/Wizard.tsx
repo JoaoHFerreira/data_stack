@@ -17,6 +17,8 @@ interface Props {
   previewTitle: string;
   sendLabel: string;
   onSend: () => void;
+  /** Nothing can be sent now. The last step says why. */
+  sendOff?: boolean;
   onReset: () => void;
 }
 
@@ -25,20 +27,23 @@ export function Wizard({
   title,
   intro,
   steps,
-  step,
+  step: asked,
   onStep,
   preview,
   previewTitle,
   sendLabel,
   onSend,
+  sendOff = false,
   onReset,
 }: Props) {
   const [tried, setTried] = useState(false);
-  const current = steps[step] ?? steps[0];
-  if (!current) return null;
-  // The first step that is not complete: nobody can jump over it.
+  // The first step that is not complete: nobody can jump over it. A stored draft can be past it, when the data
+  // changed since.
   const firstOpen = steps.findIndex(({ problem }) => problem);
   const reachable = firstOpen < 0 ? steps.length - 1 : firstOpen;
+  const step = Math.min(asked, reachable);
+  const current = steps[step];
+  if (!current) return null;
   const last = step === steps.length - 1;
   const move = (to: number) => {
     setTried(false);
@@ -85,7 +90,7 @@ export function Wizard({
                 Back
               </button>
             )}
-            <button type="button" className="main" onClick={next}>
+            <button type="button" className="main" onClick={next} disabled={last && sendOff}>
               {last ? sendLabel : 'Next'}
             </button>
             <button type="button" className="link" onClick={onReset}>

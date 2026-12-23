@@ -3,6 +3,7 @@ import { askServer } from '../connection';
 import { columnOf, recipeColumns, splitRef, type Tables } from '../lib/engine';
 import { usePortal } from '../state';
 import type { Ask, Column, Filter, Recipe, Ref, Row, Table, Value } from '../types';
+import { useAnswer, Waiting } from './Answer';
 import { count, show } from './format';
 import { NoTool } from './NoTool';
 import { Bars, Code, DataTable } from './parts';
@@ -25,45 +26,6 @@ interface Origin {
   columns: string[];
   rows: Value[][];
 }
-type Answer<T> = { value?: T; problem?: string };
-
-/** Asks the server, again when the question changes. An older answer is never shown for a newer question. */
-function useAnswer<T>(path: string, question?: unknown, wait = 0): Answer<T> & { again: () => void } {
-  const [tries, setTries] = useState(0);
-  const [answer, setAnswer] = useState<Answer<T> & { key?: string }>({});
-  const body = JSON.stringify(question);
-  const key = `${path} ${body} ${tries}`;
-  useEffect(() => {
-    const leaving = new AbortController();
-    const timer = setTimeout(
-      () =>
-        askServer<T>(path, body, leaving.signal).then(
-          (value) => setAnswer({ value, key }),
-          (error: Error) => !leaving.signal.aborted && setAnswer({ problem: error.message, key }),
-        ),
-      wait,
-    );
-    // The server stops the query when the connection closes.
-    return () => {
-      clearTimeout(timer);
-      leaving.abort();
-    };
-  }, [path, body, key, wait]);
-  return { ...(answer.key === key ? answer : {}), again: () => setTries(tries + 1) };
-}
-
-function Waiting({ answer }: { answer: Answer<unknown> & { again: () => void } }) {
-  if (!answer.problem) return <p role="status">Asking...</p>;
-  return (
-    <div role="alert">
-      <p className="notice warn">{answer.problem}</p>
-      <button type="button" onClick={answer.again}>
-        Ask again
-      </button>
-    </div>
-  );
-}
-
 const zip = (names: string[], values: Value[]): Row =>
   Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
 const named = (column: Column | undefined, value: Value) => show(value, column?.type ?? 'text', column?.name);
@@ -82,7 +44,7 @@ function Explain({
   title: string;
   tables: Tables;
 }) {
-  const answer = useAnswer<Origin>('api/trino/explain', { recipe, labels });
+  const answer = useAnswer<Origin>('api/query_engine/explain', { recipe, labels });
   const origin = answer.value;
   const column = (name: string) => table.columns.find((item) => item.name === name);
   const columns = origin?.columns.flatMap((name) => column(name) ?? []) ?? [];
@@ -155,7 +117,7 @@ function useNames(filters: Filter[], columns: Column[]) {
       const [table, name] = splitRef(ref);
       if (asked.current.has(ref) || columns.find((item) => item.name === name)?.type !== 'text') continue;
       asked.current.add(ref);
-      askServer<{ values: Value[]; more: boolean }>(`api/trino/values/${table}/${name}`).then(
+      askServer<{ values: Value[]; more: boolean }>(`api/query_engine/values/${table}/${name}`).then(
         // Without the list, or with one that is too long, the field stays a plain text.
         ({ values, more }) => !more && setNames((all) => ({ ...all, [ref]: values })),
         () => undefined,
@@ -234,7 +196,7 @@ interface NumbersProps {
   sqlOpen: boolean;
 }
 function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: NumbersProps) {
-  const answer = useAnswer<Result>('api/trino/ask', recipe, 400);
+  const answer = useAnswer<Result>('api/query_engine/ask', recipe, 400);
   if (!answer.value) return <Waiting answer={answer} />;
   const { rows: found, more, sql } = answer.value;
   if (found.length === 0) return <p>No row passes these filters.</p>;
@@ -288,12 +250,12 @@ function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: 
   );
 }
 
-/** One gold table, asked by a person through Trino. */
+/** One gold table, asked by a person through the query engine. */
 export function AskTable({ table }: { table: Table }) {
   const { has, tables } = usePortal();
   let body: ReactNode;
-  if (!has('trino')) {
-    body = <NoTool part="trino">the numbers of this table, split and filtered as you choose.</NoTool>;
+  if (!has('query_engine')) {
+    body = <NoTool kind="query_engine">the numbers of this table, split and filtered as you choose.</NoTool>;
   } else if (!table.ask) {
     body = <p className="notice">This table cannot be asked now. {table.noAsk}</p>;
   } else {

@@ -29,7 +29,8 @@ Json = dict[str, Any]
 Tables = Mapping[str, Json]
 
 PIPELINE = "commerce__lake_daily"
-CONNECTED = ("files", "sources", "airflow", "lineage", "lake", "quality", "metabase", "trino")
+CONNECTED = ("files", "oltp", "orchestrator", "lineage", "lake", "quality", "dataviz", "query_engine")
+"""The kinds of tools, as portal/src/types.ts calls them."""
 # Prometheus is not in this cluster (e2e/observability has it).
 TRIES = 3
 """Visits while a tool is away: its first answer after a start can be too slow for the page."""
@@ -63,7 +64,7 @@ class Portal:
     def catalog(self) -> Json:
         for _ in range(TRIES):
             answer = self._read(requests.get(f"{self._url}/catalog", timeout=TIMEOUT_SECONDS))
-            if not answer["away"]:
+            if all(tool["state"] == "connected" for tool in answer["connections"]):
                 break
         return answer
 
@@ -80,7 +81,8 @@ class Portal:
             "groups": [{"column": f"{SALES}.currency"}],
             "filters": [],
         }
-        return self._read(requests.post(f"{self._url}/trino/ask", json=recipe, timeout=TIMEOUT_SECONDS))
+        address = f"{self._url}/query_engine/ask"
+        return self._read(requests.post(address, json=recipe, timeout=TIMEOUT_SECONDS))
 
     @staticmethod
     def _read(answer: requests.Response) -> Json:
@@ -117,9 +119,12 @@ def read_truth(source: SourceDatabases) -> Truth:
 
 def connection_problems(catalog: Json) -> Iterator[str]:
     """A wrong key, user, password or address of a tool."""
-    for name in CONNECTED:
-        if name not in catalog["connected"]:
-            yield f"{name}: {catalog['away'].get(name, 'not connected')}"
+    tools = {tool["kind"]: tool for tool in catalog["connections"]}
+    for kind in CONNECTED:
+        if kind not in tools:
+            yield f"{kind}: not connected"
+        elif tools[kind]["state"] != "connected":
+            yield f"{kind}: {tools[kind]['why']}"
     yield from (database["away"] for database in catalog.get("databases", []) if "away" in database)
     yield from catalog["problems"]
 
@@ -221,7 +226,9 @@ def source_problems(catalog: Json, tables: Tables, expected: Mapping[str, set[st
         found = {column["name"] for column in tables[name]["columns"] if "stored" in column}
         if found != columns:
             yield f"{name}: {len(columns)} columns, the portal differs in {sorted(found ^ columns)}"
-    if not catalog.get("sourceTables"):
+    # With pipelines that the portal proposed, somebody can have brought in all of them.
+    raw = [table.get("madeBy", {}).get("pipeline") for table in tables.values() if table["layer"] == "bronze"]
+    if not catalog.get("sourceTables") and set(raw) <= {PIPELINE}:
         yield "no table that nobody has brought in yet"
 
 

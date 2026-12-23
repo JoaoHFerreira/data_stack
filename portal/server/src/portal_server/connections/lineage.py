@@ -44,8 +44,8 @@ from stack_lineage.specs import SilverJob
 from stack_lineage.usage import Usage, UsageFinder
 
 from portal_server.connections import Additions, AwayError, Connection
-from portal_server.connections.lake import Store
 from portal_server.connections.run_records import BROKEN, Record, RunRecords, same_job
+from portal_server.connectors.object_store import Store
 from portal_server.dashboards import dashboard_files
 from portal_server.pipelines import APPLIER
 
@@ -111,7 +111,7 @@ KINDS = {
 
 
 class Lineage:
-    name = "lineage"
+    kind, title = "lineage", "Lineage"
     after_others = True
     """The lake knows the columns of tables that nobody has described."""
 

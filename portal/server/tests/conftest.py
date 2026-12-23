@@ -111,3 +111,13 @@ def repository(tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dedent(content))
     return tmp_path
+
+
+def answered(content: dict) -> list[str]:
+    """The kinds of tools that answered."""
+    return [one["kind"] for one in content["connections"] if one["state"] == "connected"]
+
+
+def away(content: dict) -> dict[str, str]:
+    """The kinds of tools that did not, and why."""
+    return {one["kind"]: one["why"] for one in content["connections"] if one["state"] == "away"}

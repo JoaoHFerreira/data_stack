@@ -19,6 +19,8 @@ import yaml
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from portal_server.connectors import Secret
+
 DAGS = Path("airflow/dags")
 APPLIER = Path("k8s/charts/cdc-applier/values.yaml")
 CONNECTORS = Path("cdc/connectors/instances")
@@ -72,7 +74,7 @@ class Job:
     pipeline: str
     owner: str
     schedule: str | None
-    """A cron line; None when nothing starts it."""
+    """A cron line; None when nothing starts it, or when it waits for tables."""
     file: str
     engine: str
     sources: tuple[SourceTable, ...] = ()
@@ -84,7 +86,20 @@ class Job:
     query: str | None = None
     continuous: bool = False
     task: str = ""
-    """The task of the pipeline that writes the table. Empty for CDC: Airflow does not make it."""
+    """The task of the pipeline that writes the table. Empty for CDC: no pipeline makes it."""
+    waits_for: tuple[str, ...] = ()
+    """The tables that start the pipeline when each of them was written again: `silver/shop/orders`."""
+    follows_changes: bool = False
+    """It gets each change of a database (CDC): Delta files, no runs, and no stored results of checks."""
+
+
+@dataclass(frozen=True)
+class WayIn:
+    """How the jobs that exist reach a database."""
+
+    source: dict[str, Any]
+    """The `source` of a bronze job, without a table or a query."""
+    secret: Secret
 
 
 @dataclass
@@ -95,7 +110,7 @@ class Jobs:
 
 def read_jobs(root: Path) -> Jobs:
     jobs = Jobs()
-    for path in sorted((root / DAGS / "domains").glob("*/[!_]*.yaml")):
+    for path in _pipeline_files(root):
         try:
             jobs.found += _pipeline_jobs(root, path)
         except ReadError as error:
@@ -105,6 +120,39 @@ def read_jobs(root: Path) -> Jobs:
     except ReadError as error:
         jobs.problems.append(str(error))
     return jobs
+
+
+def way_in(root: Path, system: str) -> WayIn | None:
+    """`system` as `source_system` writes it. None: no pipeline reads this database yet, and nobody else knows
+    its address in the cluster."""
+    for path in _pipeline_files(root):
+        try:
+            tasks = read_yaml(path, path.name).get("tasks", [])
+            found = next(filter(None, (_way_in(_templates(root), task, system) for task in tasks)), None)
+        except (ReadError, jinja2.TemplateError, ValueError, KeyError, TypeError):
+            continue  # `read_jobs` says what is wrong with this file
+        if found:
+            return found
+    return None
+
+
+def source_system(kind: str, database: str) -> str:
+    return f"{kind}, database {database}"
+
+
+def _way_in(templates: jinja2.Environment, task: dict[str, Any], system: str) -> WayIn | None:
+    text = _job_text(task)
+    source = json.loads(_render(templates, text)).get("source", {}) if text else {}
+    if "database" not in source or source_system(SYSTEMS[source["type"]], source["database"]) != system:
+        return None
+    for secret in task.get("secrets", []):
+        if secret["env"] == source.get("password_env"):
+            names = ("type", "host", "port", "database", "user", "password_env")
+            return WayIn(
+                {name: source[name] for name in names if name in source},
+                Secret(name=secret["secret"], key=secret["key"], variable=secret["env"]),
+            )
+    return None
 
 
 # ------------------------------------------------------------------ batch
@@ -117,15 +165,24 @@ class _Variables:
         return default
 
 
+def _pipeline_files(root: Path) -> list[Path]:
+    return sorted((root / DAGS / "domains").glob("*/[!_]*.yaml"))
+
+
+def _templates(root: Path) -> jinja2.Environment:
+    return jinja2.Environment(
+        loader=jinja2.FileSystemLoader(root / DAGS), undefined=jinja2.StrictUndefined, autoescape=False
+    )
+
+
 def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
     file = path.relative_to(root).as_posix()
     pipeline = read_yaml(path, file)
     defaults_path = path.with_name("_defaults.yaml")
     defaults = read_yaml(defaults_path, file) if defaults_path.exists() else {}
     owner = {**defaults.get("default_args", {}), **pipeline.get("default_args", {})}.get("owner", "")
-    templates = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(root / DAGS), undefined=jinja2.StrictUndefined, autoescape=False
-    )
+    schedule, waits_for = _schedule(pipeline.get("schedule", defaults.get("schedule")), file)
+    templates = _templates(root)
     found = []
     for task in pipeline.get("tasks", []):
         try:
@@ -139,7 +196,8 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
                     target=dataset(job["target"]["path"]),
                     pipeline=f"{path.parent.name}__{path.stem}",
                     owner=owner,
-                    schedule=pipeline.get("schedule", defaults.get("schedule")),
+                    schedule=schedule,
+                    waits_for=waits_for,
                     file=file,
                     engine=image["engine"],
                     **_reads(image["layer"], job),
@@ -151,6 +209,16 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
             reason = f"{type(error).__name__}: {error}"
             raise ReadError(f"{file}, task {task.get('task_id', '?')}: {reason}") from error
     return found
+
+
+def _schedule(schedule: Any, file: str) -> tuple[str | None, tuple[str, ...]]:
+    """A cron line, or the tables of `{tables: [...]}` (airflow/README.md, "Waiting for tables")."""
+    if not isinstance(schedule, dict):
+        return schedule, ()
+    tables = schedule.get("tables")
+    if not isinstance(tables, list) or not all(isinstance(table, str) for table in tables):
+        raise ReadError(f"{file}: schedule must be a cron line or {{tables: [...]}}")
+    return None, tuple(tables)
 
 
 def _rules(layer: str, job: dict[str, Any]) -> tuple[dict[str, Any], ...]:
@@ -227,6 +295,7 @@ def _cdc_jobs(root: Path) -> list[Job]:
                         continuous=continuous,
                         file=file,
                         engine="cdc",
+                        follows_changes=True,
                         sources=(_captured(table["topic"], databases),),
                     )
                 )

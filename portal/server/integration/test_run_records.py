@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 from stack_lineage.sources import PipelineReader
 
+from conftest import answered
 from portal_server.catalog import read_catalog
 from portal_server.connections import add_connections
 from portal_server.connections.known import connections
@@ -91,13 +92,13 @@ def record_hash(content, name):
 
 def read(address, root=ROOT):
     content = add_connections(read_catalog(root), connections(settings(address), root))
-    assert {"lake", "lineage"} <= set(content["connected"])
+    assert {"lake", "lineage"} <= set(answered(content))
     return content
 
 
 def test_every_column_of_the_tables_in_the_lake_has_an_answer(commerce):
-    without = [tool for tool in connections(settings(commerce), ROOT) if tool.name != "lineage"]
-    without += [tool for tool in connections({}, ROOT) if tool.name == "lineage"]
+    without = [tool for tool in connections(settings(commerce), ROOT) if tool.kind != "lineage"]
+    without += [tool for tool in connections({}, ROOT) if tool.kind == "lineage"]
     before = unknown_columns(add_connections(read_catalog(ROOT), without))
     assert set(before) == {f"silver-commerce-{name}._record_hash" for name in TABLES}
 

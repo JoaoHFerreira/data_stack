@@ -21,6 +21,7 @@ import pytest
 from deltalake import DeltaTable, write_deltalake
 from fastapi.testclient import TestClient
 
+from conftest import answered, away
 from portal_server.app import create_app
 from portal_server.connections import AwayError, add_connections
 from portal_server.connections.known import connections
@@ -228,8 +229,8 @@ def portal(lake, tmp_path_factory):
 def tables(portal) -> dict:
     content = portal.get("/api/catalog").json()
     # Only the lake and quality: other connections are always there, or not set here.
-    assert {"lake", "quality"} <= set(content["connected"])
-    assert not {"lake", "quality"} & set(content["away"])
+    assert {"lake", "quality"} <= set(answered(content))
+    assert not {"lake", "quality"} & set(away(content))
     return {table["id"]: table for table in content["tables"]}
 
 
@@ -308,7 +309,7 @@ def test_the_key_of_the_portal_cannot_write_or_read_rejected_rows(lake):
 def test_a_wrong_key_says_so_without_the_key(lake, tmp_path, key, reason):
     root = repository(tmp_path)
     content = add_connections({"tables": []}, connections(settings(lake, key), root))
-    assert reason in content["away"]["lake"] and reason in content["away"]["quality"]
+    assert reason in away(content)["lake"] and reason in away(content)["quality"]
     assert key[1] not in json.dumps(content) and lake not in json.dumps(content)
 
 
@@ -316,10 +317,10 @@ def test_a_lake_that_is_away(tmp_path):
     root = repository(tmp_path)
     found = connections(settings("127.0.0.1:1"), root)
     content = add_connections({"tables": []}, found)
-    assert not {"lake", "quality"} & set(content["connected"])
-    assert content["away"]["lake"] == content["away"]["quality"] == "The lake does not answer."
+    assert not {"lake", "quality"} & set(answered(content))
+    assert away(content)["lake"] == away(content)["quality"] == "The lake does not answer."
     with pytest.raises(AwayError):
-        next(tool for tool in found if tool.name == "lake").read([])
+        next(tool for tool in found if tool.kind == "lake").read([])
     client = TestClient(create_app(root, root / "page", ["localhost"], found), base_url="http://localhost")
     answer = client.get("/api/lake/rows/silver-shop-orders")
     assert (answer.status_code, answer.json()) == (503, {"error": "The lake does not answer."})

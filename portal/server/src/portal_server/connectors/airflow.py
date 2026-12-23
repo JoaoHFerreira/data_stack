@@ -1,10 +1,9 @@
-"""Airflow: the last run of the pipeline that makes a table, and which pipelines fail or run now. Only GET.
+"""Airflow, an orchestrator: its pipelines, their last run and the steps of it. Only GET.
 
 PORTAL_AIRFLOW_URL        address of the webserver, such as http://localhost:8080. Without it, not connected.
 PORTAL_AIRFLOW_USER       default `portal`: the user that airflow/jobs/portal_reader.py makes.
 PORTAL_AIRFLOW_PASSWORD   its password.
 
-A run says what Airflow did, not how old the data is: `age` belongs to the lake, and nothing here changes it.
 A visit asks for the list of pipelines, the last two runs of each, and the steps of the last one, for at most
 MOST pipelines and SECONDS seconds.
 """
@@ -19,15 +18,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from portal_server.connectors import AwayError, Pipeline, Run, RunState, Step, StepState
 
-from portal_server.connections import Additions, AwayError, Json
+Json = dict[str, Any]
 
 log = logging.getLogger("portal_server")
 
@@ -37,15 +35,15 @@ SECONDS = 8.0
 """Seconds for all requests of one visit, less than a page waits (LIMIT)."""
 AT_ONCE = 4
 MOST = 12
-"""Pipelines whose runs are read in one visit. Those that make a table come first."""
+"""Pipelines whose runs are read in one visit. Those that somebody asks for come first."""
 PAGE = 100
 """The most that Airflow gives in one answer."""
 LARGEST = 10_000_000
 """Bytes of one answer. A step brings its whole job along."""
 LATE = timedelta(minutes=10)
 
-RUNS = {"queued": "waiting", "running": "running", "success": "done", "failed": "failed"}
-STEPS = {
+RUNS: dict[str, RunState] = {"queued": "waiting", "running": "running", "success": "done", "failed": "failed"}
+STEPS: dict[str, StepState] = {
     "failed": "failed",
     "upstream_failed": "blocked",
     "up_for_retry": "retry",
@@ -105,7 +103,7 @@ def _refusal(code: int) -> str:
 
 
 class Airflow:
-    name = "airflow"
+    title = "Airflow"
 
     def __init__(self, url: str, user: str, password: str) -> None:
         self.url = url.rstrip("/")
@@ -113,10 +111,7 @@ class Airflow:
         secret = base64.b64encode(f"{user}:{password}".encode()).decode()
         self.authorization = f"Basic {secret}"
 
-    def routes(self) -> APIRouter | None:
-        return None
-
-    def read(self, tables: Sequence[Json]) -> Additions:
+    def pipelines(self, first: Collection[str]) -> list[Pipeline]:
         if not self.url:
             raise AwayError("The address of Airflow in the settings of the portal cannot be used.")
         if not self.password:
@@ -124,25 +119,16 @@ class Airflow:
         visit = _Visit(self.url, self.authorization)
         listed = visit.get("dags", limit=PAGE)
         dags = {dag["dag_id"]: dag for dag in listed["dags"]}
-        made = {table["id"]: table["madeBy"] for table in tables if _by_airflow(table)}
-        makers = {by["pipeline"] for by in made.values()}
-        asked = sorted(dags, key=lambda dag: (dag not in makers, dags[dag]["is_paused"], dag))[:MOST]
+        asked = sorted(dags, key=lambda dag: (dag not in first, dags[dag]["is_paused"], dag))[:MOST]
         with ThreadPoolExecutor(max_workers=AT_ONCE, thread_name_prefix="airflow") as pool:
-            answers = list(pool.map(lambda dag: _pipeline(visit, dags[dag], dag in makers), asked))
-        steps = {pipeline["id"]: found for pipeline, found in answers}
+            found = list(pool.map(lambda dag: _pipeline(visit, dags[dag], dag in first), asked))
         complete = listed.get("total_entries", 0) <= len(dags)
-        pipelines = [pipeline for pipeline, _ in answers]
-        pipelines += [_not_read(dag) for dag in dags if dag not in steps]
-        pipelines += [_not_listed(dag, complete) for dag in makers if dag not in dags]
-        news = {
-            table_id: {"step": step}
-            for table_id, by in made.items()
-            if (step := steps.get(by["pipeline"], {}).get(by.get("task")))
-        }
-        return Additions(news, {"pipelines": sorted(pipelines, key=lambda pipeline: pipeline["id"])})
+        found += [_unknown(dag, "The portal does not read its runs.") for dag in dags if dag not in asked]
+        why = "does not know this pipeline" if complete else "has too many pipelines to find it"
+        return found + [_unknown(dag, f"Airflow {why}.") for dag in first if dag not in dags]
 
 
-def connect(settings: Mapping[str, str], _: Path) -> Airflow | None:
+def connect(settings: Mapping[str, str]) -> Airflow | None:
     url = settings.get("PORTAL_AIRFLOW_URL", "")
     if not url:
         return None
@@ -154,31 +140,22 @@ def connect(settings: Mapping[str, str], _: Path) -> Airflow | None:
     return Airflow(url, user, settings.get("PORTAL_AIRFLOW_PASSWORD", ""))
 
 
-def _by_airflow(table: Json) -> bool:
-    return "madeBy" in table and table["madeBy"]["engine"] != "cdc"
-
-
-# ------------------------------------------------------------------ one pipeline
-def _pipeline(visit: _Visit, dag: Json, makes_tables: bool) -> tuple[Json, dict[str, Json]]:
-    """What the page gets about it, and its steps in the last run."""
+def _pipeline(visit: _Visit, dag: Json, all_steps: bool) -> Pipeline:
+    """With the steps of the last run. Of a run that went well only `all_steps` asks for them."""
     name = dag["dag_id"]
     # The newest day first, as the alarms of the observability chart count it.
     runs = visit.get("dags", name, "dagRuns", order_by="-execution_date", limit=2)["dag_runs"]
-    pipeline: Json = {"id": name, "paused": dag["is_paused"], "run": None, **_next(dag)}
+    known = {"id": name, "paused": dag["is_paused"], **_next(dag)}
     if not runs:
-        return pipeline, {}
+        return Pipeline(**known)
     state = RUNS.get(runs[0]["state"], "waiting")
-    pipeline["run"] = {"state": state, **_times(runs[0])}
+    known["run"] = Run(state=state, **_times(runs[0]))
     if len(runs) > 1 and state in ("waiting", "running"):
-        pipeline["before"] = RUNS.get(runs[1]["state"], "waiting")
-    if not makes_tables and state == "done":
-        return pipeline, {}
+        known["before"] = RUNS.get(runs[1]["state"], "waiting")
+    if not all_steps and state == "done":
+        return Pipeline(**known)
     answer = visit.get("dags", name, "dagRuns", runs[0]["dag_run_id"], "taskInstances", limit=PAGE)
-    steps = _steps(answer["task_instances"])
-    for key, wanted in (("failed", "failed"), ("retrying", "retry")):
-        if names := sorted(step for step, found in steps.items() if found["state"] == wanted):
-            pipeline[key] = names
-    return pipeline, steps
+    return Pipeline(**known, steps=_steps(answer["task_instances"]))
 
 
 def _next(dag: Json) -> Json:
@@ -193,26 +170,21 @@ def _times(item: Json) -> Json:
     return {"started": item.get("start_date"), "ended": item.get("end_date")}
 
 
-def _steps(instances: Iterable[Json]) -> dict[str, Json]:
-    steps: dict[str, Json] = {}
+def _steps(instances: Iterable[Json]) -> tuple[Step, ...]:
+    steps: dict[str, Step] = {}
     for instance in instances:
         name, state = instance["task_id"], STEPS.get(instance.get("state") or "", "waiting")
-        if name in steps and WORST.index(steps[name]["state"]) <= WORST.index(state):
+        if name in steps and WORST.index(steps[name].state) <= WORST.index(state):
             continue
-        steps[name] = {
-            "name": name,
-            "state": state,
+        steps[name] = Step(
+            name=name,
+            state=state,
             **_times(instance),
-            "tries": instance.get("try_number") or 0,
-            "allowed": (instance.get("max_tries") or 0) + 1,
-        }
-    return steps
+            tries=instance.get("try_number") or 0,
+            allowed=(instance.get("max_tries") or 0) + 1,
+        )
+    return tuple(steps.values())
 
 
-def _not_read(name: str) -> Json:
-    return {"id": name, "paused": False, "run": None, "unknown": "The portal does not read its runs."}
-
-
-def _not_listed(name: str, complete: bool) -> Json:
-    why = "Airflow does not know this pipeline." if complete else "Airflow has too many pipelines to find it."
-    return {"id": name, "paused": False, "run": None, "unknown": why}
+def _unknown(name: str, why: str) -> Pipeline:
+    return Pipeline(id=name, unknown=why)

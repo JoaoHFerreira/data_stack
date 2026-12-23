@@ -188,6 +188,7 @@ def test_summary_mentions_every_component(root):
         ("cdc/applier/src/cdc_applier/sink.py", {"cdc", "e2e-cdc", "e2e-observability", "lineage"}),
         ("e2e/demo/demo.sh", {"e2e", "e2e-cdc"}),
         ("portal/server/src/portal_server/connections/lake.py", {"portal", "e2e"}),
+        ("portal/server/src/portal_server/connectors/trino.py", {"portal", "e2e"}),
         ("portal/server/src/portal_server/words.py", {"portal"}),
     ],
 )

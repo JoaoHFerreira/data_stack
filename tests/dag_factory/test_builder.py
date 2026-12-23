@@ -231,3 +231,22 @@ def test_images_without_registry_get_the_configured_one(domains, monkeypatch, re
 
     assert dag.get_task("pod").image == expected
     assert dag.get_task("container").image == expected
+
+
+def uris(datasets):
+    return {dataset.uri for dataset in datasets}
+
+
+def test_a_table_connects_the_pipeline_that_writes_it_with_the_one_that_waits(domains):
+    before = build_dag(load_pipeline(DOMAINS_DIR / "commerce/lake_daily.yaml"))
+    after = build(
+        domains,
+        "- {task_id: report, operator: empty}\n",
+        extra="schedule: {tables: [silver/commerce/orders, silver/commerce/refunds]}\n",
+    )
+
+    waits_for = uris(dataset for _, dataset in after.timetable.dataset_condition.iter_datasets())
+    assert waits_for == {"lake://silver/commerce/orders", "lake://silver/commerce/refunds"}
+    assert uris(before.get_task("silver_orders").outlets) == {"lake://silver/commerce/orders"}
+    assert before.get_task("silver_done").outlets == []
+    assert waits_for <= uris(outlet for task in before.tasks for outlet in task.outlets)
