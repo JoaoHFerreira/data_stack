@@ -179,6 +179,7 @@ paths = [
   "processors/spark/*/src/**",
   "k8s/charts/pipeline-runtime/values.yaml",
   "k8s/charts/airflow/values.yaml",
+  "k8s/charts/cdc-applier/values.yaml",
 ]
 
 [components.k8s]
@@ -327,6 +328,8 @@ paths = [
     # The connectors that are installed, and their templates: the lineage of the live tables.
     "k8s/charts/kafka/files/connectors/**",
     "k8s/charts/kafka/values.yaml",
+    # A test asks it whether the description of a new gold table is right.
+    "analytics/tools/check_tables.py",
     # The integration test asks Trino, with the files of the chart, for gold tables that the processor wrote.
     "analytics/jobs/register_tables.py",
     "k8s/charts/trino/files/etc/**",

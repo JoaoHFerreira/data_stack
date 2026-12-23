@@ -123,7 +123,7 @@ def _table(job: Job, definition: Json | None) -> Json:
         "owner": definition["owner"] if definition else job.owner,
         "meaning": definition["description"] if definition else _meaning(job),
         "refresh": "Every day",
-        "schedule": "All the time" if job.continuous else schedule_text(job.schedule),
+        "schedule": "All the time" if job.continuous else schedule_text(job.schedule, job.waits_for),
         "age": None,
         "checks": [{"text": rule_text(rule), "action": _action(rule)} for rule in job.rules],
         "columns": _columns(job, definition, keys),

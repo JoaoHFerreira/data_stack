@@ -74,7 +74,7 @@ class Job:
     pipeline: str
     owner: str
     schedule: str | None
-    """A cron line; None when nothing starts it."""
+    """A cron line; None when nothing starts it, or when it waits for tables."""
     file: str
     engine: str
     sources: tuple[SourceTable, ...] = ()
@@ -87,6 +87,8 @@ class Job:
     continuous: bool = False
     task: str = ""
     """The task of the pipeline that writes the table. Empty for CDC: no pipeline makes it."""
+    waits_for: tuple[str, ...] = ()
+    """The tables that start the pipeline when each of them was written again: `silver/shop/orders`."""
     follows_changes: bool = False
     """It gets each change of a database (CDC): Delta files, no runs, and no stored results of checks."""
 
@@ -179,6 +181,7 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
     defaults_path = path.with_name("_defaults.yaml")
     defaults = read_yaml(defaults_path, file) if defaults_path.exists() else {}
     owner = {**defaults.get("default_args", {}), **pipeline.get("default_args", {})}.get("owner", "")
+    schedule, waits_for = _schedule(pipeline.get("schedule", defaults.get("schedule")), file)
     templates = _templates(root)
     found = []
     for task in pipeline.get("tasks", []):
@@ -193,7 +196,8 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
                     target=dataset(job["target"]["path"]),
                     pipeline=f"{path.parent.name}__{path.stem}",
                     owner=owner,
-                    schedule=pipeline.get("schedule", defaults.get("schedule")),
+                    schedule=schedule,
+                    waits_for=waits_for,
                     file=file,
                     engine=image["engine"],
                     **_reads(image["layer"], job),
@@ -205,6 +209,16 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
             reason = f"{type(error).__name__}: {error}"
             raise ReadError(f"{file}, task {task.get('task_id', '?')}: {reason}") from error
     return found
+
+
+def _schedule(schedule: Any, file: str) -> tuple[str | None, tuple[str, ...]]:
+    """A cron line, or the tables of `{tables: [...]}` (airflow/README.md, "Waiting for tables")."""
+    if not isinstance(schedule, dict):
+        return schedule, ()
+    tables = schedule.get("tables")
+    if not isinstance(tables, list) or not all(isinstance(table, str) for table in tables):
+        raise ReadError(f"{file}: schedule must be a cron line or {{tables: [...]}}")
+    return None, tuple(tables)
 
 
 def _rules(layer: str, job: dict[str, Any]) -> tuple[dict[str, Any], ...]:

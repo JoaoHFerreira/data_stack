@@ -32,6 +32,7 @@ flowchart LR
 - [Quick start](#quick-start)
 - [Layout](#layout)
 - [Writing a pipeline](#writing-a-pipeline)
+- [Waiting for tables](#waiting-for-tables)
 - [Gold tables](#gold-tables)
 - [Rejected rows](#rejected-rows)
 - [Quality results](#quality-results)
@@ -93,6 +94,7 @@ airflow/
 │   ├── .airflowignore          # keeps the DAG processor out of dag_factory/ and domains/
 │   ├── dag_factory/
 │   │   ├── config.py           # finds, loads and validates YAML (no Airflow import)
+│   │   ├── tables.py           # which table of the lake a task writes (no Airflow import)
 │   │   ├── operator_factory.py # registry of operator types: all operator logic lives here
 │   │   └── builder.py          # creates the DAG, its operators and their dependencies
 │   └── domains/
@@ -102,6 +104,7 @@ airflow/
 │           └── gold/<table>.sql # optional: the query of each gold table
 ├── check_pipelines.py          # make check-pipelines: what is wrong with a pipeline, before it runs
 ├── pipeline_check/             # its code
+├── test_waiting.py             # make test-waiting: a real scheduler and pipelines that wait for tables
 ├── jobs/portal_reader.py       # the user with which the data portal reads runs (k8s/charts/airflow)
 ├── Makefile                    # lint, test-unit, test-integration (see docs/component-contract.md)
 ├── docker-compose.yml
@@ -161,6 +164,40 @@ default_args:
 The names of images, service accounts and Secrets are in
 [RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md#11-example-pipeline-task). Then
 [check the pipeline](#checking-a-pipeline).
+
+## Waiting for tables
+
+A pipeline can start when tables are new, in place of at a time:
+
+```yaml
+# dags/domains/commerce/gold_returns.yaml
+schedule:
+  tables:
+    - silver/commerce/orders
+    - silver/commerce/refunds
+```
+
+It runs when **each** of these tables was written again since its last run. A table is written when its task
+succeeds: a task that fails, or that Airflow tries again, starts nothing. The other tasks of the pipeline that
+writes it do not matter: it can still run, or fail later.
+
+The pipeline that writes the table needs no change. The factory reads the name of the table,
+`<layer>/<domain>/<table>`, from `target.path` in the job after `--job-json`, and declares it to Airflow as the
+dataset `lake://<layer>/<domain>/<table>`. That name is the same in every environment. The page *Datasets* of Airflow
+shows who writes and who waits.
+
+Good to know:
+
+- **A new pipeline is paused on the cluster**, like every other one. While it is paused, new tables do not start it.
+  Turn it on; the next time that all its tables are written it runs.
+- It has no next run, so nobody can say that it is late: the alert on overdue runs
+  ([k8s/charts/observability](../k8s/charts/observability/README.md)) does not see it. When a table does not come, the
+  alert is the one of the pipeline that writes it.
+- Clearing a task that writes a table, by hand, writes the table again, and starts the ones that wait.
+- A table of CDC cannot be waited for: it follows its database and is never finished. Use a cron line.
+- A job that is a file inside the pod (`--job`) does not say which table it writes, so nothing can wait for that one.
+
+[check-pipelines](#checking-a-pipeline) finds a table that no pipeline writes, and pipelines that wait for each other.
 
 ## Gold tables
 
@@ -325,7 +362,7 @@ adds:
 | Key | Default | Notes |
 |-----|---------|-------|
 | dag_id | `<domain>__<pipeline>` | from the folder and file names; not configurable, so it is unique |
-| `schedule` | `null` (manual) | Airflow alone would default to daily |
+| `schedule` | `null` (manual) | a cron line, or `{tables: [...]}` ([Waiting for tables](#waiting-for-tables)); Airflow alone would default to daily |
 | `catchup` | `false` | Airflow alone would backfill since `start_date` |
 | `start_date` | required | here, in `_defaults.yaml` or in `default_args`; a bare date is midnight UTC |
 | `tags` | `domain:<domain>` | plus the domain's and the pipeline's tags |
@@ -445,6 +482,7 @@ one, and 2 when the check cannot run.
 |---|---|
 | the structure of the file, and that no two files have one dag_id | the DAG factory (next section) |
 | the job after `--job-json` | the code of the processor that will run it |
+| that a pipeline writes each table of `schedule: {tables: [...]}`, that it is not a live one, and that no pipelines wait for each other | the jobs of all pipelines, also when `FILE` names one, and the values of the chart `cdc-applier` |
 | that the image exists | [ci/components.toml](../ci/components.toml) |
 | the namespace and the service account, and that the account fits the image | the values of the charts `pipeline-runtime` and `airflow` |
 | that no password or key is written in the file | names such as `password` or `token`, connection strings, and keys known by their shape |
@@ -474,7 +512,8 @@ It says nothing about these, because no single task shows them:
 
 Definitions are validated when they are loaded, with the file and the task in every
 message: unknown operator types, duplicate task_ids, dependencies on unknown tasks,
-self-dependencies, cycles, bad durations or dates, missing `start_date`. Unknown operator
+self-dependencies, cycles, bad durations or dates, missing `start_date`, a pipeline that waits for its own
+table. Unknown operator
 arguments are rejected by Airflow itself when the DAG is built, so a typo such as
 `bash_comand` fails at parse time, never at run time.
 
@@ -492,7 +531,8 @@ Two files with one dag_id, such as `orders.yaml` and `orders.yml` in one domain,
 ```bash
 make -C airflow test-unit          # check-pipelines, YAML validation (+ DAG building with the Airflow venv)
 make -C airflow airflow-venv       # once: Airflow 2.11.0 / Python 3.12, as in the image
-make -C airflow test-integration   # start the compose stack (test-compose), parse the DAGs in apache/airflow:2.11.0
+make -C airflow test-integration   # start the compose stack (test-compose), run test-waiting, parse the DAGs in apache/airflow:2.11.0
+make -C airflow test-waiting       # a real scheduler: a pipeline starts when all its tables are written, never for a failed task
 make -C airflow lint               # ruff + flake8 (docs/code-style.md) + compose syntax
 ```
 

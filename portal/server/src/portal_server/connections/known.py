@@ -7,6 +7,7 @@ from pathlib import Path
 
 from portal_server import connectors
 from portal_server.bring_in import plan as bring_in
+from portal_server.build_gold import plan as build_gold
 from portal_server.connections import Connection, lake, lineage, oltp, quality
 from portal_server.connections.code_host import CodeHost, Planner
 from portal_server.connections.dataviz import Dataviz
@@ -28,7 +29,7 @@ QUERY_ENGINES: tuple[Callable[[Settings], connectors.QueryEngine | None], ...] =
 CODE_HOSTS: tuple[Callable[[Settings, Path], connectors.CodeHost | None], ...] = (git.connect,)
 # The files of this repository are for Airflow, also when nobody connected a running one.
 WRITER: connectors.WritesPipelines = AirflowFiles()
-PLANS: Mapping[str, Planner] = {"bring-in": bring_in}
+PLANS: Mapping[str, Planner] = {"bring-in": bring_in, "build-gold": build_gold}
 
 
 def connections(settings: Settings, repository: Path) -> list[Connection]:

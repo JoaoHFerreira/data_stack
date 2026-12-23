@@ -15,27 +15,34 @@ from dag_factory.config import (
     load_pipeline,
 )
 from dag_factory.operator_factory import OperatorFactory
+from dag_factory.tables import DAGS_DIR, dataset_uri
 
 if TYPE_CHECKING:
     from airflow import DAG
 
 log = logging.getLogger(__name__)
 
-DAGS_DIR = Path(__file__).parents[1]
-
 
 def build_dag(spec: PipelineSpec) -> DAG:
     """Create the DAG, one operator per task, then wire the dependencies."""
+    from airflow.datasets import Dataset
+
     from airflow import DAG
 
     # A template can include a file by its path from dags/: {% include 'domains/.../query.sql' %}.
     dag_args = {"template_searchpath": str(DAGS_DIR), **spec.dag_args}
+    if spec.waits_for:
+        dag_args["schedule"] = [Dataset(dataset_uri(table)) for table in spec.waits_for]
     dag = DAG(dag_id=spec.dag_id, **dag_args)
     operators = {
         task.task_id: OperatorFactory.create(task.operator, task.task_id, dag, task.arguments)
         for task in spec.tasks
     }
     for task in spec.tasks:
+        # Always, also when nobody waits for the table: the one who wants to does not edit this pipeline.
+        # Airflow tells the ones that wait only when the task succeeds.
+        if task.table:
+            operators[task.task_id].add_outlets([Dataset(dataset_uri(task.table))])
         for parent in task.upstream:
             operators[parent] >> operators[task.task_id]
     return dag

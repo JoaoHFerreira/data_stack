@@ -6,6 +6,7 @@ the check would otherwise accept everything, or refuse everything.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from functools import cached_property
 from pathlib import Path
@@ -16,6 +17,8 @@ import yaml
 COMPONENTS = "ci/components.toml"
 RUNTIME_VALUES = "k8s/charts/pipeline-runtime/values.yaml"
 AIRFLOW_VALUES = "k8s/charts/airflow/values.yaml"
+APPLIER_VALUES = "k8s/charts/cdc-applier/values.yaml"
+_TABLE = re.compile(r"s3://[^/]+/(\w+/\w+/\w+)/?")
 
 
 class SetupError(Exception):
@@ -47,6 +50,13 @@ class Repository:
     @cached_property
     def default_namespace(self) -> str:
         return self._values(AIRFLOW_VALUES, "runtime", "podNamespace")
+
+    @cached_property
+    def live_tables(self) -> set[str]:
+        """The tables that CDC writes, such as ``silver/sales/orders``."""
+        jobs = self._values(APPLIER_VALUES, "jobs").values()
+        paths = [table["target"]["path"] for job in jobs for table in job["spec"]["tables"]]
+        return {match[1] for path in paths if (match := _TABLE.fullmatch(path))}
 
     def _values(self, path: str, *keys: str) -> Any:
         value = yaml.safe_load(self._read(path))
