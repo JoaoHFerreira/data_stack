@@ -50,6 +50,19 @@ class RowFollower:
         for resolved, job, bronze_key in readers:
             yield self._ask(resolved, job, "bronze", bronze_key)
 
+    def reads(self, dataset: Dataset) -> bool:
+        """Whether a batch silver job writes the dataset, or reads it, perhaps through bronze."""
+        silver = [resolved.run.job for resolved in self._latest_silver()]
+        jobs = [job for job in silver if isinstance(job, SilverJob)]
+        read = {job.source for job in jobs}
+        tables = {
+            table
+            for resolved in self._catalog.written
+            if isinstance(resolved.run.job, BronzeJob) and resolved.run.job.target in read
+            for table in resolved.lineage.inputs
+        }
+        return dataset in read | tables or any(dataset in (job.target, job.quarantine) for job in jobs)
+
     def _refuse_without_silver_job(self, dataset: Dataset) -> None:
         writers = [r.run.job for r in self._catalog.written if r.lineage.output(dataset)]
         if any(isinstance(job, CdcTable) for job in writers):

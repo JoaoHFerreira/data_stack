@@ -125,10 +125,11 @@ There is no silver job, so the mapping is simple: every source column keeps its 
 
 - **Columns** come from the schema of the Delta table and the topic in the applier's job. A
   result line cannot be used: a continuous applier prints one only when it stops.
-- **Rows** carry `_cdc_position`, the exact place in the source's log. With `changelog` on, the key
-  and the position find the original event, and every earlier version. In the
-  chart's jobs only `orders` has it.
-- **Hard deletes** remove the row; only the change log still knows it.
+- **Rows** carry `_cdc_position`, the exact place in the source's log. With `changelog` on, the original event and every
+  earlier one are found: by the key, the position and the time of the batch, which the applier writes on both. In the
+  chart's jobs only `orders` has it. The others have no partition and offset, because the row does not carry them.
+- **Hard deletes** remove the row. The change log still knows it, and so do the older versions of the Delta table until
+  vacuum: the version that removed the row says when, and whether the applier did it.
 - **Names must match.** `_source` holds the topic prefix for CDC and the host for batch. The tool
   takes the host from the connector that fills the topic, or `sales.orders` would appear as two sources.
 
@@ -182,7 +183,7 @@ needs no contract change.
 | 3 (done) | `run_log` in both specs, the `_runs` prefix with write access in Terraform and [RUNTIME_CONTRACT.md](../../k8s/RUNTIME_CONTRACT.md), used in `lake_daily` | history of every run, also for freshness and row counts | records, but no answers; runs that end with an error leave no record |
 | 4 (done) | lineage tool: trace a column | silver column to source column, for batch; prints OpenLineage events | no rows, no CDC |
 | 5 (done) | lineage tool: trace a row, explain a missing one | support questions, trust | only the latest run; needs read access to bronze, so to personal data |
-| 6 (done) | CDC in the tool: columns | all of silver | no rows of CDC tables |
+| 6 (done) | CDC in the tool: columns, and the last change of a row | all of silver | without a change log no offset, and no history older than vacuum |
 | 7 | send the events to a catalog on kind, as a trial | search and a graph in the browser | Metabase still on the sources |
 | 8 | SQL lineage for gold (done); Metabase, after a query engine | the whole path, dashboard to source | the dashboards; rows cannot be followed through aggregates |
 

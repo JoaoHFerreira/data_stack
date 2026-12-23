@@ -6,12 +6,14 @@ import datetime as dt
 import os
 import posixpath
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
 
 import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 from pyarrow import fs
 
@@ -19,6 +21,7 @@ from stack_lineage.delta import DeltaLog
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset
 
+_FILE_NAME = "__filename"  # a column that pyarrow adds
 _NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__"
 _FILE_RUN = re.compile(r"-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.parquet$")
 
@@ -89,14 +92,17 @@ class LakeDataset:
 
     def files(self) -> list[LakeFile]:
         """Every data file, sorted by path; names that start with ``_`` or ``.`` are not data."""
+        return [file for file in self.all_files() if not _is_hidden(file.path)]
+
+    def all_files(self) -> list[LakeFile]:
+        """Also below folders such as ``_ingest_date=...``, which the specs' readers leave out."""
         selector = fs.FileSelector(self._root, recursive=True, allow_not_found=True)
         try:
             found = self._filesystem.get_file_info(selector)
         except OSError as exc:
             raise LineageError(f"cannot list {self.dataset}: {exc}") from None
         relative = [posixpath.relpath(info.path, self._root) for info in found if info.is_file]
-        data = [p for p in relative if p.endswith(".parquet") and not _is_hidden(p)]
-        return [LakeFile(path) for path in sorted(data)]
+        return [LakeFile(path) for path in sorted(relative) if path.endswith(".parquet")]
 
     def columns(self) -> tuple[Column, ...] | None:
         """The union of the files' columns in the order of the silver spec, None without files.
@@ -117,6 +123,32 @@ class LakeDataset:
             found |= {name: types[name] for name in later if name not in found}
             partitions |= dict.fromkeys(file.partitions, "string")
         return tuple(Column(name, kind) for name, kind in {**found, **partitions}.items())
+
+    @property
+    def delta_log(self) -> DeltaLog:
+        return DeltaLog(self._filesystem, self._root)
+
+    def are_there(self, files: Sequence[LakeFile]) -> bool:
+        found = self._filesystem.get_file_info([posixpath.join(self._root, file.path) for file in files])
+        return all(info.is_file for info in found)
+
+    def rows(
+        self, files: Sequence[LakeFile], schema: pa.Schema, condition: pc.Expression
+    ) -> Iterator[tuple[LakeFile, dict[str, Any]]]:
+        """The rows of ``files`` that meet the condition, with the columns of ``schema`` only.
+
+        A column that a file does not have is NULL.
+        """
+        if not files:
+            return
+        paths = {posixpath.join(self._root, file.path): file for file in files}
+        try:
+            found = ds.dataset(list(paths), schema=schema, format="parquet", filesystem=self._filesystem)
+            table = found.to_table(columns=[*schema.names, _FILE_NAME], filter=condition)
+        except (OSError, pa.ArrowException) as exc:
+            raise LineageError(f"cannot read {self.dataset}: {exc}") from None
+        for row in table.to_pylist():
+            yield paths[row.pop(_FILE_NAME)], row
 
     def schema(self, file: LakeFile) -> pa.Schema:
         with self._open(file) as handle:

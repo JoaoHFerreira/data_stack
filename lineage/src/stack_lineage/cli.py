@@ -15,6 +15,8 @@ from stack_lineage.connectors import read_connectors
 from stack_lineage.errors import LineageError
 from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
+from stack_lineage.live_report import live_lines
+from stack_lineage.live_rows import DEFAULT_LOOK_BACK, LiveRows
 from stack_lineage.model import Column, Dataset
 from stack_lineage.openlineage import job_event, run_event
 from stack_lineage.replay import ENGINES
@@ -113,11 +115,17 @@ def print_columns(options: argparse.Namespace) -> Iterator[str]:
 
 def print_rows(options: argparse.Namespace) -> Iterator[str]:
     key = dict(_name_and_value(text, "the key") for text in options.key)
-    # Bronze is read anyway to follow a row, so its columns need no permission.
+    # The lake is read anyway to follow a row, so its columns need no permission.
     options.read_lake = True
-    follower = RowFollower(_catalog(options), options.engine, options.work_dir)
-    for answer in follower.follow(options.dataset, key):
-        yield from answer_lines(answer, follower)
+    catalog = _catalog(options)
+    dataset = catalog.find_dataset(options.dataset, inputs_too=True)
+    live = LiveRows(catalog, options.look_back)
+    follower = RowFollower(catalog, options.engine, options.work_dir)
+    if follower.reads(dataset) or not live.tables_of(dataset):
+        for answer in follower.follow(options.dataset, key):
+            yield from answer_lines(answer, follower)
+    for live_answer in live.follow(dataset, key):
+        yield from live_lines(live_answer)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -132,11 +140,20 @@ def _parser() -> argparse.ArgumentParser:
     events: Any = commands.add_parser("events", help="print one OpenLineage event per job, as JSON lines")
     events.set_defaults(command=print_events)
 
-    rows: Any = commands.add_parser("row", help="follow one row: source, bronze, silver or why not silver")
+    rows: Any = commands.add_parser(
+        "row", help="follow one row to its source, or say why it is not in silver"
+    )
     rows.add_argument("dataset", help="where the key is from: a silver table, a bronze one or a source table")
     rows.add_argument("key", nargs="+", metavar="COLUMN=VALUE", help="in the names of that dataset")
     rows.add_argument("--engine", choices=ENGINES, help="default: the one of the pipeline or the run record")
     rows.add_argument("--work-dir", type=Path, help="where to put the temporary copy of the bronze rows")
+    rows.add_argument(
+        "--look-back",
+        type=int,
+        default=DEFAULT_LOOK_BACK,
+        metavar="VERSIONS",
+        help="versions of a CDC table to read for a row that is gone (default: %(default)s)",
+    )
     rows.set_defaults(command=print_rows)
     JobArguments.add_to(rows)
 

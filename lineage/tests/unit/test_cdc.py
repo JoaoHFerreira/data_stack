@@ -17,7 +17,9 @@ from stack_lineage.catalog import LineageCatalog
 from stack_lineage.cdc import CdcLineage
 from stack_lineage.cli import main
 from stack_lineage.connectors import Connector, TopicTables, read_connectors
+from stack_lineage.delta import DeltaSnapshot
 from stack_lineage.errors import LineageError
+from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
 from stack_lineage.model import Column, OutputLineage
 from stack_lineage.sources import read_cdc_jobs
@@ -245,10 +247,11 @@ def test_wrong_files_are_refused(tmp_path: Path) -> None:
     assert [run.job for run in read_cdc_jobs(values)] == [None]
 
 
-def test_rows_of_a_cdc_or_gold_table_are_refused_with_the_reason(capsys: pytest.CaptureFixture[str]) -> None:
+def test_rows_of_a_cdc_or_gold_table_have_no_silver_job(capsys: pytest.CaptureFixture[str]) -> None:
+    catalog = LineageCatalog(read_cdc_jobs(APPLIER_VALUES))
+    with pytest.raises(LineageError, match="written by CDC"):
+        list(RowFollower(catalog, "duckdb").follow("silver.sales.orders", {"order_id": "1"}))
     arguments = ["--cdc", str(APPLIER_VALUES), "--pipeline", str(PIPELINE), "--engine", "duckdb"]
-    assert main(["row", "silver.sales.orders", "order_id=1", *arguments]) == 1
-    assert "written by CDC" in capsys.readouterr().err
     assert main(["row", "gold.commerce.daily_sales", "currency=BRL", *arguments]) == 1
     assert "whose rows are not rows of silver" in capsys.readouterr().err
 
@@ -304,6 +307,35 @@ def test_a_checkpoint_replaces_the_commits_before_it(tmp_path: Path) -> None:
         pa.Table.from_pylist(rows, schema), log / f"{10:020d}.checkpoint.{2:010d}.{2:010d}.parquet"
     )
     assert [column.name for column in delta_columns(tmp_path) or ()] == ["id", "price", "tags", "at"]
+
+
+def snapshot(folder: Path) -> DeltaSnapshot:
+    return LakeDataset(lake_dataset(str(folder))).delta_log.snapshot()
+
+
+@pytest.mark.parametrize(
+    ("action", "feature"),
+    [
+        ({"protocol": {"readerFeatures": ["timestampNtz", "deletionVectors"]}}, "deletionVectors"),
+        ({"metaData": {"configuration": {"delta.columnMapping.mode": "name"}}}, "columnMapping"),
+    ],
+)
+def test_rows_that_the_log_can_hide_are_refused(tmp_path: Path, action: dict[str, Any], feature: str) -> None:
+    """Reading the files of such a table as they are would show rows that it no longer has."""
+    schema = meta_data(FIELDS[0])["metaData"]
+    write_log(tmp_path, {0: [{"metaData": schema}, {"protocol": {"readerFeatures": ["timestampNtz"]}}]})
+    assert list(snapshot(tmp_path).types) == ["id"]
+    if "metaData" in action:
+        action = {"metaData": schema | action["metaData"]}
+    write_log(tmp_path, {1: [action]})
+    with pytest.raises(LineageError, match=f"uses {feature}, which this tool does not read"):
+        snapshot(tmp_path)
+
+
+def test_a_version_that_is_missing_is_not_skipped(tmp_path: Path) -> None:
+    write_log(tmp_path, {0: [meta_data(FIELDS[0])], 2: [{"add": {"path": "x.parquet"}}]})
+    with pytest.raises(LineageError, match="has no version 1"):
+        snapshot(tmp_path)
 
 
 def test_a_log_that_cannot_be_read_gives_no_answer(tmp_path: Path) -> None:
