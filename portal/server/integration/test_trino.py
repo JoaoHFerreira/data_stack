@@ -216,7 +216,7 @@ def test_the_portal_cannot_change_anything(url, statement, caplog):
 
 def test_a_query_stops_in_trino_when_the_person_leaves(app, url, monkeypatch):
     monkeypatch.setattr("portal_server.questions.Question.result", lambda _: ENDLESS)
-    server = uvicorn.Server(uvicorn.Config(app, host="localhost", port=0, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.02)

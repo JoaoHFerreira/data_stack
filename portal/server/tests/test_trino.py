@@ -279,7 +279,7 @@ def test_trino_that_never_ends_is_given_up_and_cancelled(client, fake, monkeypat
 @pytest.fixture
 def address(app):
     """The real web server: a person who leaves is only seen on a real connection."""
-    server = uvicorn.Server(uvicorn.Config(app, host="localhost", port=0, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.02)
