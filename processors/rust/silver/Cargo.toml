@@ -46,7 +46,9 @@ tempfile = "3"
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+# No LTO across crates: it made the compiler do the code of all dependencies in the last link, which a change of the
+# source alone had to repeat (see AGENTS.md, "Build time", for what it costs).
+lto = false
 codegen-units = 4
 strip = "symbols"
 

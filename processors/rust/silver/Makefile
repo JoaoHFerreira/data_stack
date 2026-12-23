@@ -25,7 +25,8 @@ test-integration:  ## S3 from TEST_S3_ENDPOINT, else a moto server on a free por
 image:
 	docker build $(DOCKER_BUILD_ARGS) -t $(IMAGE) .
 
-test-image: image-present smoke  ## check $(IMAGE) (build it first with `make image`); a missing image fails
+test-image: image-present smoke  ## run $(IMAGE) on bronze files, local and S3 (--network host); a missing image fails
+	IMAGE=$(IMAGE) TARGET_DIR=$(TARGET_DIR) ./tests/e2e_docker.sh
 
 image-present:
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || { echo "image $(IMAGE) not found: run 'make image' first" >&2; exit 1; }
