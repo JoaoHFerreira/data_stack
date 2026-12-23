@@ -13,8 +13,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from stack_lineage.delta import DeltaCommit, DeltaFile
-from stack_lineage.errors import LineageError
+from stack_lineage.delta import DeltaCommit, DeltaFile, DeltaSnapshot
+from stack_lineage.errors import LineageError, UnresolvedError
 from stack_lineage.lake import LakeDataset, LakeFile
 from stack_lineage.specs import (
     CDC_DELETED,
@@ -30,6 +30,10 @@ _APPLIER_MARK = "cdc_applier.table"  # sink.py puts it on every commit that it m
 _SAME_COLUMN = r't\.(?P<{0}>"(?:[^"]|"")+"|\w+) = s\.(?P={0})'
 _MERGE_KEY = re.compile(rf"{_SAME_COLUMN.format('first')}(?: AND |$)")
 _COMMITS_READ_FOR_THE_KEY = 100  # more than the applier writes between two checkpoints
+# What sink.py of the applier reads to know how far a table is (CDC_SPEC.md, "Delivery guarantees").
+_APPLIER_POSITIONS = "cdc_applier.positions"  # on every commit that moved the offsets
+_APPLIER_HISTORY = 100
+NOTHING_APPLIED = -1  # as an offset: the table knows the partition, but its rows have nothing of it
 
 
 @dataclass(frozen=True)
@@ -113,7 +117,58 @@ class LiveTable:
         return next((found for found in map(_merged_by, commits) if found), ())
 
     def applied_offset(self, topic: str, partition: int) -> int | None:
-        return self._now.transactions.get(f"kafka/{topic}/{partition}")
+        """The offset up to which the rows have the partition, as the applier reads it.
+
+        None when the table knows nothing of it. Raises :class:`UnresolvedError` when it cannot be read.
+        """
+        transaction = f"kafka/{topic}/{partition}"
+        offset = self._offsets.get(transaction)
+        if offset is None and transaction in self._now.transactions:
+            return NOTHING_APPLIED
+        return offset
+
+    @cached_property
+    def _offsets(self) -> Mapping[str, int]:
+        """A RESTORE brings old rows back and keeps the newest offsets: then the restored version tells."""
+        for depth, commit in enumerate(self._log.commits()):
+            if _APPLIER_POSITIONS in commit.info:
+                break
+            if commit.operation == "RESTORE":
+                if depth >= _APPLIER_HISTORY:
+                    raise UnresolvedError(
+                        f"version {commit.version} restored an older one, and the applier does not look "
+                        f"further back than {_APPLIER_HISTORY} versions"
+                    )
+                return self._offsets_of_restored(commit)
+        return self._now.transactions
+
+    def _offsets_of_restored(self, restore: DeltaCommit) -> Mapping[str, int]:
+        """A restored version can itself come from a RESTORE: follow them to the rows."""
+        while True:
+            version, snapshot = self._restored_by(restore)
+            earlier = (
+                commit
+                for commit in self._log.commits()
+                if commit.version <= version
+                and (_APPLIER_POSITIONS in commit.info or commit.operation == "RESTORE")
+            )
+            found = next(earlier, None)
+            if found is None or _APPLIER_POSITIONS in found.info:
+                return snapshot.transactions
+            restore = found
+
+    def _restored_by(self, restore: DeltaCommit) -> tuple[int, DeltaSnapshot]:
+        """The version whose rows ``restore`` brought back; delta-rs notes it by number or by time."""
+        parameters = restore.info.get("operationParameters") or {}
+        try:
+            version = parameters.get("version")
+            if version is None:
+                version = min(self._log.version_at(int(parameters["datetime"])), restore.version - 1)
+            return int(version), self._log.snapshot(int(version))
+        except (LineageError, KeyError, TypeError, ValueError) as exc:
+            raise UnresolvedError(
+                f"version {restore.version} restored an older one that cannot be read ({exc})"
+            ) from None
 
     def typed(self, key: Mapping[str, str]) -> dict[str, Any]:
         """The values of the command line as the table holds them."""

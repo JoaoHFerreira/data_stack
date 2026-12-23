@@ -109,6 +109,8 @@ too.
     tried in DuckDB. An answer given without the columns of a table must hold for every table:
     `test_every_change_was_named` runs each query on tables with more columns too. Add a query there for
     every new construct, and see the test fail before the fix.
+    A query keeps one column for each output, also when two have one name (`add_column` of `query.py`): `UNION`,
+    a column list after `AS` and `GROUP BY 3` count positions.
 14. `test_no_function_of_duckdb_loses_an_argument` runs all functions of the installed DuckDB through the
     parser. When a new version fails it, make the function unknown.
 15. The expected answers in `tests/unit/test_gold.py` are derived by hand from the SQL in
@@ -124,6 +126,10 @@ too.
 17. A key of a message that cannot be compared with the table (`change_log.py`) raises, and is never "not found".
 18. `test_live_rows.py` lets the applier write every table and change log. Its first test puts the place of each event
     into the row, so the table itself says what the answer must be. Do not write such files by hand.
+    - How far a partition is applied is what `sink.py` of the applier reads (`LiveTable.applied_offset`): change
+      both together. After a `RESTORE` the newest version still has the offsets from before it. A restored version
+      that cannot be read is unknown. `test_after_a_restore_the_table_is_as_far_as_the_applier_says` compares both.
+    - A decimal of a key keeps every digit: Python rounds to 28, and a JSON number read as a float loses them.
 
 19. **`uses` never leaves out what it cannot follow.** A missing card looks right, so what is unknown on the way is a
     `Doubt`, and a card without a line is one that is proven not to use the column. A job, a table or a file that is not

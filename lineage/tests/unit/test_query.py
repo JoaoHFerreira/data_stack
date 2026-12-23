@@ -170,3 +170,46 @@ def test_named_columns_and_tables() -> None:
     assert not query.names_all_columns
     assert [table.name for table in query.tables] == ["s.a", "public.b"]
     assert resolve("SELECT x, y AS z FROM t").names_all_columns
+
+
+# PostgreSQL pairs the parts by position: `b`, the third output, is made of `t.b` and `u.f`, never of `u.e`.
+_REPEATED = "(SELECT a, a, b, c FROM t UNION ALL SELECT d, e, f, f FROM u) s"
+
+
+def test_a_union_pairs_by_position_although_a_name_is_there_twice() -> None:
+    assert inputs(f"SELECT s.c AS x FROM {_REPEATED}", "x") == ["public.t.c IDENTITY", "public.u.f IDENTITY"]
+    # `b` is paired with the first `f`, which cannot be read by its name.
+    paired_with_a_repeated_one = resolve(f"SELECT s.b AS x FROM {_REPEATED}").column("x")
+    assert "two columns are named `f`" in str(paired_with_a_repeated_one.unknown)
+
+
+@pytest.mark.parametrize(
+    ("sql", "expected"),
+    [
+        # `AS s(w, x)` renames by position: `x` is the second `a`, not `b`.
+        ("SELECT s.x FROM (SELECT a, a, b FROM t) AS s(w, x)", "public.t.a"),
+        ("SELECT s.x FROM (SELECT a, a, b FROM t) AS s(w, v, x)", "public.t.b"),
+        ("SELECT s.x FROM (SELECT * FROM (SELECT a, a, b FROM t) r) AS s(w, v, x)", "public.t.b"),
+    ],
+)
+def test_columns_renamed_by_position_after_a_name_that_is_there_twice(sql: str, expected: str) -> None:
+    assert inputs(sql, "x") == [f"{expected} IDENTITY"]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT a, a, b, c FROM t GROUP BY 3",
+        "SELECT a, a, b, c FROM t ORDER BY 3 LIMIT 1",
+    ],
+)
+def test_the_number_of_an_output_counts_a_name_that_is_there_twice(sql: str) -> None:
+    assert [f"{i.dataset.name}.{i.column}" for i in resolve(sql).relation.row_inputs] == ["public.t.b"]
+
+
+def test_a_new_name_that_an_old_column_has_is_not_read_as_the_old_one() -> None:
+    found = resolve("SELECT s.c AS x FROM (SELECT a, b, c FROM t) AS s(c)").column("x")
+    assert "two columns are named `c`" in (found.unknown or "")
+    assert inputs("SELECT s.c AS x FROM (SELECT a, b, c FROM t) AS s(c)", "x", "duckdb") == [
+        "public.t.a IDENTITY"
+    ]

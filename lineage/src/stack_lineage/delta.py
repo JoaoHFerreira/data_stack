@@ -104,6 +104,7 @@ class DeltaLog:
         self._filesystem = filesystem
         self._folder = posixpath.join(root, LOG_FOLDER)
         self._commits: dict[int, str] = {}
+        self._written_millis: dict[int, int] = {}  # the times of the commit files
         self._checkpoints: dict[int, list[str]] = {}
         self._list()
 
@@ -121,10 +122,11 @@ class DeltaLog:
             version -= 1
         raise LineageError(f"the Delta log {self._folder} has no schema that this tool can read")
 
-    def snapshot(self) -> DeltaSnapshot:
-        """The latest version: the last checkpoint, and every commit after it."""
-        version = max([*self._commits, *self._checkpoints])
-        checkpoint = max(self._checkpoints, default=None)
+    def snapshot(self, version: int | None = None) -> DeltaSnapshot:
+        """One version, the latest by default: the last checkpoint up to it, and every commit after that."""
+        if version is None:
+            version = max([*self._commits, *self._checkpoints])
+        checkpoint = max((number for number in self._checkpoints if number <= version), default=None)
         state = _TableState()
         if checkpoint is not None:
             state.apply(self._checkpoint_actions(checkpoint))
@@ -136,6 +138,20 @@ class DeltaLog:
             return state.snapshot(version)
         except LineageError as exc:
             raise LineageError(f"{self._folder}: {exc}") from None
+
+    def version_at(self, millis: int) -> int:
+        """The version that delta-rs loads for a time: the last one whose commit file is not newer."""
+        versions = sorted(self._commits)
+        times = [self._written_millis[number] for number in versions]
+        # delta-rs searches the files as if their times only grew, which a copy of the table need not keep.
+        if times != sorted(times):
+            raise LineageError("the times of the commit files are not in the order of the versions")
+        older = [number for number, time in zip(versions, times, strict=True) if time <= millis]
+        if older:
+            return older[-1]
+        if versions and versions[0] == 0:
+            return 0  # delta-rs gives the first version for a time before it
+        raise LineageError("the commit files of that time are deleted")
 
     def commits(self) -> Iterator[DeltaCommit]:
         """The newest first, as far back as the commits that are still there."""
@@ -161,13 +177,15 @@ class DeltaLog:
     def _list(self) -> None:
         selector = fs.FileSelector(self._folder, allow_not_found=True)
         try:
-            names = [info.base_name for info in self._filesystem.get_file_info(selector) if info.is_file]
+            found = [info for info in self._filesystem.get_file_info(selector) if info.is_file]
         except OSError as exc:
             raise LineageError(f"cannot list {self._folder}: {exc}") from None
         parts = defaultdict(list)
-        for name in names:
+        for info in found:
+            name = info.base_name
             if commit := _COMMIT.match(name):
                 self._commits[int(commit[1])] = name
+                self._written_millis[int(commit[1])] = info.mtime_ns // 1_000_000
             elif checkpoint := _CHECKPOINT.match(name):
                 parts[int(checkpoint[1]), int(checkpoint["parts"] or 1)].append(name)
         # A checkpoint in several files counts only when all of them are there.
