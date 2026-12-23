@@ -55,21 +55,24 @@ export function traceColumn(ref: Ref, tables: Tables, apis: DataApi[]): Trace {
 export const columnsIn = (refs: Iterable<Ref>, table: string) =>
   [...refs].filter((ref) => splitRef(ref)[0] === table).map((ref) => splitRef(ref)[1]);
 
-export type Health = 'good' | 'late' | 'broken' | 'building' | 'unknown';
+export type Health = 'good' | 'late' | 'stopped' | 'broken' | 'building' | 'unknown';
 const LIMIT = { 'Every hour': 2, 'Every day': 26, 'Every week': 170, Once: Infinity };
 
 export function health(table: Table): Health {
+  // Also when no row broke a rule, and before the age: the table is not the one that run would have made.
+  if (table.lastRun?.stopped) return 'stopped';
   if (table.checks.some((check) => (check.failed ?? 0) > 0)) return 'broken';
   if (table.age === null) return table.requested ? 'building' : 'unknown';
   if (table.changesOnly) return 'unknown';
   return table.layer !== 'source' && table.age > LIMIT[table.refresh] ? 'late' : 'good';
 }
 
-/** Tables before this one that are late or broken: the reason a number may look wrong. */
+/** Something a person has to know before they use a number of this table. */
+export const inTrouble = (table: Table) => ['late', 'stopped', 'broken'].includes(health(table));
+
+/** Tables before this one that are in trouble: the reason a number may look wrong. */
 export const troubleBefore = (id: string, tables: Tables): Table[] =>
-  [...traceTable(id, tables, []).before]
-    .flatMap((before) => tables.get(before) ?? [])
-    .filter((table) => ['late', 'broken'].includes(health(table)));
+  [...traceTable(id, tables, []).before].flatMap((before) => tables.get(before) ?? []).filter(inTrouble);
 
 /** One column on the way back, as far as lineage knows it. */
 export interface Step {

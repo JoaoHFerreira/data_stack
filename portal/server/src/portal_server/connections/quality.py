@@ -5,7 +5,7 @@
 The endpoint and the key are the ones of the lake (connections/lake.py). The files have counts and rule
 names only ("Stored results" in processors/SILVER_JOB_SPEC.md and GOLD_JOB_SPEC.md). Rejected rows are in
 another folder, which the portal never reads. A day without a result is told apart from a day on which all
-checks passed.
+checks passed. A run that was stopped is told apart from both: a gold run without rows breaks no rule.
 """
 
 from __future__ import annotations
@@ -138,6 +138,18 @@ def _with_result(check: Json, row: Json | None) -> Json:
     return {**check, "failed": row["violations"], "aside": aside}
 
 
+def _why_stopped(rows: Sequence[Json]) -> str | None:
+    """What stopped the run, from the gates of the job specs; None when its result does not show it."""
+    if any(row["action"] == "fail" and row["violations"] for row in rows):
+        return "check"
+    one = rows[0]
+    # Only a gold job has no rows_in, and without a broken rule it stops for an empty result alone.
+    if one["rows_in"] is None:
+        return "no rows" if one["rows_out"] == 0 else None
+    # A silver job has one other gate: its limit of rejected rows.
+    return "limit" if one["rows_rejected"] else None
+
+
 def _days_ago(row: Json, today: date) -> int:
     started: datetime = row["started_at"]
     return (today - started.date()).days
@@ -148,7 +160,8 @@ def _news(rules: Sequence[Mapping[str, Any]], rows: Sequence[Json], today: date)
     recent = [row for row in rows if _days_ago(row, today) < DAYS]
     ran = sorted({_days_ago(row, today) for row in recent})
     bad = sorted({_days_ago(row, today) for row in recent if row["status"] == "failed" or row["violations"]})
-    news: Json = {"ranDays": ran, "badDays": bad}
+    stopped = sorted({_days_ago(row, today) for row in recent if row["status"] == "failed"})
+    news: Json = {"ranDays": ran, "badDays": bad, "stoppedDays": stopped}
     if not recent:
         return {**news, "checks": _checks(rules, {})}
     last = max(row["started_at"] for row in recent)
@@ -162,6 +175,8 @@ def _news(rules: Sequence[Mapping[str, Any]], rows: Sequence[Json], today: date)
         "rowsOut": one["rows_out"],
         "stopped": one["status"] == "failed",
     }
+    if news["lastRun"]["stopped"] and (why := _why_stopped(list(found.values()))):
+        news["lastRun"]["why"] = why
     return news
 
 

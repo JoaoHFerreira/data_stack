@@ -9,7 +9,7 @@ import pyarrow.fs as pafs
 import pyarrow.parquet as pq
 
 # The lake with the files of the engines: the same as for the lake itself.
-from test_lake import ADMIN, GOLD_JOB, filesystem, lake, portal, run_engine, tables  # noqa: F401
+from test_lake import ADMIN, GOLD_JOB, JOB, filesystem, lake, portal, run_engine, tables  # noqa: F401
 
 GOLD = "gold-shop-orders-per-status"
 
@@ -67,3 +67,26 @@ def test_a_day_without_a_run_is_not_a_day_that_passed(portal, lake):  # noqa: F8
     orders = tables(portal)["silver-shop-orders"]
     assert (orders["ranDays"], orders["badDays"]) == ([0, 3], [0])
     fs.delete_file("lake/quality/silver/result-earlier.parquet")
+
+
+def test_a_gold_run_that_found_no_rows_says_why_it_stopped(portal, lake):  # noqa: F811
+    nothing = {**GOLD_JOB, "query": GOLD_JOB["query"].replace("FROM orders", "FROM orders WHERE false")}
+    code, result = run_engine(lake, "gold", nothing)
+    assert (code, result["status"]) == (1, "failed")
+    checks, table = results_of_gold(portal)
+    assert set(checks.values()) == {0}, "no rule is broken: only the run itself says that it was stopped"
+    run = table["lastRun"]
+    assert (run["rowsOut"], run["stopped"], run.get("why")) == (0, True, "no rows")
+    assert (table["badDays"], table.get("stoppedDays")) == ([0], [0])
+
+
+def test_a_silver_run_that_a_limit_or_a_rule_stopped(portal, lake):  # noqa: F811
+    def stopped(quality):
+        code, result = run_engine(lake, "silver", {**JOB, "quality": {**JOB["quality"], **quality}})
+        assert (code, result["status"]) == (1, "failed"), result
+        return tables(portal)["silver-shop-orders"]["lastRun"]
+
+    limited = stopped({"max_rejected_rows": 0})
+    assert (limited["rejected"], limited["stopped"], limited.get("why")) == (2, True, "limit")
+    failing = [{"type": "not_null", "columns": ["order_id"], "action": "fail"}]
+    assert stopped({"rules": failing}).get("why") == "check"

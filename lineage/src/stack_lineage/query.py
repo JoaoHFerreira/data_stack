@@ -79,6 +79,9 @@ _CTE_QUERIES = (exp.Select, exp.SetOperation, exp.Subquery)
 
 # Key of an expression without alias: it has a position, but the database chooses its name.
 _UNNAMED = "?"
+# Key of the later ones of a name that is there twice: each output keeps its position.
+_REPEATED = "="
+_WITHOUT_NAME = (_UNNAMED, _REPEATED)
 
 TableNamer = Callable[[str | None, str], Dataset]
 SchemaReader = Callable[[Dataset], Sequence[Column] | None]
@@ -115,7 +118,7 @@ class QueryLineage:
 
     @property
     def named_columns(self) -> tuple[str, ...]:
-        return tuple(name for name in self.relation.columns if not name.startswith(_UNNAMED))
+        return tuple(name for name in self.relation.columns if not name.startswith(_WITHOUT_NAME))
 
     @property
     def names_all_columns(self) -> bool:
@@ -183,6 +186,19 @@ class _QueryResolver:
     def values_without_column(self) -> frozenset[str]:
         return _VALUES_WITHOUT_COLUMN_IN_TRINO if self.is_trino else _VALUES_WITHOUT_COLUMN
 
+    def add_column(self, columns: dict[str, QueryColumn], name: str | None, column: QueryColumn) -> None:
+        """One entry for each output, in their order: UNION and positions count them."""
+        position = len(columns) + 1
+        if name is None:
+            name = f"{_UNNAMED}{position}"
+        elif name in columns:
+            if self.is_lake_engine:  # DuckDB: the first one keeps the name. Trino refuses to read either.
+                name = f"{_UNNAMED}{position}"
+            else:
+                columns[name] = QueryColumn(unknown=f"two columns are named `{name}`")
+                name = f"{_REPEATED}{position}"
+        columns[name] = column
+
     def resolve(self, query: exp.Expression, scope: Scope) -> Relation:
         scope = self._with_ctes(query, scope)
         if isinstance(query, exp.Subquery):
@@ -239,7 +255,10 @@ class _QueryResolver:
                 row_unknowns=relation.row_unknowns,
             )
         kept = list(relation.columns)[len(names) :]
-        columns = dict(zip([*names, *kept], relation.columns.values(), strict=True))
+        columns: dict[str, QueryColumn] = {}
+        for name, column in zip([*names, *kept], relation.columns.values(), strict=True):
+            unnamed = name.startswith(_WITHOUT_NAME)
+            self.add_column(columns, None if unnamed else name, column)
         return Relation(columns, row_inputs=relation.row_inputs, row_unknowns=relation.row_unknowns)
 
     def _set_operation(self, query: exp.SetOperation, scope: Scope) -> Relation:
@@ -527,20 +546,14 @@ class _SelectResolver:
             self._aliases[name] = repeated if name in self._aliases else column
 
     def _add_column(self, name: str | None, column: QueryColumn) -> None:
-        if name is not None and name in self._columns and not self._queries.is_lake_engine:
-            self._columns[name] = QueryColumn(unknown=f"two columns are named `{name}`")
-            return
-        # DuckDB: the first one keeps the name. Trino has both, and refuses to read either by name.
-        if name is None or name in self._columns:
-            name = f"{_UNNAMED}{len(self._columns) + 1}"
-        elif self._open_stars and self._queries.is_duckdb:
+        if name is not None and name not in self._columns and self._open_stars and self._queries.is_duckdb:
             reason = f"the `*` before `{name}` may have a column with this name, and the first one wins"
             column = QueryColumn(unknown=f"{reason}; the columns of the table are not known")
-        self._columns[name] = column
+        self._queries.add_column(self._columns, name, column)
 
     def _add_star(self, relation: Relation) -> None:
         for name, column in relation.columns.items():
-            self._add_column(None if name.startswith(_UNNAMED) else name, column)
+            self._add_column(None if name.startswith(_WITHOUT_NAME) else name, column)
         if not relation.is_closed:
             self._open_stars.append(relation)
 

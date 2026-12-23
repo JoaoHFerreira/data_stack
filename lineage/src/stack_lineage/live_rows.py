@@ -19,7 +19,7 @@ from stack_lineage.change_log import DELETE, INSERT, Change, ChangeLog
 from stack_lineage.errors import LineageError, UnresolvedError
 from stack_lineage.follow import SourceRow
 from stack_lineage.lake import LakeDataset
-from stack_lineage.live_table import LiveRow, LiveTable, LookBack
+from stack_lineage.live_table import NOTHING_APPLIED, LiveRow, LiveTable, LookBack
 from stack_lineage.model import Dataset
 from stack_lineage.specs import CdcTable
 
@@ -344,14 +344,17 @@ class _Writer:
         return KeyChange(half, others.pop()) if half and len(others) == 1 else None
 
     def _why_behind(self, change: Change) -> str:
-        applied = self._table.applied_offset(self.job.topic, change.partition)
         place = f"partition {change.partition}, offset {change.offset}"
-        if applied is None or change.offset > applied:
-            return (
-                f"{place} is not applied yet: the table has the changes up to offset {applied}"
-                if applied is not None
-                else f"{place}: the table does not say how far that partition is applied"
-            )
+        try:
+            applied = self._table.applied_offset(self.job.topic, change.partition)
+        except UnresolvedError as error:
+            return f"{place}: how far the table is cannot be read: {error}"
+        if applied is None:
+            return f"{place}: the table does not say how far that partition is applied"
+        if applied == NOTHING_APPLIED:
+            return f"{place} is not applied yet: the table has nothing of that partition"
+        if change.offset > applied:
+            return f"{place} is not applied yet: the table has the changes up to offset {applied}"
         reason = f"the table is past {place} (it is at {applied}) and does not show it"
         if self._table.partition_columns:
             named = ", ".join(self._table.partition_columns)
@@ -361,7 +364,6 @@ class _Writer:
     def story_of_lost(self, changes: Sequence[Change]) -> LiveStory:
         assert self.log is not None
         last = changes[-1]
-        applied = self._table.applied_offset(self.job.topic, last.partition)
         story = LiveStory(
             LiveOutcome.UNKNOWN,
             last.key,
@@ -378,6 +380,10 @@ class _Writer:
             )
         if last.op == DELETE and not self.job.marks_deleted:
             return replace(story, outcome=LiveOutcome.DELETED)
+        try:
+            applied = self._table.applied_offset(self.job.topic, last.partition)
+        except UnresolvedError:
+            return replace(story, reasons=(self._why_behind(last),))
         if applied is None or last.offset > applied:
             return replace(story, outcome=LiveOutcome.NOT_APPLIED, reasons=(self._why_behind(last),))
         reason = f"after this change the row should be there, and the table is past it (offset {applied})"

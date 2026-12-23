@@ -6,22 +6,29 @@ Each event carries its own place (``made_by``), so the table itself says which e
 from __future__ import annotations
 
 import base64
+import json
+import os
 import random
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from stack_lineage.cli import main
-from stack_lineage.errors import LineageError
+from stack_lineage.errors import LineageError, UnresolvedError
+from stack_lineage.lake import LakeDataset
 from stack_lineage.live_rows import LiveOutcome, LiveStory
+from stack_lineage.live_table import LiveTable
+from stack_lineage.model import Dataset
 
-from .conftest import Stack, silver_command
-from .live_lake import KAFKA_VALUES, ORDERS, Json, LiveLake, Topic
+from .conftest import Stack, engine_command, engine_environment, silver_command
+from .live_lake import APPLIER, KAFKA_VALUES, ORDERS, Json, LiveLake, Topic
 
 UNCHANGED = "__debezium_unavailable_value"
 MYSQL = "cdc.operations.operations_mysql.operations.inventory"
+FIRST_FILE_S = 1_700_000_000
 COMMITS_AFTER_A_CHECKPOINT = 55  # delta.checkpointInterval is 50
 
 
@@ -417,6 +424,20 @@ def test_the_key_of_a_message_is_read_as_the_table_has_it(
     assert (story.outcome, place(story), len(story.changes)) == (LiveOutcome.DELETED, (0, 2), 3)
 
 
+def test_a_wide_decimal_key_is_not_rounded_into_another_one(lake: LiveLake) -> None:
+    """These keys are equal in the 28 digits that Python calculates with."""
+    logical = {"type": "bytes", "name": DECIMAL["name"], "parameters": {"scale": "0"}}
+    logical["parameters"]["connect.decimal.precision"] = "38"
+    topic = Topic(logical={"id": logical})
+    keys = [10**28 + 1, 10**28 + 2]
+    sent = [base64.b64encode(key.to_bytes(13, "big")).decode() for key in keys]
+    lake.apply([topic.event("c", {"id": value, "n": "a"}) for value in sent])
+    lake.apply([topic.event("d", {"id": sent[0], "n": ""})])
+    gone, kept = (lake.story(id=key) for key in keys)
+    assert (gone.outcome, place(gone), len(gone.changes)) == (LiveOutcome.DELETED, (0, 2), 2)
+    assert (kept.outcome, place(kept), len(kept.changes)) == (LiveOutcome.KEPT, (0, 1), 1)
+
+
 def test_a_key_that_cannot_be_compared_is_not_called_missing(lake: LiveLake) -> None:
     topic = Topic(logical={"id": {"type": "int64", "name": "io.debezium.time.MicroTimestamp"}})
     lake.apply([topic.event("c", {"id": 1_700_000_000_000_000, "n": "a"})])
@@ -555,3 +576,104 @@ def test_a_source_table_that_batch_and_cdc_read(
 def test_a_table_that_is_not_there_yet(lake: LiveLake, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["row", "silver.orders", "id=1", "--cdc", str(lake.job_file())]) == 1
     assert "the applier has written nothing to it yet" in capsys.readouterr().err
+
+
+def applier_offsets(lake: LiveLake, partitions: int = 2) -> list[int | None]:
+    """What the applier itself reads from the table, partition by partition."""
+    script = (
+        "import json, os, sys; from types import SimpleNamespace; from cdc_applier.sink import DeltaSink; "
+        "table = SimpleNamespace(name='orders', topic=sys.argv[2]); "
+        "sink = DeltaSink(table, sys.argv[1], {}, None, True); "
+        "print(json.dumps([sink.applied_offset(p) for p in range(int(sys.argv[3]))]), flush=True); "
+        "os._exit(0)"
+    )
+    command = [*engine_command(*APPLIER), "-c", script, str(lake.table), lake.topic, str(partitions)]
+    found = subprocess.run(command, capture_output=True, text=True, check=True, env=engine_environment())
+    return list(json.loads(found.stdout.splitlines()[-1]))
+
+
+def tool_offsets(lake: LiveLake, partitions: int = 2) -> list[int | None]:
+    table = LiveTable(LakeDataset(Dataset("file", str(lake.table))))
+    return [table.applied_offset(lake.topic, partition) for partition in range(partitions)]
+
+
+def commit_files(lake: LiveLake) -> list[Path]:
+    return sorted((lake.table / "_delta_log").glob("*.json"))
+
+
+def date_the_commits(lake: LiveLake) -> None:
+    """Ten seconds apart: delta-rs finds the version of a time by the times of the files."""
+    for number, commit in enumerate(commit_files(lake)):
+        os.utime(commit, (FIRST_FILE_S + 10 * number,) * 2)
+
+
+def restore(lake: LiveLake, version: int, by: str = "version") -> None:
+    if by == "version":
+        lake.delta(f"table.restore({version})")
+        return
+    date_the_commits(lake)
+    moment = FIRST_FILE_S + 10 * version + 5
+    lake.delta(f"import datetime as dt; table.restore(dt.datetime.fromtimestamp({moment}, dt.UTC))")
+
+
+def history_of_two_partitions(lake: LiveLake) -> Topic:
+    """Version 0 creates the table, then: partition 0; both partitions; partition 0."""
+    topic = Topic()
+    lake.apply([topic.event("c", {"id": 1, "n": "a"})])
+    lake.apply([topic.event("u", {"id": 1, "n": "b"}), topic.event("c", {"id": 2, "n": "a"}, partition=1)])
+    lake.apply([topic.event("c", {"id": 3, "n": "a"})])
+    return topic
+
+
+@pytest.mark.parametrize("by", ["version", "time"])
+def test_after_a_restore_the_table_is_as_far_as_the_applier_says(lake: LiveLake, by: str) -> None:
+    history_of_two_partitions(lake)
+    assert tool_offsets(lake) == applier_offsets(lake) == [2, 0]
+    restore(lake, 1, by)
+    assert tool_offsets(lake) == applier_offsets(lake) == [0, -1]
+    behind, waiting = lake.story(id=1), lake.story(id=2)
+    assert (behind.outcome, waiting.outcome) == (LiveOutcome.BEHIND, LiveOutcome.NOT_APPLIED)
+    assert behind.reasons == (
+        "partition 0, offset 1 is not applied yet: the table has the changes up to offset 0",
+    )
+    assert waiting.reasons == (
+        "partition 1, offset 0 is not applied yet: the table has nothing of that partition",
+    )
+    assert lake.story(id=3).outcome is LiveOutcome.NOT_APPLIED
+
+
+def test_a_restore_of_a_restore_and_the_next_run_of_the_applier(lake: LiveLake) -> None:
+    topic = history_of_two_partitions(lake)
+    restore(lake, 2)
+    after_first = len(commit_files(lake)) - 1
+    restore(lake, 1)
+    restore(lake, after_first)
+    assert tool_offsets(lake) == applier_offsets(lake) == [1, 0]
+    lake.apply([topic.event("c", {"id": 4, "n": "a"})])
+    assert tool_offsets(lake) == applier_offsets(lake)
+
+
+def test_a_restore_to_a_version_that_cannot_be_read_is_unknown(lake: LiveLake) -> None:
+    history_of_two_partitions(lake)
+    restore(lake, 1)
+    lake.delta("table.create_checkpoint()")
+    newest = max(commit_files(lake)).stem
+    for old in (lake.table / "_delta_log").glob("0*"):  # what a cleanup does after the retention
+        if not old.name.startswith(newest):
+            old.unlink()
+    with pytest.raises(subprocess.CalledProcessError):  # the applier cannot go on either
+        applier_offsets(lake)
+    with pytest.raises(UnresolvedError, match="restored an older one that cannot be read"):
+        tool_offsets(lake)
+    waiting = lake.story(id=2)
+    assert waiting.outcome is LiveOutcome.REMOVED  # by the RESTORE, not "not applied yet"
+    assert "how far the table is cannot be read" in waiting.reasons[0]
+
+
+def test_a_restore_by_time_with_files_that_were_copied_is_unknown(lake: LiveLake) -> None:
+    """The times of the files are not in the order of the versions: delta-rs searches them as if they were."""
+    history_of_two_partitions(lake)
+    restore(lake, 1, "time")
+    os.utime(commit_files(lake)[0], (FIRST_FILE_S + 1000,) * 2)
+    with pytest.raises(UnresolvedError, match="times of the commit files"):
+        tool_offsets(lake)
