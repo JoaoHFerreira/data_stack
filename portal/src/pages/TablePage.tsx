@@ -173,6 +173,12 @@ export function TablePage({ id }: { id: string }) {
     table.columns.length > 0 && table.columns.every((column) => column.seenByLineage && !column.stored);
   const firstNumber = table.recipe && table.columns[table.recipe.groups.length];
   const name = sqlName(table);
+  // No rule, so nothing to show as checked. Rules without results are another matter: they are listed.
+  const unchecked = table.checks.length === 0;
+  const asInSystem =
+    !table.requested &&
+    table.inputs.length > 0 &&
+    table.inputs.every((input) => tables.get(input)?.layer === 'source');
   return (
     <div className="page">
       <header className="head">
@@ -268,7 +274,10 @@ export function TablePage({ id }: { id: string }) {
 
       {inPlatform && !has('lake') && (
         <NoTool part="lake">
-          the rows, how fresh they are, and what the checks found. Everything else on this page is real.
+          {unchecked
+            ? 'the rows, and how fresh they are.'
+            : 'the rows, how fresh they are, and what the checks found.'}{' '}
+          Everything else on this page is real.
         </NoTool>
       )}
       <LastRun table={table} />
@@ -365,23 +374,31 @@ export function TablePage({ id }: { id: string }) {
         {catalog && has('lineage') && <RowDeciders table={table} tables={tables} />}
       </section>
 
-      {(table.checks.length > 0 || table.noResults) && (
-        <section>
-          <h2>Checks</h2>
-          <ul className="checks">
-            {table.checks.map((check) => (
-              <li key={check.text} className={checkState(check, table.lastRun)}>
-                {check.text}
-                <small>{checkText(check, table.lastRun)}</small>
-              </li>
-            ))}
-          </ul>
-          {usable && has('quality') && <CheckDays table={table} />}
-          {usable && catalog && !has('quality') && (
-            <NoTool part="quality">the results of these checks.</NoTool>
-          )}
-        </section>
-      )}
+      <section>
+        <h2>Checks</h2>
+        {unchecked ? (
+          <p className="notice">
+            {inPlatform
+              ? `Nothing checks this table yet.${asInSystem ? ' It shows what the source system holds.' : ''}`
+              : 'Nothing here checks this table. It is the table in the company system itself.'}
+          </p>
+        ) : (
+          <>
+            <ul className="checks">
+              {table.checks.map((check) => (
+                <li key={check.text} className={checkState(check, table.lastRun)}>
+                  {check.text}
+                  <small>{checkText(check, table.lastRun)}</small>
+                </li>
+              ))}
+            </ul>
+            {usable && has('quality') && <CheckDays table={table} />}
+            {usable && catalog && !has('quality') && (
+              <NoTool part="quality">the results of these checks.</NoTool>
+            )}
+          </>
+        )}
+      </section>
 
       {inPlatform && (
         <details open={role !== 'business'} key={role}>

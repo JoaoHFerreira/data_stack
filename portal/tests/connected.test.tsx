@@ -365,11 +365,16 @@ describe('with the lake and the quality results', () => {
     expect(text()).not.toMatch(/found no rows|A check stopped|the limit|Up to date/);
   });
 
-  it('says why a table without rules has no results', async () => {
+  it('keeps "no stored results" apart from "nothing checks it"', async () => {
     answer(rows);
     const why = 'Tables that follow a database live have no stored results of checks.';
     await open('table-silver-shop-orders', lake({ checks: [], noResults: why }));
-    expect(text()).toContain(`Checks${why}`);
+    expect(text()).toContain('ChecksNothing checks this table yet.');
+    expect(text()).not.toContain('stored results');
+    cleanup();
+    await open('table-silver-shop-orders', lake({ noResults: why }));
+    expect(text()).toContain(why);
+    expect(text()).not.toContain('Nothing checks');
   });
 
   it('says that the results are away, and keeps the rest', async () => {
