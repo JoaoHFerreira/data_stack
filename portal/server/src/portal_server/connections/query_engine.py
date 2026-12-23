@@ -1,4 +1,5 @@
-"""The query engine: the numbers of a gold table, split as a person chooses, and the rows behind one.
+"""The query engine: the numbers of a gold table, split as a person chooses, and the rows behind one. Also the
+first rows of a gold table that nobody has asked for yet (try_gold.py).
 
 The page sends a choice, never SQL: questions.py writes the query, with names that the catalog has. The
 limits here are a second line behind those of the engine: they also hold when it does not answer, and stop a
@@ -18,7 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
-from portal_server import connectors
+from portal_server import connectors, requests
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connectors import NOT_THERE, TOO_MANY, TOO_SLOW
@@ -33,6 +34,7 @@ from portal_server.questions import (
     gold_table,
     values,
 )
+from portal_server.try_gold import MOST_TRIED, trial
 
 VISIT_SECONDS = 8.0
 """Less than the time a page waits for the tools."""
@@ -82,6 +84,10 @@ class QueryEngine:
         ) -> Response:
             return await self._answer(request, lambda: self._behind(request, recipe, labels))
 
+        @router.post("/try")
+        async def try_it(request: Request, recipe: requests.Recipe) -> Response:
+            return await self._answer(request, lambda: self._first_rows(request, recipe))
+
         @router.get("/values/{table}/{column}")
         async def names(request: Request, table: str, column: str) -> Response:
             return await self._answer(request, lambda: self._values(request, table, column))
@@ -98,7 +104,7 @@ class QueryEngine:
         self._running += 1
         try:
             return JSONResponse(_plain(await work()))
-        except QuestionError as error:
+        except (QuestionError, requests.RequestError) as error:
             return JSONResponse({"error": str(error)}, 422)
         except AwayError as error:
             return JSONResponse({"error": str(error)}, 503)
@@ -138,6 +144,19 @@ class QueryEngine:
             "sql": asked,
         }
 
+    async def _first_rows(self, request: Request, recipe: requests.Recipe) -> Json:
+        tried = trial(recipe, await self._tables())
+        rows, asked = await self._run(request, tried.sql, MOST_TRIED + 1)
+        return {
+            "columns": [
+                {"name": column.name, "stored": column.kind, "meaning": column.meaning}
+                for column in tried.columns
+            ],
+            "rows": rows[:MOST_TRIED],
+            "more": len(rows) > MOST_TRIED,
+            "sql": asked,
+        }
+
     async def _values(self, request: Request, table_id: str, column: str) -> Json:
         sql = values(await self._table(table_id), column)
         rows, _ = await self._run(request, sql, MOST_VALUES)
@@ -145,12 +164,15 @@ class QueryEngine:
         return {"values": found, "more": len(found) == MOST_VALUES}
 
     async def _table(self, table_id: str) -> GoldTable:
-        # Read again for each question: a column that was marked personal a moment ago is not shown any more.
-        tables = (await asyncio.to_thread(read_catalog, self._repository))["tables"]
-        found = next((gold_table(table) for table in tables if table["id"] == table_id), None)
+        found = next((gold_table(table) for table in await self._tables() if table["id"] == table_id), None)
         if found is None:
             raise QuestionError("This table cannot be asked.")
         return found
+
+    async def _tables(self) -> Sequence[Json]:
+        # Read again for each question: a column that was marked personal a moment ago is not shown any more.
+        tables: Sequence[Json] = (await asyncio.to_thread(read_catalog, self._repository))["tables"]
+        return tables
 
     async def _run(self, request: Request, sql: str, most: int) -> tuple[Sequence[Sequence[Any]], str]:
         """The rows, and the SQL as the engine was asked it."""

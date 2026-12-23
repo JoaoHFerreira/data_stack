@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from sqlglot import exp
 
 from portal_server.clean_tables import WHOLE_NUMBERS, Column, Source
-from portal_server.requests import AskedFilter, AskedGroup, AskedMeasure, BuildGold, RequestError
+from portal_server.requests import AskedFilter, AskedGroup, AskedMeasure, Recipe, RequestError
 from portal_server.words import title_of
 
 DIALECT = "duckdb"
@@ -41,8 +41,7 @@ class Made:
 class Query:
     """The recipe as one SELECT, and what each of its columns is."""
 
-    def __init__(self, asked: BuildGold, source: Source) -> None:
-        recipe = asked.recipe
+    def __init__(self, recipe: Recipe, source: Source) -> None:
         self._source = source
         self._groups = [(group, source.column(group.column)) for group in recipe.groups]
         self._filters = [(item, source.column(item.column)) for item in recipe.filters]
@@ -61,6 +60,10 @@ class Query:
 
     @property
     def sql(self) -> str:
+        return self.select.sql(DIALECT, pretty=True)
+
+    @property
+    def select(self) -> exp.Select:
         select = exp.select(*(exp.alias_(item.sql, item.name) for item in (*self.keys, *self.numbers)))
         query = select.from_(exp.to_table(self._source.base.name))
         for table in self.tables:
@@ -72,8 +75,7 @@ class Query:
                 query = query.join(exp.to_table(table.name), on=same, join_type="left")
         if conditions := list(self._conditions()):
             query = query.where(exp.and_(*conditions))
-        query = query.group_by(*(str(number) for number in range(1, len(self.keys) + 1)))
-        return query.sql(DIALECT, pretty=True)
+        return query.group_by(*(str(number) for number in range(1, len(self.keys) + 1)))
 
     @property
     def dates(self) -> list[Column]:

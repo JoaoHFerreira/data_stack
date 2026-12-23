@@ -284,15 +284,17 @@ A gold table has "Ask this table": choose numbers, splits and filters, and Trino
   an average is not one of them. Money needs a split by currency, or one currency.
 - The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
 - The rows behind a gold row are in the clean tables. Those with personal columns, such as the orders, are not in Trino
-  ([decided](../docs/CHECKLIST.md#decisions)). The others are, but the portal does not ask them yet: the page says so, and
-  shows no rows in "Combine tables" ([checkpoints 2 and 3](../docs/detailed-todo/portal-connections.md#checkpoints)).
+  ([decided](../docs/CHECKLIST.md#decisions)), so *Explain* stops at the gold table.
+- The server can show the first 20 rows of a table that somebody is still choosing in "Combine tables": `POST /api/query_engine/try`. It runs
+  the query that the new pipeline would run. When this needs a table with personal columns, it says so and reads nothing. The page
+  does not use it yet ([checkpoint 3](../docs/detailed-todo/portal-connections.md#checkpoints)).
 
 | Setting | |
 |---|---|
 | `PORTAL_TRINO_URL` | address of Trino. Without it: not connected |
 
 Rights: the user `portal` of the [chart](../k8s/charts/trino/README.md#who-may-do-what) reads gold and the clean tables without personal columns, and nothing
-else. The portal asks only gold so far.
+else.
 Trino stops its queries after 30 seconds or 100 MB, and runs three at the same time. The server shows at most 1,000
 rows of a result and 50 rows behind a number, and stops the query when the person leaves or changes the question.
 
@@ -305,14 +307,14 @@ PORTAL_TRINO_URL=http://localhost:8080 make -C portal serve
 
 ### DuckDB
 
-The same questions on a computer without Trino. DuckDB runs inside the server and reads the gold files of the
+The same questions on a computer without Trino. DuckDB runs inside the server and reads the gold and clean files of the
 [lake](#lake), with its settings and its key. Choose one of the two: with both, the server does not start.
 
 | Setting | |
 |---|---|
 | `PORTAL_DUCKDB` | `yes`. It needs `PORTAL_LAKE_URI` |
 
-A query sees the gold tables and nothing else: no other file, no network, and no memory above 512 MB. The server stops
+A query sees gold and clean tables and nothing else: no other file, no network, and no memory above 512 MB. The server stops
 it after 35 seconds, or when the person leaves. For more people than a few, use Trino: DuckDB takes the memory and the
 processor of the server itself.
 

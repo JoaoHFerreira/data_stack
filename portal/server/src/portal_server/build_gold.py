@@ -34,7 +34,7 @@ PROCESSED_AT = {
 def plan(asked: BuildGold, platform: Platform) -> Plan:
     """The pipeline and the description of the table. Nothing is written or checked here."""
     platform.check_place(asked, ("gold",))
-    query = Query(asked, Source(asked.recipe.base, platform.tables))
+    query = Query(asked.recipe, Source(asked.recipe.base, platform.tables))
     path = f"gold/{asked.domain}/{asked.name}"
     definition = FileChange(path=f"analytics/tables/{path}.yaml", content=_definition(asked, query))
     return Plan(

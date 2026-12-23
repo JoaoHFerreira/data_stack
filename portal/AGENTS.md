@@ -89,7 +89,11 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   `tests/other-tools.test.tsx` shows the pages with tools that we do not have.
 - The query engine (`connections/query_engine.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
   catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
-  offer a number that it does not prove, and do not write such a list by hand. Silver is not asked: the owner decides.
+  offer a number that it does not prove, and do not write such a list by hand.
+- `POST /api/query_engine/try` (`try_gold.py`) gives the first rows of a gold table that nobody asked for yet. It is the query of
+  `build_gold.py` with other table names: change `gold_query.py`, never the text here. A table with a personal column is not read at all,
+  not even its other columns (the owner decided it). DuckDB does not know which columns are personal, so this check is the only one there.
+  `integration/test_try_gold.py` runs the real job and compares its rows with what both engines show.
 - A run says what the orchestrator did, not how old the data is: `connections/orchestrator.py` never sets `age`. A step
   is shown only when the tool names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
@@ -155,9 +159,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   `k8s/scripts/install-tools.sh`.
 
 - No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
-- DuckDB (`connectors/duckdb.py`) has no server that limits it, so the module does: `CONFIG`, only gold tables, and the
+- DuckDB (`connectors/duckdb.py`) has no server that limits it, so the module does: `CONFIG`, only gold and clean tables, and the
   settings are locked before the query. It gets the SQL of Trino, translated by sqlglot. That a translated query runs does
-  not prove that it means the same (`date_trunc` gave a time, not a date): `integration/test_query_engine.py` compares both.
+  not prove that it means the same (`date_trunc` gave a time, not a date; the day of a time followed the computer's zone): `integration/test_query_engine.py` compares both.
 - `integration/test_query_engine.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
   are in `write_gold.py`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it

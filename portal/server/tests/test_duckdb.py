@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pyarrow as pa
@@ -27,8 +27,11 @@ def lake(tmp_path):
         {"day": DAYS, "town": ["Olinda", "partner's", None, "x"], "n": [1, 2, 3, 4], "paid": paid}
     )
     pq.write_table(table, folder / "part-0.parquet")
-    (tmp_path / "silver/shop/people").mkdir(parents=True)
-    pq.write_table(pa.table({"email": ["a@b"]}), tmp_path / "silver/shop/people/part-0.parquet")
+    late = datetime(2026, 5, 31, 23, 30, tzinfo=UTC)
+    others = {"silver/shop/parcels": {"sent": [late]}, "bronze/shop/people": {"email": ["a@b"]}}
+    for path, columns in others.items():
+        (tmp_path / path).mkdir(parents=True)
+        pq.write_table(pa.table(columns), tmp_path / path / "part-0.parquet")
     return tmp_path
 
 
@@ -48,14 +51,26 @@ def test_it_needs_a_lake():
         duckdb.connect({"PORTAL_DUCKDB": "yes"})
 
 
-def test_only_the_gold_tables_can_be_asked(engine):
+def test_only_gold_and_clean_tables_can_be_asked(engine):
     assert rows(engine.registered()) == [
         ["gold_shop", "sales", name] for name in ("day", "town", "n", "paid")
     ]
     with pytest.raises(AwayError, match=NOT_THERE):
-        rows(engine.start('SELECT "email" FROM "lake"."silver_shop"."people"'))
+        rows(engine.start('SELECT "email" FROM "lake"."bronze_shop"."people"'))
     with pytest.raises(AwayError, match=NOT_THERE):
         rows(engine.start('SELECT "x" FROM "lake"."gold_shop"."gone"'))
+
+
+@pytest.mark.parametrize("zone", ["America/Sao_Paulo", "Asia/Tokyo"])
+def test_the_day_of_a_time_is_in_utc_wherever_this_computer_is(engine, monkeypatch, zone):
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        sql = 'SELECT CAST(p.sent AS DATE) FROM "lake"."silver_shop"."parcels" AS p'
+        assert rows(engine.start(sql)) == [["2026-05-31"]]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_the_first_day_of_a_month_is_a_date_as_in_trino(engine):
@@ -80,7 +95,7 @@ def test_a_date_and_a_name_with_a_quote_are_values(engine):
     "sql",
     [
         "SELECT * FROM read_text('/etc/passwd')",
-        "SELECT * FROM read_parquet('{lake}/silver/shop/people/part-0.parquet')",
+        "SELECT * FROM read_parquet('{lake}/bronze/shop/people/part-0.parquet')",
         "COPY (SELECT 1 AS x) TO '{lake}/written.csv'",
         "SET memory_limit = '9GB'",
         "INSTALL httpfs",

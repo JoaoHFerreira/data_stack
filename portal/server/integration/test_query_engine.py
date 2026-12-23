@@ -104,8 +104,8 @@ def gold(minio, tmp_path_factory):
     run(*python, script, silver, json.dumps(jobs), **KEYS, **lake)
 
 
-@pytest.fixture(scope="module")
-def url(start_tool, minio, gold, tmp_path_factory):
+def start_trino(start_tool, minio) -> str:
+    """Trino with the files, version and memory of its chart, on the lake in this MinIO."""
     limits = yaml.safe_load((CHARTS / "trino/values.yaml").read_text())["resources"]["limits"]
     lake = {"AWS_ENDPOINT_URL_S3": f"http://{address_inside(minio)}:9000", "LAKE_BUCKET": "lake"}
     address = start_tool(
@@ -118,6 +118,12 @@ def url(start_tool, minio, gold, tmp_path_factory):
         ready="/v1/info",
         memory=limits["memory"].replace("Mi", "m"),
     )
+    return f"http://{address}"
+
+
+@pytest.fixture(scope="module")
+def url(start_tool, minio, gold, tmp_path_factory):
+    address = start_trino(start_tool, minio)
     folder = REPOSITORY / "analytics/tables"
     definitions = {
         path.relative_to(folder).with_suffix("").as_posix(): yaml.safe_load(path.read_text())
@@ -126,8 +132,8 @@ def url(start_tool, minio, gold, tmp_path_factory):
     file = tmp_path_factory.mktemp("definitions") / "tables.json"
     file.write_text(json.dumps(definitions))
     job = REPOSITORY / "analytics/jobs/register_tables.py"
-    run(sys.executable, "-I", job, file, TRINO_URL=f"http://{address}", LAKE_GOLD_URI="s3://lake/gold")
-    return f"http://{address}"
+    run(sys.executable, "-I", job, file, TRINO_URL=address, LAKE_GOLD_URI="s3://lake/gold")
+    return address
 
 
 def app_with(tool):
