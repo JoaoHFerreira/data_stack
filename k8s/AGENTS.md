@@ -115,7 +115,7 @@ helm unittest --strict k8s/charts/kafka      # one chart
   gets no proposal and no error, so `.github/workflows/chart-images.yml` watches those
   ([README](README.md#upgrades)).
 - A chart repository that Dependabot does not know is blocked without an error: declare it under `registries`
-  in `.github/dependabot.yml` (`ci/tests/test_dependabot.py`).
+  in `.github/dependabot.yml`, with a user and a password also when it is public (`ci/tests/test_dependabot.py`).
 - `my`/`pg` in `kind-smoke.sh` must show the database's errors: name the database in MySQL queries
   (`operations.<table>`), and never discard stderr, or a failed query ends the script without a message.
 - `kind-smoke.sh` builds `oltp-simulator:dev` only when it is missing: after changing the simulator, rebuild it

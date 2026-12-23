@@ -20,7 +20,7 @@ cdc-applier (--job FILE | --job-json JSON) [--once | --maintenance | --validate]
 |------|-----------|
 | *(default)* continuous | consume and apply until SIGTERM/SIGINT; finishes the current batch, then exits 0 |
 | `--once` | records the end offset of every partition at start, applies up to there, exits |
-| `--maintenance` | optimize (compact or z-order) + vacuum + checkpoint + log cleanup of every table, then exits |
+| `--maintenance` | optimize (compact or z-order) + vacuum + checkpoint + log cleanup of every table, then merges the files of the change logs (§6), then exits |
 | `--validate` | parses and validates the job (no I/O), exits |
 
 `--reset-offsets earliest` ignores the consumer group's committed offsets and, for a table
@@ -64,7 +64,14 @@ with a change log, reads the topic from its oldest message:
 
 `status` is `ok`, `error` (exit 1, with `error`) or `invalid` (exit 2, with `error`).
 `--maintenance` returns `tables.<name>` with the optimize/vacuum metrics
-(`files_added`, `files_removed`, `files_vacuumed`, `version`). `--validate` returns the table names.
+(`files_added`, `files_removed`, `files_vacuumed`, `version`). A table with a change log also has what was
+merged in it (§6): the days, the merged files written, the small files deleted, and the rows in the merged files:
+
+```json
+{"changelog": {"days": ["2026-12-21"], "files_added": 1, "files_removed": 17280, "rows": 172800}}
+```
+
+`--validate` returns the table names.
 
 ## 2. Job file
 
@@ -103,7 +110,7 @@ maintenance:
   optimize_every: 1h             # continuous mode only; 0 or null disables; 90 | 30s | 5m | 1h30m | 2d
   vacuum_every: 24h
   vacuum_retention_hours: 168
-  target_file_size_mb: 128
+  target_file_size_mb: 128       # also of a merged change log file (§6)
   strategy: compact              # compact | zorder (z-order by primary_key)
 s3:
   # Each key is optional and defaults to the environment (section 7).
@@ -191,7 +198,7 @@ Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), t
   (single writer per table). Run several jobs for parallelism, one table set each.
 - The change log (`changelog.path`) is written before the table commit and is
   **at-least-once** (a crash between the two writes a file again); dedup it by
-  `(_topic, _partition, _offset)`.
+  `(_topic, _partition, _offset)`. While its files are merged an event can also be in two files.
 
 ## 6. Change log (bronze)
 
@@ -199,6 +206,24 @@ Columns: the source columns (Connect schema mapped to Arrow, see `schema.py`), t
 Kafka message, tombstones included: `_topic`, `_partition`, `_offset`, `_kafka_timestamp`,
 `op`, `position`, `source_ts`, `gtid`, `lsn`, `key` (JSON), `value` (JSON payload),
 `_ingested_at`.
+
+The applier writes one such file per table and batch. `--maintenance` merges them, continuous mode does not:
+
+- It merges **closed days** only: the folders before today (UTC). The applier may run at the same time.
+- A day becomes `_ingest_date=YYYY-MM-DD/part-merged-<uuid>.parquet`, or several of about
+  `maintenance.target_file_size_mb`. The rows, columns and types are the same, also the tombstones, the events
+  that were logged twice, and `_ingested_at`, which still names the batch. No event is dropped and nothing expires.
+- A small file is deleted only after all its rows were read back from a merged file and every column was
+  equal. When they are not, the run fails (exit 1, `ChangeLogMergeError`) and deletes none of them. A merged
+  file is never changed or deleted.
+- A run that stopped half-way leaves events in two files, never in none. The next run deletes the small files
+  that are merged already, and merges the others, also a file that came after its day was merged.
+- Files with other names, and small files that are not one batch of one topic, are left alone.
+
+For readers: read every `*.parquet` file and remove repeats by `(_topic, _partition, _offset)`. A reader that
+listed the files before a merge can find that one is gone: that is an error, not an event less; list again. A listing
+that goes on during the merge misses nothing on S3: it is in the order of the names, and `part-merged-` comes
+after `part-00000-`.
 
 ## 7. Storage and credentials
 

@@ -100,6 +100,8 @@ FROM pg_replication_slots WHERE slot_type = 'logical';
 | `SchemaChangeError` | an incompatible source change: see README "Schema changes" |
 | `RestoredTableError` | "while the applier was running": start the applier again. Otherwise the table was restored to a version whose log is gone: rebuild it (README, "Rows that an older version left wrong") |
 | `CommitFailedError` after retries | another writer on the table: there must be one applier per table |
+| `ChangeLogMergeError` (`--maintenance`) | a merged file does not hold what its small files hold; those were kept. Run it again: it deletes the small files that are merged and merges the others. If it fails again, keep the files and look at the storage |
+| `FileNotFoundError` on a `part-00000-*` file (`--maintenance`) | another maintenance run merged that day at the same time: run one at a time, then again |
 | S3 `AccessDenied` | IAM policy / IRSA role / MinIO keys (README, Deployment requirements) |
 | exit 2 `invalid` | job file: the message names the key path |
 
