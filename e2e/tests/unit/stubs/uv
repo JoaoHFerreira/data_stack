@@ -1,8 +1,24 @@
 #!/usr/bin/env bash
 echo "uv $*" >>"$STATE/calls"
+# As the portal does: a branch with a new file, in the copy of the repository that the cluster mounts.
+propose() {
+  git -C "$REQUESTS_REPOSITORY" switch --quiet --create "portal/$1"
+  echo new >"$REQUESTS_REPOSITORY/$1.yaml"
+  git -C "$REQUESTS_REPOSITORY" add "$1.yaml"
+  git -C "$REQUESTS_REPOSITORY" commit --quiet --no-gpg-sign --message "$1"
+  git -C "$REQUESTS_REPOSITORY" switch --quiet main
+  echo "portal/$1"
+}
 case "$*" in
   *"pipeline-e2e images") printf 'spark-bronze spark-bronze processors/spark/bronze\nduckdb-gold duckdb-gold processors/duckdb/gold\n' ;;
-  *portal-server) env | grep -E '^(PORTAL|AWS)_' | tr '\n' ' ' >"$STATE/portal-settings"; echo "uv ran portal-server" ;;
+  *request-tables) propose addresses; propose suppliers ;;
+  *request-gold) [[ -f "$REQUESTS_REPOSITORY/suppliers.yaml" ]] && propose gold ;;
+  *check-requests)
+    (cd "$REQUESTS_REPOSITORY" && ls ./*.yaml) >"$STATE/merged"
+    [[ ! -f "$STATE/fail-check-requests" ]] ;;
+  *portal-server)
+    settings="$STATE/portal-settings"; [[ -z "${PORTAL_GIT:-}" ]] || settings="$STATE/requests-settings"
+    env | grep -E '^(PORTAL|AWS)_' | tr '\n' ' ' >"$settings"; echo "uv ran portal-server" ;;
   *check-portal) [[ ! -f "$STATE/fail-check-portal" ]] ;;
   *) echo "uv ran ${*: -1}" ;;
 esac

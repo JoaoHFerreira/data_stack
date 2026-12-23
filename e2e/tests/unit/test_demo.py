@@ -53,6 +53,7 @@ class Machine:
             "POLL_SECONDS": "0",
             "TRY_EVERY": "0.1",
             "PORTAL_PORT": str(free_port()),
+            "REQUESTS_PORT": str(free_port()),
             # What the demo must never use.
             "KUBECONFIG": "/the/cluster/of/the/user",
         }
@@ -386,11 +387,50 @@ def test_the_portal_gets_its_own_keys_and_never_the_one_of_the_pipeline(machine)
     assert "AWS_ACCESS_KEY_ID" not in settings and "AWS_SECRET_ACCESS_KEY" not in settings
 
 
+def test_requests_are_merged_into_a_copy_that_the_cluster_mounts(machine):
+    result = machine.run("e2e/scripts/kind-e2e.sh")
+    assert result.returncode == 0, result.stderr
+    assert machine.lines("merged") == ["./addresses.yaml", "./gold.yaml", "./suppliers.yaml"]
+    (mounted,) = [line.split()[2] for line in machine.lines("kind-config") if "- hostPath:" in line]
+    assert mounted.startswith(machine.environment["TMPDIR"]) and mounted.endswith("/repository")
+    assert not list(machine.repository.glob("*.yaml")), "the repository of the user changed"
+    (settings,) = machine.lines("requests-settings")
+    assert "PORTAL_GIT=yes" in settings and f"PORTAL_REPOSITORY={mounted}" in settings
+    assert "AWS_ACCESS_KEY_ID" not in settings and "PORTAL_TRINO_URL" not in settings
+    # The server that shows the platform makes no branches.
+    assert "PORTAL_GIT" not in machine.lines("portal-settings")[0]
+
+
+def test_the_waiting_pipeline_is_switched_on_first_and_runs_once(machine):
+    machine.run("e2e/scripts/kind-e2e.sh")
+    switched_on = [
+        call.split("dags unpause ")[1].split()[0] for call in machine.calls("kubectl") if "unpause" in call
+    ]
+    names = ("lake_daily", "gold_purchases_per_country", "addresses", "purchase_orders", "suppliers")
+    assert switched_on == [f"commerce__{name}" for name in names]
+    assert machine.lines("runs-commerce__gold_purchases_per_country") == ["dataset_triggered__1 success"]
+
+
+def test_a_gold_pipeline_that_does_not_wait_fails_the_test(machine):
+    machine.put("starts-gold", "commerce__addresses")
+    result = machine.run("e2e/scripts/kind-e2e.sh")
+    assert result.returncode != 0
+    assert "gold_purchases_per_country started before purchase_orders was there" in result.stderr
+
+
+def test_wrong_tables_fail_the_test_and_show_the_log_of_the_portal(machine):
+    machine.put("fail-check-requests")
+    result = machine.run("e2e/scripts/kind-e2e.sh")
+    assert result.returncode != 0 and "the tables are not what was asked for" in result.stderr
+    assert "----- log of the portal (requests)\nuv ran portal-server" in result.stderr
+    assert machine.lines("clusters") == []
+
+
 def test_a_wrong_portal_fails_the_test_and_shows_its_log(machine):
     machine.put("fail-check-portal")
     result = machine.run("e2e/scripts/kind-e2e.sh")
     assert result.returncode != 0 and "the data portal is not right" in result.stderr
-    assert "----- log of the portal\nuv ran portal-server" in result.stderr
+    assert "----- log of the portal (portal)\nuv ran portal-server" in result.stderr
     assert machine.lines("clusters") == []
 
 

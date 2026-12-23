@@ -55,10 +55,10 @@ start_cluster() {
 }
 
 cluster_exists() { grep -qx "$1" <<<"$(kind get clusters 2>/dev/null)"; }
-# The kind cluster $CLUSTER with this repository mounted. Its access goes to $KUBECONFIG, a file of
-# the caller, so the kubectl context of the user never changes.
+# The kind cluster $CLUSTER with this repository mounted, or the copy of it in $CLUSTER_FILES. Its access goes to
+# $KUBECONFIG, a file of the caller, so the kubectl context of the user never changes.
 create_cluster() {
-  sed "s#REPO_ROOT#$ROOT#" "$ROOT/k8s/kind/cluster.yaml" >"$WORKDIR/kind.yaml"
+  sed "s#REPO_ROOT#${CLUSTER_FILES:-$ROOT}#" "$ROOT/k8s/kind/cluster.yaml" >"$WORKDIR/kind.yaml"
   log "creating kind cluster $CLUSTER"
   kind create cluster --name "$CLUSTER" --config "$WORKDIR/kind.yaml" --wait 120s
 }

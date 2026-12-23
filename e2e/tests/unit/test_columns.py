@@ -37,7 +37,9 @@ class OneTableLake:
 
 
 def problem_of(schema):
-    results = {name: problem for name, _, problem in compare_columns(OneTableLake(schema), "gold")}
+    results = {
+        name: problem for name, _, problem in compare_columns(OneTableLake(schema), "gold", defined("gold"))
+    }
     assert "no dataset" in results["daily_sales"]
     return results["delivery_performance"]
 

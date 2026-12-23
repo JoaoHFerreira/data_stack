@@ -261,10 +261,16 @@ depends_on = [
 paths = [
   "!e2e/cdc/**",
   "!e2e/observability/**",
-  # The part of the data portal that talks to the installed tools. The pages and the rest of the server do not
-  # run this test: the tests of the portal itself cover them in a few minutes.
+  # The part of the data portal that talks to the installed tools, and the part that writes the pipelines that this test
+  # runs. The pages and the rest of the server do not run it: the tests of the portal itself cover them in a few minutes.
   "portal/server/src/portal_server/connections/**",
   "portal/server/src/portal_server/connectors/**",
+  "portal/server/src/portal_server/bring_in.py",
+  "portal/server/src/portal_server/build_gold.py",
+  "portal/server/src/portal_server/clean_tables.py",
+  "portal/server/src/portal_server/gold_query.py",
+  "portal/server/src/portal_server/requests.py",
+  "portal/server/src/portal_server/silver_types.py",
 ]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75

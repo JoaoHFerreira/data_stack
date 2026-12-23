@@ -23,8 +23,9 @@ e2e/
 │   ├── metabase_check.py         # the totals on the dashboard, read through Metabase's API
 │   ├── portal_check.py           # what the server of the data portal answers, one line per subject
 │   ├── portal_rights.py          # what its keys and users must be refused; the key for Metabase
+│   ├── requested.py              # requests for new tables to the portal, and the check of what Airflow made of them
 │   ├── show.py                   # gold, quality results and quarantine as tables in the terminal
-│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | check-metabase | check-portal | metabase-key | show-gold | show-quality | show-quarantine
+│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | check-metabase | check-portal | check-requests | request-tables | request-gold | metabase-key | show-gold | show-quality | show-quarantine
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 ├── observability/                # a component of its own: the alerts test (observability/AGENTS.md)
 └── tests/unit/                   # the comparison; that it matches the pipeline; the scripts, with stand-ins (stubs/)
@@ -73,8 +74,18 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   `POLL_SECONDS` (between two looks at a DAG run) have their defaults where the scripts read them; the unit tests
   lower them.
 
+- **The portal asks more in a request, or writes other files**: `requested.py` sends what the pages send. Its three tables must
+  not be read by a pipeline of this repository: if `commerce__lake_daily` gets one, a unit test fails; choose another.
+
 ## Decisions and gotchas
 
+- The cluster of `kind-e2e.sh` mounts a copy of the repository (`CLUSTER_FILES`), with one commit on `main`. The portal makes its
+  branches there and the script merges them. The images and charts still come from this repository. The demo and the
+  other two tests mount the repository itself.
+- The requested tables run before `check_sql`: in CI that step deletes the images of the processors.
+- Their combined table is switched on before the tables that it waits for: Airflow keeps no writes for a paused pipeline. The
+  others run one at a time, because the node has no CPU for more pods.
+- The combined table leaves out purchase orders without a date (drafts), as the portal does; the seed has some.
 - A change to `scripts/kind-lib.sh` runs all three end-to-end tests, and `values-airflow.yaml` also serves
   `observability/`; what only one of them needs stays in its script.
 - Separate from `k8s/scripts/kind-smoke.sh`: the smoke test needs one image and a few minutes, and

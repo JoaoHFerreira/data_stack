@@ -176,9 +176,11 @@ GOLD_TABLES = (
 )
 
 
-def compare_gold(source: RowSource, lake: GoldLake) -> Iterator[tuple[str, int, str | None]]:
+def compare_gold(
+    source: RowSource, lake: GoldLake, tables: Iterable[GoldTable] = GOLD_TABLES
+) -> Iterator[tuple[str, int, str | None]]:
     """(table, rows, problem) of each gold table; the problem is None when every value agrees."""
-    for table in GOLD_TABLES:
+    for table in tables:
         try:
             actual = lake.gold(table.name)
         except FileNotFoundError as error:

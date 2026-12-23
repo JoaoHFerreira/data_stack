@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from itertools import zip_longest
 from pathlib import Path
 from typing import Protocol
 
 import pyarrow as pa
 import yaml
-
-from pipeline_e2e.pipeline import written_tables
 
 DEFINITIONS = Path(__file__).resolve().parents[3] / "analytics/tables"
 Columns = list[tuple[str, str]]
@@ -53,12 +51,12 @@ def _type_name(kind: pa.DataType, names: Mapping[pa.DataType, str]) -> str:
     return names.get(kind, str(kind))
 
 
-def compare_columns(lake: ColumnLake, layer: str) -> Iterator[tuple[str, int, str | None]]:
-    """(table, columns, problem) of each table of the pipeline; the problem is None when they are the same.
-
-    Other pipelines, such as those that the portal proposes, do not run in this test."""
-    for name in sorted(written_tables(layer)):
-        path = DEFINITIONS / layer / "commerce" / f"{name}.yaml"
+def compare_columns(
+    lake: ColumnLake, layer: str, names: Iterable[str], definitions: Path = DEFINITIONS
+) -> Iterator[tuple[str, int, str | None]]:
+    """(table, columns, problem) of each named table; the problem is None when they are the same."""
+    for name in sorted(names):
+        path = definitions / layer / "commerce" / f"{name}.yaml"
         definition = yaml.safe_load(path.read_text())
         defined = [(column["name"], column["type"]) for column in definition["columns"]]
         try:
