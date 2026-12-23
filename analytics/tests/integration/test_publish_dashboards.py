@@ -83,6 +83,11 @@ def run_job(name, content, folder, environment):
     )
 
 
+def gold_definitions():
+    """Dashboards read gold only, so the clean tables are not needed here."""
+    return {path: table for path, table in git_definitions().items() if path.startswith("gold/")}
+
+
 @pytest.fixture(scope="module")
 def gold(s3, bucket, trino_url, tmp_path_factory):
     """The three gold tables with a few rows, registered in Trino. Gives the function that registers."""
@@ -92,16 +97,16 @@ def gold(s3, bucket, trino_url, tmp_path_factory):
         job = run_job("register_tables", definitions, tmp_path_factory.mktemp("job"), lake)
         assert job.returncode == 0, job.stdout + job.stderr
 
-    for path, table in git_definitions().items():
+    for path, table in gold_definitions().items():
         schema = pa.schema({column["name"]: ARROW[column["type"]] for column in table["columns"]})
         written = datetime(2026, 6, 4, tzinfo=UTC)
         rows = [{**row, "_gold_processed_at": written} for row in GOLD[path.rsplit("/", 1)[1]]]
         body = io.BytesIO()
         pq.write_table(pa.Table.from_pylist(rows, schema), body)
         s3.put_object(Bucket=bucket, Key=f"{path}/part-00000.parquet", Body=body.getvalue())
-    register(git_definitions())
+    register(gold_definitions())
     yield register
-    for path in git_definitions():
+    for path in gold_definitions():
         s3.delete_object(Bucket=bucket, Key=f"{path}/part-00000.parquet")
 
 
@@ -206,14 +211,14 @@ def test_git_wins_in_its_collection_and_nowhere_else(publish, metabase):
 
 
 def test_a_card_that_cannot_be_read_is_reported(publish, gold):
-    changed = copy.deepcopy(git_definitions())
+    changed = copy.deepcopy(gold_definitions())
     columns = changed["gold/commerce/daily_sales"]["columns"]
     next(column for column in columns if column["name"] == "orders")["type"] = "date"
     gold(changed)
     try:
         assert set(published(publish(git_dashboards()))["failing"]) == {"Orders", "Average order value"}
     finally:
-        gold(git_definitions())
+        gold(gold_definitions())
 
 
 def test_another_password_ends_with_1_and_says_what_to_do(publish):

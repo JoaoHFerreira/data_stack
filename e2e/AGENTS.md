@@ -19,7 +19,7 @@ e2e/
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
 │   ├── columns.py                # the columns of the silver and gold files against analytics/tables
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/<layer> and _runs
-│   ├── trino_check.py            # the gold tables again, read with SQL
+│   ├── trino_check.py            # the gold tables again, read with SQL; the clean ones, and that those with personal columns are not there
 │   ├── metabase_check.py         # the totals on the dashboard, read through Metabase's API
 │   ├── portal_check.py           # what the server of the data portal answers, one line per subject
 │   ├── portal_rights.py          # what its keys and users must be refused; the key for Metabase

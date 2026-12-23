@@ -27,7 +27,7 @@ ENDLESS = (
 
 @pytest.fixture(scope="module")
 def lake(s3, bucket, trino_url):
-    """Two gold tables, and one of another layer that somebody registered by mistake."""
+    """Two gold tables, a clean one, and one of another layer that somebody registered by mistake."""
 
     def write(path, units):
         body = io.BytesIO()
@@ -38,9 +38,10 @@ def lake(s3, bucket, trino_url):
     # Random numbers cannot be compressed: these are 120 MB, and the limit is 100 MB.
     noise = array("q", random.Random(1).randbytes(120_000_000))
     write("gold/shop/big", pa.Array.from_buffers(pa.int64(), len(noise), [None, pa.py_buffer(noise)]))
-    write("silver/shop/customers", [1])
-    names = ("gold/shop/sales", "gold/shop/big", "silver/shop/customers")
-    places = {f"LAKE_{layer}_URI": f"s3://{bucket}/{layer.lower()}" for layer in ("GOLD", "SILVER")}
+    write("silver/shop/items", [7])
+    write("bronze/shop/items", [7])
+    names = ("gold/shop/sales", "gold/shop/big", "silver/shop/items", "bronze/shop/items")
+    places = {f"LAKE_{layer}_URI": f"s3://{bucket}/{layer.lower()}" for layer in ("GOLD", "SILVER", "BRONZE")}
     register({name: definition({"units": "bigint"}) for name in names}, {"TRINO_URL": trino_url, **places})
 
 
@@ -50,12 +51,13 @@ def portal(lake, trino_url, monkeypatch):
     return Trino(trino_url).query
 
 
-def test_it_reads_gold(portal):
+def test_it_reads_gold_and_clean_tables(portal):
     assert portal(f"SELECT sum(units) FROM {SALES}") == [[5]]
+    assert portal("SELECT units FROM lake.silver_shop.items") == [[7]]
     assert portal("SHOW CATALOGS") == [["lake"]]
-    assert portal("SHOW SCHEMAS FROM lake") == [["gold_shop"]]
+    assert portal("SHOW SCHEMAS FROM lake") == [["gold_shop"], ["silver_shop"]]
     names = "SELECT table_schema, table_name FROM lake.information_schema.columns WHERE column_name = 'units'"
-    assert sorted(portal(names)) == [["gold_shop", "big"], ["gold_shop", "sales"]]
+    assert sorted(portal(names)) == [["gold_shop", "big"], ["gold_shop", "sales"], ["silver_shop", "items"]]
 
 
 @pytest.mark.parametrize(
@@ -71,7 +73,7 @@ def test_it_reads_gold(portal):
         "CREATE SCHEMA lake.other",
         "DROP SCHEMA lake.gold_shop CASCADE",
         # Another layer, another catalog, and what other people ask.
-        "SELECT * FROM lake.silver_shop.customers",
+        "SELECT * FROM lake.bronze_shop.items",
         "SELECT * FROM system.metadata.catalogs",
         "SELECT * FROM system.runtime.queries",
         # Its own limits.

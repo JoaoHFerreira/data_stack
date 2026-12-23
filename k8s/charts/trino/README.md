@@ -1,6 +1,6 @@
 # trino chart
 
-SQL on the gold tables of the lake: one Trino pod, and a Job that tells it which tables exist. **Local
+SQL on the gold tables of the lake, and on the clean (silver) ones without personal columns: one Trino pod, and a Job that tells it which tables exist. **Local
 (kind) only, and optional**: it needs about 1.5 GB of memory. `values-aws.yaml` sets `enabled: false` and
 renders nothing; what AWS will use is a [proposal](../../../docs/detailed-todo/query-engine.md).
 
@@ -25,7 +25,9 @@ keys are rejected).
 ## Which tables
 
 `gold/commerce/daily_sales` in the lake is `lake.gold_commerce.daily_sales` in SQL. The list comes from
-[analytics/tables/gold](../../../analytics/README.md); definitions of other layers are not registered. The Job `catalog-register` makes Trino's list equal to it after
+[analytics/tables](../../../analytics/README.md): every gold table, and every silver table **without a personal column**. One
+column with `personal: true` closes the whole table, because everybody who reaches Trino reads all that is registered
+([the decision](../../../docs/CHECKLIST.md#decisions)). In `commerce` these are `orders` and `shipment_events`. The Job `catalog-register` makes Trino's list equal to it after
 every install and upgrade; how it treats a new column, a changed type or a removed table is
 [explained there](../../../analytics/README.md#registration-in-trino). So after a definition changes:
 
@@ -41,7 +43,7 @@ Trino keeps its list in the lake, below `_catalog/`, so it survives a restart. L
 | User name | May |
 |---|---|
 | `catalog-register` (the Job) | create and drop tables; not write rows |
-| `portal` (the [data portal](../../../portal/README.md#trino)) | read the tables of gold. No other layer or catalog, and not what other people ask. At most 3 queries at the same time (10 wait), 30 seconds and 100 MB each, and it cannot raise these limits |
+| `portal` (the [data portal](../../../portal/README.md#trino)) | read the tables of gold and silver that are registered. No other layer or catalog, and not what other people ask. At most 3 queries at the same time (10 wait), 30 seconds and 100 MB each, and it cannot raise these limits |
 | anybody else | read, without a limit |
 
 **There is no login.** Trino believes the user name it is given, so this stops mistakes, not people. What protects it is
@@ -63,6 +65,7 @@ sooner can read a little more.
 |---|---|
 | `helm install` or `upgrade` fails with `catalog-register` | `kubectl -n bi logs job/catalog-register`. Exit code 2: a definition is wrong, and nothing was changed. 1: Trino or the lake did not answer |
 | the result line has a table under `unreadable`, or a query says `Unsupported Trino column type` | the file has another type than the definition: run the gold job again ([why](../../../analytics/README.md#registration-in-trino)) |
+| a clean table is not there | one of its columns is personal, or nobody described the table |
 | a table is empty | the pipeline `commerce__lake_daily` has not run yet |
 | the pod restarts with `OutOfMemoryError` or `OOMKilled` | raise `resources.limits.memory`; the heap follows it |
 

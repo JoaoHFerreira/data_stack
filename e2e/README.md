@@ -77,9 +77,9 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
    `demo down` leaves no cluster. The unit tests run the same scripts with stand-ins for Docker, kind, Helm
    and kubectl, for what a cluster test cannot show: a missing tool, a failure in the middle, a cluster
    with the same name that belongs to somebody else.
-8. **SQL on gold.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
+8. **SQL.** The `trino` chart is installed and upgraded: the second registration must change no table, and Trino must be
    able to read every column. Then every row that Trino returns, and the total per currency that it adds up, are compared
-   with the same calculation from the source rows.
+   with the same calculation from the source rows. A clean table must give every row, and one with a personal column must not be there.
 9. **The dashboard.** The `metabase` chart is installed with the dashboards on gold, and upgraded: the second publishing must
    find the same administrator, connection and cards, and no card may give an error. Then the test logs in, chooses each
    currency, and compares the orders and net sales that the dashboard shows with the source rows.

@@ -22,7 +22,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
 | O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | update the branch `claude/gap-o28-pipeline-image-tag`, which conflicts with `main` now, and merge it; then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
-| O30 | The data portal proposes tables only on one computer, as a branch: GitHub is not connected, and "Combine tables" shows no real rows | GitHub: step 5 of [connectors.md](detailed-todo/connectors.md#steps), with a token of the owner. The rows: clean tables without personal columns in Trino ([decided](#decisions)), not started. Order of the rest: [portal-connections.md](detailed-todo/portal-connections.md) | 🟡 steps 1 to 9 done, 8 for gold only; 11 and 12 as local branches |
+| O30 | The data portal proposes tables only on one computer, as a branch: GitHub is not connected, and "Combine tables" shows no real rows | GitHub: step 5 of [connectors.md](detailed-todo/connectors.md#steps), with a token of the owner. The rows: clean tables without personal columns are in Trino, the portal does not use them yet. In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 steps 1 to 9 done, 8 for gold only; 11 and 12 as local branches |
 | O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
 | O39 | No safe way to load a past day again | O38 | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
@@ -61,6 +61,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-23 | Self-service is the focus. The portal connects to kinds of tools (an orchestrator, an OLTP database, a dataviz tool), and one connector per tool handles what is special about it ([design](detailed-todo/connectors.md)) |
 | 2026-12-23 | The connectors come before new features of the portal. Until GitHub is connected, the portal may write a branch in the local copy: only new files, never on `main`, nothing pushed. The second query engine is DuckDB, because it can be tried without AWS ([answers](detailed-todo/connectors.md#what-the-owner-decided)) |
 | 2026-12-23 | People may ask a clean table with SQL and in the portal only when it has no personal columns. A table with one stays closed as a whole ([why](detailed-todo/query-engine.md#what-the-owner-decides)) |
+| 2026-12-23 | The next parts of the portal are built in [checkpoints](detailed-todo/portal-connections.md#checkpoints), one after the other without asking in between |
 | 2026-12-23 | The license is [Apache 2.0](../LICENSE), and the repository stays public |
 | 2026-12-23 | The portal opens its pull requests on GitHub with the owner's own account ([what follows](detailed-todo/connectors.md#what-the-owner-decided)) |
 

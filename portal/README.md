@@ -283,15 +283,16 @@ A gold table has "Ask this table": choose numbers, splits and filters, and Trino
 - Only numbers that may be added up are offered. The server follows the SQL of the table back to its `sum` and `count`;
   an average is not one of them. Money needs a split by currency, or one currency.
 - The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
-- The rows behind a gold row are in the clean tables. They are not in Trino, because some hold personal data and
-  [who may ask them](../docs/detailed-todo/query-engine.md#what-the-owner-decides) is not decided. The page says so.
-  "Combine tables" needs them too, so it still works with the sample.
+- The rows behind a gold row are in the clean tables. Those with personal columns, such as the orders, are not in Trino
+  ([decided](../docs/CHECKLIST.md#decisions)). The others are, but the portal does not ask them yet: the page says so, and
+  shows no rows in "Combine tables" ([checkpoints 2 and 3](../docs/detailed-todo/portal-connections.md#checkpoints)).
 
 | Setting | |
 |---|---|
 | `PORTAL_TRINO_URL` | address of Trino. Without it: not connected |
 
-Rights: the user `portal` of the [chart](../k8s/charts/trino/README.md#who-may-do-what) reads gold and nothing else.
+Rights: the user `portal` of the [chart](../k8s/charts/trino/README.md#who-may-do-what) reads gold and the clean tables without personal columns, and nothing
+else. The portal asks only gold so far.
 Trino stops its queries after 30 seconds or 100 MB, and runs three at the same time. The server shows at most 1,000
 rows of a result and 50 rows behind a number, and stops the query when the person leaves or changes the question.
 

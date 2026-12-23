@@ -8,7 +8,7 @@ import register_tables
 from lake import definition, git_definitions
 from register_tables import Catalog, DefinitionError, Trino, TrinoError, main, read_tables
 
-LAKE = {"LAKE_GOLD_URI": "s3://lake/gold"}
+LAKE = {"LAKE_GOLD_URI": "s3://lake/gold", "LAKE_SILVER_URI": "s3://lake/silver"}
 SALES = {"gold/shop/sales": definition({"day": "date", "amount": "decimal(18,2)", "_at": "timestamp"})}
 CREATE_SALES = """CREATE TABLE lake.gold_shop."sales" (
    "day" date COMMENT 'day',
@@ -52,9 +52,22 @@ def test_text_is_quoted():
 
 
 def test_the_definitions_in_git_are_accepted():
-    """There can be more: the data portal proposes gold tables."""
+    """There can be more: the data portal proposes tables."""
     ours = {"gold_commerce.daily_sales", "gold_commerce.delivery_performance", "gold_commerce.product_sales"}
-    assert ours <= {table.full_name for table in read_tables(git_definitions(), LAKE)}
+    ours |= {"silver_commerce.order_items", "silver_commerce.refunds"}
+    names = {table.full_name for table in read_tables(git_definitions(), LAKE)}
+    assert ours <= names
+    assert not names & {"silver_commerce.orders", "silver_commerce.shipment_events"}, (
+        "they have personal columns"
+    )
+
+
+def test_one_table_with_a_personal_column_stops_the_registration():
+    """Nothing is registered: whoever made the list did not look at the marks."""
+    people = definition({"id": "bigint", "email": "varchar"})
+    people["columns"][1]["personal"] = True
+    with pytest.raises(DefinitionError, match="silver/shop/people: personal columns .*: email"):
+        read_tables({**SALES, "silver/shop/people": people}, LAKE)
 
 
 @pytest.mark.parametrize(

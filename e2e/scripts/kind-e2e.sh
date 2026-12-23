@@ -85,7 +85,7 @@ check_sql() {
   local registered
   registered="$(kubectl -n bi logs job/catalog-register)"
   log "$registered"
-  [[ "$registered" == *'"unreadable": {}'* ]] || die "Trino cannot read a gold file with its definition"
+  [[ "$registered" == *'"unreadable": {}'* ]] || die "Trino cannot read a file with its definition"
   if [[ "$registered" =~ created|replaced|dropped ]]; then die "registering twice changed the tables"; fi
   forward_to_free_port bi trino 8080
   export TRINO_PORT="$LOCAL_PORT"

@@ -75,7 +75,8 @@ columns:                      # all of them, in the order of the file
     personal: true            # about a person: hidden until somebody may see it (silver only)
 ```
 
-`personal` is a mark, not a protection: it hides nothing in the lake. Gold has no personal columns.
+`personal` is a mark, not a protection: it hides nothing in the lake. It does close the table for
+[SQL](#registration-in-trino). Gold has no personal columns.
 
 The types are those a [gold job](../processors/GOLD_JOB_SPEC.md#query) can write, in lower case:
 `varchar`, `integer`, `bigint`, `double`, `decimal(p,s)`, `boolean`, `date`, `timestamp` (UTC). They
@@ -87,7 +88,7 @@ widths: there the definition names the type that holds every value.
 ## Registration in Trino
 
 [jobs/register_tables.py](jobs/register_tables.py) makes the tables of Trino equal to the
-definitions of the gold layer; those of other layers are not registered. The
+definitions of gold, and of silver without a personal column. The
 [trino chart](../k8s/charts/trino/README.md) runs it after every install and upgrade. In Trino a table is only a list of
 columns and a folder, so the job never touches a file of the lake, and running it again is safe:
 
@@ -98,6 +99,7 @@ columns and a folder, so the job never touches a file of the lake, and running i
 | a new column | the table is replaced | the column is empty until the gold job has run again |
 | a changed type | the table is replaced, and the job names the table under `unreadable` | that column fails with a clear message until the gold job has run again; the others work. A few types can be read as another one, for example an integer as text |
 | a renamed column | the table is replaced | the same as a new column; the old name fails |
+| a silver column is now `personal` | the table is dropped | the name is gone; the files stay in the lake |
 | a removed table | the table is dropped | the name is gone; the files stay in the lake |
 
 An unreadable column is not a failure, because it is expected between a deployment and the next run. A wrong

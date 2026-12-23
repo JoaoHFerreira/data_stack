@@ -2,8 +2,8 @@
 
 PORTAL_TRINO_URL   address of Trino, such as http://localhost:8080. Without it, not connected.
 
-The portal asks as the user `portal`. k8s/charts/trino/files/etc says what it may do there: read gold, nothing
-else, with a limit on time, bytes and queries at the same time that it cannot raise.
+The portal asks as the user `portal`. k8s/charts/trino/files/etc says what it may do there: read gold and
+clean tables, nothing else, with a limit on time, bytes and queries at the same time that it cannot raise.
 """
 
 from __future__ import annotations
