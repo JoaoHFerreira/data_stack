@@ -1,7 +1,8 @@
 # What is missing for a self-service data platform
 
-**Status: an analysis.** One part is started: the user interface of a [portal](../../portal/README.md),
-with sample data, which also says which points below have a screen. Written on 22 December 2026, from the
+**Status: an analysis.** One part is started: the [portal](../../portal/README.md). It reads the real tables,
+but cannot take requests yet: its Create and Requests pages still show sample data. It also says which points
+below have a screen. Written on 22 December 2026, from the
 code on `main` and the work in progress on that day. It adds to [GAPS.md](../GAPS.md), which lists
 what is missing in the stack itself, and to the [roadmap](../ROADMAP.md).
 
@@ -24,7 +25,7 @@ It does not mean without rules. If it also means selling the platform to other c
 |---|---|---|---|
 | Business user | open a dashboard | one [on gold](../../analytics/README.md#dashboards), on a laptop. On AWS Metabase reads the source databases | 🟡 |
 | Business user | know if a number is right and fresh | asks somebody | ❌ |
-| Analyst | find the right table | reads the code: there is no catalog | ❌ |
+| Analyst | find the right table | the portal's Data page finds a table by name, meaning or column; the tables that CDC keeps up to date have no definition yet | 🟡 |
 | Analyst | query the lake with SQL | the gold tables, [on a laptop](../../k8s/charts/trino/README.md). Not on AWS | 🟡 |
 | Analyst | define a metric once, for everyone | writes it again in each dashboard | ❌ |
 | Data engineer | add a table from a known source | one YAML pull request, by hand | 🟡 |
@@ -80,7 +81,7 @@ the source password of another. With one team that is fine; with two it is not.
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| B1 | Catalog: tables, columns, meaning, owner | the code | L | ❌ |
+| B1 | Catalog: tables, columns, meaning, owner | the portal's Data page, from [analytics/tables](../../analytics/README.md); no definition yet for the CDC tables | L | 🔨 |
 | B2 | A contract per table: columns, freshness, personal data, owner | the job file says how to write a table, not what it promises | M | ❌ |
 | B3 | Lineage of columns and rows | being added to the result of each job | L | 🔨 |
 | B4 | Quality results with history | rejected rows are kept; results of each rule are being stored | M | 🔨 |
