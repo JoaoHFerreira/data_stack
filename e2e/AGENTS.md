@@ -18,7 +18,7 @@ e2e/
 │   ├── datasets.py               # the tables, their keys, the rows silver keeps, the expected quality results
 │   ├── gold_check.py             # the gold tables, calculated again from the source rows
 │   ├── columns.py                # the columns of the silver and gold files against analytics/tables
-│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/silver and _runs
+│   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/<layer> and _runs
 │   ├── trino_check.py            # the gold tables again, read with SQL
 │   ├── metabase_check.py         # the totals on the dashboard, read through Metabase's API
 │   ├── show.py                   # gold, quality results and quarantine as tables in the terminal

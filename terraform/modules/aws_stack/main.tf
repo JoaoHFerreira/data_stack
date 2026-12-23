@@ -98,7 +98,7 @@ module "iam_workloads" {
     {
       bronze-runner  = { namespace = "data-pipelines", write = ["raw", "bronze"], write_no_delete = ["_runs/bronze"] }
       silver-runner  = { namespace = "data-pipelines", read = ["bronze", "_runs/bronze"], write = ["silver", "quarantine", "quality"], write_no_delete = ["_runs/silver"] }
-      gold-runner    = { namespace = "data-pipelines", read = ["silver"], write = ["gold"] }
+      gold-runner    = { namespace = "data-pipelines", read = ["silver"], write = ["gold"], write_no_delete = ["quality/gold"] }
       cdc-applier    = { namespace = "cdc", write = ["silver", "_cdc", "bronze/cdc"], extra_policy_json = module.kafka.client_policy_json }
       metabase       = { namespace = "bi", read = ["gold"] }
       oltp-simulator = { namespace = "sources" }

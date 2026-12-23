@@ -71,15 +71,14 @@ class Storage:
         schema = pa.unify_schemas([*(fragment.physical_schema for fragment in fragments), partitions])
         return ds.FileSystemDataset(fragments, schema, file_format, self.fs)
 
-    def replace_with(self, table: pa.Table, compression: str) -> str:
-        """Make ``table`` the only content of the dataset; on an error the previous one stays."""
+    def write_file(self, name: str, table: pa.Table, compression: str) -> None:
+        """Write one file over the previous one of that name; on an error the previous one stays."""
         sink = pa.BufferOutputStream()
         pq.write_table(table, sink, compression=None if compression == "none" else compression)
         try:
-            self._put(posixpath.join(self.location.path, TARGET_FILE), sink.getvalue())
+            self._put(posixpath.join(self.location.path, name), sink.getvalue())
         except (OSError, pa.ArrowException) as exc:
-            raise JobRuntimeError(f"cannot write {self.location.uri}: {exc}") from exc
-        return TARGET_FILE
+            raise JobRuntimeError(f"cannot write {self.location.uri}/{name}: {exc}") from exc
 
     def _put(self, path: str, content: pa.Buffer) -> None:
         if self.location.is_s3:

@@ -175,13 +175,14 @@ def test_lake_daily_quarantines_rejected_rows():
 def test_lake_daily_keeps_the_quality_results():
     jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
 
-    silver = {task_id: job for task_id, job in jobs.items() if task_id.startswith("silver_")}
-    assert len(silver) == 8
-    for task_id, job in silver.items():
-        # One directory for every table (one dataset to query) and the DAG run's id, which a
-        # retried task has in common with its first attempt.
-        expected = {"path": "s3://lake/quality/silver", "run_id": RUN_ID}
-        assert job["quality"].get("results") == expected, task_id
+    for layer, tables in (("silver", 8), ("gold", 3)):
+        checked = {task_id: job for task_id, job in jobs.items() if task_id.startswith(f"{layer}_")}
+        assert len(checked) == tables
+        for task_id, job in checked.items():
+            # One directory for every table of a layer (one dataset to query) and the DAG run's id,
+            # which a retried task has in common with its first attempt.
+            expected = {"path": f"s3://lake/quality/{layer}", "run_id": RUN_ID}
+            assert job["quality"].get("results") == expected, task_id
 
 
 def test_lake_daily_reports_new_columns_and_stops_nothing():

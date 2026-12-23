@@ -62,7 +62,7 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
    difference of one cent both fail.
 4. **The columns.** Names, order and types of every silver and gold file are those of its
    [definition](../analytics/README.md).
-5. **The quality results.** Each silver job stored what its rules found, with status `ok` and the
+5. **The quality results.** Each silver and gold job stored what its rules found, with status `ok` and the
    id of the DAG run ([how to query them](../airflow/README.md#quality-results)).
 6. **The run records.** Each bronze and silver job left a record of its run, which
    [lineage](../lineage/README.md) reads. An engine that cannot write one only logs a warning.

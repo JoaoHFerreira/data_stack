@@ -82,7 +82,7 @@ CDC_KEYS = _keys(
 GOLD_KEYS = _keys(
     *("version", "query", "keys"),
     inputs=None,  # a name of the query -> GOLD_INPUT_KEYS
-    quality=_keys("rules", "allow_empty"),
+    quality=_keys("rules", "allow_empty", results=_keys("path", "run_id")),
     target=_keys("path", "compression"),
     s3=_S3,
 )

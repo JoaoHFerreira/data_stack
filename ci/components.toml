@@ -123,8 +123,9 @@ description = "Gold tables (silver Parquet -> one small aggregate) on DuckDB"
 toolchains = ["python"]
 services = ["s3"]
 images = ["duckdb-gold"]
-# The unit tests run the gold jobs of the pipeline and compare the files with the table definitions.
-paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**", "airflow/dags/domains/commerce/lake_daily.yaml", "analytics/tables/**"]
+# The unit tests run the gold jobs of the pipeline, compare the files with the table definitions, and the columns of
+# the stored results with those of silver.
+paths = ["processors/GOLD_JOB_SPEC.md", "airflow/dags/domains/*/gold/**", "airflow/dags/domains/commerce/lake_daily.yaml", "analytics/tables/**", "processors/duckdb/silver/src/silver_duckdb/results.py"]
 version_file = "pyproject.toml"
 
 [components.silver-conformance]

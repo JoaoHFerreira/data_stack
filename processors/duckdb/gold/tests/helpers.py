@@ -40,6 +40,11 @@ def run(spec: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return code, json.loads(out.getvalue().strip().splitlines()[-1])
 
 
+def stored(folder: Path) -> list[dict[str, Any]]:
+    """The folder of ``quality.results``, read as one table."""
+    return pq.read_table(folder).to_pylist()
+
+
 def gold(tmp_path: Path) -> list[dict[str, Any]]:
     """The rows of the target, without the audit column; the target must be exactly one file."""
     folder = tmp_path / "gold" / "units"
