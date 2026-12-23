@@ -17,6 +17,7 @@ airflow/
 ├── README.md                      # reference: YAML format, operator types, testing
 ├── DAG_DEVELOPMENT_GUIDE.md       # workflow: image → kind → secrets → YAML → run → cloud
 ├── Makefile                       # lint / test-unit / test-integration / image / clean (+ airflow-venv)
+├── compose.test.yml               # overrides for test-compose: no writes to the checkout, no published port
 ├── docker-compose.yml             # Airflow 2.11.0 (CeleryExecutor) + Postgres + Redis; kubernetes_default connection
 └── dags/
     ├── generate_dags.py           # THE ONLY DAG FILE: registers build_all(domains/) in globals()
@@ -50,7 +51,8 @@ Targets from [docs/component-contract.md](../docs/component-contract.md):
 make -C airflow lint              # ruff + flake8 (docs/code-style.md; py39 target) on dags/ and tests/dag_factory + compose syntax
 make -C airflow test-unit         # tests/dag_factory; DAG-building tests too if the Airflow venv exists
 make -C airflow airflow-venv      # once: Airflow 2.11.0 on Python 3.12 in .venv-airflow (as in the image)
-make -C airflow test-integration  # parse the DAGs inside apache/airflow:2.11.0; fails on import errors
+make -C airflow test-integration  # test-compose, then parse the DAGs inside apache/airflow:2.11.0; fails on import errors
+make -C airflow test-compose      # docker-compose.yml on an empty database: init, web page and scheduler healthy
 ```
 
 The same, by hand:
@@ -134,6 +136,12 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
 
 ## Gotchas
 
+- `airflow-init` replaces the image's entrypoint, so `_AIRFLOW_DB_MIGRATE` and `_AIRFLOW_WWW_USER_CREATE`
+  do nothing there, and the image has no `gosu`: the script runs as the Airflow user under
+  `set -euo pipefail` and does both steps itself. The scheduler's health server is on port 8974
+  (8793 is the workers' log server).
+- A service that `test-compose` starts, and that mounts from the checkout or home directory, needs its
+  volumes overridden in `compose.test.yml`: `airflow-setup` changes the owner and mode of what it mounts.
 - `build_dag` sets `template_searchpath` to `dags/`. Without it, `include` depends on the file that
   Airflow believes defines the DAG, which is another one in the tests.
 
