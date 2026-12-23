@@ -116,10 +116,11 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
   are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and
   [e2e/](../e2e/AGENTS.md) compares the tables with the source.
-- **Quality results** (`commerce__lake_daily`): every silver job has
-  `quality.results: {path: lake_quality_uri + "/silver", run_id: "{{ run_id }}"}`; the same test
-  file checks it, so a new silver task needs it too. All jobs share the directory (the file name
-  holds a hash of target and run id). `run_id` is what makes a retry replace its result: without
+- **Quality results** (`commerce__lake_daily`): every silver and gold job has
+  `quality.results: {path: lake_quality_uri + "/<layer>", run_id: "{{ run_id }}"}`; the same test
+  file checks it, so a new silver or gold task needs it too. The jobs of a layer share the directory (the file
+  name holds a hash of target and run id). A `duckdb-gold` image from before `quality.results` refuses the job
+  (exit 2): deploy images first. `run_id` is what makes a retry replace its result: without
   it, each attempt counts as a run. How to query them: README.md, "Quality results".
 - **Run records** (`commerce__lake_daily`): every job has a `run_log` path
   `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because

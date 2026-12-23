@@ -127,7 +127,14 @@ export interface Table {
   // From the quality results (connections/quality.py).
   /** How many days ago there was a result, for the last 14 days. */
   ranDays?: number[];
-  lastRun?: { at: string; rowsIn: number | null; rejected: number | null; stopped: boolean };
+  /** A gold job rejects no row: `rowsIn` and `rejected` are null. `rowsOut`: the rows it made. */
+  lastRun?: {
+    at: string;
+    rowsIn: number | null;
+    rejected: number | null;
+    rowsOut: number | null;
+    stopped: boolean;
+  };
   /** Why this table has no results of checks. */
   noResults?: string;
   /** Why lineage has no answer for this table. */

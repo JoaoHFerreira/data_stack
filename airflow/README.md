@@ -189,10 +189,11 @@ On AWS, use your own credentials and the bucket of the Terraform output `lake_bu
 
 ## Quality results
 
-Every silver job of `commerce__lake_daily` keeps what its rules found, also when a rule only warns
-and when the job fails its gate. The files in `s3://<lake>/quality/silver` are one table: a row
-for each rule (and each cast-checked column) of each run, with the number of violations and the
-row counts of the run. Columns: [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results).
+Every silver and gold job of `commerce__lake_daily` keeps what its rules found, also when a rule only warns
+and when the job fails its gate. The files in `s3://<lake>/quality/silver` and `s3://<lake>/quality/gold` have the
+same columns: a row for each rule (and in silver each cast-checked column) of each run, with the number of violations
+and the row counts of the run. Columns: [Stored results](../processors/SILVER_JOB_SPEC.md#stored-results), and
+[what is different in gold](../processors/GOLD_JOB_SPEC.md#stored-results): only `rows_out` is filled.
 
 They are never replaced by a later run and do not expire. A retried or cleared task replaces only
 its own result, because `run_id` is the id of the DAG run. A job that stops for another reason than its rules (no
@@ -202,25 +203,26 @@ With the DuckDB secret of [Rejected rows](#rejected-rows):
 
 ```sql
 CREATE VIEW quality AS
-SELECT *, split_part(target, '/', -1) AS table_name
-FROM read_parquet('s3://lake/quality/silver/*.parquet');
+SELECT *, split_part(target, '/', -3) AS layer, split_part(target, '/', -1) AS table_name,
+       coalesce(rows_in, rows_out) AS rows_checked   -- gold checks the rows it made
+FROM read_parquet(['s3://lake/quality/silver/*.parquet', 's3://lake/quality/gold/*.parquet']);
 
 -- What did the rules find in the last 7 days? Add AND action = 'warn' for the warnings alone.
-SELECT started_at, table_name, rule, action, violations, rows_in, status
+SELECT started_at, layer, table_name, rule, action, violations, rows_checked, status
 FROM quality
 WHERE violations > 0 AND started_at > now() - INTERVAL 7 DAY
 ORDER BY started_at DESC, table_name;
 
 -- Which runs did a rule or a limit stop, and why?
-SELECT DISTINCT started_at, table_name, run_id, error
+SELECT DISTINCT started_at, layer, table_name, run_id, error
 FROM quality WHERE status = 'failed' ORDER BY started_at DESC;
 
 -- Is a table getting worse? Share of the rows that violate each rule: last 7 days against the 30 before.
-SELECT table_name, rule, action,
-       avg(violations / rows_in) FILTER (started_at > now() - INTERVAL 7 DAY) AS last_7_days,
-       avg(violations / rows_in) FILTER (started_at <= now() - INTERVAL 7 DAY) AS before
+SELECT layer, table_name, rule, action,
+       avg(violations / rows_checked) FILTER (started_at > now() - INTERVAL 7 DAY) AS last_7_days,
+       avg(violations / rows_checked) FILTER (started_at <= now() - INTERVAL 7 DAY) AS before
 FROM quality
-WHERE rows_in > 0 AND started_at > now() - INTERVAL 37 DAY
+WHERE rows_checked > 0 AND started_at > now() - INTERVAL 37 DAY
 GROUP BY ALL
 HAVING last_7_days > coalesce(before, 0)
 ORDER BY last_7_days - coalesce(before, 0) DESC;

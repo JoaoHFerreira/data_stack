@@ -56,6 +56,10 @@ def test_how_a_table_is_made(repository):
     assert found["silver-shop-orders"]["checks"] == [
         {"text": "order_id: never empty", "action": "If not, the row is set aside"}
     ]
+    assert found["gold-shop-orders-per-town"]["checks"] == [
+        {"text": "town: never empty", "action": ACTIONS["fail"]},
+        {"text": "town: never twice", "action": ACTIONS["fail"]},
+    ]
     assert found["gold-shop-orders-per-town"]["sql"].startswith('SELECT town, count(*) AS "orders"')
     assert found["gold-shop-orders-per-town"]["madeBy"] == {
         "pipeline": "shop__daily",

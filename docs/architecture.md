@@ -49,8 +49,8 @@ tables that change all the time. These decisions shape everything else:
    It runs `duckdb-gold`, whose query adds up the orders per day, checks the result and replaces
    `s3://<lake>/gold/commerce/daily_sales`. Our order is now part of one row.
 5. Each job prints one JSON result line and exits with 0 (ok), 1 (failed while running) or
-   2 (invalid job), which is how Airflow knows what happened. A silver job also keeps what each
-   quality rule found in `s3://<lake>/quality/silver`
+   2 (invalid job), which is how Airflow knows what happened. A silver or gold job also keeps what each
+   quality rule found in `s3://<lake>/quality/<layer>`
    ([how to query it](../airflow/README.md#quality-results)).
 6. When silver is done, `check_columns` compares the columns that the jobs wrote with the
    [table definitions](../analytics/README.md) and reports those that nobody described. It stops nothing.

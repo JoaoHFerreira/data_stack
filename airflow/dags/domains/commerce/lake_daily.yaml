@@ -34,8 +34,8 @@
 # each run reads the whole bronze snapshot again, so append would repeat the same rows.
 # How to read them: airflow/README.md, "Rejected rows".
 #
-# What every rule found is kept too, also when it only warns or stops the job: each silver job
-# adds a file per DAG run to s3://<lake>/quality/silver (Airflow Variable lake_quality_uri).
+# What every rule found is kept too, also when it only warns or stops the job: each silver and gold
+# job adds a file per DAG run to s3://<lake>/quality/<layer> (Airflow Variable lake_quality_uri).
 # run_id makes a retried task replace its own file. How to query it: airflow/README.md,
 # "Quality results".
 #
@@ -532,7 +532,9 @@ tasks:
          "quality": {"rules": [
              {"type": "accepted_values", "column": "currency", "values": ["BRL", "USD"], "action": "warn"},
              {"type": "expression", "name": "discount_within_gross",
-              "expression": "discount_amount BETWEEN 0 AND gross_amount", "action": "fail"}]},
+              "expression": "discount_amount BETWEEN 0 AND gross_amount", "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/gold",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/daily_sales"}}
 
   - task_id: gold_product_sales
@@ -559,7 +561,9 @@ tasks:
              {"type": "range", "column": "units", "min": 1, "action": "fail"},
              {"type": "not_null", "columns": ["sku", "category"], "action": "warn"},
              {"type": "expression", "name": "discount_within_gross",
-              "expression": "item_discount_amount BETWEEN 0 AND item_gross_amount", "action": "fail"}]},
+              "expression": "item_discount_amount BETWEEN 0 AND item_gross_amount", "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/gold",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/product_sales"}}
 
   - task_id: gold_delivery_performance
@@ -584,7 +588,9 @@ tasks:
              {"type": "not_null", "columns": ["warehouse_code"], "action": "warn"},
              {"type": "range", "column": "days_to_deliver_avg", "min": 0, "action": "warn"},
              {"type": "expression", "name": "delivered_within_shipments",
-              "expression": "on_time + late <= delivered AND delivered <= shipments", "action": "fail"}]},
+              "expression": "on_time + late <= delivered AND delivered <= shipments", "action": "fail"}],
+             "results": {"path": "{{ var.value.get('lake_quality_uri', 's3://lake/quality') }}/gold",
+                         "run_id": "{{ run_id }}"}},
          "target": {"path": "{{ var.value.get('lake_gold_uri', 's3://lake/gold') }}/commerce/delivery_performance"}}
 
   - task_id: gold_done

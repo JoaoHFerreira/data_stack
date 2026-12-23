@@ -1,4 +1,4 @@
-"""The quality results that duckdb-silver stored, read from MinIO with the key of the portal."""
+"""The results that duckdb-silver and duckdb-gold stored, read from MinIO with the key of the portal."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ import pyarrow.fs as pafs
 import pyarrow.parquet as pq
 
 # The lake with the files of the engines: the same as for the lake itself.
-from test_lake import ADMIN, filesystem, lake, portal, tables  # noqa: F401
+from test_lake import ADMIN, GOLD_JOB, filesystem, lake, portal, run_engine, tables  # noqa: F401
+
+GOLD = "gold-shop-orders-per-status"
 
 
 def test_the_results_of_the_checks(portal):  # noqa: F811
@@ -24,6 +26,28 @@ def test_the_results_of_the_checks(portal):  # noqa: F811
     assert (run["rowsIn"], run["rejected"], run["stopped"]) == (4, 2, False)
     assert (orders["ranDays"], orders["badDays"]) == ([0], [0])
     assert tables(portal)["silver-live-items"]["noResults"]
+
+
+def results_of_gold(portal):  # noqa: F811
+    table = tables(portal)[GOLD]
+    return {check["text"]: check.get("failed") for check in table["checks"]}, table
+
+
+def test_the_results_of_a_gold_job_and_of_one_that_a_rule_stopped(portal, lake):  # noqa: F811
+    checks, table = results_of_gold(portal)
+    assert checks == {"status: never empty": 0, "status: never twice": 0, "orders: at most 1": 0}
+    run = table["lastRun"]
+    assert (run["rowsIn"], run["rejected"], run["rowsOut"], run["stopped"]) == (None, None, 2, False)
+    assert (table["ranDays"], table["badDays"], "noResults" in table) == ([0], [], False)
+    written = table["lake"]["written"]
+
+    stricter = {"rules": [{"type": "range", "column": "orders", "max": 0}]}
+    code, result = run_engine(lake, "gold", {**GOLD_JOB, "quality": {**GOLD_JOB["quality"], **stricter}})
+    assert (code, result["status"]) == (1, "failed")
+    checks, table = results_of_gold(portal)
+    assert checks == {"status: never empty": 0, "status: never twice": 0, "orders: at most 1": 2}
+    assert (table["lastRun"]["stopped"], table["badDays"]) == (True, [0])
+    assert table["lake"]["written"] == written, "the table is the one of the run before"
 
 
 def test_a_day_without_a_run_is_not_a_day_that_passed(portal, lake):  # noqa: F811

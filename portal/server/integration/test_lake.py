@@ -1,7 +1,8 @@
 """The lake and the quality results against MinIO, read with the key that the chart gives the portal.
 
-The files are written by the engines themselves: silver Parquet and its quality results by duckdb-silver,
-and a Delta table by the library of cdc-applier, with a merge, a delete and a compaction.
+The files are written by the engines themselves: silver and gold Parquet and their quality results by
+duckdb-silver and duckdb-gold, and a Delta table by the library of cdc-applier, with a merge, a delete and
+a compaction.
 """
 
 from __future__ import annotations
@@ -47,6 +48,17 @@ JOB = {
     },
     "target": {"path": "s3://lake/silver/shop/orders"},
 }
+GOLD_JOB = {
+    "version": 1,
+    "inputs": {"orders": {"path": "s3://lake/silver/shop/orders"}},
+    "query": "SELECT status, count(*) AS orders FROM orders GROUP BY status",
+    "keys": ["status"],
+    "quality": {
+        "rules": [{"type": "range", "column": "orders", "max": 1}],
+        "results": {"path": "s3://lake/quality/gold", "run_id": "today"},
+    },
+    "target": {"path": "s3://lake/gold/shop/orders_per_status"},
+}
 APPLIER = """
 jobs:
   shop:
@@ -70,11 +82,12 @@ def repository(folder: Path) -> Path:
         "schedule": "17 2 * * *",
         "tasks": [
             {
-                "task_id": "silver_orders",
+                "task_id": f"{layer}_orders",
                 "operator": "kubernetes_pod",
-                "image": "duckdb-silver:dev",
-                "arguments": ["--job-json", json.dumps(JOB)],
+                "image": f"duckdb-{layer}:dev",
+                "arguments": ["--job-json", json.dumps(job)],
             }
+            for layer, job in (("silver", JOB), ("gold", GOLD_JOB))
         ],
     }
     files = {
@@ -139,7 +152,8 @@ def bronze(address: str) -> None:
     pq.write_table(table, "lake/bronze/shop/orders/part-0.parquet", filesystem=filesystem(address, ADMIN))
 
 
-def silver(address: str) -> None:
+def run_engine(address: str, layer: str, job: dict) -> tuple[int, dict]:
+    """Run duckdb-silver or duckdb-gold: its exit code and its result line."""
     env = {
         **{key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
         "AWS_ACCESS_KEY_ID": ADMIN[0],
@@ -147,11 +161,13 @@ def silver(address: str) -> None:
         "AWS_ENDPOINT_URL_S3": f"http://{address}",
         "AWS_ALLOW_HTTP": "true",
     }
-    engine = ["uv", "run", "--quiet", "--directory", str(ROOT / "processors/duckdb/silver"), "duckdb-silver"]
+    folder = str(ROOT / "processors/duckdb" / layer)
+    engine = ["uv", "run", "--quiet", "--directory", folder, f"duckdb-{layer}"]
     result = subprocess.run(
-        [*engine, "--job-json", json.dumps(JOB)], env=env, capture_output=True, text=True, check=False
+        [*engine, "--job-json", json.dumps(job)], env=env, capture_output=True, text=True, check=False
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout, result.stderr
+    return result.returncode, json.loads(result.stdout.splitlines()[-1])
 
 
 def delta(address: str) -> None:
@@ -186,7 +202,9 @@ mc admin policy attach lake read-only-lake --user {READER[0]}
 """,
     )
     bronze(address)
-    silver(address)
+    for layer, job in (("silver", JOB), ("gold", GOLD_JOB)):
+        code, result = run_engine(address, layer, job)
+        assert code == 0, result
     delta(address)
     return address
 

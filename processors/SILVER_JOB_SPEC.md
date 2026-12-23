@@ -691,6 +691,8 @@ also those without violations. The directory is one table, and one query reads i
   A job that a gate stopped keeps status `failed` and its message, which then ends with
   `; its result could not be stored: <reason>`.
 - The file uses `target.s3` and `target.compression`. The result line does not change.
+- Gold jobs store results with the same columns and file names, in a directory of their own
+  ([what differs](GOLD_JOB_SPEC.md#stored-results)): change both specs together.
 - To know which run of a job made a result, see [Run log](#run-log): both keep the same
   `quality.results.run_id`.
 

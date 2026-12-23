@@ -1,14 +1,17 @@
 """One job from silver files to the gold file, and every way it can fail."""
 
 import datetime as dt
+import hashlib
 import re
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.fs as pafs
 import pyarrow.parquet as pq
 import pytest
 
-from helpers import gold, job, run, silver
+from gold_duckdb import results
+from helpers import gold, job, run, silver, stored
 
 SALES = {"shop": ["a", "a", "b"], "units": [1, 2, 5]}
 RESULT = [{"shop": "a", "units": 3}, {"shop": "b", "units": 5}]
@@ -95,6 +98,89 @@ def test_a_write_that_breaks_half_way_leaves_the_previous_table(lake, monkeypatc
     monkeypatch.setattr("gold_duckdb.storage.pafs.LocalFileSystem", BrokenFileSystem)
     code, result = run(job(lake))
     assert (code, result["status"]) == (1, "error") and "no space left" in result["error"]
+    assert gold(lake) == RESULT
+
+
+LIMIT = {"type": "range", "column": "units", "max": 4}
+
+
+def test_results_keep_a_row_per_rule_and_a_retry_replaces_them(lake):
+    where = lake / "quality" / "gold"
+    warn = [{**LIMIT, "action": "warn"}]
+    code, result = run(job(lake, quality={"rules": warn, "results": {"path": str(where), "run_id": "day-1"}}))
+    assert code == 0, result
+    target = str(lake / "gold" / "units")
+    started_at = pq.read_table(target).column("_gold_processed_at")[0].as_py()
+    common = {"run_id": "day-1", "started_at": started_at, "engine": "duckdb", "target": target}
+    common |= {"status": "ok", "error": None, "rows_in": None, "rows_filtered": None}
+    common |= {"rows_deduplicated": None, "rows_rejected": None, "rows_quarantined": None, "rows_out": 2}
+    assert stored(where) == [
+        {**common, "rule": "not_null:shop", "action": "fail", "violations": 0},
+        {**common, "rule": "unique:shop", "action": "fail", "violations": 0},
+        {**common, "rule": "range:units", "action": "warn", "violations": 1},
+    ]
+    digest = hashlib.sha256(f"{target}\x1fday-1".encode()).hexdigest()
+    assert [path.name for path in where.iterdir()] == [f"result-{digest[:32]}.parquet"]
+
+    # The first attempt of day-2 is stopped by the rule, the retry passes: one result for the run.
+    day_2 = {"path": str(where), "run_id": "day-2"}
+    code, result = run(job(lake, quality={"rules": [LIMIT], "results": day_2}))
+    assert (code, result["status"]) == (1, "failed")
+    failed = [row for row in stored(where) if row["run_id"] == "day-2"]
+    assert [(row["status"], row["error"]) for row in failed] == [("failed", result["error"])] * 3
+    assert [row["violations"] for row in failed] == [0, 0, 1]
+    assert run(job(lake, quality={"rules": warn, "results": day_2}))[0] == 0
+    assert len(stored(where)) == 6 and {row["status"] for row in stored(where)} == {"ok"}
+
+
+def test_the_results_have_the_columns_of_the_silver_results():
+    """One query reads both layers; the silver processor has the same list, in a folder of its own."""
+    silver_source = (Path(__file__).parents[3] / "silver/src/silver_duckdb/results.py").read_text()
+    gold_source = Path(results.__file__).read_text()
+    columns = [text.split("SCHEMA = ")[1].split("\n)\n")[0] for text in (silver_source, gold_source)]
+    assert columns[0] == columns[1]
+    counts = [text.split("ROW_COUNTS = ")[1].split("\n)\n")[0] for text in (silver_source, gold_source)]
+    assert counts[0] == counts[1]
+
+
+def test_a_result_without_rows_is_stored_as_failed(lake):
+    where = lake / "results"
+    query = "SELECT shop FROM sales WHERE units > 9"
+    code, result = run(job(lake, query=query, quality={"results": {"path": str(where)}}))
+    assert (code, result["status"]) == (1, "failed")
+    rows = stored(where)
+    assert {(row["status"], row["rows_out"], row["violations"]) for row in rows} == {("failed", 0, 0)}
+    assert all("no rows" in row["error"] for row in rows)
+
+
+def test_only_a_verdict_is_stored_and_each_process_is_a_run_of_its_own(lake):
+    where = lake / "results"
+    kept = {"results": {"path": str(where)}}
+    code, result = run(job(lake, query="SELECT shop FROM nowhere", quality=kept))
+    assert (code, result["status"]) == (1, "error") and not where.exists()
+    for _ in range(2):
+        assert run(job(lake, quality=kept))[0] == 0
+    assert len(list(where.iterdir())) == 2
+
+
+def test_results_that_cannot_be_stored(lake):
+    run(job(lake))
+    silver(lake / "silver" / "sales", {"shop": ["c"], "units": [7]})
+    where = lake / "results"
+    where.write_text("a file, where the folder should be")
+
+    # All rules pass: the job fails like on any other write error, and the table stays as it was.
+    kept = {"path": str(where)}
+    code, result = run(job(lake, quality={"results": kept}))
+    assert (code, result["status"]) == (1, "error") and str(where) in result["error"]
+    assert gold(lake) == RESULT
+
+    # A rule failed: that is still what the job says, first.
+    code, result = run(job(lake, quality={"rules": [LIMIT], "results": kept}))
+    assert (code, result["status"]) == (1, "failed")
+    assert result["error"].startswith("quality gate failed: range:units (action fail): 1 violations")
+    assert "; its result could not be stored: " in result["error"]
+    assert result["quality"][-1]["violations"] == 1
     assert gold(lake) == RESULT
 
 

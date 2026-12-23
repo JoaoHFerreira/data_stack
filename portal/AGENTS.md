@@ -73,11 +73,13 @@ make -C portal format
   `MAX_STORED_BYTES`.
 - `age` is the newest data file (Parquet) or the last commit that changed rows (Delta; `OPTIMIZE` and `VACUUM`
   are not loads). `changesOnly` tables are never late. Unknown age: no health mark (`health` is `unknown`).
-- Integration tests need Docker and `uv`: they run `processors/duckdb/silver` to write the files, and use the
+- Integration tests need Docker and `uv`: they run `processors/duckdb/silver` and `gold` to write the files, and use the
   policy file of the minio chart.
 
 - `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
   names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
+- A gold job checks its `keys` without naming a rule for it: `_rules` in `pipelines.py` adds those two, so that a result
+  about them has a line on the page. `rejected` of a gold run is null, which the page does not show as 0.
 
 ## How to extend
 

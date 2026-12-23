@@ -22,8 +22,10 @@ export function CheckDays({ table }: { table: Table }) {
       {table.ranDays && !lastRun && <p>No result of a run in the last 14 days.</p>}
       {lastRun && (
         <p>
-          Last run with results: {showDay(lastRun.at)}. {count(lastRun.rejected ?? 0, 'row')} of{' '}
-          {count(lastRun.rowsIn ?? 0, 'row')} rejected.
+          Last run with results: {showDay(lastRun.at)}.{' '}
+          {lastRun.rejected === null
+            ? `The checks read ${count(lastRun.rowsOut ?? 0, 'row')}.`
+            : `${count(lastRun.rejected, 'row')} of ${count(lastRun.rowsIn ?? 0, 'row')} rejected.`}
           {lastRun.stopped && ' A check stopped it, so the table was not changed.'}
         </p>
       )}

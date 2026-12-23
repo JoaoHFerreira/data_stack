@@ -96,7 +96,8 @@ export TF_CLI_CONFIG_FILE=/tmp/.../providers/terraformrc TOOLS_DIR=/tmp/.../tool
    the charts in the same change.
 2. Least privilege per layer (iam_workloads tests): bronze-runner writes raw/bronze only;
    silver-runner reads bronze and _runs/bronze (for the task check_columns), writes silver/quarantine/quality;
-   both append run records to _runs/<layer>; cdc-applier writes silver/_cdc/bronze/cdc;
+   both append run records to _runs/<layer>; gold-runner reads silver, writes gold and appends quality/gold
+   (the results of its rules, not those of silver); cdc-applier writes silver/_cdc/bronze/cdc;
    airflow appends airflow-logs; no `Resource "*"` or `s3:*` in workload policies.
 3. No secret values in state: RDS `manage_master_user_password`, `secret_string_wo` from
    `ephemeral "random_password"`, `kubernetes_secret_v1.data_wo` from ephemeral reads.

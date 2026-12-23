@@ -11,7 +11,7 @@ from typing import Any
 
 from . import __version__
 from .errors import GoldError, InvalidJobError, QualityGateError
-from .pipeline import Pipeline
+from .pipeline import ENGINE, Pipeline
 from .spec import load_raw, parse_job
 
 log = logging.getLogger("duckdb-gold")
@@ -44,7 +44,7 @@ class GoldCommand:
 
     def __init__(self) -> None:
         self.started = _utc_now()
-        self.result_base: dict[str, Any] = {"engine": "duckdb", "layer": "gold"}
+        self.result_base: dict[str, Any] = {"engine": ENGINE, "layer": "gold"}
         self.pipeline: Pipeline | None = None
 
     def execute(self, argv: list[str] | None) -> int:

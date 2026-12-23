@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+import uuid
 from typing import Any
 
 import duckdb
 import pyarrow as pa
 
 from .errors import JobRuntimeError, QualityGateError
+from .results import Run, result_table
 from .spec import PROCESSED_AT, Job, Rule
 from .storage import TARGET_FILE, Storage
 
 log = logging.getLogger(__name__)
 
+ENGINE = "duckdb"
 RESULT = "__g_result"
 _TIMESTAMP = pa.timestamp("us", tz="UTC")
 _TYPES = ("VARCHAR", "INTEGER", "BIGINT", "DOUBLE", "DECIMAL", "BOOLEAN", "DATE", "TIMESTAMP")
@@ -85,10 +88,37 @@ class Pipeline:
         self._register_inputs()
         self._execute(f"CREATE TEMP TABLE {RESULT} AS\n{self.job.query}")
         self._check_columns()
-        self._check_quality()
+        try:
+            self._check_quality()
+        except QualityGateError as gate:
+            self._store_failed_result(gate)
+            raise
         table = self._result_table()
-        self.report["files"] = [self.target.replace_with(table, self.job.compression)]
+        # Before the table, not after it: when the result cannot be stored, the job fails and the
+        # previous table is still there.
+        self._store_result()
+        self.target.write_file(TARGET_FILE, table, self.job.compression)
+        self.report["files"] = [TARGET_FILE]
         return self.report
+
+    def _store_result(self, error: str | None = None) -> None:
+        """Keep what every rule found (``quality.results``); ``error`` is the gate's message."""
+        results = self.job.results
+        if results is None:
+            return
+        run = Run(results.run_id or str(uuid.uuid4()), self.started, ENGINE, self.job.target.uri)
+        found = result_table(run, self.report, error)
+        Storage(results.location, self.job.s3).write_file(run.file_name, found, self.job.compression)
+        log.info("stored the result of %d rule(s) in %s/%s", len(found), results.location.uri, run.file_name)
+
+    def _store_failed_result(self, gate: QualityGateError) -> None:
+        """The job has failed already: a result that cannot be stored only adds to its message."""
+        try:
+            self._store_result(str(gate))
+        except Exception as exc:
+            log.debug("storing the result failed", exc_info=True)
+            message = f"{gate}; its result could not be stored: {exc}"
+            raise QualityGateError(message, gate.report) from exc
 
     def _refuse_foreign_files(self) -> None:
         """Readers take every Parquet file of the folder, so another file would add its rows."""

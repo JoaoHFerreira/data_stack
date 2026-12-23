@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Hashable, Iterable, Mapping
+from collections.abc import Collection, Hashable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -86,8 +86,10 @@ DATASETS = (
 )
 
 
-def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
-    """Why the stored quality results (`quality/silver`) are not those of good DAG runs, or None."""
+def results_problem(layer: str, expected: Collection[str], rows: Iterable[Mapping[str, str]]) -> str | None:
+    """Why the stored quality results (`quality/<layer>`) are not those of good DAG runs, or None.
+
+    `expected` has the tables of the layer that the pipeline writes."""
     results = list(rows)
     if {row["status"] for row in results} != {"ok"}:
         return "a job is stored with another status than ok, or there are no results"
@@ -97,8 +99,8 @@ def results_problem(rows: Iterable[Mapping[str, str]]) -> str | None:
     # Every job of a DAG run stores its id: a job without it stores a uuid of its own, which would
     # look like a run with one table.
     for run_id, tables in tables_by_run.items():
-        if tables != {dataset.name for dataset in DATASETS}:
-            return f"run {run_id} has results of {sorted(tables)}, expected one per silver job"
+        if tables != set(expected):
+            return f"run {run_id} has results of {sorted(tables)}, expected one per {layer} job"
     return None
 
 

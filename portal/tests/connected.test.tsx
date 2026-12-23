@@ -201,7 +201,7 @@ describe('with the lake and the quality results', () => {
     checks: [{ text: 'order_id: never empty', failed: 2, aside: false }],
     ranDays: [0, 3],
     badDays: [0],
-    lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: 10, rejected: 2, stopped: true },
+    lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: 10, rejected: 2, rowsOut: 8, stopped: true },
   };
 
   it('shows rows, size, age, the last run, and the days without a result', async () => {
@@ -248,9 +248,30 @@ describe('with the lake and the quality results', () => {
     expect(text()).not.toMatch(/Being built|Up to date|all passed/);
   });
 
+  it('shows what the checks of a gold table found, and says nothing about rejected rows', async () => {
+    answer(rows);
+    const found: Partial<Table> = {
+      checks: [
+        { text: 'day: never twice', failed: 0, aside: false },
+        { text: 'units: at least 1', failed: 3, aside: false },
+      ],
+      ranDays: [0],
+      badDays: [0],
+      lastRun: { at: '2026-01-01T00:00:00+00:00', rowsIn: null, rejected: null, rowsOut: 90, stopped: true },
+    };
+    const connected = lake({});
+    const tables = connected.tables.map((item) => (item.layer === 'gold' ? { ...item, ...found } : item));
+    await open('table-gold-shop-sales', { ...connected, tables });
+    expect(text()).toContain('day: never twiceAll rows pass');
+    expect(text()).toContain('units: at least 13 rows broke this rule in the last run');
+    expect(text()).toContain('The checks read 90 rows. A check stopped it, so the table was not changed.');
+    expect(text()).not.toContain('rejected');
+    expect(screen.getByTitle('Today: a check failed').className).toBe('bad');
+  });
+
   it('says why a table without rules has no results', async () => {
     answer(rows);
-    const why = 'Gold tables have no stored results of checks.';
+    const why = 'Tables that follow a database live have no stored results of checks.';
     await open('table-silver-shop-orders', lake({ checks: [], noResults: why }));
     expect(text()).toContain(`Checks${why}`);
   });

@@ -33,6 +33,12 @@ run "first_apply_without_platform" {
     error_message = "IRSA roles for the contract service accounts (no cdc-connect with Strimzi)"
   }
 
+  # This module names the rights itself, so the tests of iam_workloads do not see a right that is missing here.
+  assert {
+    condition     = strcontains(module.iam_workloads.policies["gold-runner"], "/quality/gold/*\"")
+    error_message = "gold-runner must be able to store the results of its rules"
+  }
+
   assert {
     condition     = output.image_registry == "123456789012.dkr.ecr.us-east-1.amazonaws.com/data-stack-dev"
     error_message = "ECR prefix"
