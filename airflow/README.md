@@ -127,15 +127,17 @@ tasks:
   - task_id: extract_orders
     operator: kubernetes_pod
     image: duckdb-bronze:latest
+    service_account_name: bronze-runner
     arguments: ["--job", "/jobs/sales/orders.yaml"]
     secrets:
-      - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
+      - {secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}
     resources:
       requests: {cpu: 500m, memory: 512Mi}
 
   - task_id: curate_orders
     operator: kubernetes_pod
     image: duckdb-silver:latest
+    service_account_name: silver-runner
     arguments: ["--job", "/jobs/sales/orders_silver.yaml"]
     upstream: [extract_orders]
 
@@ -155,6 +157,10 @@ default_args:
   retries: 2
   retry_delay: 5m
 ```
+
+The names of images, service accounts and Secrets are in
+[RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md#11-example-pipeline-task). Then
+[check the pipeline](#checking-a-pipeline).
 
 ## Gold tables
 
@@ -379,8 +385,8 @@ volumes:                        # → volumes + volume_mounts
   - {name: cdc, config_map: cdc-applier-jobs, mount_path: /jobs}       # read-only unless read_only: false
                                 # any volume: sub_path; config_map: optional: true when it may be absent
 secrets:                        # Kubernetes secrets
-  - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
-  - {secret: lake-s3}                                               # every key → env vars
+  - {secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}   # one key → one env var
+  - {secret: lake-s3-credentials}                                  # every key → env vars
   - {secret: certs, mount_path: /etc/certs}                         # mounted as files
 env_from:                       # every key of a ConfigMap or Secret → env vars
   - {config_map: lake-config}

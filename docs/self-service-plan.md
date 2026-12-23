@@ -1,7 +1,8 @@
 # Self-service: a plan to decide, one task at a time
 
 **This page has two parts:** [finished work](#review-what-was-built-in-this-run) to look at, and
-[15 tasks](#all-tasks) to decide. No task is started before the owner says yes.
+[8 tasks](#all-tasks) to decide. No task is started before the owner says yes. Seven others are finished (T1, T2, T4, T5,
+T7, T8 and T11): they are cards in the first part now, and their numbers are not used again.
 
 ## Start here: five steps that show the most
 
@@ -24,9 +25,9 @@ for most answers. The [open questions](QUESTIONS.md) can be answered on a phone 
 1. Go through the [review table](#review-what-was-built-in-this-run) or the [task table](#all-tasks) from top to bottom.
    One card is one decision and takes about two minutes.
 2. Read **Today** and **After**. Unsure? Do **Try it yourself**. On a phone, skip that part, or ask Claude:
-   "show me the Try it yourself of T5".
+   "show me the Try it yourself of T10".
 3. Answer the questions in **How to judge**, then choose **yes**, **later** or **no**.
-4. Write it in the last column of the table, or tell Claude: "T1 yes, T2 later, T3 no".
+4. Write it in the last column of the table, or tell Claude: "T3 yes, T10 later, T13 no".
 5. To start a task, give Claude the sentence at the end of its card. One session and one branch per task.
 
 Before you try the commands: be in the main folder of the repository, on Linux or a Mac, with no unsaved work,
@@ -44,84 +45,23 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 
 | # | Task | Helps | Effort | Model | Needs first | Your decision |
 |---|---|---|---|---|---|---|
-| | **Quick wins** | | | | | |
-| [T1](#t1-a-misspelled-name-is-an-error) | A misspelled name is an error | LLM | S | `haiku` | – | |
-| [T2](#t2-search-understands-everyday-words) | Search understands everyday words | user | S | `sonnet` | – | |
+| | **Small** | | | | | |
 | [T3](#t3-a-question-that-reaches-a-person) | A question that reaches a person | user | S | `haiku` | – | |
-| [T4](#t4-say-when-nothing-checks-a-table) | Say when nothing checks a table | user | S | `haiku` | – | |
-| [T5](#t5-a-mistake-in-a-table-description-is-found-at-once) | A mistake in a table description is found at once | both | S | `sonnet` | – | |
-| [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | T5 | |
-| [T7](#t7-the-first-pages-tell-the-truth) | The first pages tell the truth | LLM | S | `haiku` | – | |
-| | **What other tasks need** | | | | | |
-| [T8](#t8-one-command-checks-a-pipeline) | One command checks a pipeline | both | M | `sonnet` | – | |
-| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | T5, [question 22](QUESTIONS.md#needs-some-thought) | |
-| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | T8 | |
-| [T11](#t11-lineage-answers-that-a-program-can-read) | Lineage answers that a program can read | LLM | S | `sonnet` | – | |
-| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | T2 | |
+| [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | – | |
+| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | – | |
+| | **Medium** | | | | | |
+| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | [question 22](QUESTIONS.md#needs-some-thought) | |
+| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | |
 | | **Large** | | | | | |
-| [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | T8 | |
-| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | T5 | |
+| [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | – | |
+| [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | – | |
 | [T15](#t15-a-small-practice-lake) | A small practice lake, without Docker | both | L | `opus` | – | |
 
-**No time?** Say yes to T1, T5 and T8. They are the base for the others, and nothing that people see changes.
+**No time?** Say yes to T10. It makes each later request faster, and nothing that people see changes.
 
 ---
 
-## Quick wins
-
-### T1: A misspelled name is an error
-
-*Work with an LLM*
-
-**Today.** `make` skips a component that it does not know, and then reports success. An assistant with a typo
-reports "all checks pass", although nothing ran. Evidence: the loop in the root [Makefile](../Makefile).
-
-**After.** `make lint COMPONENTS=airfow` stops: `airfow is not a component. Did you mean airflow?`
-
-**Try it yourself.**
-
-```bash
-make lint COMPONENTS=airfow
-```
-
-You see `skipped`, and then `== lint ok: airfow`.
-
-**How to judge.**
-- Would you believe the word "ok" in a report?
-- Should a check that did not run count as passed?
-
-**Done when.** An unknown name fails with a non-zero exit code and names the nearest component. Every registered name
-and every registered folder still works. A test covers both.
-
-**Decide.** *Yes* (recommended): reports become reliable. *Later*: read reports with care. *No*: it stays as it is.
-
-**How to start it.** "Do task T1 of docs/self-service-plan.md."
-
-### T2: Search understands everyday words
-
-*Find*
-
-**Today.** The search box of the portal suggests "late deliveries", and those words find nothing. Every word
-must be written in the description exactly as typed. `revenue` and `best products` find nothing either. Evidence:
-`searchTables` in [Data.tsx](../portal/src/pages/Data.tsx).
-
-**After.** A short list of words that mean the same, in Git, that anybody can extend. "late deliveries" finds
-*Delivery performance*; "revenue" finds *Daily sales*. Plurals work too.
-
-**Try it yourself.** In the portal, search for `late deliveries`, then `revenue`, then `best products`. Each time you
-see "0 tables" and "Nothing found".
-
-**How to judge.**
-- Would a colleague try a second word, or give up?
-- Can you name five words that your company uses for "sales"? They belong in the list.
-
-**Done when.** A test runs a list of real questions against the real tables, and each one finds the expected table
-first. The words that the page itself suggests are in that list.
-
-**Decide.** *Yes* (recommended): people find tables in their own words. *Later*: after the first real user has tried
-it. *No*: people must know the names.
-
-**How to start it.** "Do task T2 of docs/self-service-plan.md. These words mean the same for us: ..."
+## Small tasks
 
 ### T3: A question that reaches a person
 
@@ -151,69 +91,6 @@ people keep asking in person.
 
 **How to start it.** "Do task T3 of docs/self-service-plan.md."
 
-### T4: Say when nothing checks a table
-
-*Trust*
-
-**Today.** On *Home* the portal calls all clean tables "checked, without repeats". For the live tables that is not
-true: no rule checks them (O17), and *Shipment events (live)* keeps its repeats
-([what is in each layer](../processors/README.md#what-is-in-each-layer)). With the lake connected, the page of a live
-table now says that it has "no stored results of checks". That is not the same as "nobody checks it". Without the lake,
-and for every raw table, the part *Checks* is missing without a word.
-
-**After.** The page says: "Nothing checks this table yet. It shows what the source system holds." The word
-"checked" is only used for tables that have checks.
-
-**Try it yourself.** In the portal, on *Home*, read the line below *Clean*. Then choose *Customers (live)* there and
-look for *Checks*. It is missing, without a word.
-
-**How to judge.**
-- Would you use a number differently if you knew that nothing had checked it?
-- Is silence worse than bad news here?
-
-**Done when.** Every table that has no rules says so, tested with a live table and a raw one. No page calls such a
-table checked.
-
-**Decide.** *Yes* (recommended): the page no longer promises too much. *Later*: together with the checks of O17.
-*No*: people find out by themselves.
-
-**How to start it.** "Do task T4 of docs/self-service-plan.md."
-
-### T5: A mistake in a table description is found at once
-
-*Build*
-
-**Today.** Each table has a small file with its columns, their meaning and its owner. An impossible type or an unknown
-owner in a silver table passes the quick tests of the folder and of the portal, and people then see it. A
-wrong type should be found later, by the test on a whole cluster in CI; nothing checks an owner. Evidence:
-[what checks these files](../analytics/README.md#what-keeps-them-true).
-
-**After.** One quick command answers in one line:
-`silver/commerce/orders.yaml: column order_number: type "strng" is not known, did you mean varchar?`
-
-**Try it yourself.** The second line puts two mistakes into a file; the last one takes them out again.
-
-```bash
-F=analytics/tables/silver/commerce/orders.yaml
-perl -0pi -e 's/type: varchar/type: strng/; s/owner: data-team/owner: dta-team/' $F
-make -C analytics test-unit
-git checkout $F
-```
-
-You see `passed`, although the file is wrong.
-
-**How to judge.**
-- Should a mistake be found in seconds instead of after the tests on a cluster?
-- Will people who are not engineers edit these files?
-
-**Done when.** Unknown keys, unknown types, a missing meaning, and a key column that does not exist each give one
-line with the file and the column. It takes a few seconds, runs in CI, and has a `--json` output.
-
-**Decide.** *Yes* (recommended): T6, T9 and T14 need correct files. *Later*: mistakes are found late.
-*No*: the same.
-
-**How to start it.** "Do task T5 of docs/self-service-plan.md."
-
 ### T6: An owner you can reach
 
 *Trust*
@@ -237,187 +114,13 @@ You see one owner for every table. In the portal, open *Daily sales*: the owner 
 - Will alerts go to the same people? Then this file serves both
   ([question 4](QUESTIONS.md#needs-some-thought)).
 
-**Done when.** Each owner in the table files and pipelines is in the list, checked by T5. The portal shows the way to
+**Done when.** Each owner in the table files and pipelines is in the list, and `make -C analytics check-tables` checks it. The portal shows the way to
 reach it. No private address or phone number is in Git.
 
 **Decide.** *Yes*: tell Claude the address too. *Later* (recommended while you are the only owner): do it before a
 second person uses the portal. *No*: the name stays without a meaning.
 
 **How to start it.** "Do task T6 of docs/self-service-plan.md. The data team is reached at ..."
-
-### T7: The first pages tell the truth
-
-*Work with an LLM*
-
-**Today.** [llms.txt](../llms.txt) is made for an assistant that reads one file, but it does not name the folders for
-the portal, lineage or the table descriptions. The
-[self-service analysis](detailed-todo/self-service.md#can-people-serve-themselves-today) still says that there is
-no catalog. [CLAUDE.md](../CLAUDE.md) still says that lineage covers only the batch pipelines.
-
-**After.** The three pages describe what exists. A check fails when a component is missing from `llms.txt`, so it
-does not happen again.
-
-**Try it yourself.**
-
-```bash
-grep -cE "portal|lineage|analytics" llms.txt
-grep -n "there is no catalog" docs/detailed-todo/self-service.md
-grep -n "batch pipelines" CLAUDE.md
-```
-
-The first answer is `0`: not one mention. The two others find the old sentences.
-
-**How to judge.**
-- Would an assistant that reads only `llms.txt` know that table descriptions exist?
-- Is a wrong page worse than a missing page?
-
-**Done when.** Each component of `ci/components.toml` is in `llms.txt`, directly or through its group, and
-`make check-docs` fails without it. The two other pages match the repository.
-
-**Decide.** *Yes* (recommended): cheap, and each session starts better. *Later*: nothing breaks
-meanwhile. *No*: assistants keep searching.
-
-**How to start it.** "Do task T7 of docs/self-service-plan.md."
-
----
-
-## What other tasks need
-
-### T8: One command checks a pipeline
-
-*Build*
-
-**Today.** The quick pipeline test looks at the structure of a file, hardly at the jobs in it. We wrote a pipeline for a
-new domain with a wrong image name, a wrong service account, a password in the text and misspelled settings: it
-passed. CI, which has Airflow, should refuse a misspelled Airflow setting, but not the mistakes inside a job (read in the
-code, not tried). Those appear when a container starts. The processors have good messages for them, but nothing asks them
-in time. Evidence: [config.py](../airflow/dags/dag_factory/config.py).
-
-**After.** One command, for one file, in a few seconds:
-
-```text
-lake_daily.yaml, task bronze_products: target.mode "overwite" is not known. Use overwrite, append or error_if_exists.
-```
-
-**Try it yourself.** The second line puts one mistake into the pipeline; the last one takes it out.
-
-```bash
-F=airflow/dags/domains/commerce/lake_daily.yaml
-perl -0pi -e 's/"mode": "overwrite"/"mode": "overwite"/' $F
-make -C airflow test-unit
-git checkout $F
-```
-
-You see `passed`. At night, the first job of this pipeline would refuse to start.
-
-**How to judge.**
-- Should the person who writes the file see the mistake, or the person who looks in the morning?
-- Will an assistant write pipelines for you? Then this is its most useful tool.
-
-**Done when.** The command reads each job with the processor's own rules, so there is no second copy of them. It checks
-image names, service accounts and passwords for every domain, not only `commerce`. Seven different mistakes each
-give one line. It has `--json` and runs in CI.
-
-**Decide.** *Yes* (recommended): T10, T13 and the portal's forms (steps 11 and 12) can use it. *Later*: before step 11
-at the latest. *No*: mistakes appear when the pipeline runs.
-
-**How to start it.** "Do task T8 of docs/self-service-plan.md."
-
-### T9: Describe the live tables
-
-*Find and trust*
-
-**Today.** The tables that follow each change in the source (CDC) have no meaning and no owner in the portal. With the
-lake connected their columns appear, but no rows, because nobody has written down which columns are personal.
-*Customers* exists only as such a table: it holds e-mail addresses and tax numbers, and the page does not say that
-this is personal data. There is also *Orders* and *Orders (live)*, without a word about which to use.
-
-**After.** The live tables have a description file like the others, personal columns marked. Where two tables look the
-same, both say when to use which: "For reports, use *Orders*. For the state of this minute, use *Orders (live)*."
-
-**Try it yourself.** In the portal, choose *Data analyst* at the top, then *Data*, and search for `orders`. Then open
-*Customers (live)*: "Nobody has written down yet what this table and its columns mean."
-
-**How to judge.**
-- Do you know which *Orders* you would use for a report?
-- Should the page of a table with personal data say so?
-
-**Done when.** Each live table has a file that passes T5. A test compares its columns with the source tables of the
-simulator, and fails when a column that sounds personal is not marked. Two tables from the same source name each other.
-
-**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns. Say also
-who writes what each column means ([question 22](QUESTIONS.md#needs-some-thought)): Claude can propose it, a person must know it.
-*Later*: the live tables stay unclear. *No*: hide them from business users instead.
-
-**How to start it.** "Do task T9 of docs/self-service-plan.md."
-
-### T10: One recipe per common job
-
-*Build, and work with an LLM*
-
-**Today.** To add one table, the rules send an assistant to about nine documents, as long as a short book. Nothing lists
-the files that must change. We tried it: one more table in the pipeline breaks tests in four folders (`tests`, `portal`,
-`lineage`, `e2e`), some only because they count the tables. The
-[guide](../airflow/DAG_DEVELOPMENT_GUIDE.md) also uses other secret names than the
-[contract](../k8s/RUNTIME_CONTRACT.md#11-example-pipeline-task).
-
-**After.** One page per job, short enough for one screen: *add a table*, *add a gold table*, *add a quality
-rule*, *change what a column means*. Each names the files, one example to copy, and the command that proves it. Claude
-finds the same pages as skills.
-
-**Try it yourself.**
-
-```bash
-wc -w AGENTS.md docs/architecture.md docs/component-contract.md k8s/RUNTIME_CONTRACT.md \
-  airflow/README.md airflow/AGENTS.md processors/BRONZE_JOB_SPEC.md processors/SILVER_JOB_SPEC.md analytics/README.md
-```
-
-The last line is the number of words to read before the first change.
-
-**How to judge.**
-- Could a new colleague add a table with one page?
-- Which job do you ask for most often? It should be the first recipe.
-
-**Done when.** A new session with only the recipe adds a table, and all quick tests pass at the first try. Tests that count
-tables compare with the pipeline instead. The guide uses the names of the contract. The old text is replaced by
-links, not repeated.
-
-**Decide.** *Yes* (recommended): each later request becomes faster and cheaper. *Later*: after T8, which the recipes
-use. *No*: every session starts from zero.
-
-**How to start it.** "Do task T10 of docs/self-service-plan.md. Start with: add a table."
-
-### T11: Lineage answers that a program can read
-
-*Trust, and work with an LLM*
-
-**Today.** The [lineage tool](../lineage/README.md) answers well, but in text for people. A misspelled column gets
-"unknown", as if the answer could not be known. A misspelled table gets one very long line with every table.
-
-**After.** `--json` gives the same answer as data. A wrong name gets:
-`gran_total is not a column that this job names. Did you mean grand_total?`
-
-**Try it yourself.**
-
-```bash
-cd lineage
-uv run stack-lineage columns silver.commerce.orders gran_total --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
-cd ..
-```
-
-You see `unknown`, and not that the name is wrong.
-
-**How to judge.**
-- Will an assistant use this tool? It needs data, not text. The portal already uses the code behind it.
-- Is "unknown" the right word for a typo?
-
-**Done when.** `columns` and `row` have `--json`, with a described and tested format. "Unknown" stays the answer when
-something cannot be proved. A name that is nearly right gets a suggestion, and still never a guess.
-
-**Decide.** *Yes* (recommended): T14 can use it, and O26, which changed the same tool, is finished. *Later*: before
-T14. *No*: people read the text.
-
-**How to start it.** "Do task T11 of docs/self-service-plan.md."
 
 ### T12: Guides that work on the real tables
 
@@ -449,6 +152,72 @@ name. *No*: remove the guides that do not work.
 
 ---
 
+## Medium tasks
+
+### T9: Describe the live tables
+
+*Find and trust*
+
+**Today.** The tables that follow each change in the source (CDC) have no meaning and no owner in the portal. With the
+lake connected their columns appear, but no rows, because nobody has written down which columns are personal.
+*Customers* exists only as such a table: it holds e-mail addresses and tax numbers, and the page does not say that
+this is personal data. There is also *Orders* and *Orders (live)*, without a word about which to use.
+
+**After.** The live tables have a description file like the others, personal columns marked. Where two tables look the
+same, both say when to use which: "For reports, use *Orders*. For the state of this minute, use *Orders (live)*."
+
+**Try it yourself.** In the portal, choose *Data analyst* at the top, then *Data*, and search for `orders`. Then open
+*Customers (live)*: "Nobody has written down yet what this table and its columns mean."
+
+**How to judge.**
+- Do you know which *Orders* you would use for a report?
+- Should the page of a table with personal data say so?
+
+**Done when.** Each live table has a file that passes `make -C analytics check-tables`. A test compares its columns with the source tables of the
+simulator, and fails when a column that sounds personal is not marked. Two tables from the same source name each other.
+
+**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns. Say also
+who writes what each column means ([question 22](QUESTIONS.md#needs-some-thought)): Claude can propose it, a person must know it.
+*Later*: the live tables stay unclear. *No*: hide them from business users instead.
+
+**How to start it.** "Do task T9 of docs/self-service-plan.md."
+
+### T10: One recipe per common job
+
+*Build, and work with an LLM*
+
+**Today.** To add one table, the rules send an assistant to about nine documents, as long as a short book. Nothing lists
+the files that must change. We tried it: one more table in the pipeline breaks tests in four folders (`tests`, `portal`,
+`lineage`, `e2e`), some only because they count the tables.
+
+**After.** One page per job, short enough for one screen: *add a table*, *add a gold table*, *add a quality
+rule*, *change what a column means*. Each names the files, one example to copy, and the command that proves it. Claude
+finds the same pages as skills.
+
+**Try it yourself.**
+
+```bash
+wc -w AGENTS.md docs/architecture.md docs/component-contract.md k8s/RUNTIME_CONTRACT.md \
+  airflow/README.md airflow/AGENTS.md processors/BRONZE_JOB_SPEC.md processors/SILVER_JOB_SPEC.md analytics/README.md
+```
+
+The last line is the number of words to read before the first change.
+
+**How to judge.**
+- Could a new colleague add a table with one page?
+- Which job do you ask for most often? It should be the first recipe.
+
+**Done when.** A new session with only the recipe adds a table, and all quick tests pass at the first try. Tests that count
+tables compare with the pipeline instead. The old text is replaced by
+links, not repeated.
+
+**Decide.** *Yes* (recommended): each later request becomes faster and cheaper. *Later*: assistants keep reading
+the long documents. *No*: every session starts from zero.
+
+**How to start it.** "Do task T10 of docs/self-service-plan.md. Start with: add a table."
+
+---
+
 ## Large
 
 ### T13: A schema for each kind of file
@@ -472,12 +241,12 @@ Every line is below `k8s/charts`.
 
 **How to judge.**
 - Will people or assistants write many of these files by hand?
-- Or will the portal's forms write them? Then T8 alone may be enough.
+- Or will the portal's forms write them? Then `make -C airflow check-pipelines` and `make -C analytics check-tables` may be enough.
 
 **Done when.** Each kind of file has a schema. A test proves that the schema and the real reader accept and refuse the same
-examples, in every engine, so the two cannot drift apart. T8 and the editors use it.
+examples, in every engine, so the two cannot drift apart. The two commands and the editors use it.
 
-**Decide.** *Yes*: when several people write files. *Later* (recommended): see first what T8 solves. *No*: the
+**Decide.** *Yes*: when several people write files. *Later* (recommended): see first what the two commands solve. *No*: the
 documents stay the only description.
 
 **How to start it.** "Do task T13 of docs/self-service-plan.md. Show me the design before you build."
@@ -538,7 +307,7 @@ to see ten rows.
 **Done when.** It works on a computer without Docker and without databases, and in a cloud session. It uses the real jobs, not
 copies. Its gold numbers equal the independent calculation of the end-to-end test. The data is invented.
 
-**Decide.** *Yes*: when an analyst or an assistant will write gold tables. *Later* (recommended): after T8, and before portal
+**Decide.** *Yes*: when an analyst or an assistant will write gold tables. *Later* (recommended): before portal
 step 11. *No*: `make demo` stays the only way.
 
 **How to start it.** "Do task T15 of docs/self-service-plan.md. Show me the design before you build."
@@ -551,25 +320,25 @@ step 11. *No*: `make demo` stays the only way.
 
 | Folder | For a person who needs data | For an assistant | Task |
 |---|---|---|---|
-| `airflow` | pipelines are for engineers | a wrong job passes the quick test; the guide and the contract use different names | T8, T10 |
-| `analytics` | clear meanings, and a dashboard; one owner without an address; the live tables are missing | mistakes in silver descriptions pass | T5, T6, T9 |
-| `cdc` | nothing new | good: the applier has `--validate`, the example for T8 | – |
+| `airflow` | pipelines are for engineers | good: one command finds a mistake in a pipeline; much to read before the first change | T10 |
+| `analytics` | clear meanings, and a dashboard; one owner without an address; the live tables are missing | good: one command finds a mistake | T6, T9 |
+| `cdc` | nothing new | good: the applier has `--validate` | – |
 | `ci`, `.github` | the issue forms ask for components | good: `check_docs.py` says one problem per line | T3 |
-| `docs` | written for engineers | much to read; a few old sentences | T7, T10 |
+| `docs` | written for engineers | much to read | T10 |
 | `e2e` | nothing to use here | one more table fails here late, but with a clear message | T10 |
 | `k8s` | nothing to use here | good: every chart has a schema and a README | T13 copies the idea |
-| `lineage` | answers one of the best questions, for live and gold tables too; the portal shows it | no data output; a typo looks like "unknown" | T11 |
+| `lineage` | answers one of the best questions, for live and gold tables too; the portal shows it | good: `--json`, and a near name for a typo | – |
 | `metabase` | this one, with Docker Compose, starts empty; the dashboard on gold comes with the chart in `k8s` | nothing new | – |
 | `oltp_simulator` | the invented shop; nothing to do | nothing new: commands have help and `--json` | T15 reads it |
-| `portal` | the best place to start, and it shows real data and numbers now; search, *Clean* and help still promise more than they do | one large answer | T2, T4, T12, T14 |
-| `processors` | nothing to use here | good messages, but only when the job runs | T8, T13 |
+| `portal` | the best place to start, and it shows real data and numbers now; some guides promise more than they do | one large answer | T12, T14 |
+| `processors` | nothing to use here | good messages, which `check-pipelines` asks for before a job runs | T13 |
 | `scripts` | nothing to use here | nothing new after O33 | – |
 | `terraform` | nothing to use here | nothing new; AWS is parked | – |
 | `tests` | nothing to use here | two tests count tables and fail for a correct new one | T10 |
 | `.claude` | nothing to use here | one skill; none for the daily jobs | T10 |
 | `AGENTS.md`, `CLAUDE.md`, `README.md` | the README starts with technology, and the portal is far down | clear rules, much to read | T10 |
-| `llms.txt` | – | some folders are missing | T7 |
-| `Makefile` | – | an unknown name counts as success | T1 |
+| `llms.txt` | – | good: names every component | – |
+| `Makefile` | – | good: an unknown name is an error | – |
 
 ## Already planned somewhere else
 
@@ -602,6 +371,14 @@ brought it. What shows the most comes first.
 | [Portal 5](#portal-5-the-last-run-of-a-table) | The last run of a table | Docker | [#72](https://github.com/JoaoHFerreira/data_stack/pull/72) | |
 | [Portal 6](#portal-6-what-is-broken-now) | What is broken now | Docker | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | Docker | [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
+| [T2](#t2-search-understands-everyday-words) | Search understands everyday words | a browser | [#108](https://github.com/JoaoHFerreira/data_stack/pull/108) | |
+| [T4](#t4-the-page-says-when-nothing-checks-a-table) | The page says when nothing checks a table | a browser | [#109](https://github.com/JoaoHFerreira/data_stack/pull/109) | |
+| | **It helps who writes or asks** | | | |
+| [T8](#t8-one-command-checks-a-pipeline) | One command checks a pipeline | one command | [#110](https://github.com/JoaoHFerreira/data_stack/pull/110) | |
+| [T5](#t5-one-command-checks-the-table-descriptions) | One command checks the table descriptions | one command | [#107](https://github.com/JoaoHFerreira/data_stack/pull/107) | |
+| [T11](#t11-lineage-answers-as-data) | Lineage answers as data | one command | [#111](https://github.com/JoaoHFerreira/data_stack/pull/111) | |
+| [T1](#t1-a-misspelled-component-is-an-error) | A misspelled component is an error | one command | [#104](https://github.com/JoaoHFerreira/data_stack/pull/104) | |
+| [T7](#t7-the-first-pages-match-the-repository) | The first pages match the repository | one command | [#105](https://github.com/JoaoHFerreira/data_stack/pull/105) | |
 | | **It works in the background** | | | |
 | [O37](#o37-a-new-source-column-is-noticed) | A new source column is noticed | one command | [#69](https://github.com/JoaoHFerreira/data_stack/pull/69) | |
 | [O26](#o26-lineage-up-to-the-dashboards) | Lineage up to the dashboards | one command | [#71](https://github.com/JoaoHFerreira/data_stack/pull/71), [#83](https://github.com/JoaoHFerreira/data_stack/pull/83), [#84](https://github.com/JoaoHFerreira/data_stack/pull/84), [#90](https://github.com/JoaoHFerreira/data_stack/pull/90) | |
@@ -793,8 +570,8 @@ days. A day without a run is grey: it is not the same as a day that passed.
 
 **Checked.** The tests with results that the real silver and gold jobs wrote: one bad row for each rule, and a day without a run.
 
-**Not checked.** The commands on a cluster. Live tables have no stored results, and their pages say so. That
-a live table has no checks at all is not said yet ([T4](#t4-say-when-nothing-checks-a-table)).
+**Not checked.** The commands on a cluster. Live tables have no stored results, and their pages say
+so ([T4](#t4-the-page-says-when-nothing-checks-a-table)).
 
 **Decide.** *Yes*: keep it. *No*: say what confuses you.
 
@@ -938,6 +715,198 @@ You see `permission denied`.
 column to this user, if somebody made statistics of it ([how to avoid it](../portal/README.md#source-databases)).
 
 **Decide.** *Yes*: keep it. *No*: the form offers samples until step 12.
+
+### T2: Search understands everyday words
+
+*Find*
+
+**Before.** The search box of the portal suggested "late deliveries", and those words found nothing. `revenue` and
+`best products` found nothing either.
+
+**Now.** A short list in Git, [search-words.txt](../portal/search-words.txt), says which words mean the same. Plurals work
+too. Anybody can add a word ([how](../portal/README.md#search-words)).
+
+**Try it yourself.** In the portal, search for `late deliveries`, `revenue` and `best products`. *Delivery performance*,
+*Daily sales* and *Product sales* come first. `weather` still finds nothing.
+
+**How to judge.**
+- Is each line of the list right for your company? That is [question 38](QUESTIONS.md#needs-some-thought).
+- Which words are missing?
+
+**Checked.** 25 real questions against the real tables, and the four searches above in a browser, on a phone's size too.
+
+**Not checked.** Real people with their own words.
+
+**Decide.** *Yes*: keep it. *No*: people must know the names.
+
+### T4: The page says when nothing checks a table
+
+*Trust*
+
+**Before.** *Home* called all clean tables "checked". No rule checks the live ones, and their page left out *Checks* without a word.
+
+**Now.** The page says "Nothing checks this table yet. It shows what the source system holds." *Home* calls the clean tables
+"the tables to work with".
+
+**Try it yourself.** In the portal, on *Home*, choose *Customers (live)* and look for *Checks*. Then do the same with *Orders*
+below *Clean*, which has rules.
+
+**How to judge.**
+- Would you use a number differently after reading that sentence?
+
+**Checked.** A live, a raw and a clean table in a browser. A test goes through all tables without rules.
+
+**Not checked.** The page with a real cluster.
+
+**Decide.** *Yes*: keep it. *No*: people find out by themselves. The checks themselves are O17 in
+[GAPS.md](GAPS.md#waits-for-the-owner).
+
+### T8: One command checks a pipeline
+
+*Build*
+
+**Before.** A wrong image, a wrong service account, a password in the text or a misspelled setting of a job passed the quick
+tests. It appeared when a container started, at night.
+
+**Now.** `make -C airflow check-pipelines` gives one line per mistake in about a second. It asks each processor for its own
+rules, so there is no second copy. What it cannot judge is a line that starts with `not checked:`. CI runs it.
+
+**Try it yourself.** The second line puts one mistake into the pipeline; the last one takes it out.
+
+```bash
+F=airflow/dags/domains/commerce/lake_daily.yaml
+perl -0pi -e 's/"mode": "overwrite"/"mode": "overwite"/' $F
+make -C airflow check-pipelines
+git checkout $F
+```
+
+You see `target.mode "overwite" is not known. Use overwrite, append or error_if_exists.`
+
+**How to judge.**
+- Does the line say enough to repair it?
+- Are the lines `not checked:` clear?
+
+**Checked.** Ten kinds of mistake, one at a time: each gave one line, and a password in the file was never printed.
+
+**Not checked.** The jobs of `cdc-applier` and the Rust program's own settings ([the list](../airflow/README.md#what-it-does-not-check)).
+
+**Decide.** *Yes*: keep it. *No*: mistakes appear when the pipeline runs.
+
+### T5: One command checks the table descriptions
+
+*Build*
+
+**Before.** A type that does not exist, or an unknown owner, passed the quick tests, and people then saw it in the portal.
+
+**Now.** `make -C analytics check-tables` gives one line per mistake, with the file and the column, in a few seconds. CI
+runs it, and `ARGS=--json` gives the same as data.
+
+**Try it yourself.** The second line puts two mistakes into a file; the last one takes them out again.
+
+```bash
+F=analytics/tables/silver/commerce/orders.yaml
+perl -0pi -e 's/type: varchar/type: strng/; s/owner: data-team/owner: dta-team/' $F
+make -C analytics check-tables
+git checkout $F
+```
+
+You see two lines, each with the word that was probably meant.
+
+**How to judge.**
+- Could somebody who is not an engineer repair the file with these lines?
+
+**Checked.** Ten kinds of mistake, one at a time: each gave one clear line.
+
+**Not checked.** Whether a meaning is right: only a person knows.
+
+**Decide.** *Yes*: keep it. *No*: mistakes are found late.
+
+### T11: Lineage answers as data
+
+*Trust, and work with an LLM*
+
+**Before.** The [lineage tool](../lineage/README.md) answered in text only. A misspelled column got "unknown", as if the answer
+could not be known, and a misspelled table got one long line with every table.
+
+**Now.** `--json` gives the same answer as data, for `columns`, `row` and `uses`
+([the format](../lineage/README.md#answers-as-data)). A name that is nearly right gets a suggestion. The tool never answers for the
+suggested name.
+
+**Try it yourself.**
+
+```bash
+cd lineage
+P=../airflow/dags/domains/commerce/lake_daily.yaml
+uv run stack-lineage columns silver.commerce.orders gran_total --pipeline $P
+uv run stack-lineage columns silver.commerce.orders gran_total --pipeline $P --json
+cd ..
+```
+
+You see `gran_total is not a column that this job names. Did you mean grand_total?`, and then the same as one line of JSON.
+
+**How to judge.**
+- Is it right that the answer stays `unknown`? The job copies columns without naming them, so `gran_total` could exist.
+
+**Checked.** The two commands above, a misspelled table, a wrong option, and that no digit of a number is lost.
+
+**Not checked.** A cluster, a real S3 bucket, and rows made by the Spark and Rust engines.
+
+**Decide.** *Yes*: keep it. *No*: programs must read the text.
+
+### T1: A misspelled component is an error
+
+*Work with an LLM*
+
+**Before.** `make lint COMPONENTS=airfow` checked nothing and said `lint ok`.
+
+**Now.** It stops. An empty `COMPONENTS=` is an error too, and a script that sent one must leave it out.
+
+**Try it yourself.**
+
+```bash
+make lint COMPONENTS=airfow
+make lint COMPONENTS="ci analytics"
+```
+
+You see `airfow is not a component. Did you mean airflow?`, and then two real checks.
+
+**How to judge.**
+- Do you believe the word "ok" in a report now?
+
+**Checked.** The two commands above, and every registered name and folder.
+
+**Not checked.** Nothing is left out.
+
+**Decide.** *Yes*: keep it. *No*: a typo counts as success again.
+
+### T7: The first pages match the repository
+
+*Work with an LLM*
+
+**Before.** [llms.txt](../llms.txt), the page for an assistant that reads one file, did not name the portal, lineage or the table
+descriptions. Two other pages had old sentences.
+
+**Now.** It names every component, and `make check-docs` fails when one is missing. The
+[self-service analysis](detailed-todo/self-service.md) and [CLAUDE.md](../CLAUDE.md) say what exists today.
+
+**Try it yourself.** The first line takes the portal out; the last one puts it back.
+
+```bash
+sed -i '/portal/d' llms.txt
+make check-docs
+git checkout llms.txt
+```
+
+You see that `portal` is missing.
+
+**How to judge.**
+- Is one more line in `llms.txt` for each new component worth it?
+
+**Checked.** The commands above, and each sentence of the analysis against the code.
+
+**Not checked.** Whether an assistant now starts faster.
+
+**Decide.** *Yes*: keep it. *No*: the page can become old again without a word.
 
 ### O37: A new source column is noticed
 

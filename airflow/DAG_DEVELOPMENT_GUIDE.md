@@ -56,13 +56,15 @@ kind load docker-image duckdb-bronze:dev --name data-stack
 Use `image_pull_policy: Never` for images loaded into kind; drop it once images come from
 a registry.
 
-## 3. Secrets
+## 3. Secrets and the service account
 
-Credentials go into Kubernetes secrets, never into YAML or images:
+Credentials go into Kubernetes secrets, never into YAML or images. The charts of the whole platform make the names below
+([RUNTIME_CONTRACT.md](../k8s/RUNTIME_CONTRACT.md)); in this empty cluster you make them yourself:
 
 ```bash
-kubectl create secret generic commerce-db --from-literal=password='...'
-kubectl create secret generic lake-s3 \
+kubectl create serviceaccount bronze-runner
+kubectl create secret generic db-commerce-bronze-reader --from-literal=password='...'
+kubectl create secret generic lake-s3-credentials \
   --from-literal=AWS_ACCESS_KEY_ID='...' --from-literal=AWS_SECRET_ACCESS_KEY='...'
 ```
 
@@ -70,8 +72,8 @@ and are referenced by the task:
 
 ```yaml
 secrets:
-  - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
-  - {secret: lake-s3}            # every key becomes an env var of the same name
+  - {secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}
+  - {secret: lake-s3-credentials}   # every key becomes an env var of the same name
 ```
 
 ## 4. The pipeline
@@ -89,9 +91,10 @@ tasks:
     operator: kubernetes_pod
     image: duckdb-bronze:dev
     image_pull_policy: Never
+    service_account_name: bronze-runner
     arguments: ["--job", "/jobs/sales/orders.yaml"]
     secrets:
-      - {secret: commerce-db, key: password, env: SOURCE_DB_PASSWORD}
+      - {secret: db-commerce-bronze-reader, key: password, env: SOURCE_DB_PASSWORD}
     volumes:
       - {name: lake, host_path: /tmp/lake, mount_path: /lake}
     resources:
@@ -100,10 +103,11 @@ tasks:
     execution_timeout: 1h
 ```
 
-Validate before you push:
+Check it before you push, from the root of the repository ([what it checks](README.md#checking-a-pipeline)):
 
 ```bash
-uv run pytest tests/dag_factory
+make -C airflow check-pipelines FILE=dags/domains/sales/orders.yaml
+make -C airflow test-unit
 ```
 
 ## 5. Run it
