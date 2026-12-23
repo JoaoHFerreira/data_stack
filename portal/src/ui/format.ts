@@ -3,7 +3,7 @@ import type { ColumnType, Layer, Row, Value } from '../types';
 export const LAYERS: Record<Layer, { short: string; name: string; meaning: string }> = {
   source: { short: 'System', name: 'Company systems', meaning: 'Where the data is born' },
   bronze: { short: 'Raw', name: 'Raw copy', meaning: 'Bronze: an exact copy' },
-  silver: { short: 'Clean', name: 'Clean', meaning: 'Silver: checked, without repeats' },
+  silver: { short: 'Clean', name: 'Clean', meaning: 'Silver: the tables to work with' },
   gold: { short: 'Ready to use', name: 'Ready to use', meaning: 'Gold: answers a question' },
 };
 export const LAYER_ORDER = ['source', 'bronze', 'silver', 'gold'] as const;

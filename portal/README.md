@@ -55,6 +55,26 @@ need no password; the tools below that need one say so. What the page cannot kno
 are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
 
+### Search words
+
+The search looks in the names, meanings and columns of the tables. People also use other words. Those are in
+[search-words.txt](search-words.txt), one line each:
+
+```
+revenue, turnover, income -> daily sales, sales
+```
+
+Left: what people type. Right: words that the tables use; the first one counts most. A plural needs no line of its
+own. Words after `skip:` are left out of a question. A line says where to look, never that two words mean the same:
+[business-rules.md](../docs/business-rules.md) says what a number means.
+
+To add a word, edit the file, add your question to the list in
+[search.test.tsx](integration/search.test.tsx), and run `make -C portal serve` again. `make -C portal test-unit` finds a
+mistake in the file, and `make -C portal test-integration` a word on the right that no table has. Each names the line.
+
+A table comes first when more of the words are in its name; a typed word counts before a word of the list, and
+ready-to-use tables come before the others.
+
 ### Source databases
 
 Only the names: every table and column of the PostgreSQL and MySQL databases of the company, their types, keys
@@ -147,8 +167,9 @@ page, on Home, in the list, and in the warning on the tables after it. Its page 
 it: the run found no rows, a check stopped it, or more rows were rejected than the limit allows.
 The files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
 [gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
-rejects no row: its page shows how many rows were checked, and whether the job was stopped. CDC tables have no
-results, and say so.
+rejects no row: its page shows how many rows were checked, and whether the job was stopped.
+A table without rules, such as a raw or a live (CDC) one, says under **Checks** that nothing checks it, with or
+without the lake.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
 `<PORTAL_LAKE_URI>/quality`, which has a folder per layer. Rights: list the bucket and get `quality/*`. To try it, use

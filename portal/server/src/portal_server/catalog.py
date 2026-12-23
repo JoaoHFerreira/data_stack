@@ -141,7 +141,7 @@ def _meaning(job: Job) -> str:
     names = " and ".join(source.name for source in job.sources)
     if job.engine == "cdc":
         return f"The rows of {names} as they are now: each change in the database arrives here by itself."
-    return f"Copy of {names} from {job.sources[0].system}, before anything is checked." if names else ""
+    return f"Copy of {names} from {job.sources[0].system}, before anything is done to it." if names else ""
 
 
 def _columns(job: Job, definition: Json | None, keys: Any) -> list[Json]:

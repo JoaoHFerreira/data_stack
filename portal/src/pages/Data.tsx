@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { searchTables } from '../lib/search';
 import { usePortal } from '../state';
-import type { Layer, Role, Table, Term } from '../types';
+import type { Layer, Role } from '../types';
 import { count, LAYERS } from '../ui/format';
 import { Empty, HealthMark, LayerTag } from '../ui/parts';
 
@@ -10,26 +11,6 @@ const START: Record<Role, Layer[]> = {
   scientist: ['gold', 'silver', 'bronze'],
 };
 const CHOICES: Layer[] = ['gold', 'silver', 'bronze', 'source'];
-
-/** Every word must appear somewhere: in the name, the meaning, or a column. Titles count most. */
-export function searchTables(tables: Table[], text: string, terms: Term[]): Table[] {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const score = (table: Table) => {
-    const title = `${table.title} ${table.name}`.toLowerCase();
-    const told = terms
-      .filter((term) => term.table === table.id)
-      .map((term) => `${term.term} ${term.meaning}`);
-    const columns = table.columns.map((column) => `${column.title} ${column.name} ${column.meaning}`);
-    const rest = [table.meaning, table.owner, table.domain, ...told, ...columns].join(' ').toLowerCase();
-    if (!words.every((word) => title.includes(word) || rest.includes(word))) return -1;
-    return words.filter((word) => title.includes(word)).length;
-  };
-  return tables
-    .map((table) => ({ table, points: score(table) }))
-    .filter(({ points }) => points >= 0)
-    .sort((a, b) => b.points - a.points || CHOICES.indexOf(a.table.layer) - CHOICES.indexOf(b.table.layer))
-    .map(({ table }) => table);
-}
 
 function firstWords(): string {
   try {
