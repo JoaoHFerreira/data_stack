@@ -112,7 +112,7 @@ a missing engine fails it. The Airflow component's `test-unit` covers Python 3.1
 official constraints. `k8s` runs the kind smoke test
 (`k8s/scripts/kind-smoke.sh`); `terraform` applies `envs/local` on kind.
 `e2e` runs the commands of the [demo](../docs/demo.md) on kind and checks the data
-of `commerce__lake_daily` ([e2e/README.md](../e2e/README.md)). `e2e-cdc` runs CDC on kind, from both databases to
+of `commerce__lake_daily`, also in SQL, on the dashboard and through the data portal ([e2e/README.md](../e2e/README.md)). `e2e-cdc` runs CDC on kind, from both databases to
 Delta silver, and the observability chart ([e2e/cdc/README.md](../e2e/cdc/README.md)). `e2e-observability`
 installs the observability chart next to both, breaks something and waits for the alerts
 ([e2e/observability/README.md](../e2e/observability/README.md)). `terraform`, `k8s` and the three `e2e` components install their own pinned tools (`make tools`).

@@ -111,6 +111,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
      that the tool is not connected, or why it cannot be read now (`AwayError`).
   3. Tests: `server/tests/` with a copy of its answers, `server/integration/` with the real tool, and
      `tests/connected.test.tsx` for the page, also with the tool away.
+  4. The end-to-end test, `e2e/src/pipeline_e2e/portal_check.py` and `portal_rights.py`: they ask this server next to the
+     installed charts, so they know the names of the settings and of the keys of the catalog. A new name goes there too. A
+     change in `connections/` runs it in CI; elsewhere in the server it only runs at night, or for a change of a chart.
 - **A screen:** a file in `src/pages/`, a line in `PAGES` (longest route first) and in `MENU` in `src/App.tsx`.
 - **A form:** `Wizard` with one decision per step; `problem` says in words what is missing. Keep the draft
   with `useStored`, and let the address follow the choice (`go`).

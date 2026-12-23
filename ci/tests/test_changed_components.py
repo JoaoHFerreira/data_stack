@@ -187,6 +187,8 @@ def test_summary_mentions_every_component(root):
         ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc", "e2e-observability"}),
         ("cdc/applier/src/cdc_applier/sink.py", {"cdc", "e2e-cdc", "e2e-observability", "lineage"}),
         ("e2e/demo/demo.sh", {"e2e", "e2e-cdc"}),
+        ("portal/server/src/portal_server/connections/lake.py", {"portal", "e2e"}),
+        ("portal/server/src/portal_server/words.py", {"portal"}),
     ],
 )
 def test_batch_cdc_and_observability_run_their_own_end_to_end_test(file, expected):
