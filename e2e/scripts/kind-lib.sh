@@ -119,16 +119,25 @@ wait_until() {
   done
 }
 port_is_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1"); }
+# wait_for_service NAMESPACE SERVICE: until a pod answers for it. `kubectl port-forward` ends at once when the pod
+# is not running yet, and `helm --wait` does not wait for pods that an operator makes, such as Prometheus.
+service_has_pod() {
+  [[ -n "$(kubectl -n "$1" get endpointslices -l "kubernetes.io/service-name=$2" \
+    -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[0]}')" ]]
+}
+wait_for_service() { TRY_EVERY=1 wait_until 180 "a ready pod of $1/$2" service_has_pod "$1" "$2"; }
 # forward NAMESPACE SERVICE LOCAL_PORT PORT
 forward() {
   # Otherwise the caller would talk to whatever program has the port, such as another database.
   if port_is_open "$3" 2>/dev/null; then die "port $3 is in use by another program"; fi
+  wait_for_service "$1" "$2"
   kubectl -n "$1" port-forward "service/$2" "$3:$4" >/dev/null &
   TRY_EVERY=0.2 wait_until 30 "port-forward to $2" port_is_open "$3"
 }
 # forward_to_free_port NAMESPACE SERVICE PORT: kubectl picks a free local port, put in $LOCAL_PORT
 forward_to_free_port() {
   local output="$WORKDIR/forward-$2"
+  wait_for_service "$1" "$2"
   kubectl -n "$1" port-forward "service/$2" ":$3" >"$output" 2>&1 &
   TRY_EVERY=0.2 wait_until 30 "port-forward to $2" grep -q 'Forwarding from 127' "$output"
   # shellcheck disable=SC2034 # read by the caller
