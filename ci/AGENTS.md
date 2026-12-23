@@ -121,6 +121,9 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   version in one place fails.
 - Dependabot blocks hosts it does not know and says only "no update" in a run that may be green. `ci` runs for
   every `Chart.yaml`, so that `test_dependabot.py` refuses a chart repository missing from `registries`.
+- Dependabot reports a `dependabot.yml` that it refuses only as its own check on a pull request, which is not
+  part of `ci-success`, and then runs no update at all. After a change of the file, look at that check
+  (`.github/dependabot.yml`), and at *Insights → Dependency graph → Dependabot* after the merge.
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
 - The `image` job runs `make test-image` after the build, with the registry and tag that `build-images.sh` outputs:
   only that job has the images. A component with `images` needs the target (tested).
