@@ -1,5 +1,6 @@
 # DAG commerce__cdc_maintenance: nightly compaction (OPTIMIZE) and VACUUM of the CDC
-# silver Delta tables with `cdc-applier --maintenance` (cdc/README.md). Safe next to a
+# silver Delta tables with `cdc-applier --maintenance` (cdc/README.md), which then merges the
+# small files of the change logs, for the days that are over. Safe next to a
 # running applier (Delta retries the conflicting commit). Use it instead of the chart's
 # maintenance CronJobs (jobs.<name>.maintenance.enabled=false), not in addition.
 # Same namespace/RBAC note as commerce__cdc_apply.

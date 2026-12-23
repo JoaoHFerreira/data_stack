@@ -128,7 +128,7 @@ them). It creates `cdc_it_pg` / `cdc_it_my`, their slot, publication and connect
 drops all of them at the end. It covers, for both engines: snapshot + streaming in hard
 and soft mode, a crash between the table commit and the Kafka commit, a run from
 earliest, a new column, TOAST (Postgres), incremental snapshots, reading them again, a
-restored table, S3 + change log, the
+restored table, S3 + change log and the merge of its files, the
 Docker image, maintenance and the continuous-mode latency (`CDC_IT_RESULTS=<file>` writes
 the samples). Its tables are its own. [e2e/cdc](../e2e/cdc/README.md) tests the simulator's tables, the
 connectors as the Helm charts deploy them, and all of it in a cluster.
@@ -209,6 +209,7 @@ infinite and delete-only.
 | Applier freshness | result line / logs: `max_lag_ms` (source commit → applied) | > SLA |
 | Applier exit | Deployment restarts / Airflow task failures | exit 1 twice in a row |
 | Delta file count | `--maintenance` result (`files_removed`), table history | small files keep growing (maintenance not running) |
+| Change log file count | `--maintenance` result (`changelog.days`, `changelog.files_removed`) | a closed day still has `part-00000-*` files (maintenance not running) |
 
 In Kubernetes the [observability chart](../k8s/charts/observability/README.md) watches the
 connectors, the applier and the slot, and its [runbook](../k8s/charts/observability/RUNBOOK.md)
@@ -224,7 +225,7 @@ source commit to the row being visible in Delta:
 
 | Knob | Where | Effect |
 |------|-------|--------|
-| `apply.max_batch_seconds` | job | the main latency knob (default 5 s). Lower means fresher data but more Delta commits and small files; run maintenance more often |
+| `apply.max_batch_seconds` | job | the main latency knob (default 5 s). Lower means fresher data but more Delta commits and small files, also one change log file per batch; run maintenance more often |
 | `apply.max_batch_messages` | job | upper bound per commit (memory: about 2-3× the batch size in JSON) |
 | `poll.interval.ms`, `max.batch.size`, `max.queue.size` | connector (`POLL_INTERVAL_MS`, ...) | Debezium's own batching (100 ms by default here) |
 | `TOPIC_PARTITIONS` | connector | more partitions give the applier more parallel fetches; order is still per key |
@@ -250,6 +251,9 @@ a few big batches over many tiny ones when latency allows it.
 | Topic deleted and recreated | Kafka offsets restart at 0 but the table holds higher offsets, so the new messages are skipped | move the table away (or delete its `_delta_log` txn by rebuilding it) and resnapshot; or create the topic under a new name |
 | Slot dropped / binlog purged / Postgres PITR / MySQL `RESET MASTER` / failover to a replica | positions restart lower than those stored, so the position guard **skips** changes to rows already seen | stop the connector, reset its offsets, rebuild the target tables (or run with `position_guard: false` during the resnapshot, then switch it back) |
 | Schema change that cannot be applied | exit 1 with `SchemaChangeError`; the offsets do not move | see "Schema changes" |
+| `--maintenance` stops while it merges a change log (timeout, crash) | some events are in a merged file and still in their small files; none is missing | none: the next run goes on from there |
+| A reader of the change log is at work while a day is merged | it can find that a file is gone, and fails | run it again |
+| Two `--maintenance` runs at the same time | one can fail because the other deleted the small files first; events can stay in two merged files, none is missing | run one at a time; readers remove repeats anyway |
 | Two appliers on the same table | concurrent commits are retried, but ordering across writers is not guaranteed | never: one job per table set |
 | Hard delete followed by a re-emitted old event (connector restart re-sends before the delete) | a row can come back until the delete is re-sent; the guard cannot compare with a row that no longer exists | use `delete_mode: soft` for tables where this matters (the tombstone row keeps its position) |
 
@@ -331,11 +335,13 @@ tasks:
     execution_timeout: 1h
 ```
 
-If the applier runs as a Deployment (continuous), it already runs maintenance on its
-`maintenance.*_every` schedule, and Airflow only needs the separate `--maintenance` task
-for heavy jobs (z-order) at night. Do not run `--once` while a continuous applier serves
+If the applier runs as a Deployment (continuous), it already compacts and vacuums the Delta tables on its
+`maintenance.*_every` schedule. It does not merge the change logs, because that would hold up the changes:
+a job with a `changelog` needs the separate `--maintenance` task every night, as heavy jobs (z-order) do. Do not run `--once` while a continuous applier serves
 the same tables. A `--maintenance` run at the same time as the applier is safe: Delta
-retries the conflicting commit.
+retries the conflicting commit, and of a change log it only merges the days that are over.
+The first run on an old change log can take longer than the task may; what it merged stays, and the
+next run goes on from there.
 
 ## Deployment requirements
 
@@ -416,7 +422,7 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
 | Ports | none, or the metrics port when it is set (9108 in the chart) |
 | CPU / memory | request 250m / 512 MiB, limit 1 GiB with the default `max_batch_messages: 10000`; MERGE of large tables and `--maintenance` with z-order: 2 GiB |
 | Disk | none (temp only); `readOnlyRootFilesystem` works with an `emptyDir` on `/tmp` |
-| S3 IAM | on `arn:aws:s3:::<bucket>/silver/<domain>/*` and `…/bronze/cdc/<domain>/*`: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` (vacuum, log cleanup); on the bucket: `s3:ListBucket` (with prefix conditions); `s3:AbortMultipartUpload` for large files |
+| S3 IAM | on `arn:aws:s3:::<bucket>/silver/<domain>/*` and `…/bronze/cdc/<domain>/*`: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` (vacuum, log cleanup, merge of the change log); on the bucket: `s3:ListBucket` (with prefix conditions); `s3:AbortMultipartUpload` for large files |
 | Network out | Kafka brokers, S3 endpoint |
 
 ## Limitations
@@ -429,5 +435,6 @@ documented in `*.defaults.env`. One `instances/<domain>/<name>.env` per source d
   batch as floats: they keep about 15 digits.
 - Positions are not comparable across a source failover, PITR or binlog reset (see the failure table).
 - The change log is at-least-once; silver is exactly-once.
+- The change log of today has one file per batch until the maintenance of the next night. It has no expiry date.
 - Debezium JSON with schemas is verbose. Avro or Protobuf with a schema registry would be
   smaller, but needs a registry and a decoder in the applier (not implemented).

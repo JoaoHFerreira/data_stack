@@ -1,6 +1,6 @@
 # What is missing
 
-Only what is still open, from a review of the whole repository on 2026-12-22. Status lives in
+Only what is still open, from a review of the whole repository on 2026-12-22 and what the work on it found since. Status lives in
 [CHECKLIST.md](CHECKLIST.md#open-points), where the `O` numbers come from; larger topics are in
 [ROADMAP.md](ROADMAP.md). A fix removes its lines here, in the same pull request.
 
@@ -8,7 +8,7 @@ Only what is still open, from a review of the whole repository on 2026-12-22. St
 
 1. Choose a row of [Open now](#open-now) that waits for nothing, or the next step of
    [the data portal](#the-data-portal-step-by-step).
-2. Start the session with the model of that row, and write: `/gap-analysis run O44`.
+2. Start the session with the model of that row, and write: `/gap-analysis run O46`.
 3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
    Use one session and one branch per gap.
 
@@ -19,17 +19,15 @@ the next one: `haiku` → `sonnet` → `opus` → `fable`.
 
 ## Open now
 
-These wait for no answer from the owner, unless the column says so. Easiest first.
+The column *Needs first* says what each one waits for. Easiest first.
 
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
-| [O47](#o47-airflows-compose-stack-changes-your-files) | Airflow's Compose stack changes files of the checkout and the home folder | Low | `sonnet` | nothing | one file, with a test that starts it |
-| [O43](#o43-one-image-is-tested-without-data) | The image of `rust/silver` is tested without data | Medium | `sonnet` | nothing | the test of `rust/bronze` is the example |
-| [O44](#o44-nobody-proposes-newer-images-for-the-charts) | Nobody proposes newer images for the charts | Medium | `sonnet` | nothing | the cause is in a tool we do not control |
-| [O46](#o46-the-rust-silver-image-is-slow-to-build) | The `rust-silver` image takes about ten minutes to build in CI | Medium | `sonnet` | nothing | the cause is not known; measure first |
+| [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | nothing, **in work** | why the cache is empty is a guess so far |
+| [O52](#o52-tests-that-ci-skips) | CI skips the tests that compare lineage with a real Trino | Medium | `sonnet` | nothing, **in work** | the portal has an example to copy |
+| [O53](#o53-the-portal-is-not-tested-with-the-installed-platform) | The portal is not tested with the installed platform | High | `opus` | nothing, **in work** | only CI can start the cluster |
+| [O54](#o54-maybe-changed-where-the-type-is-known) | Lineage says "maybe changed" where the type of a column is known | High | `opus` | nothing, **in work** | a wrong answer looks right |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster | the scripts are tested; the numbers of the page are not |
-| [O26](#o26-lineage-of-live-rows-and-of-dashboards) | Lineage of the rows of CDC tables, and of dashboards | High | `opus` | nothing | a wrong answer looks right |
-| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables, and no check results of gold | High | `opus` | for the live tables, [question 22](QUESTIONS.md#needs-some-thought) | a personal column that is not marked would be shown |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
 
@@ -51,6 +49,7 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 | [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
+| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | 22 |
 
 ## The data portal, step by step
 
@@ -89,29 +88,20 @@ of silver, become gaps after the owner has discussed them.
 
 ## What can run at the same time
 
+O46, O52, O53 and O54 touch different files and run in parallel. Most of what is left waits for an answer:
+
 ```mermaid
 flowchart LR
-  subgraph now [Can start now]
-    A["O43 and O46, Rust images"]
-    B[O26 lineage]
-    C[O44 images of the charts]
-    D[O47 Airflow on Compose]
-    E["O42, results of gold checks"]
-  end
+  A["In work: O46, O52, O53, O54"]
+  L["A laptop with Docker"] --> B[O18]
   Q["Answers of the owner"] --> F["O42, rows of live tables"]
   Q --> G["Portal steps 8 and 10"]
+  Q --> D["O17, checks on live tables"]
+  T["A talk with the owner"] --> I["O38, then O39"]
   G --> H[Portal step 11]
 ```
 
-The questions behind the arrows: [22, 19 and 8](QUESTIONS.md#needs-some-thought).
-
-| Session | Edits | Watch out |
-|---|---|---|
-| O43 and O46 | `processors/rust/`, perhaps `ci/` | one session: both build the same image |
-| O26 | `lineage/` | the portal shows what the tool answers, so run the portal's tests too |
-| O44 | `k8s/charts/`, `.github/dependabot.yml` | the charts are installed by every end-to-end test |
-| O47 | `airflow/docker-compose.yml` | `make test-compose` in `airflow/` proves it |
-| O42 | the gold spec, `processors/duckdb/gold/`, `portal/` | the spec is a contract: change it together with the job and the portal |
+The questions behind the arrows: [22, 19, 8, 5 and 15](QUESTIONS.md#needs-some-thought).
 
 Every fix also edits this page and [CHECKLIST.md](CHECKLIST.md), so merge one at a time and update the
 next branch first. The more pull requests are open, the longer each one waits for CI: GitHub runs 20 jobs at a time, and a full run has 34.
@@ -175,19 +165,6 @@ stay in the lake. It is [documented](../cdc/README.md), not solved.
 **Fix, if the owner wants one:** design it first. One way is a regular comparison of the keys in the
 source and in the lake.
 
-### O26: lineage of live rows and of dashboards
-
-The [lineage tool](../lineage/README.md) follows columns of batch, CDC and gold tables back to the source database, and
-the portal shows it. Three things are left:
-
-- **Rows** are followed in batch bronze and silver only. A row of a CDC table cannot be followed. Through the sums of
-  gold no single row can be.
-- **Dashboards** are not in the tool. The portal does list the dashboards that read a table.
-- For a few columns the portal says "We cannot tell". The run records in the lake know some of them, but the portal
-  does not read those records.
-
-**Fix:** what is left of steps 7 and 8 of [the design](detailed-todo/lineage.md#steps); then the run records in the portal.
-
 ### O28: pipelines on AWS ask for images that do not exist
 
 Terraform never tells Airflow which image tag was deployed, so the Variable `data_stack_image_tag`
@@ -230,37 +207,14 @@ knows where to report a weakness. GitHub's `dependabot_security_updates` is `dis
 
 ### O42: the portal cannot show rows of live and raw tables
 
-- **Rows.** The portal shows rows only of tables that have a [definition](../analytics/README.md), because the definition
-  says which columns are personal. The eight live tables (CDC) and the bronze tables have none, so their pages say why no
-  row is shown. For the same reason the portal lists the columns of a live table only when the lake is connected, and the
-  nightly check for new columns warns about a live table only when the name of a column sounds personal.
-- **Checks.** The silver jobs store what each rule found. The gold job does not, so the page of a gold table lists its
-  rules without a result, and says so.
+The portal shows rows only of tables that have a [definition](../analytics/README.md), because the definition
+says which columns are personal. The eight live tables (CDC) and the bronze tables have none, so their pages say why no
+row is shown. For the same reason the portal lists the columns of a live table only when the lake is connected, and the
+nightly check for new columns warns about a live table only when the name of a column sounds personal.
 
-**Fix:** stored results in the [gold spec](../processors/GOLD_JOB_SPEC.md), as in silver; this part waits for nothing.
-Definitions in `analytics/tables/silver/sales` and `operations` (task T9 of the
+**Fix:** definitions in `analytics/tables/silver/sales` and `operations` (task T9 of the
 [plan](self-service-plan.md#t9-describe-the-live-tables)), after the owner has said who writes them; then for bronze.
 Checks on CDC tables themselves are O17.
-
-### O43: one image is tested without data
-
-CD and releases run each image before they publish it, and stop when that fails. The test of `rust-silver` only proves
-that the image starts and refuses a wrong job. The tests of the other processors also move data. The conformance suite does
-run the Rust engine on data in CI, but not on the image that is published.
-
-The first [run on `main`](https://github.com/JoaoHFerreira/data_stack/actions/runs/51161255869) held back `rust-bronze`,
-because its test ended with an abort after it had passed; that test is repaired since. No release has been made this way yet.
-
-**Fix:** a `test-image` for `rust/silver` that runs a real job on Parquet files.
-
-### O44: nobody proposes newer images for the charts
-
-Dependabot updates the dependencies of the charts, but not the images in `k8s/charts/*/values.yaml`, such as
-MinIO and Trino. Our charts write an image as `{registry: ..., repository: ..., tag: ...}`. Dependabot then
-asks the host `docker.io`, which it blocks, so the images are left out in `.github/dependabot.yml` and
-[checked by hand](../k8s/README.md#upgrades).
-
-**Fix:** a form of the image names that Dependabot can look up, or a small check of our own that lists newer tags.
 
 ### O45: the portal has no rights on AWS
 
@@ -272,19 +226,33 @@ The portal runs on a laptop only. On AWS two things are missing that exist local
 
 **Fix:** both in Terraform, together with the portal's own chart, and after it has a sign-in (step 13).
 
-### O46: the `rust-silver` image is slow to build
+### O46: the `rust-silver` image is often built from nothing
 
-In CI it takes 10 to 14 minutes to build when it is not in the cache, most of it the compiler. The end-to-end test needs
-it too and builds it again. Why the cache does not help is not known; a guess is the size limit of GitHub's cache.
+From nothing it takes about 12 minutes in CI, most of it the compiler. A change of its own code alone compiles in
+about 12 seconds now (one measurement), because the code of its dependencies is no longer compiled again with it. But some runs that
+changed nothing in Rust still built everything: the cache was found, and no layer of it could be used. The likely
+reason is the size limit of GitHub's cache, which all images share. Not proven: this environment may not read the list.
 
-**Fix:** find the cause first, from the logs of two runs with the same code. Then choose.
+**Fix:** find in the logs what is written, then probably: pull requests only read the cache and `main` writes it. If that is
+not enough, the cache moves to GitHub's image registry, which the owner decides.
 
-### O47: Airflow's Compose stack changes your files
+### O52: tests that CI skips
 
-`docker compose up` in `airflow/` starts from an empty database now, but:
+The tests that compare the lineage tool with a real Trino run only when somebody gives them its address. CI does not,
+so they are skipped and the run is green. The dashboards ask Trino, so nothing else proves the answers about them.
 
-- the service `airflow-setup` changes the owner and the rights of `airflow/dags` in the checkout, which is under Git;
-- if `~/.kube/config` does not exist, Docker creates a folder with that name, and later `kubectl` cannot use it.
+**Fix:** the tests start their own Trino, as those of the portal do.
 
-**Fix:** mount the pipelines without changing them, and the cluster settings only when they exist.
-`airflow/compose.test.yml` already does the first, for the test.
+### O53: the portal is not tested with the installed platform
+
+Each connection of the portal is tested with the real tool in Docker. Its keys, users and rights come from the charts, and
+nobody tests the two together: a wrong right in a chart would be seen first by a person.
+
+**Fix:** the end-to-end test starts the portal's server next to the cluster and asks it what a person would.
+
+### O54: "maybe changed" where the type is known
+
+The silver job trims only text, and the job file does not say which columns are text. So the tool answers "maybe changed:
+if it is text", also where the lake knows the type. Reported while closing O26, not confirmed yet.
+
+**Fix:** use the types of the bronze files and of the run records, and stay with "maybe" where they do not prove it.

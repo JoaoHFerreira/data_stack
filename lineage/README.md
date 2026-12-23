@@ -321,7 +321,8 @@ The answer says so when that version cannot be read.
 **What it needs.** Read access to the files of the table, its `_delta_log` and its change log; no engine, and nothing is
 copied. It prints the key and the columns of the applier. It never prints another value of the row, but it does read the
 event, to name the large columns that PostgreSQL did not send. The change log has one small file per batch of the
-applier, and all are read: on a busy table with a long change log this takes minutes.
+applier, until the nightly `--maintenance` merges the days that are over. All files are read, so a busy table whose log
+is not merged takes minutes. A question asked during the merge can fail because a file is gone: ask again.
 
 ## OpenLineage events
 

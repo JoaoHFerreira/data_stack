@@ -21,6 +21,9 @@ this page.
 | 18 | Airflow's chart starts with the user `admin` and the password `admin`. Change it before a shared cluster or AWS? | yes | a small change in the chart; before O1 | |
 | 20 | A new column in a source that nobody described: does it stop the pipeline before gold, or stay a line in a [report](../analytics/README.md#columns-that-nobody-described)? | a report, until the live tables are described | one option in the pipeline | |
 | 21 | In Metabase, may everybody who logs in edit, or only view? A new Metabase lets everybody edit | – | the rights of the group *All Users*, before other people use it | |
+| 23 | Look at *Actions → Caches* on GitHub: is the total near the limit that the page shows? | – | O46: it confirms or rules out the likely cause. Claude may not read this page | |
+| 24 | Was the applier of a real table ever started with `--reset-offsets earliest` after a snapshot, or has a source numbers with more than 28 digits? | – | if yes, [repair those tables](../cdc/README.md#rows-that-an-older-version-left-wrong) | |
+| 25 | Keep the compiler setting of `rust-silver` that builds faster and needs 2 to 4 % more instructions when it runs? | yes | nothing; "no" takes it back | |
 
 ## Needs some thought
 
@@ -34,6 +37,8 @@ this page.
 | 10 | Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of sales, refunds and dates right? | they are what the tables do today | trust in the gold numbers | |
 | 19 | May people ask the clean (silver) tables with SQL and in the portal, and who? Some hold personal data ([question 6 there](detailed-todo/query-engine.md#what-the-owner-decides)) | first only tables without personal columns | "Combine tables" with real data, and the orders behind a number (portal step 8) | |
 | 22 | Who writes what the eight live tables and their columns mean, and marks the personal ones? | – | T9 of the [plan](self-service-plan.md#t9-describe-the-live-tables), and rows of these tables in the portal (O42) | |
+| 26 | Should more live tables keep every change (the change log)? Today only *Orders (live)* does. With it, a row can be followed to the exact message; it also keeps personal data that the source deleted | only where somebody needs the history, and after question 6 | one line per table | |
+| 27 | Should lineage also read the questions that people save in Metabase itself? | wait until people use Metabase | a connection with a key that can read all of Metabase | |
 
 ## Direction
 

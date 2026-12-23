@@ -145,7 +145,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 |-----|------|
 | `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine. The same for the other tables that gold reads (`categories`, `order_items`, `refunds`, `shipments`), and then the three gold tables ([what is in each layer](processors/README.md#what-is-in-each-layer)) |
 | `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
-| `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum) |
+| `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum, merge of the change log files) |
 
 ## Repository map
 
