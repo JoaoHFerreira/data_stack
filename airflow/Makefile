@@ -8,9 +8,10 @@ CONSTRAINTS     := https://raw.githubusercontent.com/apache/airflow/constraints-
 PYTEST_ARGS     ?= -q -p no:cacheprovider
 RUFF            := uv run --quiet --with ruff ruff
 FLAKE8          := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
-PY_SRC          := airflow/dags airflow/jobs tests/dag_factory
+PY_SRC          := airflow/dags airflow/jobs airflow/pipeline_check airflow/check_pipelines.py tests/dag_factory tests/pipeline_check
+FILE            ?=
 
-.PHONY: lint test-unit test-integration test-compose image clean airflow-venv
+.PHONY: lint check-pipelines test-unit test-integration test-compose image clean airflow-venv
 
 lint:  ## ruff + flake8 (docs/code-style.md) on the factory, the jobs and the tests, compose syntax
 	cd $(ROOT) && $(RUFF) check $(PY_SRC)
@@ -18,8 +19,11 @@ lint:  ## ruff + flake8 (docs/code-style.md) on the factory, the jobs and the te
 	cd $(ROOT) && $(FLAKE8) $(PY_SRC)
 	docker compose -f docker-compose.yml config --quiet
 
-test-unit:  ## YAML validation; plus DAG building when the Airflow venv exists (make airflow-venv)
-	cd $(ROOT) && uv run --quiet pytest $(PYTEST_ARGS) tests/dag_factory
+check-pipelines:  ## what is wrong with the pipelines, or with FILE=dags/domains/<domain>/<pipeline>.yaml: jobs, images, accounts, passwords
+	@uv run --quiet --project $(ROOT) check_pipelines.py $(FILE)
+
+test-unit: check-pipelines  ## YAML validation; plus DAG building when the Airflow venv exists (make airflow-venv)
+	cd $(ROOT) && uv run --quiet pytest $(PYTEST_ARGS) tests/dag_factory tests/pipeline_check
 	@if [ -x "$(AIRFLOW_VENV)/bin/python" ]; then \
 		cd $(ROOT) && AIRFLOW_HOME=$$(mktemp -d) AIRFLOW__CORE__LOAD_EXAMPLES=False AIRFLOW__CORE__UNIT_TEST_MODE=True \
 		$(AIRFLOW_VENV)/bin/python -m pytest $(PYTEST_ARGS) -W ignore tests/dag_factory; \
@@ -47,4 +51,4 @@ image:
 	@echo "nothing to do: Airflow runs the official $(AIRFLOW_IMAGE) image; DAGs are mounted (compose) or synced (k8s)"
 
 clean:
-	find dags $(ROOT)/tests/dag_factory -name __pycache__ -type d -prune -exec rm -rf {} +
+	find dags pipeline_check $(ROOT)/tests/dag_factory $(ROOT)/tests/pipeline_check -name __pycache__ -type d -prune -exec rm -rf {} +

@@ -19,7 +19,7 @@ def _parent_lines(trace: ColumnTrace, indent: str) -> Iterator[str]:
         yield f"{indent}unknown: {trace.unknown}"
         return
     if trace.output is not None and not trace.parents:
-        yield f"{indent}{_origin_without_column(trace.column)}, from no column"
+        yield f"{indent}{origin_without_column(trace.column)}, from no column"
         return
     for found, parent in trace.parents:
         yield f"{indent}<- {found.dataset}  {found.column}  [{_how(found.how)}]"
@@ -28,27 +28,31 @@ def _parent_lines(trace: ColumnTrace, indent: str) -> Iterator[str]:
 
 def row_lines(output: OutputLineage) -> Iterator[str]:
     """What decides which rows of the dataset stay."""
-    if not output.row_inputs and not any(gap.scope == "rows" for gap in output.gaps):
+    if not output.row_inputs and not unknown_rows(output):
         yield "rows: every input row stays"
         return
     yield "rows decided by:"
     for found in output.row_inputs:
         yield f"  {_label(found)}  [{found.how.description or found.how.subtype}]"
-    yield from (f"  unknown: {gap.reason}" for gap in output.gaps if gap.scope == "rows")
+    yield from (f"  unknown: {reason}" for reason in unknown_rows(output))
+
+
+def unknown_rows(output: OutputLineage) -> list[str]:
+    return [gap.reason for gap in output.gaps if gap.scope == "rows"]
 
 
 def dataset_lines(output: OutputLineage) -> Iterator[str]:
     yield str(output.dataset)
     several = len({found.dataset for inputs in output.columns.values() for found in inputs}) > 1
     for name, inputs in output.columns.items():
-        yield f"  {name}  <- {_inputs_text(inputs, several) or _origin_without_column(name)}"
+        yield f"  {name}  <- {_inputs_text(inputs, several) or origin_without_column(name)}"
     for gap in output.gaps:
         if gap.scope == "columns":
             yield f"  {gap.column or '(other columns)'}  <- unknown: {gap.reason}"
     yield from (f"  {line}" for line in row_lines(output))
 
 
-def _origin_without_column(name: str) -> str:
+def origin_without_column(name: str) -> str:
     """The columns that jobs add start with ``_``; another one without inputs is in the query. ``_col0`` is
     what Trino calls a column without a name."""
     is_added = name.startswith("_") and not re.fullmatch(r"_col\d+", name)

@@ -169,7 +169,17 @@ description = "DAG factory (YAML -> DAGs) and the Airflow compose stack"
 toolchains = ["python"]
 services = []
 images = []
-paths = ["tests/dag_factory/**", "pyproject.toml", "uv.lock"]
+paths = [
+  "tests/dag_factory/**",
+  "tests/pipeline_check/**",
+  "pyproject.toml",
+  "uv.lock",
+  # `make check-pipelines` reads each job with the code of its processor, and the names from the charts.
+  "processors/duckdb/*/src/**",
+  "processors/spark/*/src/**",
+  "k8s/charts/pipeline-runtime/values.yaml",
+  "k8s/charts/airflow/values.yaml",
+]
 
 [components.k8s]
 path = "k8s"
@@ -191,11 +201,12 @@ services = ["s3"]
 images = []
 # The integration tests run Trino and Metabase with the image, memory and configuration of the charts, and a
 # unit test looks at the links of pipeline-runtime. The column check is tested on what the jobs of the pipeline write.
+# The check of the table descriptions takes the known owners from the pipelines.
 paths = [
   "k8s/charts/trino/**",
   "k8s/charts/metabase/**",
   "k8s/charts/pipeline-runtime/files/**",
-  "airflow/dags/domains/commerce/lake_daily.yaml",
+  "airflow/dags/domains/**",
   "lineage/tests/integration/duckdb_file_bronze.py",
 ]
 depends_on = ["duckdb-bronze", "duckdb-silver"]

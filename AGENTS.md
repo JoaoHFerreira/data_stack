@@ -135,7 +135,7 @@ Airflow DAG tests against the real runtime need its venv: `make -C airflow airfl
 |-----------|-----------|
 | a processor | its spec, the other engines of that layer, `processors/silver_conformance/` (silver), the image name in RUNTIME_CONTRACT.md |
 | `cdc/` | `k8s/charts/kafka`, `k8s/charts/cdc-applier`, `airflow/dags/domains/commerce/cdc_*.yaml` |
-| a pipeline YAML | `tests/dag_factory/` (`make -C airflow test-unit test-integration`) |
+| a pipeline YAML | `make -C airflow check-pipelines FILE=...` says what is wrong in seconds; `tests/dag_factory/` (`make -C airflow test-unit test-integration`) |
 | a chart | `k8s/RUNTIME_CONTRACT.md`, `terraform/modules/platform`, helm-unittest in the chart |
 | Terraform | `make -C terraform lint test-unit`, the charts' values-aws.yaml |
 | CI | `ci/components.toml`, `make -C ci lint test-unit` |

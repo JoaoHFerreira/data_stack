@@ -29,6 +29,85 @@ rows decided by:
 
 The last part lists the columns that do not give the value but decide which rows are there.
 
+## A name that is not right
+
+```bash
+uv run stack-lineage columns silver.commerce.orders gran_total \
+  --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+```
+
+```text
+s3://lake/silver/commerce/orders  gran_total
+  unknown: the job has no `select`, and neither a result line nor the bronze files were given
+gran_total is not a column that this job names. Did you mean grand_total?
+rows decided by:
+  ...
+```
+
+The answer stays `unknown`: the job copies columns without naming them, so the tool cannot prove that there is no
+`gran_total`. It only says what it knows, and never answers for the suggested name instead. With `--tables`, and a
+definition of that table that does not list the name, it says `is not in the definition of this table`. When all
+columns are proven, such as with `--read-lake`, a wrong name is an error: `has no column ...`. A misspelled
+table, file or key of a row also gets the nearest name, if one is near.
+
+## Answers as data
+
+`columns`, `row` and `uses` take `--json`. The answer is one JSON object on one line of stdout, made from the same
+answer as the text. Warnings and errors go to stderr, one JSON object per line. The command above with `--json`,
+here on several lines and without what decides the rows:
+
+```json
+{"format": 1, "command": "columns",
+ "dataset": "s3://lake/silver/commerce/orders", "column": "gran_total", "status": "unknown",
+ "unknown": "the job has no `select`, and neither a result line nor the bronze files were given",
+ "note": "gran_total is not a column that this job names. Did you mean grand_total?",
+ "didYouMean": ["grand_total"],
+ "rows": {"decidedBy": [], "unknown": []},
+ "unreadJobs": []}
+```
+
+| Exit code | Meaning | stderr with `--json` |
+|---|---|---|
+| 0 | answered, also when the answer is `unknown` | empty, or a `{"warning": {"job", "unknown"}}` per job that could not be read |
+| 1 | cannot be served: no such file, table or column, or the lake cannot be read | `{"error": {"message", "didYouMean"}}` |
+| 2 | wrong usage | the same |
+
+Every object has `format`. A program should ignore fields that it does not know: fields may be added. A field
+that is renamed or removed, or gets another meaning, raises `format`. Reasons, notes and messages are sentences
+for people, whose words can change: decide by `status`, `outcome` and the exit code.
+
+`unreadJobs` in an answer lists the jobs that could not be read: the answer may then miss something. A dataset is
+written as in the text, and can be given back to the tool.
+
+| Command | Fields |
+|---|---|
+| `columns DATASET COLUMN` | `dataset`, `column`, `status`, and by status: `traced` has `from`, the columns behind it, each with `how` and its own `status` and `from`; `unknown` has `unknown`, the reason; `no_input` has `origin` (a generated column, or a constant); `start` is where no given job writes it. Also `note` and `didYouMean` for a name that no job has, and `rows`: `decidedBy` and `unknown`, both empty when every row stays |
+| `columns [DATASET]` | `datasets`, each with `columns` (one step back), `otherColumnsUnknown` and `rows` |
+| `uses` | `dataset`, `column`, `tables` and `cards` with `value`, `decidesValue`, `decidesRows`, `readsTable` and `unknown`; `cards` is `null` without `--dashboards`; `notLookedAt`, and `note` and `didYouMean` |
+| `row` | `dataset`, `key` as asked, and `answers`: `kind` is `batch` or `live`, with `rows`. Each has `outcome` (for code), `answer` (as in the text), `source`, and what proves it |
+
+`how` has the words of OpenLineage's column lineage: `type` (`DIRECT`, or `INDIRECT` when the column only
+decides), `subtype` (`null` when it is not proven), `description` and `masking`.
+
+`outcome` of a batch row: `kept`, `deduplicated`, `filtered`, `not_read`, `dropped`, `quarantined`, `failed` or
+`unknown`; with `unknown`, `jobWouldSay` is what the job does now. Of a live row: `kept`, `behind`, `marked`,
+`deleted`, `not_applied`, `removed` or `unknown`. Their meaning is in the tables [below](#follow-a-row).
+
+**Values of a row** are `{"column", "type", "value"}`. No digit is lost:
+
+| `type` | `value` |
+|---|---|
+| `null`, `boolean`, `text` | as JSON has it |
+| `integer` | a number; a string when it is above 2^53, which many readers would round |
+| `float` | a number; `"nan"`, `"inf"` or `"-inf"` as a string |
+| `decimal` | a string with every digit and no exponent |
+| `date`, `time`, `timestamp` | a string; a timestamp is in UTC, as in the text |
+| `bytes` | base64 |
+| `list`, `object` | a list or an object whose values follow these rules |
+
+**Secrets.** The S3 keys of the environment, a user and password inside an address and `password=...` are printed as
+`***`, in text and in JSON.
+
 ## Which jobs, and how much is known
 
 | Option | What it reads | What it can answer |
@@ -170,7 +249,7 @@ column, it says what reads the table. All ways are followed, through every job i
 | `only decides the value` | it is in a condition: these columns can change although they are not made from it |
 | `decides which rows count` | a filter, a join, a grouping or a deduplication uses it, here or in a table before |
 | `cannot tell` | something on the way is unknown, with the place and the reason. **It can use the column** |
-| `nothing names this column` | a typing error, or a column that every job copies and none needs. The columns of a source database are not read, so the tool cannot tell which |
+| `nothing names this column` | a typing error, or a column that every job copies and none needs. The columns of a source database are not read, so the tool cannot tell which. A near name is suggested |
 
 "Decides" says that it is part of the condition, not that every change has an effect. `none` is about the files that
 were given: give the applier (`--cdc`, `--connectors`) too when live tables matter. Not listed: a rule with `warn` or

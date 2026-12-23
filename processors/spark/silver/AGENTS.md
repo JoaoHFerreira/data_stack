@@ -30,6 +30,7 @@ processors/spark/silver/
 │   ├── cli.py                 # SilverCommand: argparse (errors -> exit 2), stderr logging, JSON result line; main(stop_session=)
 │   ├── errors.py              # COPY of duckdb/silver: InvalidJobError(2) / JobRuntimeError(1) / QualityGateError(1)
 │   ├── spec.py                # COPY (engine-neutral): strict job parsing, options_validator
+│   ├── engine_options.py      # ENGINE, OPTIONS: what engine_options.spark takes; imports no Spark (make -C airflow check-pipelines)
 │   ├── silver_types.py        # COPY (engine-neutral): types, regex grammars, literal conversion
 │   ├── naming.py              # COPY (engine-neutral): snake_case, partition escaping
 │   ├── plan.py                # COPY (engine-neutral): job vs bronze schema, all schema checks
@@ -111,7 +112,7 @@ machines: tests use `cores: 2`, `driver_memory: 1g`.
 - **Add a curation step / rule type / target type**: first in the spec and duckdb/silver
   (see its AGENTS.md), copy the neutral modules here, then the Spark SQL in `sqlgen.py`,
   wiring in `pipeline.py`, and port the new DuckDB tests to `tests/integration`.
-- **Add an engine option**: `pipeline.OPTIONS`, use it in `session.spark_conf` (test in
+- **Add an engine option**: `engine_options.OPTIONS`, use it in `session.spark_conf` (test in
   `tests/unit/test_session.py`) or the writer, README table.
 - **Bump Spark/Hadoop**: together with `../bronze`, steps in its [AGENTS.md](../bronze/AGENTS.md)
   ("Upgrade Spark"), then `make lint test-unit test-integration image test-image`.

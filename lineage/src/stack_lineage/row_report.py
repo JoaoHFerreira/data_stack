@@ -13,6 +13,16 @@ from stack_lineage.model import Dataset
 from stack_lineage.rows import BronzeRow, Outcome, RowAnswer, RowStory, Winner
 from stack_lineage.specs import INGESTED_AT, PROCESSED_AT, REJECTION_REASON
 
+NEVER_THERE = "created or deleted in the source around that run, left out by the bronze query, or never there"
+
+
+def stored_in(answer: RowAnswer, story: RowStory) -> tuple[str, Dataset]:
+    """Where ``story.stored`` is."""
+    if story.verdict.outcome is Outcome.KEPT:
+        return "silver", answer.silver
+    assert answer.quarantine is not None
+    return "quarantine", answer.quarantine
+
 
 def answer_lines(answer: RowAnswer, follower: RowFollower) -> Iterator[str]:
     yield str(answer.silver)
@@ -25,7 +35,7 @@ def answer_lines(answer: RowAnswer, follower: RowFollower) -> Iterator[str]:
         yield "    ask with the bronze dataset and its values, in case the key could not be converted"
     for stored in answer.without_bronze:
         yield f"  in silver: {_stored(answer.silver, stored, follower)}"
-        yield f"    {_lost_origin(answer, stored)}"
+        yield f"    {lost_origin(answer, stored)}"
     for stored in answer.earlier_rejections:
         assert answer.quarantine is not None
         yield f"  rejected by an earlier run: {stored.values.get(REJECTION_REASON)}"
@@ -36,10 +46,10 @@ def _not_in_bronze(answer: RowAnswer) -> Iterator[str]:
     yield f"  no row with this key in {answer.bronze}"
     if answer.bronze_runs:
         yield f"    bronze holds the run of {', '.join(utc_text(run) for run in sorted(answer.bronze_runs))}"
-    yield "    created or deleted in the source around that run, left out by the bronze query, or never there"
+    yield f"    {NEVER_THERE}"
 
 
-def _lost_origin(answer: RowAnswer, stored: StoredRow) -> str:
+def lost_origin(answer: RowAnswer, stored: StoredRow) -> str:
     ingested_at = stored.values.get(INGESTED_AT)
     if ingested_at is None:
         return "bronze row unknown: silver does not say which bronze run it comes from"
@@ -61,9 +71,7 @@ def _story_lines(answer: RowAnswer, story: RowStory, follower: RowFollower) -> I
     if story.winner is not None:
         yield from _winner_lines(story.winner)
     if story.stored is not None:
-        dataset = answer.silver if verdict.outcome is Outcome.KEPT else answer.quarantine
-        assert dataset is not None
-        layer = "silver" if verdict.outcome is Outcome.KEPT else "quarantine"
+        layer, dataset = stored_in(answer, story)
         yield f"    {layer}: {dataset}: {_stored(dataset, story.stored, follower)}"
     elif story.note is not None and story.note != story.doubt:
         yield f"    {story.note}"

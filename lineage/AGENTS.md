@@ -28,6 +28,9 @@ src/stack_lineage/
 ├── dashboards.py   # the cards of analytics/dashboards, and the columns of analytics/tables
 ├── usage.py        # the way forward: what uses a column or a table; usage_report.py: text
 ├── openlineage.py  # events; report.py: text; cli.py: commands
+├── json_report.py  # --json of columns, row and uses, from the objects that the text is printed from
+├── notes.py        # what to say about a column name that no job has; suggest.py: the nearest name
+├── redact.py       # hides secrets in every line that is printed
 ├── replay.py       # rows: marked copy of bronze, the silver job run again on it (the engine's command)
 ├── evidence.py     # rows: compares a replay with the silver and quarantine that exist
 ├── rows.py         # rows: the outcome of one bronze row, and whether the lake confirms it
@@ -153,6 +156,15 @@ too.
     be missing, and S3 dates a large upload from its start). The bronze files win over a bronze record.
     A partition column is text in silver, whatever the bronze record says. `test_types.py` runs each silver job with and
     without the cleaning steps, so the engine says which columns were cleaned: add a column there for a new type.
+
+24. **Text and JSON are two prints of one answer.** `json_report.py` reads the objects and helpers that the text
+    reports read; a new fact goes into the answer first, then into both. Nothing is decided in a printer.
+    The format is a contract (README.md, "Answers as data"): add fields freely; renaming, removing or changing
+    the meaning of one raises `FORMAT`.
+25. **A suggestion is never used.** The answer stays about the name that was asked. A column that no job names may
+    exist, so its answer stays `unknown` with a `Note`; "has no column" needs all columns to be known.
+26. Everything printed goes through `redact` in `cli.py`. A value of a row is written by `value_fields`: never
+    pass a `Decimal` through a float or through arithmetic.
 
 ## Gotchas
 

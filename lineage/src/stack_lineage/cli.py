@@ -1,4 +1,4 @@
-"""Command line. Exit codes: 0 answered, 1 cannot be served, 2 wrong usage."""
+"""Command line. Exit codes: 0 answered, also with "unknown"; 1 cannot be served; 2 wrong usage."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import json
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
+from stack_lineage import json_report
 from stack_lineage.catalog import LineageCatalog
 from stack_lineage.connectors import read_connectors
 from stack_lineage.dashboards import Card, DashboardReader, TableDefinitions
@@ -19,14 +20,16 @@ from stack_lineage.lake import LakeDataset
 from stack_lineage.live_report import live_lines
 from stack_lineage.live_rows import DEFAULT_LOOK_BACK, LiveRows
 from stack_lineage.model import Column, Dataset
+from stack_lineage.notes import ColumnNames, Note
 from stack_lineage.openlineage import job_event, run_event
+from stack_lineage.redact import redact
 from stack_lineage.replay import ENGINES
 from stack_lineage.report import dataset_lines, row_lines, trace_lines
 from stack_lineage.row_report import answer_lines
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs, read_job_file, read_records
 from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job, SilverJob
 from stack_lineage.usage import UsageFinder
-from stack_lineage.usage_report import usage_lines
+from stack_lineage.usage_report import UsageAnswer, affected, usage_lines
 
 
 class JobArguments:
@@ -122,8 +125,24 @@ def _catalog(options: argparse.Namespace) -> LineageCatalog:
     sources = ColumnSources(options)
     catalog = LineageCatalog(JobArguments.read(options), sources.columns, sources.raw_types)
     for run in catalog.problems:
-        sys.stderr.write(f"unknown lineage: {run.label}: {run.problem}\n")
+        if getattr(options, "json", False):
+            _write_error(_json(json_report.warning_fields(run.label, str(run.problem))))
+        else:
+            _write_error(f"unknown lineage: {run.label}: {run.problem}")
     return catalog
+
+
+def _write_error(line: str) -> None:
+    sys.stderr.write(f"{redact(line)}\n")
+
+
+def _json(document: Mapping[str, Any]) -> str:
+    return json.dumps(document, ensure_ascii=False, allow_nan=False)
+
+
+def _answer_json(catalog: LineageCatalog, command: str, **content: Any) -> str:
+    unread = json_report.unread_jobs((run.label, run.problem) for run in catalog.problems)
+    return _json(json_report.document(command, **content, unreadJobs=unread))
 
 
 def _cards(options: argparse.Namespace, catalog: LineageCatalog) -> list[Card]:
@@ -141,18 +160,44 @@ def print_events(options: argparse.Namespace) -> Iterator[str]:
 
 def print_columns(options: argparse.Namespace) -> Iterator[str]:
     catalog = _catalog(options)
-    if options.dataset is None:
-        for resolved in catalog.resolved:
-            yield from dataset_lines(resolved.lineage.outputs[0])
+    if options.dataset is None or options.column is None:
+        yield from _print_datasets(options, catalog)
         return
     dataset = catalog.find_dataset(options.dataset)
     output = catalog.output(dataset)
     assert output is not None
-    if options.column is None:
-        yield from dataset_lines(output)
+    names = ColumnNames(catalog, dataset, ColumnSources(options).definitions)
+    trace = catalog.trace(dataset, options.column)
+    note = names.note(options.column) if trace.unknown is not None else None
+    if options.json:
+        yield _answer_json(
+            catalog,
+            "columns",
+            **json_report.trace_fields(trace),
+            **json_report.note_fields(note),
+            rows=json_report.row_deciders(output),
+        )
         return
-    yield from trace_lines(catalog.trace(dataset, options.column))
+    yield from trace_lines(trace)
+    if note:
+        yield note.text
     yield from row_lines(output)
+
+
+def _print_datasets(options: argparse.Namespace, catalog: LineageCatalog) -> Iterator[str]:
+    """One dataset, or all of them."""
+    if options.dataset is None:
+        outputs = [resolved.lineage.outputs[0] for resolved in catalog.resolved]
+    else:
+        output = catalog.output(catalog.find_dataset(options.dataset))
+        assert output is not None
+        outputs = [output]
+    if options.json:
+        datasets = [json_report.dataset_fields(output) for output in outputs]
+        yield _answer_json(catalog, "columns", datasets=datasets)
+        return
+    for output in outputs:
+        yield from dataset_lines(output)
 
 
 def print_cards(options: argparse.Namespace) -> Iterator[str]:
@@ -185,21 +230,28 @@ def _card_named(name: str, cards: Sequence[Card]) -> Card:
 
 def print_usage(options: argparse.Namespace) -> Iterator[str]:
     catalog = _catalog(options)
+    answer = _usage_answer(options, catalog)
+    if options.json:
+        yield _answer_json(catalog, **json_report.usage_fields(answer))
+        return
+    yield from usage_lines(answer)
+
+
+def _usage_answer(options: argparse.Namespace, catalog: LineageCatalog) -> UsageAnswer:
     dataset = catalog.find_dataset(options.dataset, inputs_too=True)
     output = catalog.output(dataset)
     if options.column and output is not None:
         catalog.trace_output(output, options.column)  # raises when the table certainly has no such column
     finder = UsageFinder(catalog, _cards(options, catalog), dataset, options.column)
-    yield f"{dataset}  {options.column}" if options.column else str(dataset)
-    if options.column and not (_is_listed(options, dataset) or finder.names_the_column()):
-        yield "  nothing names this column: check that the table has it"
-    yield from usage_lines(finder, with_cards=bool(options.dashboards))
-
-
-def _is_listed(options: argparse.Namespace, dataset: Dataset) -> bool:
-    definitions = ColumnSources(options).definitions
-    listed = definitions.columns(dataset) if definitions else None
-    return options.column in [column.name for column in listed or ()]
+    note = None
+    if options.column:
+        names = ColumnNames(catalog, dataset, ColumnSources(options).definitions)
+        if not (options.column in (names.defined or ()) or finder.names_the_column()):
+            text = "nothing names this column: check that the table has it"
+            note = Note(text, names.near(options.column))
+    tables = [(found, usage) for found, usage in finder.tables() if affected(usage)]
+    cards = [(card, usage) for card, usage in finder.cards() if affected(usage)]
+    return UsageAnswer(dataset, options.column, note, tables, cards if options.dashboards else None)
 
 
 def print_rows(options: argparse.Namespace) -> Iterator[str]:
@@ -210,15 +262,33 @@ def print_rows(options: argparse.Namespace) -> Iterator[str]:
     dataset = catalog.find_dataset(options.dataset, inputs_too=True)
     live = LiveRows(catalog, options.look_back)
     follower = RowFollower(catalog, options.engine, options.work_dir)
-    if follower.reads(dataset) or not live.tables_of(dataset):
-        for answer in follower.follow(options.dataset, key):
-            yield from answer_lines(answer, follower)
+    batch = follower.reads(dataset) or not live.tables_of(dataset)
+    answers = follower.follow(options.dataset, key) if batch else iter(())
+    if options.json:
+        found = [json_report.batch_fields(answer, follower) for answer in answers]
+        found += [json_report.live_fields(answer) for answer in live.follow(dataset, key)]
+        yield _answer_json(catalog, "row", dataset=str(dataset), key=key, answers=found)
+        return
+    for answer in answers:
+        yield from answer_lines(answer, follower)
     for live_answer in live.follow(dataset, key):
         yield from live_lines(live_answer)
 
 
+class _Parser(argparse.ArgumentParser):
+    """With ``--json``, wrong usage is data too."""
+
+    as_json = False
+
+    def error(self, message: str) -> NoReturn:
+        if not _Parser.as_json:
+            super().error(message)
+        _write_error(_json(json_report.error_fields(message)))
+        self.exit(2)
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="stack-lineage", description=__doc__)
+    parser = _Parser(prog="stack-lineage", description=__doc__)
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     columns: Any = commands.add_parser("columns", help="where the columns of a dataset come from")
@@ -267,6 +337,9 @@ def _parser() -> argparse.ArgumentParser:
             help="a dashboard file, or a folder with them",
         )
 
+    for command in (columns, rows, usage):
+        command.add_argument("--json", action="store_true", help="the answer as data (README.md)")
+
     for command in (columns, events, cards, usage):
         JobArguments.add_to(command)
         command.add_argument(
@@ -283,11 +356,16 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    options = _parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    _Parser.as_json = "--json" in arguments
+    options = _parser().parse_args(arguments)
     try:
         for line in options.command(options):
-            sys.stdout.write(f"{line}\n")
+            sys.stdout.write(f"{redact(line)}\n")
     except LineageError as exc:
-        sys.stderr.write(f"stack-lineage: {exc}\n")
+        if getattr(options, "json", False):
+            _write_error(_json(json_report.error_fields(str(exc), exc.did_you_mean)))
+        else:
+            _write_error(f"stack-lineage: {exc}")
         return 1
     return 0

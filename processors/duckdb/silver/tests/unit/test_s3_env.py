@@ -2,8 +2,8 @@
 
 import pytest
 
+from silver_duckdb.engine_options import ENGINE, OPTIONS
 from silver_duckdb.errors import InvalidJobError
-from silver_duckdb.pipeline import ENGINE, OPTIONS
 from silver_duckdb.spec import parse_job
 
 ENV = ("AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ALLOW_HTTP")

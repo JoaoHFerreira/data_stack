@@ -424,7 +424,9 @@ def test_the_key_of_a_message_is_read_as_the_table_has_it(
     assert (story.outcome, place(story), len(story.changes)) == (LiveOutcome.DELETED, (0, 2), 3)
 
 
-def test_a_wide_decimal_key_is_not_rounded_into_another_one(lake: LiveLake) -> None:
+def test_a_wide_decimal_key_is_not_rounded_into_another_one(
+    lake: LiveLake, capsys: pytest.CaptureFixture[str]
+) -> None:
     """These keys are equal in the 28 digits that Python calculates with."""
     logical = {"type": "bytes", "name": DECIMAL["name"], "parameters": {"scale": "0"}}
     logical["parameters"]["connect.decimal.precision"] = "38"
@@ -436,6 +438,17 @@ def test_a_wide_decimal_key_is_not_rounded_into_another_one(lake: LiveLake) -> N
     gone, kept = (lake.story(id=key) for key in keys)
     assert (gone.outcome, place(gone), len(gone.changes)) == (LiveOutcome.DELETED, (0, 2), 2)
     assert (kept.outcome, place(kept), len(kept.changes)) == (LiveOutcome.KEPT, (0, 1), 1)
+    arguments = ["--cdc", str(lake.job_file()), "--connectors", str(KAFKA_VALUES), "--json"]
+    for key, story in zip(keys, (gone, kept), strict=True):
+        assert main(["row", "silver.orders", f"id={key}", *arguments]) == 0
+        output = capsys.readouterr()
+        (live,) = json.loads(output.out)["answers"]
+        (row,) = live["rows"]
+        assert (live["kind"], row["outcome"]) == ("live", story.outcome.name.lower())
+        exact = [{"column": "id", "type": "decimal", "value": str(key)}]
+        assert row["key"] == row["source"]["key"] == exact
+        assert (row["event"]["partition"], row["event"]["offset"]) == place(story)
+        assert len(row["changeLog"]["changes"]) == len(story.changes)
 
 
 def test_a_key_that_cannot_be_compared_is_not_called_missing(lake: LiveLake) -> None:

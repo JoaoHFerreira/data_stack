@@ -12,6 +12,7 @@ analytics/
 │   ├── register_tables.py       # makes Trino equal to tables/; run by the chart trino
 │   ├── publish_dashboards.py    # makes Metabase equal to dashboards/; run by the chart metabase
 │   └── check_columns.py         # the columns nobody described; run by the DAG, from the chart pipeline-runtime
+├── tools/check_tables.py        # the mistakes in tables/; for people and CI, in no chart or image
 └── tests/
     ├── lake.py                  # the definitions as the charts pass them to the jobs
     ├── unit/                    # also: the charts hold links to these files (test_chart_files.py)
@@ -21,7 +22,8 @@ analytics/
 ## Commands
 
 ```bash
-make -C analytics lint test-unit            # the jobs without Trino and Metabase
+make -C analytics check-tables              # mistakes in tables/, one line each; ARGS=--json
+make -C analytics lint test-unit            # check-tables, then the jobs without Trino and Metabase
 make -C analytics test-integration          # the jobs against both in Docker, with the image and settings of their charts
 cd analytics && uv run pytest tests/integration/test_check_columns.py   # only the column check: no Docker, seconds
 make -C processors/duckdb/gold test-unit    # the definitions against what the gold jobs write
@@ -53,6 +55,12 @@ make -C e2e test-unit                       # the comparison that the end-to-end
    until the owner decides. Without a record of a good run the answer is `unknown`, never "no new columns".
 13. The report's format is a contract with its readers ([README.md](README.md#the-report)): add keys, do not change them.
 
+14. `tools/check_tables.py` checks the form of a definition, never its meaning. It takes the types, column names and paths
+    from `jobs/register_tables.py`, and the owners from the pipelines: do not write them a second time. It refuses all that
+    the portal's `_check_definition` refuses, and more; the portal keeps its own check, which only asks whether a file can
+    be shown. A new key of the format goes into the checker, the portal and
+    `processors/duckdb/gold/tests/unit/test_table_definitions.py` together.
+
 ## How to
 
 - **Act on a new column**: describe it, or leave it out of the job; the table in
@@ -67,7 +75,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   browser: the tests check numbers, not the look. The keys of a card are those that `_card` and `_placed` in
   `jobs/publish_dashboards.py` read; one it does not read is ignored without an error. The look that several cards
   share is written once, with a YAML anchor.
-- **Support a new column type**: add it to `TYPE` in `jobs/register_tables.py`, and check how `SHOW CREATE TABLE` prints it.
+- **Support a new column type**: add it to `TYPE_NAMES` in `jobs/register_tables.py`, and check how `SHOW CREATE TABLE`
+  prints it. The checker knows it then too.
 
 ## Decisions and gotchas
 
