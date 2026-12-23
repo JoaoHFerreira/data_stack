@@ -49,7 +49,7 @@ build-backend = "uv_build"
 testpaths = ["tests"]
 markers = [
     "integration: needs PostgreSQL, MySQL, S3 (moto is started if TEST_S3_ENDPOINT is unset) and installed DuckDB extensions",
-    "docker: builds and runs the duckdb-bronze image (needs a Docker daemon and the integration services)",
+    "docker: runs the duckdb-bronze image (needs a Docker daemon and the integration services)",
 ]
 addopts = "-ra --strict-markers"
 

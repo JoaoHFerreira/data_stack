@@ -1,5 +1,6 @@
-# Reusable: build ONE component's images, scan them (Trivy, fail on fixable CRITICAL),
-# push them to GHCR as ghcr.io/<owner>/data-stack/<image>:<tag> and attest provenance.
+# Reusable: build ONE component's images, scan them (Trivy, fail on fixable CRITICAL), test them
+# (`make test-image`, on the images that are then pushed), push them to GHCR as
+# ghcr.io/<owner>/data-stack/<image>:<tag> and attest provenance.
 # Releases add an SPDX SBOM attestation and (vars.COSIGN_SIGN == 'true') a cosign keyless
 # signature. Environments' ECR registries get the images later, by digest, when deployed
 # (_terraform.yml, promote-images.sh).
@@ -22,6 +23,14 @@ on:
         description: Space-separated tags to push (first one is immutable, e.g. the SHA or the version).
         type: string
         required: true
+      toolchains:
+        description: JSON list of toolchains of the component (`python` installs uv for `make test-image`).
+        type: string
+        required: true
+      services:
+        description: JSON list of the services that `make test-image` uses (postgres, mysql, s3).
+        type: string
+        required: true
       release:
         description: Release build (no build cache, SBOM, signature).
         type: boolean
@@ -32,9 +41,9 @@ permissions:
 
 jobs:
   build-push:
-    name: build, scan, push
+    name: build, scan, test, push
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90 # a release builds without a cache, then runs the image tests
     permissions:
       contents: read
       packages: write
@@ -58,6 +67,26 @@ jobs:
       - uses: ./.github/actions/scan-image
         with:
           images: ${{ steps.build.outputs.refs }}
+      # CD and releases build again, so CI's test of its own build says nothing about these images: test them
+      # here, before the registry login, and push the same ones.
+      - if: contains(fromJSON(inputs.toolchains), 'python')
+        uses: ./.github/actions/setup-python-uv
+        with:
+          working-directory: ${{ inputs.path }}
+      - name: Start test services
+        if: inputs.services != '[]'
+        uses: ./.github/actions/start-test-services
+        with:
+          services: ${{ join(fromJSON(inputs.services), ' ') }}
+      - name: make test-image
+        run: ci/scripts/test-images.sh "$COMPONENT_PATH" "$RUNNER_TEMP/refs.txt"
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          IMAGE_REGISTRY: ${{ steps.build.outputs.registry }}
+          IMAGE_TAG: ${{ steps.build.outputs.tag }}
+      - name: Service logs
+        if: failure() && inputs.services != '[]'
+        run: ci/scripts/test-services.sh logs
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

@@ -85,6 +85,40 @@ def test_the_image_job_tests_the_images_it_built():
     assert "if" not in step, "every component with images has `test-image`: nothing may leave it out"
 
 
+def test_an_image_is_tested_before_it_is_published():
+    """CD and releases build again: the images that are pushed are the ones `test-image` has run."""
+    steps = load(GITHUB / "workflows" / "_publish.yml")["jobs"]["build-push"]["steps"]
+
+    def position(what):
+        found = [i for i, step in enumerate(steps) if what in step.get("run", "") + step.get("uses", "")]
+        assert len(found) == 1, what
+        return found[0]
+
+    order = [
+        "build-images.sh",
+        "scan-image",
+        "start-test-services",
+        "test-images.sh",
+        "docker/login-action",
+        "publish-images.sh",
+    ]
+    assert [position(what) for what in order] == sorted(position(what) for what in order)
+    tested, pushed = steps[position("test-images.sh")], steps[position("publish-images.sh")]
+    for step in (tested, pushed):
+        assert "if" not in step and "continue-on-error" not in step
+        assert '"$RUNNER_TEMP/refs.txt"' in step["run"] and "|| true" not in step["run"]
+    assert tested["env"]["IMAGE_REGISTRY"] == "${{ steps.build.outputs.registry }}"
+    assert tested["env"]["IMAGE_TAG"] == "${{ steps.build.outputs.tag }}"
+    assert sum("build-images.sh" in step.get("run", "") for step in steps) == 1, "no second build"
+
+
+@pytest.mark.parametrize("name", ["cd.yml", "release.yml"])
+def test_publishing_gets_what_the_image_tests_need(name):
+    given = load(GITHUB / "workflows" / name)["jobs"]["publish"]["with"]
+    for key in ("images", "toolchains", "services"):
+        assert key in given.get(key, ""), f"{name}: publish is not given the component's {key}"
+
+
 def test_no_static_cloud_keys():
     for path in WORKFLOWS + ACTIONS:
         text = path.read_text()
