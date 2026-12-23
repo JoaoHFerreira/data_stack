@@ -156,6 +156,9 @@ def test_late_paused_never_run_and_not_known(tool, content):
     }
     tool.dags("shop__daily", next_dagrun_create_after=START, is_paused=True)
     assert "late" not in read(tool, content)[1]["shop__daily"], "a paused pipeline is not late"
+    tool.dags("shop__daily", next_dagrun_create_after=None)
+    waits = read(tool, content)[1]["shop__daily"]
+    assert "late" not in waits and "next" not in waits, "a pipeline that waits for tables has no time"
     tool.dags()
     assert read(tool, content)[1]["shop__daily"]["unknown"] == "Airflow does not know this pipeline."
     tool.answers["dags"]["total_entries"] = 500

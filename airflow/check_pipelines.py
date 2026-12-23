@@ -20,6 +20,7 @@ from pipeline_check.findings import Finding  # noqa: E402
 from pipeline_check.jobs import forget_aws_settings  # noqa: E402
 from pipeline_check.pipeline import PipelineCheck, check_defaults, clashes  # noqa: E402
 from pipeline_check.repository import Repository, SetupError  # noqa: E402
+from pipeline_check.waiting import Waiting  # noqa: E402
 
 
 def main(argv: list[str] | None = None, repository: Repository | None = None) -> int:
@@ -68,6 +69,7 @@ def _check(repository: Repository, files: list[Path]) -> tuple[list[Finding], li
     for folder in dict.fromkeys(path.parent for path in files):
         mistakes += check_defaults(folder)
     mistakes += [finding for check in checks for finding in check.mistakes]
+    mistakes += Waiting(repository).mistakes(files)
     return mistakes, [finding for check in checks for finding in check.not_checked]
 
 

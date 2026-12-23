@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 WEEKDAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -20,10 +20,11 @@ def title_of(name: str) -> str:
     return name.replace("_", " ").strip().capitalize()
 
 
-def schedule_text(cron: str | None) -> str:
+def schedule_text(cron: str | None, tables: Sequence[str] = ()) -> str:
     """When a pipeline runs. A schedule without simple words is shown as it is written."""
     if cron is None:
-        return "Only when somebody starts it"
+        names = [title_of(table.rsplit("/", 1)[-1]).lower() for table in tables]
+        return f"When {listed(names)} are new" if names else "Only when somebody starts it"
     parts = cron.split()
     if len(parts) != 5:  # noqa: PLR2004 - a cron line has five fields
         return cron
@@ -38,6 +39,11 @@ def schedule_text(cron: str | None) -> str:
         if re.fullmatch(r"[0-7]", weekday):
             return f"Every {WEEKDAYS[int(weekday)]} at {time}"
     return cron
+
+
+def listed(names: Sequence[str]) -> str:
+    """`orders, items and refunds`."""
+    return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
 
 
 def rule_text(rule: Mapping[str, Any]) -> str:

@@ -20,6 +20,18 @@ def test_a_schedule_is_a_sentence_only_when_it_is_simple(cron, text):
 
 
 @pytest.mark.parametrize(
+    ("tables", "text"),
+    [
+        (["silver/shop/orders"], "When orders are new"),
+        (["silver/shop/orders", "gold/shop/daily_sales"], "When orders and daily sales are new"),
+        (["silver/a/b", "silver/a/c_d", "silver/a/e"], "When b, c d and e are new"),
+    ],
+)
+def test_a_pipeline_that_waits_for_tables_says_which(tables, text):
+    assert schedule_text(None, tables) == text
+
+
+@pytest.mark.parametrize(
     ("rule", "text"),
     [
         ({"type": "unique", "columns": ["a", "b"]}, "a, b: never twice"),

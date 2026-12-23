@@ -23,6 +23,7 @@ from typing import Any
 import yaml
 
 from dag_factory.operator_factory import OperatorFactory
+from dag_factory.tables import NAME, written_table
 
 DEFAULTS_FILE = "_defaults.yaml"
 DAG_ID_SEPARATOR = "__"
@@ -54,6 +55,11 @@ class TaskSpec:
     upstream: tuple[str, ...]
     arguments: dict[str, Any]
 
+    @property
+    def table(self) -> str | None:
+        """The table of the lake that it writes, such as ``silver/commerce/orders``."""
+        return written_table(self.arguments.get("arguments")) if self.operator == "kubernetes_pod" else None
+
 
 @dataclass(frozen=True)
 class PipelineSpec:
@@ -62,6 +68,8 @@ class PipelineSpec:
     source: Path
     dag_args: dict[str, Any]
     tasks: tuple[TaskSpec, ...]
+    waits_for: tuple[str, ...] = ()
+    """The tables of ``schedule: {tables: [...]}``: it runs when each of them was written again."""
 
 
 def discover(domains_dir: Path) -> Iterator[Path]:
@@ -117,9 +125,12 @@ def load_pipeline(path: Path) -> PipelineSpec:
     try:
         dag_args = _merge_dag_args(domain_defaults, raw, domain, path)
         tasks = _parse_tasks(raw_tasks)
+        waits_for = _tables_of_schedule(dag_args, tasks)
     except ConfigError as exc:
         raise ConfigError(f"{path}: {exc}") from None
-    return PipelineSpec(dag_id=dag_id, domain=domain, source=path, dag_args=dag_args, tasks=tasks)
+    return PipelineSpec(
+        dag_id=dag_id, domain=domain, source=path, dag_args=dag_args, tasks=tasks, waits_for=waits_for
+    )
 
 
 # --------------------------------------------------------------------------- DAG level
@@ -154,6 +165,27 @@ def _merge_dag_args(
         raise ConfigError(f"'start_date' is required (set it here or in {DEFAULTS_FILE})")
     merged.setdefault("doc_md", f"Generated from `domains/{domain}/{path.name}`.")
     return _convert_values(merged, "dag")
+
+
+def _tables_of_schedule(dag_args: dict[str, Any], tasks: tuple[TaskSpec, ...]) -> tuple[str, ...]:
+    """The tables that a pipeline waits for. A schedule of Airflow, such as a cron line, names none."""
+    schedule = dag_args["schedule"]
+    if not isinstance(schedule, dict):
+        return ()
+    if set(schedule) != {"tables"}:
+        raise ConfigError("'schedule' must be a cron line or {tables: [...]}")
+    tables = schedule["tables"]
+    if not isinstance(tables, list) or not tables:
+        raise ConfigError("'schedule.tables' must be a list with at least one table")
+    for table in tables:
+        if not isinstance(table, str) or not NAME.fullmatch(table):
+            raise ConfigError(f"'schedule.tables': {table!r} is not a table such as silver/commerce/orders")
+    if own := [task for task in tasks if task.table in tables]:
+        raise ConfigError(
+            f"task {own[0].task_id!r}: writes {own[0].table}, and 'schedule.tables' waits for it: "
+            "the pipeline would start itself again and again"
+        )
+    return tuple(dict.fromkeys(tables))
 
 
 # -------------------------------------------------------------------------- task level
