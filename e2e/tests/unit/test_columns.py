@@ -4,6 +4,7 @@ import pytest
 from pipeline_e2e.columns import DEFINITIONS, compare_columns, written_columns
 from pipeline_e2e.datasets import DATASETS
 from pipeline_e2e.gold_check import GOLD_TABLES
+from pipeline_e2e.pipeline import written_tables
 
 DELIVERY = pa.schema(
     {
@@ -41,9 +42,11 @@ def problem_of(schema):
     return results["delivery_performance"]
 
 
-def test_the_checked_tables_are_the_defined_ones():
-    assert defined("gold") == {table.name for table in GOLD_TABLES}
-    assert defined("silver") == {dataset.name for dataset in DATASETS}
+def test_the_checked_tables_are_those_of_the_pipeline_and_each_is_defined():
+    assert written_tables("gold") == {table.name for table in GOLD_TABLES}
+    assert written_tables("silver") == written_tables("bronze") == {dataset.name for dataset in DATASETS}
+    for layer in ("silver", "gold"):
+        assert written_tables(layer) <= defined(layer)
 
 
 def defined(layer):

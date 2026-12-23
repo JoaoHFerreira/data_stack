@@ -1,22 +1,12 @@
-import {
-  columnOf,
-  groupTitle,
-  lookups,
-  lowerFirst,
-  measureTitle,
-  recipeColumns,
-  rowsOf,
-  run,
-  splitRef,
-  toSql,
-} from '../lib/engine';
+import { recipeColumns, rowsOf, run, splitRef, toSql } from '../lib/engine';
 import { slug, tableId } from '../lib/pipeline';
+import { recipeOf, recipeText } from '../lib/recipe';
 import { DOMAINS, goldTable, TEAMS } from '../samples/catalog';
 import { go, usePortal, useStored } from '../state';
 import { REFRESHES, type Recipe, type Refresh } from '../types';
-import { count, show } from '../ui/format';
+import { count } from '../ui/format';
+import { AskWhat, SplitAndFilter } from '../ui/GoldFields';
 import { Bars, Code, DataTable, SelectField, TextField } from '../ui/parts';
-import { OnlyWhere, SplitBy, WhichNumbers } from '../ui/QuestionFields';
 import { Wizard } from '../ui/Wizard';
 
 interface Draft {
@@ -27,12 +17,6 @@ interface Draft {
   owner: string;
   refresh: Refresh;
 }
-const recipeOf = (base: string): Recipe => ({
-  base,
-  measures: base ? [{ operation: 'count' }] : [],
-  groups: [],
-  filters: [],
-});
 const EMPTY: Draft = {
   step: 0,
   recipe: recipeOf(''),
@@ -41,8 +25,6 @@ const EMPTY: Draft = {
   owner: '',
   refresh: 'Every day',
 };
-
-const isId = (name: string) => name === 'id' || name.endsWith('_id');
 
 export function CreateGold({ start }: { start: string }) {
   const { tables, send, role } = usePortal();
@@ -67,24 +49,6 @@ export function CreateGold({ start }: { start: string }) {
   const edit = (part: Partial<Recipe>) => change({ recipe: { ...recipe, ...part } });
 
   const base = tables.get(recipe.base);
-  const numbers =
-    base?.columns.filter(
-      ({ name, type, key }) => (type === 'number' || type === 'money') && !key && !isId(name),
-    ) ?? [];
-  // Personal columns are not offered: a table for everybody must not name a person.
-  const labels = base
-    ? [...lookups(recipe.base, tables).keys()].flatMap((id) => {
-        const table = tables.get(id);
-        const usable = table?.columns.filter(
-          ({ name, type, key, personal }) => type !== 'money' && !key && !isId(name) && !personal,
-        );
-        return (usable ?? []).map((column) => ({
-          ref: `${id}.${column.name}`,
-          column,
-          label: id === recipe.base ? column.title : `${column.title} (${table?.title})`,
-        }));
-      })
-    : [];
   const valuesOf = (ref: string) => {
     const [id, name] = splitRef(ref);
     const table = tables.get(id);
@@ -105,21 +69,7 @@ export function CreateGold({ start }: { start: string }) {
     refresh: draft.refresh,
     readyBy: '07:00',
   };
-  const sentence = base
-    ? [
-        recipe.measures
-          .map((measure, index) => (index ? lowerFirst : String)(measureTitle(measure, recipe, tables)))
-          .join(' and '),
-        recipe.groups.length
-          ? `by ${recipe.groups.map((group) => lowerFirst(groupTitle(group, tables))).join(' and ')}`
-          : '',
-        recipe.filters.length
-          ? `where ${recipe.filters.map((f) => `${lowerFirst(columnOf(f.column, tables)?.title ?? '')} ${f.is} ${show(f.value, columnOf(f.column, tables)?.type === 'date' ? 'date' : 'text')}`).join(' and ')}`
-          : '',
-      ]
-        .filter(Boolean)
-        .join(', ')
-    : '';
+  const sentence = base ? recipeText(recipe, tables) : '';
 
   const submit = () => {
     send({
@@ -156,60 +106,11 @@ export function CreateGold({ start }: { start: string }) {
           problem:
             (!base && 'Choose what to count.') ||
             (recipe.measures.length === 0 && 'Choose at least one number.'),
-          body: (
-            <>
-              <SelectField
-                label="What is your question about?"
-                value={recipe.base}
-                empty="Choose a table"
-                options={starts.map((table) => ({ value: table.id, label: table.title }))}
-                onChange={(id) => id && restart(id)}
-                hint={base?.meaning}
-              />
-              {base && (
-                <WhichNumbers
-                  recipe={recipe}
-                  tables={tables}
-                  onChange={edit}
-                  choices={[
-                    { operation: 'count' },
-                    ...numbers.flatMap((column) =>
-                      (['sum', 'average'] as const).map((operation) => ({
-                        operation,
-                        column: `${recipe.base}.${column.name}`,
-                      })),
-                    ),
-                  ]}
-                />
-              )}
-            </>
-          ),
+          body: <AskWhat starts={starts} recipe={recipe} tables={tables} onStart={restart} onChange={edit} />,
         },
         {
           title: 'Split and filter',
-          body: (
-            <>
-              <SplitBy
-                recipe={recipe}
-                tables={tables}
-                onChange={edit}
-                choices={labels}
-                hint="Names in brackets come from another table. We connect it for you, and no row is counted twice."
-              />
-              <OnlyWhere
-                recipe={recipe}
-                tables={tables}
-                onChange={edit}
-                valuesOf={valuesOf}
-                choices={[
-                  ...labels,
-                  ...numbers
-                    .filter((column) => column.type === 'money')
-                    .map((column) => ({ ref: `${recipe.base}.${column.name}`, label: column.title, column })),
-                ]}
-              />
-            </>
-          ),
+          body: <SplitAndFilter recipe={recipe} tables={tables} onChange={edit} valuesOf={valuesOf} />,
           problem:
             recipe.filters.some((filter) => filter.value === '') && 'Give each filter a value, or remove it.',
         },

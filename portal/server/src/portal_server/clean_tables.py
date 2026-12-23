@@ -31,7 +31,9 @@ class Column:
     kind: str
     meaning: str
     key: bool
-    """It finds one row of its table, alone."""
+    """It names each row of its table, alone or with others."""
+    names_a_row: bool
+    """It does so alone."""
     personal: bool
 
     @property
@@ -60,7 +62,7 @@ class Column:
     @property
     def is_id(self) -> bool:
         """It names one thing, so a total or a split of it says nothing."""
-        return self.key or f"_{self.name}".endswith("_id")
+        return self.names_a_row or f"_{self.name}".endswith("_id")
 
     @property
     def is_money(self) -> bool:
@@ -182,7 +184,8 @@ def _clean(table: Json, names: dict[str, str], join: Join | None = None) -> Clea
             name=column["name"],
             kind=column["stored"],
             meaning=column["meaning"],
-            key=column["name"] == key,
+            key=bool(column.get("key")),
+            names_a_row=column["name"] == key,
             personal=bool(column.get("personal")),
         )
         for column in table["columns"]

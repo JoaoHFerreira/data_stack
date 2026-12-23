@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from portal_server.dashboards import read_dashboards
-from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml
+from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml, source_system
 from portal_server.words import ACTIONS, rule_text, schedule_text, title_of
 
 DEFINITIONS = Path("analytics/tables")
@@ -85,7 +85,7 @@ def _path(dataset: Dataset) -> str:
 
 
 def source_table(source: SourceTable) -> Json:
-    system = f"{source.system}, database {source.database}"
+    system = source_system(source.system, source.database)
     return {
         "id": source.id,
         "name": source.name,

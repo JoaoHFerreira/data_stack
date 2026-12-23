@@ -56,7 +56,7 @@ class Oltp:
         return None
 
     def read(self, tables: Sequence[Json]) -> Additions:
-        found, away = self._ask()
+        found, away = self.ask()
         if not found:
             raise AwayError(" ".join(away.values()))
         known = {table["id"] for table in tables}
@@ -74,7 +74,7 @@ class Oltp:
                 additions.catalog["sourceTables"].append({**table, "notBroughtIn": True})
         return additions
 
-    def _ask(self) -> tuple[list[Json], dict[str, str]]:
+    def ask(self) -> tuple[list[Json], dict[str, str]]:
         """The tables of the databases that answer, and why the others do not."""
         found: list[Json] = []
         away: dict[str, str] = {}

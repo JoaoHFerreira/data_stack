@@ -6,12 +6,16 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from portal_server import connectors
+from portal_server.bring_in import plan as bring_in
+from portal_server.build_gold import plan as build_gold
 from portal_server.connections import Connection, lake, lineage, oltp, quality
+from portal_server.connections.code_host import CodeHost, Planner
 from portal_server.connections.dataviz import Dataviz
 from portal_server.connections.monitoring import Monitoring
 from portal_server.connections.orchestrator import Orchestrator
 from portal_server.connections.query_engine import QueryEngine
-from portal_server.connectors import airflow, duckdb, metabase, prometheus, trino
+from portal_server.connectors import airflow, duckdb, git, metabase, prometheus, trino
+from portal_server.connectors.airflow_files import AirflowFiles
 
 Settings = Mapping[str, str]
 # mypy proves here that each tool answers what its kind must answer. The databases are in oltp.DATABASES.
@@ -22,6 +26,10 @@ QUERY_ENGINES: tuple[Callable[[Settings], connectors.QueryEngine | None], ...] =
     trino.connect,
     duckdb.connect,
 )
+CODE_HOSTS: tuple[Callable[[Settings, Path], connectors.CodeHost | None], ...] = (git.connect,)
+# The files of this repository are for Airflow, also when nobody connected a running one.
+WRITER: connectors.WritesPipelines = AirflowFiles()
+PLANS: Mapping[str, Planner] = {"bring-in": bring_in, "build-gold": build_gold}
 
 
 def connections(settings: Settings, repository: Path) -> list[Connection]:
@@ -31,8 +39,10 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
     monitoring = _one(MONITORING, settings)
     dataviz = _one(DATAVIZ, settings)
     engine = _one(QUERY_ENGINES, settings)
+    host = _one([lambda each, connect=connect: connect(each, repository) for connect in CODE_HOSTS], settings)
+    databases = oltp.connect(settings)
     found: list[Connection | None] = [
-        oltp.connect(settings),
+        databases,
         Orchestrator(orchestrator) if orchestrator else None,
         Monitoring(monitoring, repository) if monitoring else None,
         lineage.connect(settings, repository),
@@ -40,6 +50,7 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
         quality.connect(settings, repository),
         Dataviz(dataviz) if dataviz else None,
         QueryEngine(engine, repository) if engine else None,
+        CodeHost(host, WRITER, PLANS, databases) if host else None,
     ]
     return [connection for connection in found if connection]
 

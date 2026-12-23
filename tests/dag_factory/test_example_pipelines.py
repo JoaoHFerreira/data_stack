@@ -63,7 +63,8 @@ def image_name(task):
 
 
 def test_commerce_pipelines_exist():
-    assert [p.stem for p in PIPELINES] == ["cdc_apply", "cdc_maintenance", "lake_daily"]
+    """There can be more: the data portal proposes pipelines, and the tests below look at each one."""
+    assert {"cdc_apply", "cdc_maintenance", "lake_daily"} <= {p.stem for p in PIPELINES}
 
 
 @pytest.mark.parametrize("path", PIPELINES, ids=lambda p: p.stem)

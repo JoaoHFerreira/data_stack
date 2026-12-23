@@ -14,7 +14,7 @@ from sqlglot import exp
 
 from portal_server.build_gold import plan
 from portal_server.catalog import read_catalog
-from portal_server.connectors import FileChange
+from portal_server.connectors.airflow_files import AirflowFiles
 from portal_server.gold_sql import read_totals
 from portal_server.requests import BuildGold, Platform, RequestError
 
@@ -23,12 +23,12 @@ IDS = "silver-commerce-"
 COUNT = {"operation": "count"}
 
 
-class Writer:
+class Writer(AirflowFiles):
     """Keeps what it is asked to write."""
 
     def write(self, pipeline):
         self.pipeline = pipeline
-        return [FileChange(path="pipeline.yaml", content="...")]
+        return super().write(pipeline)
 
 
 @pytest.fixture(scope="module")
@@ -110,7 +110,7 @@ def test_the_pipeline_waits_for_the_tables_that_it_reads(platform):
     assert step.job["keys"] == ["placed_at_month", "name", "currency"]
     assert step.job["target"] == {"path": "${lake.gold}/commerce/my_table"}
     assert [file.path for file in made.files] == [
-        "pipeline.yaml",
+        "airflow/dags/domains/commerce/gold_my_table.yaml",
         "analytics/tables/gold/commerce/my_table.yaml",
     ]
 
@@ -148,7 +148,9 @@ def test_the_definition_is_one_that_the_repository_accepts(platform, tmp_path):
     written.write_text(file.content)
     content = yaml.safe_load(file.content)
 
-    assert content["description"] == "Sales: by month # and 'more'"
+    assert content["description"] == (
+        "Sales: by month # and 'more'. Only: status is not cancelled; rows with a placed_at"
+    )
     assert content["keys"] == ["placed_at_month", "name", "currency"]
     assert {column["name"]: column["type"] for column in content["columns"]} == {
         "placed_at_month": "date",
@@ -171,6 +173,12 @@ def test_the_definition_is_one_that_the_repository_accepts(platform, tmp_path):
     assert check.returncode == 0, check.stdout + check.stderr
 
 
+def test_a_value_cannot_end_the_block_of_the_query(platform):
+    value = [only("orders.status", "is", "```` @somebody")]
+    body = plan(asked("orders", [COUNT], [split("orders.channel")], value), platform).body
+    assert "\n`````sql\nSELECT" in body and body.count("\n`````\n") == 1
+
+
 def test_the_text_for_the_one_who_accepts_it(platform):
     made = plan(asked(*DAILY, meaning="Ask @somebody `now`"), platform)
     assert made.title == "New gold table: My table"
@@ -178,11 +186,12 @@ def test_the_text_for_the_one_who_accepts_it(platform):
         "## What",
         "`Ask @somebody 'now'`",
         "- `status` is not `cancelled`",
-        "- rows without `placed_at` are not in the table",
+        "- rows with a `placed_at`",
         "- Name; (empty) when nothing is written (`name`)",
         "`silver/commerce/order_items`, `silver/commerce/orders`, `silver/commerce/products` and",
         "**The business rules are not in it.**",
         "docs/business-rules.md",
+        "```sql\nSELECT\n",
         "## Why",
         "## Reference docs",
     ):
@@ -321,10 +330,14 @@ def test_one_currency_or_no_money_is_fine(platform, recipe):
     assert query_of(platform, *recipe)
 
 
-def test_a_table_whose_key_has_more_columns_is_never_looked_up(platform):
-    """One shipment has many events: `shipments` with a label of an event would count it many times."""
-    with pytest.raises(RequestError):
-        plan(asked("shipments", [COUNT], [split("shipment-events.event_type")]), platform)
+@pytest.mark.parametrize(
+    ("base", "label"),
+    [("shipments", "shipment-events.event_type"), ("shipment-events", "shipments.carrier")],
+)
+def test_no_way_uses_a_part_of_a_key(platform, base, label):
+    """One shipment has many events. As `lookups` of the page, which offers no such column."""
+    with pytest.raises(RequestError, match="no key leads to it"):
+        plan(asked(base, [COUNT], [split(label)]), platform)
 
 
 def test_live_and_undescribed_tables_are_not_read(platform, catalog):

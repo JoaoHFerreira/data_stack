@@ -10,11 +10,13 @@ import datetime as dt
 import json
 import os
 import random
+import shutil
 import subprocess
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
+import jinja2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -22,6 +24,10 @@ import yaml
 
 from portal_server.build_gold import plan
 from portal_server.catalog import read_catalog
+from portal_server.checks import problems
+from portal_server.connections.known import PLANS
+from portal_server.connectors.airflow_files import AirflowFiles
+from portal_server.questions import gold_table
 from portal_server.requests import BuildGold, Platform
 
 ROOT = Path(__file__).parents[3]
@@ -88,43 +94,60 @@ def silver(tmp_path_factory):
     return folder, tables
 
 
-class Runner:
-    """Runs the job in place of writing its pipeline. The places of the lake are folders here."""
+class Variables:
+    """The Variables of Airflow: each folder of the lake is one here."""
 
     def __init__(self, silver, folder):
-        self._places = {"${lake.silver}": silver, "${lake.gold}": folder / "gold", "${run.id}": "one-run"}
-        self._places["${lake.quality}"] = folder / "quality"
+        self._places = {"lake_silver_uri": silver, "lake_gold_uri": folder / "gold"}
+        self._places["lake_quality_uri"] = folder / "quality"
+
+    def get(self, name, default):
+        return str(self._places.get(name, default))
+
+
+class Runner(AirflowFiles):
+    """Runs the job of the pipeline that it writes, with the text that Airflow gives to the pod."""
+
+    def __init__(self, silver, folder):
+        self._variables = {"var": {"value": Variables(silver, folder)}, "run_id": "one-run"}
 
     def write(self, pipeline):
-        (step,) = pipeline.steps
-        job = json.dumps(step.job)
-        for name, place in self._places.items():
-            job = job.replace(name, str(place))
+        files = super().write(pipeline)
+        (task,) = yaml.safe_load(files[0].content)["tasks"]
+        name, text = task["arguments"]
+        job = jinja2.Template(text, undefined=jinja2.StrictUndefined).render(self._variables)
+        processor = ["uv", "run", "--quiet", "--project", ROOT / "processors/duckdb/gold", "duckdb-gold"]
         result = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--quiet",
-                "--project",
-                ROOT / "processors/duckdb/gold",
-                "duckdb-gold",
-                "--job-json",
-                job,
-            ],
+            [*processor, name, job],
             # The gold processor has an environment of its own.
-            env={name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"},
+            env={key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
             capture_output=True,
             text=True,
             check=False,
         )
         assert result.returncode == 0, result.stderr
         self.table = pq.read_table(json.loads(job)["target"]["path"])
-        return []
+        return files
 
 
 @pytest.fixture(scope="module")
 def catalog():
     return read_catalog(ROOT)
+
+
+def request(base, measures, groups, filters=()):
+    recipe = {
+        "base": IDS + base,
+        "measures": [
+            {"operation": operation, **({"column": IDS + column} if column else {})}
+            for operation, column in measures
+        ],
+        "groups": [{"column": IDS + column, "by": by} for column, by in groups],
+        "filters": [{"column": IDS + name, "is": sign, "value": value} for name, sign, value in filters],
+    }
+    place = {"domain": "commerce", "name": "asked", "meaning": "A test", "owner": "data-team"}
+    asked = {"version": 1, "kind": "build-gold", **place, "recipe": recipe}
+    return BuildGold.model_validate(asked)
 
 
 @pytest.fixture
@@ -135,18 +158,8 @@ def build(silver, catalog, tmp_path):
     platform = Platform(ROOT, catalog["tables"], catalog["owners"], catalog["domains"], list, runner)
 
     def made(base, measures, groups, filters=()):
-        recipe = {
-            "base": IDS + base,
-            "measures": [
-                {"operation": operation, **({"column": IDS + column} if column else {})}
-                for operation, column in measures
-            ],
-            "groups": [{"column": IDS + column, "by": by} for column, by in groups],
-            "filters": [{"column": IDS + name, "is": sign, "value": value} for name, sign, value in filters],
-        }
-        place = {"domain": "commerce", "name": "asked", "meaning": "A test", "owner": "data-team"}
-        asked = {"version": 1, "kind": "build-gold", **place, "recipe": recipe}
-        definition = plan(BuildGold.model_validate(asked), platform).files[-1]
+        asked = request(base, measures, groups, filters)
+        definition = plan(asked, platform).files[-1]
         return runner.table, yaml.safe_load(definition.content)
 
     return made
@@ -305,3 +318,40 @@ def test_the_description_has_the_columns_and_types_of_the_files(build):
         for field in table.schema
     }
     assert {column["name"]: column["type"] for column in definition["columns"]} == written
+
+
+@pytest.fixture
+def copy(tmp_path):
+    """The files of the repository, as they are now."""
+    names = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+    listed = subprocess.run(names, cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    for name in filter(None, listed.split("\0")):
+        if (ROOT / name).is_file():
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, tmp_path / name)
+    return tmp_path
+
+
+def test_the_repository_accepts_the_files_and_reads_them_back(copy, catalog, monkeypatch):
+    asked = request(
+        "refunds",
+        [("sum", "refunds.amount"), ("average", "refunds.amount")],
+        [("orders.placed_at", "day"), ("orders.currency", None)],
+    )
+    writer = AirflowFiles()
+    platform = Platform(copy, catalog["tables"], catalog["owners"], catalog["domains"], list, writer)
+    made = PLANS["build-gold"](asked, platform)
+    assert problems(copy, made.files, catalog["problems"]) == []
+
+    # "Ask this table" adds up the total, with its currency, and never the average.
+    table = next(each for each in read_catalog(copy)["tables"] if each.get("path") == "gold/commerce/asked")
+    assert table["schedule"] == "When refunds and orders are new"
+    known = gold_table(table)
+    assert set(known.totals) == known.money == {"total_amount"}
+
+    monkeypatch.syspath_prepend(copy / "airflow/dags")
+    from dag_factory.config import load_pipeline  # noqa: PLC0415 - the DAG factory of the copy
+
+    pipeline = load_pipeline(copy / made.files[0].path)
+    assert pipeline.waits_for == ("silver/commerce/refunds", "silver/commerce/orders")
+    assert [task.table for task in pipeline.tasks] == ["gold/commerce/asked"]

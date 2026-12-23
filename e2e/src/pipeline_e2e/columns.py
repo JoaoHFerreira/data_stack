@@ -10,6 +10,8 @@ from typing import Protocol
 import pyarrow as pa
 import yaml
 
+from pipeline_e2e.pipeline import written_tables
+
 DEFINITIONS = Path(__file__).resolve().parents[3] / "analytics/tables"
 Columns = list[tuple[str, str]]
 _TYPES = {
@@ -52,8 +54,11 @@ def _type_name(kind: pa.DataType, names: Mapping[pa.DataType, str]) -> str:
 
 
 def compare_columns(lake: ColumnLake, layer: str) -> Iterator[tuple[str, int, str | None]]:
-    """(table, columns, problem) of each defined table; the problem is None when they are the same."""
-    for path in sorted((DEFINITIONS / layer / "commerce").glob("*.yaml")):
+    """(table, columns, problem) of each table of the pipeline; the problem is None when they are the same.
+
+    Other pipelines, such as those that the portal proposes, do not run in this test."""
+    for name in sorted(written_tables(layer)):
+        path = DEFINITIONS / layer / "commerce" / f"{name}.yaml"
         definition = yaml.safe_load(path.read_text())
         defined = [(column["name"], column["type"]) for column in definition["columns"]]
         try:

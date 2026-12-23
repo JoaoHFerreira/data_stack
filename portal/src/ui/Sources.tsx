@@ -5,7 +5,7 @@ import { usePortal } from '../state';
 import type { Table } from '../types';
 import { count } from './format';
 import { NoTool } from './NoTool';
-import { SelectField, Tick } from './parts';
+import { SelectField, TextField, Tick } from './parts';
 
 /** The databases that cannot be read now, or all of them. Nothing when each one answers. */
 export function AwayDatabases() {
@@ -129,20 +129,36 @@ const ANSWERS = [
   { value: 'leave out', label: 'Leave out' },
 ] as const;
 
+/** For a request that is really built: no engine of the platform can mask, and nothing limits who reads. */
+const REAL_ANSWERS = [
+  { value: 'not personal', label: 'Keep, not personal' },
+  { value: 'keep', label: 'Keep, personal' },
+  { value: 'leave out', label: 'Leave out' },
+] as const;
+
 interface ColumnsProps {
   source: SourceTable;
+  /** For a request that is really built: what each column means, in the words of a person. */
+  meanings?: { of: Record<string, string>; onChange: (column: string, meaning: string) => void };
   answers: Record<string, Answer>;
   onAnswer: (column: string, answer: Answer) => void;
   looked: boolean;
   onLooked: (looked: boolean) => void;
 }
 /** The portal only proposes what may be personal. Somebody looks at each column and says so. */
-export const ChooseColumns = ({ source, answers, onAnswer, looked, onLooked }: ColumnsProps) => (
+export const ChooseColumns = ({ source, meanings, answers, onAnswer, looked, onLooked }: ColumnsProps) => (
   <>
     <p>
       Keep what you need. “Sounds personal” is a guess from the name of a column: it can be wrong, and it can
       miss one. You decide.
     </p>
+    {meanings && (
+      <p>
+        Hiding a part of a value (masking) is not possible yet. Leave out what nobody needs: it is then never
+        copied. A column that you mark as personal is kept as it is, and the platform knows that it is
+        personal.
+      </p>
+    )}
     {source.columns.map((column) => (
       <div key={column.name} className="column">
         <SelectField<Answer>
@@ -152,9 +168,16 @@ export const ChooseColumns = ({ source, answers, onAnswer, looked, onLooked }: C
           hint={[column.soundsPersonal && 'Sounds personal', column.meaning, column.stored]
             .filter(Boolean)
             .join(' · ')}
-          options={ANSWERS}
+          options={meanings ? REAL_ANSWERS : ANSWERS}
           onChange={(answer) => onAnswer(column.name, answer)}
         />
+        {meanings && answers[column.name] !== 'leave out' && (
+          <TextField
+            label={`What ${column.title} means`}
+            value={meanings.of[column.name] ?? column.meaning}
+            onChange={(meaning) => meanings.onChange(column.name, meaning)}
+          />
+        )}
       </div>
     ))}
     <Tick checked={looked} onChange={onLooked}>

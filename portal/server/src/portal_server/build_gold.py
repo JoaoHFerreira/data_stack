@@ -13,6 +13,7 @@ a `RequestError`:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 
 import yaml
@@ -76,8 +77,11 @@ def _definition(asked: BuildGold, query: Query) -> str:
         {"name": item.name, "type": item.kind, "description": item.meaning}
         for item in (*query.keys, *query.numbers)
     ]
+    # Who asks for a number of this table later has to know what is not in it.
+    only = "; ".join(_filters(asked, query)).replace("`", "")
+    meaning = " ".join(asked.meaning.split())
     content = {
-        "description": " ".join(asked.meaning.split()),
+        "description": f"{meaning.rstrip('.')}. Only: {only}" if only else meaning,
         "owner": asked.owner,
         "keys": [key.name for key in query.keys],
         "columns": [*columns, dict(PROCESSED_AT)],
@@ -104,6 +108,10 @@ A new table `{path}`, asked for in the data portal. Its meaning: {meaning}
 
 It is built when {tables} new. A new pipeline starts paused: somebody turns it on once.
 
+The query, which is one line in the job:
+
+{query}
+
 **Look at this before you accept it**
 
 - **The business rules are not in it.** The portal adds up the rows as they are. For example, it does not
@@ -127,13 +135,16 @@ It is built when {tables} new. A new pipeline starts paused: somebody turns it o
 
 def _body(asked: BuildGold, query: Query, path: str) -> str:
     tables = listed([f"`{table.path}`" for table in query.tables])
+    # A text of a person is in the query: it cannot end the block.
+    fence = "`" * max([3, *(len(ticks) + 1 for ticks in re.findall("`+", query.sql))])
     return BODY.format(
         path=path,
         meaning=as_written(asked.meaning),
         owner=as_written(asked.owner),
         numbers=_columns(query.numbers),
         keys=_columns(query.keys),
-        filters="\n".join(_filters(asked, query)) or "- every row",
+        filters="\n".join(f"- {text}" for text in _filters(asked, query)) or "- every row",
+        query=f"{fence}sql\n{query.sql}\n{fence}",
         tables=f"{tables} is" if len(query.tables) == 1 else f"{tables} are",
     )
 
@@ -141,9 +152,9 @@ def _body(asked: BuildGold, query: Query, path: str) -> str:
 def _filters(asked: BuildGold, query: Query) -> Iterator[str]:
     for item in asked.recipe.filters:
         name = item.column.partition(".")[2]
-        yield f"- `{name}` {item.is_} {as_written(item.value) if item.value else 'empty'}"
+        yield f"`{name}` {item.is_} {as_written(item.value) if item.value else 'empty'}"
     for column in query.dates:
-        yield f"- rows without `{column.name}` are not in the table"
+        yield f"rows with a `{column.name}`"
 
 
 def _columns(columns: Sequence[Made]) -> str:

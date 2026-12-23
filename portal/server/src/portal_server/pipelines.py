@@ -19,6 +19,8 @@ import yaml
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from portal_server.connectors import Secret
+
 DAGS = Path("airflow/dags")
 APPLIER = Path("k8s/charts/cdc-applier/values.yaml")
 CONNECTORS = Path("cdc/connectors/instances")
@@ -91,6 +93,15 @@ class Job:
     """It gets each change of a database (CDC): Delta files, no runs, and no stored results of checks."""
 
 
+@dataclass(frozen=True)
+class WayIn:
+    """How the jobs that exist reach a database."""
+
+    source: dict[str, Any]
+    """The `source` of a bronze job, without a table or a query."""
+    secret: Secret
+
+
 @dataclass
 class Jobs:
     found: list[Job] = field(default_factory=list)
@@ -99,7 +110,7 @@ class Jobs:
 
 def read_jobs(root: Path) -> Jobs:
     jobs = Jobs()
-    for path in sorted((root / DAGS / "domains").glob("*/[!_]*.yaml")):
+    for path in _pipeline_files(root):
         try:
             jobs.found += _pipeline_jobs(root, path)
         except ReadError as error:
@@ -109,6 +120,39 @@ def read_jobs(root: Path) -> Jobs:
     except ReadError as error:
         jobs.problems.append(str(error))
     return jobs
+
+
+def way_in(root: Path, system: str) -> WayIn | None:
+    """`system` as `source_system` writes it. None: no pipeline reads this database yet, and nobody else knows
+    its address in the cluster."""
+    for path in _pipeline_files(root):
+        try:
+            tasks = read_yaml(path, path.name).get("tasks", [])
+            found = next(filter(None, (_way_in(_templates(root), task, system) for task in tasks)), None)
+        except (ReadError, jinja2.TemplateError, ValueError, KeyError, TypeError):
+            continue  # `read_jobs` says what is wrong with this file
+        if found:
+            return found
+    return None
+
+
+def source_system(kind: str, database: str) -> str:
+    return f"{kind}, database {database}"
+
+
+def _way_in(templates: jinja2.Environment, task: dict[str, Any], system: str) -> WayIn | None:
+    text = _job_text(task)
+    source = json.loads(_render(templates, text)).get("source", {}) if text else {}
+    if "database" not in source or source_system(SYSTEMS[source["type"]], source["database"]) != system:
+        return None
+    for secret in task.get("secrets", []):
+        if secret["env"] == source.get("password_env"):
+            names = ("type", "host", "port", "database", "user", "password_env")
+            return WayIn(
+                {name: source[name] for name in names if name in source},
+                Secret(name=secret["secret"], key=secret["key"], variable=secret["env"]),
+            )
+    return None
 
 
 # ------------------------------------------------------------------ batch
@@ -121,6 +165,16 @@ class _Variables:
         return default
 
 
+def _pipeline_files(root: Path) -> list[Path]:
+    return sorted((root / DAGS / "domains").glob("*/[!_]*.yaml"))
+
+
+def _templates(root: Path) -> jinja2.Environment:
+    return jinja2.Environment(
+        loader=jinja2.FileSystemLoader(root / DAGS), undefined=jinja2.StrictUndefined, autoescape=False
+    )
+
+
 def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
     file = path.relative_to(root).as_posix()
     pipeline = read_yaml(path, file)
@@ -128,9 +182,7 @@ def _pipeline_jobs(root: Path, path: Path) -> list[Job]:
     defaults = read_yaml(defaults_path, file) if defaults_path.exists() else {}
     owner = {**defaults.get("default_args", {}), **pipeline.get("default_args", {})}.get("owner", "")
     schedule, waits_for = _schedule(pipeline.get("schedule", defaults.get("schedule")), file)
-    templates = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(root / DAGS), undefined=jinja2.StrictUndefined, autoescape=False
-    )
+    templates = _templates(root)
     found = []
     for task in pipeline.get("tasks", []):
         try:
