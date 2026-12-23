@@ -92,8 +92,14 @@ def website():
     server.server_close()
 
 
+WITHOUT_ADDRESS = {"git", "airflow_files"}
+"""They read and write files, and have tests of their own."""
+
+
 def test_every_tool_that_the_portal_knows_is_tested_here():
-    modules = {path.stem for path in SOURCE.glob("*.py")} - {"__init__", "names", "object_store"}
+    modules = (
+        {path.stem for path in SOURCE.glob("*.py")} - {"__init__", "names", "object_store"} - WITHOUT_ADDRESS
+    )
     assert modules == set(TOOLS)
     listed = [*known.ORCHESTRATORS, *known.DATAVIZ, *known.MONITORING, *known.QUERY_ENGINES]
     listed += oltp.DATABASES.values()

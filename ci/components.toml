@@ -341,6 +341,12 @@ paths = [
     # The server uses the lineage tool as a library (server/pyproject.toml).
     "lineage/pyproject.toml",
     "lineage/src/**",
+    # The server runs these on the files that it makes from a request, and its tests run the jobs.
+    "airflow/check_pipelines.py",
+    "airflow/pipeline_check/**",
+    "airflow/dags/dag_factory/**",
+    "analytics/tools/**",
+    "processors/duckdb/bronze/src/**",
 ]
 
 [components.ci]

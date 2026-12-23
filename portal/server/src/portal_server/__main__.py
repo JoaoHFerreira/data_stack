@@ -22,6 +22,7 @@ from portal_server.app import create_app
 from portal_server.connections.known import connections
 
 HERE = Path(__file__).resolve()
+ONLY_HERE = ("127.0.0.1", "localhost", "::1")
 DEPTH = 4  # portal/server/src/portal_server
 
 
@@ -29,10 +30,16 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     repository = Path(os.environ.get("PORTAL_REPOSITORY") or HERE.parents[DEPTH])
     page = Path(os.environ.get("PORTAL_PAGE") or repository / "portal/dist/index.html")
+    host = os.environ.get("PORTAL_HOST") or "127.0.0.1"
+    found = connections(os.environ, repository)
+    if any(connection.kind == "code_host" for connection in found) and host not in ONLY_HERE:
+        raise SystemExit(
+            "PORTAL_GIT lets everybody who reaches the portal make a branch: not with PORTAL_HOST"
+        )
     hosts = (os.environ.get("PORTAL_NAMES") or "localhost,127.0.0.1").split(",")
     uvicorn.run(
-        create_app(repository, page, hosts, connections(os.environ, repository)),
-        host=os.environ.get("PORTAL_HOST") or "127.0.0.1",
+        create_app(repository, page, hosts, found),
+        host=host,
         port=int(os.environ.get("PORTAL_PORT") or 8100),
         log_level="warning",
     )

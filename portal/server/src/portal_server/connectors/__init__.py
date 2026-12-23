@@ -294,6 +294,8 @@ class Change(_Record):
     body: str
     """What, why and what to look at, in Markdown."""
     files: tuple[FileChange, ...]
+    base: str
+    """The version that `CodeHost.base` gave: the files were checked against it."""
 
 
 class Proposal(_Record):
@@ -310,8 +312,8 @@ class Proposal(_Record):
 
 
 class CodeHost(Tool, Protocol):
-    def base(self, folder: Path) -> None:
-        """Puts the files that a change starts from in this empty folder, so that they can be checked."""
+    def base(self, folder: Path) -> str:
+        """Puts the files that a change starts from in this empty folder. The answer names their version."""
 
     def propose(self, change: Change) -> Proposal:
         """Only new files, and never on the main branch. `ProposalError`: it cannot be made."""
