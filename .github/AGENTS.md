@@ -13,7 +13,7 @@ For AI coding agents. Logic and full docs live in [../ci/](../ci/AGENTS.md); rea
 │   ├── deploy.yml        # entry: manual deploy/rollback of one environment
 │   ├── _component.yml    # reusable: one component: `test` (lint, test-unit, test-integration) and `image` (+ test-image)
 │   ├── _airflow.yml      # reusable: DAG factory on Airflow 2.11.0 / Python 3.12
-│   ├── _publish.yml      # reusable: build, Trivy, push GHCR, attest (+SBOM, cosign on release)
+│   ├── _publish.yml      # reusable: build, Trivy, test-image, push GHCR, attest (+SBOM, cosign on release)
 │   └── _terraform.yml    # reusable: plan (+PR comment) / plan -> approval -> promote -> apply -> smoke
 ├── actions/
 │   ├── setup-component/      # meta: installs the toolchains listed in components.toml (`docker`: buildx + free disk if needed)

@@ -33,6 +33,7 @@ ci/
 │   ├── test-services.sh       # up/env/down/logs of the integration services (CI and local)
 │   ├── build-images.sh        # make image + discovery of the built images + declared-image check; outputs registry and tag
 │   ├── last-successful-run.sh # commit of the last successful push run of a workflow: CI on main and CD start from there
+│   ├── test-images.sh         # make test-image on the images to publish; fails if one was replaced meanwhile
 │   ├── publish-images.sh      # tag + push to registries (with retries), emits {image,name,digest} subjects
 │   ├── promote-images.sh      # copy GHCR images by digest into an env's ECR
 │   ├── terraform-env.sh       # init (backend.hcl from vars) / plan / apply of envs/aws-<env>
@@ -121,6 +122,11 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
 - `k8s` depends on `oltp-simulator`: its smoke test runs that image.
 - The `image` job runs `make test-image` after the build, with the registry and tag that `build-images.sh` outputs:
   only that job has the images. A component with `images` needs the target (tested).
+- CD and releases build again (`_publish.yml`), so the `build-push` job runs `test-image` too: after the Trivy scan,
+  before the registry login, on the local images that `publish-images.sh` then tags and pushes. A separate job would
+  build a third time. `test-images.sh` fails when an image ID changed during the tests. What the publish jobs must
+  get from `cd.yml` and `release.yml` (`toolchains`, `services`) is tested in `test_workflows.py`. An image whose
+  `test-image` prints `nothing to do` (`cdc`, `oltp-simulator`) is published without a test of its own here.
 - `e2e` depends on every component its pipeline uses, so most changes run it. Its timeout covers building the Rust and
   Spark images without a cache.
 - `e2e` and `e2e-cdc` are separate so that a change to batch does not run the CDC test, and the reverse. A chart, simulator
