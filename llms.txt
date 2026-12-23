@@ -35,6 +35,11 @@
 - [k8s/README.md](k8s/README.md): Helm charts and install order
 - [terraform/README.md](terraform/README.md): AWS and local infrastructure
 - [ci/README.md](ci/README.md): CI/CD, registry and release process
+- [processors/](processors/): bronze, silver and gold jobs, started by Airflow; bronze and silver have three engines (DuckDB, Spark, Rust), gold has DuckDB only
+- [analytics/README.md](analytics/README.md): the table descriptions: what each silver and gold table and its columns mean, who owns it, which columns are personal; the dashboards on gold
+- [lineage/README.md](lineage/README.md): the `stack-lineage` command: where a column or a row comes from, and which dashboards use a column
+- [portal/README.md](portal/README.md): the self-service data portal: find a table with its meaning, lineage and last runs; it reads the real tables and cannot take requests yet
+- [e2e/](e2e/): end-to-end tests on kind: the batch pipeline, CDC (`e2e/cdc`) and the alerts (`e2e/observability`)
 
 ## Optional
 

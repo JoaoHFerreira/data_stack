@@ -151,6 +151,7 @@ def change(path, value=None):
         (("tables", ORDERS_SOURCE, "columns", 1, "stored"), None, "sources", "differs in ['note']"),
         (("sourceTables",), [], "sources", "nobody has brought in"),
         (("tables", SALES, "columns", 0, "unknown"), "nobody knows", "lineage", "because nobody knows"),
+        (("tables", PRODUCTS, "columns", 0, "how"), "if it is text: trim", "lineage", "a: if it is text"),
         (("tables", SALES, "columns", 0, "from"), [f"{ORDERS}.a"], "lineage", "daily_sales: made from"),
         (("tables", ORDERS, "columns", 1, "fromRun"), None, "lineage", "not answered from the record"),
         (

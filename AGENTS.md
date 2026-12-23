@@ -120,7 +120,7 @@ Every change reaches `main` through a pull request, also when an agent writes it
 scripts/dev-services.sh up                      # PostgreSQL, MySQL, Docker for integration tests
 make components                                 # registry: name -> folder
 make lint test-unit                             # every component (KEEP_GOING=0 to stop early)
-make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder
+make test-unit COMPONENTS="airflow cdc"         # some components, by name or folder; a misspelled name stops with an error
 make -C <component> test-integration            # one component
 make check-docs                                 # links, commands and diagrams in the docs
 pre-commit install                              # optional hooks (.pre-commit-config.yaml)

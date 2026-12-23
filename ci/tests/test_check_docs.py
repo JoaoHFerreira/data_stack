@@ -15,7 +15,20 @@ toolchains = []
 services = []
 images = []
 """
+SUB_COMPONENT = """
+[components.sub]
+path = "app/sub"
+description = "x"
+toolchains = []
+services = []
+images = []
+"""
 GOOD_README = "# Root\n\n[readme](app/README.md#how-it-runs) [agents](app/AGENTS.md)\n\n`make -C app lint`\n"
+GOOD_LLMS = "# App\n\n- [app](app/README.md): the app\n"
+APP_MISSING = "llms.txt: component app is not named: add a link to app/README.md"
+SUB_MISSING = (
+    "llms.txt: component sub is not named: add a link to app/sub/README.md, or a folder above it such as app/"
+)
 
 
 @pytest.fixture
@@ -27,6 +40,7 @@ def repo(tmp_path):
             "app/AGENTS.md": "# Agents\n",
             "app/Makefile": "lint test-unit:\n\ttrue\n",
             "ci/components.toml": HEADER + APP_COMPONENT,
+            "llms.txt": GOOD_LLMS,
         }
         files.update({name.replace("__", "/"): text for name, text in changed.items()})
         for name, text in files.items():
@@ -54,10 +68,39 @@ def test_a_consistent_repository_has_no_problems(repo):
             "README.md: `make -C app deploy` does not exist",
         ),
         ({"app/AGENTS.md": None, "README.md": "[a](app/README.md)\n"}, "app/AGENTS.md: missing"),
+        ({"llms.txt": None}, "llms.txt: missing"),
     ],
 )
 def test_reports_each_problem(repo, changed, expected):
     assert repo(**changed) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("llms", "named"),
+    [
+        ("- [app](app/README.md)\n", True),
+        ("- [app](app/AGENTS.md)\n", True),
+        ("- [app](app/)\n", True),
+        ("- [the app](README.md) and app/\n", True),
+        ("- [app](app)\n", False),  # a bare word is not a path
+        ("- the app and the ci tools\n", False),
+        ("- [x](myapp/README.md) and [y](xapp/)\n", False),  # the name inside another path
+        ("# Nothing here\n", False),
+    ],
+)
+def test_llms_txt_names_each_component_by_its_path(repo, llms, named):
+    assert repo(**{"llms.txt": llms}) == ([] if named else [APP_MISSING])
+
+
+def test_a_folder_named_by_llms_txt_counts_the_components_below_it(repo):
+    files = {
+        "ci/components.toml": HEADER + APP_COMPONENT + SUB_COMPONENT,
+        "app/sub/README.md": "# Sub\n",
+        "app/sub/AGENTS.md": "# Sub\n",
+        "README.md": GOOD_README + "[sub](app/sub/README.md) [sub agents](app/sub/AGENTS.md)\n",
+    }
+    assert repo(**files, **{"llms.txt": "- [app](app/)\n"}) == []
+    assert repo(**files, **{"llms.txt": "- [app](app/README.md)\n"}) == [SUB_MISSING]
 
 
 def test_a_component_page_the_root_does_not_link_is_reported(repo):

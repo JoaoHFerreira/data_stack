@@ -1,7 +1,8 @@
 # What is missing for a self-service data platform
 
-**Status: an analysis.** One part is started: the user interface of a [portal](../../portal/README.md),
-with sample data, which also says which points below have a screen. Written on 22 December 2026, from the
+**Status: an analysis.** One part is started: the [portal](../../portal/README.md). It reads the real tables,
+but cannot take requests yet: its Create and Requests pages still show sample data. It also says which points
+below have a screen. Written on 22 December 2026, from the
 code on `main` and the work in progress on that day. It adds to [GAPS.md](../GAPS.md), which lists
 what is missing in the stack itself, and to the [roadmap](../ROADMAP.md).
 
@@ -11,7 +12,7 @@ source", needs somebody who knows this repository and Kubernetes. Four things wo
 
 1. **People can sign in**, and each one sees only what they may see.
 2. **People can find a table** and know what it means, who owns it and whether it is fresh.
-3. **A new table or source is a short form**, not 236 lines of YAML and a secret made by hand.
+3. **A new table or source is a short form**, not many lines of YAML and a secret made by hand.
 4. **A mistake stays small**: limits per team, and automatic checks instead of a person who remembers.
 
 "Self-service" here means: *a person gets the result without waiting for the platform maintainer*.
@@ -23,8 +24,8 @@ It does not mean without rules. If it also means selling the platform to other c
 | Who | Wants to | Today | Alone? |
 |---|---|---|---|
 | Business user | open a dashboard | one [on gold](../../analytics/README.md#dashboards), on a laptop. On AWS Metabase reads the source databases | 🟡 |
-| Business user | know if a number is right and fresh | asks somebody | ❌ |
-| Analyst | find the right table | reads the code: there is no catalog | ❌ |
+| Business user | know if a number is right and fresh | the portal shows the age of a table and what its checks found, on a laptop. The live tables have no checks | 🟡 |
+| Analyst | find the right table | the portal's Data page finds a table by name, meaning or column; the tables that CDC keeps up to date have no definition yet | 🟡 |
 | Analyst | query the lake with SQL | the gold tables, [on a laptop](../../k8s/charts/trino/README.md). Not on AWS | 🟡 |
 | Analyst | define a metric once, for everyone | writes it again in each dashboard | ❌ |
 | Data engineer | add a table from a known source | one YAML pull request, by hand | 🟡 |
@@ -80,23 +81,23 @@ the source password of another. With one team that is fine; with two it is not.
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| B1 | Catalog: tables, columns, meaning, owner | the code | L | ❌ |
+| B1 | Catalog: tables, columns, meaning, owner | the portal's Data page, from [analytics/tables](../../analytics/README.md); no definition yet for the CDC tables | L | 🔨 |
 | B2 | A contract per table: columns, freshness, personal data, owner | the job file says how to write a table, not what it promises | M | ❌ |
-| B3 | Lineage of columns and rows | being added to the result of each job | L | 🔨 |
-| B4 | Quality results with history | rejected rows are kept; results of each rule are being stored | M | 🔨 |
+| B3 | Lineage of columns and rows | the [lineage tool](../../lineage/README.md) answers both; the portal shows the columns | L | 🔨 |
+| B4 | Quality results with history | rejected rows and the results of each rule are kept; the portal shows those of the last run. No checks on the CDC tables (O17) | M | 🔨 |
 | B5 | A mark on each table: tested, owned, fresh | nothing | S, after B1 and B4 | ❌ |
-| B6 | Business terms: what is a sale, a customer, a late delivery | rules for sales are being written with the gold layer | S | 🔨 |
+| B6 | Business terms: what is a sale, a customer, a late delivery | [business-rules.md](../business-rules.md) for the gold tables; some definitions wait for the owner | S | 🔨 |
 
 ### C. Bring data in
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| C1 | A template: name the table, get bronze, silver, checks and schedule | `lake_daily.yaml` has 236 lines for four tables | M | ❌ |
+| C1 | A template: name the table, get bronze, silver, checks and schedule | each table is some 50 lines in `lake_daily.yaml`, by hand | M | ❌ |
 | C2 | Shared rules: "this is an email" instead of the same checks in each job | rules are repeated per job | M | 📝 |
 | C3 | Connect a database that the company already has | Terraform only knows databases that it creates itself; the user, the secret and the network path are by hand | M | ❌ |
 | C4 | More kinds of sources: files, APIs, SaaS tools, SQL Server, Oracle | bronze reads PostgreSQL and MySQL only | L | ❌ |
 | C5 | Read only what changed | batch reads the full table every night | M | ❌ |
-| C6 | Handle a changed source column on purpose | CDC adds new columns by itself; batch has no rule, and nobody is told | M | ❌ |
+| C6 | Handle a changed source column on purpose | CDC adds new columns by itself; batch copies them, and a report each night names those that nobody described | M | 🔨 |
 | C7 | Upload a spreadsheet | nothing | S | ❌ |
 
 For C4, compare an existing tool (such as Airbyte or dlt) with writing our own before any code. Each
@@ -106,8 +107,8 @@ API that we connect ourselves is code to maintain for years.
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| D1 | Gold tables | the first three are being built | M | 🔨 |
-| D2 | Analysts write a gold table in SQL, with tests, without an engineer | gold jobs will be files in this repository | M | ❌ |
+| D1 | Gold tables | three, for sales and deliveries | M | 🔨 |
+| D2 | Analysts write a gold table in SQL, with tests, without an engineer | the SQL and its checks are in the pipeline file, by hand | M | ❌ |
 | D3 | A place to try a change: own copy or schema, removed by itself | laptop only | L | ❌ |
 | D4 | Load past days again, safely | by hand | M | ❌ |
 | D5 | Notebooks for exploration | nothing | M | ❌ |
@@ -141,12 +142,12 @@ API that we connect ourselves is code to maintain for years.
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
 | G1 | First deployment on AWS | written and tested with mocks, never run (O1) | M | ❌ needs an account |
-| G2 | Metrics, dashboards, alerts | being built | L | 🔨 |
+| G2 | Metrics, dashboards, alerts | they exist, and are tested on kind; the alerts reach nobody yet (O20) | L | 🔨 |
 | G3 | Alerts reach the owner of the table | every pipeline has the same owner, `data-team` | S, after G2 | ❌ |
 | G4 | A promise per table: "ready at 06:00" | nothing | S, after B2 | ❌ |
 | G5 | Restore, tested | the lake keeps versions and RDS keeps backups; nobody has restored them | M, after G1 | ❌ |
 | G6 | Nodes that grow with the work | the AWS role for it exists; the component is not installed | S | ❌ |
-| G7 | Status page: what is late or broken now | nothing | S, after G2 | ❌ |
+| G7 | Status page: what is late or broken now | the portal shows the alerts and the age of the tables, on a laptop | S, after G2 | 🔨 |
 | G8 | More than one person who can repair it | one maintainer | not code | ❌ |
 
 ### H. Help people use it
@@ -154,7 +155,7 @@ API that we connect ourselves is code to maintain for years.
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
 | H1 | Guides per person: "I want a dashboard", "I want to add a table" | the documentation is written for engineers | S | ❌ |
-| H2 | A demo with everything in it | planned (O18) | M | ❌ |
+| H2 | A demo with everything in it | [make demo](../demo.md), never run on a laptop yet (O18) | M | 🔨 |
 | H3 | A front page that links the tools | nothing | S | ❌ |
 | H4 | One place to ask for help, with a clear answer time | GitHub issues | S | ❌ |
 | H5 | Measure use: active people, time to a first dashboard, unused tables | nothing | S | ❌ |
@@ -182,7 +183,7 @@ never comes.
 
 | Step | What | Items | The proof that it works |
 |---|---|---|---|
-| 0 | Finish what is running | B3, B4, D1, G2 | alerts, gold tables and lineage are on `main` |
+| 0 | Finish what is running (done) | B3, B4, D1, G2 | alerts, gold tables and lineage are on `main` |
 | 1 | **A contract per table**, in Git, checked by CI | B2, F4, F5 | a table without owner or meaning cannot be merged |
 | 2 | **SQL on the lake, Metabase on gold** | E1, E2, F3 | an analyst answers a question without an engineer |
 | 3 | **A template for a new table** | C1, C2, F6 | a person who does not know Kubernetes adds a table in under an hour |
@@ -231,6 +232,6 @@ preview environments (D3).
 
 ## How sure this is
 
-Checked in the code: every cell of "Today", apart from work marked 🔨 or 📝, which was on branches and may
-change before it is merged. **Not checked:** sizes are estimates; part I is general knowledge about
+Checked in the code: every cell of "Today". Those about the portal, lineage, checks, gold, alerts and the demo were
+corrected on 23 December 2026. **Not checked:** sizes are estimates; part I is general knowledge about
 selling software, not market research or legal advice; no tool named here was compared or tried.

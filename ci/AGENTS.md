@@ -23,9 +23,10 @@ ci/
 ├── rulesets/release-tags.json # tags */v* immutable (admins can bypass)
 ├── services/compose.yaml      # postgres:16 (logical WAL), mysql:8.0 (ROW+GTID), moto S3
 ├── scripts/
-│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, names in file maps, Mermaid pitfalls
+│   ├── check_docs.py          # links, anchors, make commands, README/AGENTS.md of each component and of DOC_FOLDERS, names in file maps, every component named in llms.txt (by its path or a folder above it), Mermaid pitfalls
 │   ├── check_ignored.py       # no tracked file is ignored by .gitignore (git ls-files -ci); the ci.yml `hygiene` job
 │   ├── registry.py            # load/validate components.toml; glob matching (last match wins)
+│   ├── resolve_components.py  # root Makefile: COMPONENTS (names or folders) -> name=path; an unknown name or an empty list exits 1
 │   ├── changed_components.py  # diff/event -> matrix, names, groups, images (CI + CD)
 │   ├── release_info.py        # tag <component>/vX.Y.Z -> component, version, image tags
 │   ├── ci_success.py          # aggregates toJSON(needs) into the single required check; a skipped job needs a reason
@@ -44,6 +45,7 @@ ci/
 │   └── apply-rulesets.sh      # gh api: create/update rulesets, --dry-run (admins only; never in CI)
 └── tests/                     # pytest (+ plan-comment.test.js for node --test)
     ├── test_registry.py       # globbing, validation, every Makefile registered + contract targets
+    ├── test_resolve_components.py  # root COMPONENTS: names, folders, unknown or empty lists stop make before a target runs
     ├── test_changed_components.py, test_release_info.py, test_ci_success.py
     ├── test_check_docs.py     # check_docs.py on a fake repository and on this one
     ├── test_check_ignored.py  # check_ignored.py on small git repositories, and on this one
