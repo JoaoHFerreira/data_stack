@@ -249,6 +249,9 @@ ci/scripts/test-services.sh down
 make -C ci act-lint                        # the `changes` job of ci.yml under act
 ```
 
+The root `make lint COMPONENTS=…` checks every name first: an unknown name stops with `… is not a component. Did you mean …?`
+(`ci/scripts/resolve_components.py`, the names of `components.toml`).
+
 `test-services.sh` publishes the ports 5432, 3306 and 5000. When they are taken, or for a second set next to the
 first, set `TEST_PG_PORT`, `TEST_MYSQL_PORT`, `TEST_S3_PORT` and another compose project in `TEST_SERVICES_PROJECT`,
 for `up` and for `down`. It waits `TEST_SERVICES_TIMEOUT` seconds (300) for the services to be healthy.
