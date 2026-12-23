@@ -168,7 +168,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
 │                             the alerts in e2e/observability; the demo in e2e/demo
-├── lineage/                  where a column or a row comes from (command line tool)
+├── lineage/                  where a column or a row comes from, and what uses it (command line tool)
 ├── portal/                   self-service data portal: the real tables, and forms with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI

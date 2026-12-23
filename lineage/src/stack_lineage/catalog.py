@@ -105,9 +105,13 @@ class LineageCatalog:
         return output.schema if output is not None else None
 
     def output(self, dataset: Dataset) -> OutputLineage | None:
+        writer = self.writer(dataset)
+        return writer.output(dataset) if writer is not None else None
+
+    def writer(self, dataset: Dataset) -> JobLineage | None:
         """The latest job that writes the dataset wins, as it does in the lake."""
-        written = [resolved.lineage.output(dataset) for resolved in self.written]
-        return next((output for output in reversed(written) if output is not None), None)
+        lineages = (resolved.lineage for resolved in reversed(self.written))
+        return next((lineage for lineage in lineages if lineage.output(dataset) is not None), None)
 
     def find_dataset(self, text: str, inputs_too: bool = False) -> Dataset:
         """A dataset by its full name or by the end of it, such as ``silver/commerce/orders``."""
@@ -127,17 +131,27 @@ class LineageCatalog:
     def trace(self, dataset: Dataset, column: str, exists: bool = False) -> ColumnTrace:
         """``exists``: a job that reads the column proves that the dataset has it."""
         output = self.output(dataset)
-        step = ColumnTrace(dataset, column, output)
         if output is None:
-            return step
-        inputs = output.columns.get(column)
-        if inputs is None and exists and output.other_column is not None:
-            inputs = output.other_column(column)
-        if inputs is None:
-            step.unknown = _reason_for(output, column, exists)
+            return ColumnTrace(dataset, column, None)
+        return self.trace_output(output, column, exists)
+
+    def trace_output(self, output: OutputLineage, column: str, exists: bool = False) -> ColumnTrace:
+        """The same for something that no job writes, such as a card of a dashboard."""
+        step = ColumnTrace(output.dataset, column, output)
+        inputs = inputs_of(output, column, exists)
+        if isinstance(inputs, str):
+            step.unknown = inputs
             return step
         step.parents = [(found, self.trace(found.dataset, found.column, exists=True)) for found in inputs]
         return step
+
+
+def inputs_of(output: OutputLineage, column: str, exists: bool = False) -> tuple[InputField, ...] | str:
+    """The columns behind one column, or the reason why they are unknown."""
+    inputs = output.columns.get(column)
+    if inputs is None and exists and output.other_column is not None:
+        inputs = output.other_column(column)
+    return _reason_for(output, column, exists) if inputs is None else inputs
 
 
 def _reason_for(output: OutputLineage, column: str, exists: bool) -> str:

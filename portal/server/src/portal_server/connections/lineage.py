@@ -13,6 +13,9 @@ What is still not known is asked of the lake, when it is connected: the record o
 (connections/run_records.py). Such an answer carries the time of that run, `fromRun`. When the job file was
 changed since, the record is no answer: the column stays unknown, and the reason says so.
 
+Which cards of analytics/dashboards use a column is answered for gold, and for another table that a card
+reads. For an earlier column, the page finds the cards through the columns that are made from it.
+
 Each table is asked about by its path. A table the tool has no answer for says so, and a column it cannot
 prove carries the reason: unknown is never turned into "starts here".
 """
@@ -29,13 +32,16 @@ from typing import Any
 from fastapi import APIRouter
 from stack_lineage.catalog import ColumnTrace, LineageCatalog
 from stack_lineage.connectors import read_connectors
+from stack_lineage.dashboards import Card, DashboardReader
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset, InputField, OutputLineage, Transformation
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
+from stack_lineage.usage import Usage, UsageFinder
 
 from portal_server.connections import Additions, AwayError, Connection
 from portal_server.connections.lake import Store
 from portal_server.connections.run_records import BROKEN, Record, RunRecords, same_job
+from portal_server.dashboards import dashboard_files
 from portal_server.pipelines import APPLIER
 
 Json = dict[str, Any]
@@ -113,6 +119,7 @@ class Lineage:
         answers = _Answers(runs, unread, tables)
         if self._records:
             answers.add_records(self._records.read(answers.jobs_with_unknowns()))
+        answers.add_cards(self._repository)
         return Additions(answers.news)
 
     def routes(self) -> APIRouter | None:
@@ -192,6 +199,33 @@ class _Answers:
             why = record if isinstance(record, str) else CHANGED.format(record.ended)
             for column in self._unknown(table).values():
                 column["unknown"] += f"; {why}"
+
+    def add_cards(self, repository: Path) -> None:
+        """Which cards of the dashboards use each column of the tables that dashboards read."""
+        cards, unread = self._cards(repository)
+        read = {dataset.name for card in cards for dataset in card.lineage.inputs}
+        asked = [
+            table
+            for path, table in self._by_path.items()
+            if unread or table["layer"] == "gold" or path in read
+        ]
+        for table in (table for table in asked if "lineage" not in self._of(table["id"])):
+            dataset = self._catalog.find_dataset(table["path"])
+            for name in list(self._of(table["id"])["columns"]):
+                finder = UsageFinder(self._catalog, cards, dataset, name)
+                used = [_use(card, usage) for card, usage in finder.cards() if usage.is_used or usage.doubts]
+                self._column(table, name).update({"cards": used + unread} if used or unread else {})
+
+    def _cards(self, repository: Path) -> tuple[list[Card], list[Json]]:
+        """And the files that cannot be read: their cards can use every column."""
+        cards: list[Card] = []
+        unread: list[Json] = []
+        for path in dashboard_files(repository):
+            try:
+                cards += DashboardReader(self._catalog).read(path)
+            except LineageError:
+                unread.append({"name": path.relative_to(repository).as_posix(), "use": "unknown"})
+        return cards, unread
 
     def _from_run(self, table: Json, dataset: Dataset, run: JobRun, ended: datetime) -> None:
         catalog = LineageCatalog(({**self._runs, dataset.name: run}).values(), self._described_columns)
@@ -337,6 +371,12 @@ class _Answers:
         column = self._column(table, name)
         if "from" not in column:
             column["unknown"] = reason
+
+
+def _use(card: Card, usage: Usage) -> Json:
+    """`shows`: a number or a name on the card is made of it; `decides`: only which ones, or which rows."""
+    use = "shows" if usage.values else "decides" if usage.is_used else "unknown"
+    return {"dashboard": card.dashboard, "name": card.name, "use": use}
 
 
 def _plain(reason: str) -> str:

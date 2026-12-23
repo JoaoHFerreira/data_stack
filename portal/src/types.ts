@@ -36,8 +36,18 @@ export interface Column {
   unknown?: string;
   /** It comes from no column: the job adds it, or it counts rows. */
   generated?: boolean;
+  /** The cards of dashboards that use it. Only for tables that dashboards read. */
+  cards?: CardUse[];
   /** Only lineage knows this column: the table may have more. */
   seenByLineage?: boolean;
+}
+
+/** `shows`: a number or a name on the card is made of the column. `decides`: only which ones, or which rows count.
+ * `unknown`: nobody can tell; without a dashboard, `name` is a file that cannot be read. */
+export interface CardUse {
+  dashboard?: string;
+  name: string;
+  use: 'shows' | 'decides' | 'unknown';
 }
 
 export interface Check {

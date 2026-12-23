@@ -1,4 +1,5 @@
-"""Column lineage of a query: a bronze ``source.query`` (PostgreSQL, MySQL) or a gold ``query`` (DuckDB).
+"""Column lineage of a query: a bronze ``source.query`` (PostgreSQL, MySQL), a gold ``query`` (DuckDB) or
+the ``sql`` of a dashboard card (Trino).
 
 The schema of a source database is never known here, so the resolver only answers what the text alone
 proves. A column of ``SELECT * FROM orders`` is followed because there is one table it can come
@@ -46,12 +47,18 @@ _WINDOWED = Transformation(INDIRECT, WINDOW)
 _ORDERED = Transformation(INDIRECT, SORT, "the order inside the aggregate")
 
 DUCKDB = "duckdb"
+TRINO = "trino"
 
 # The databases call these without parentheses, and the parser returns some as columns.
 _VALUES_WITHOUT_COLUMN = frozenset(
     {"user", "current_user", "session_user", "system_user", "current_role", "current_catalog"}
     | {"current_schema", "current_date", "current_time", "current_timestamp", "localtime"}
     | {"localtimestamp", "utc_date", "utc_time", "utc_timestamp"}
+)
+# In Trino the others are plain names: a column can be called `user`.
+_VALUES_WITHOUT_COLUMN_IN_TRINO = frozenset(
+    {"current_date", "current_time", "current_timestamp", "localtime", "localtimestamp"}
+    | {"current_user", "current_catalog", "current_schema"}
 )
 _SELECT_CLAUSES = frozenset(
     {"expressions", "from_", "joins", "where", "group", "having", "order", "limit", "offset", "distinct"}
@@ -64,7 +71,10 @@ _NOT_SUPPORTED = (exp.Star, exp.UDTF, exp.Lambda, exp.Command, exp.Dot, exp.Plac
 # DuckDB: columns by a pattern or a position, and functions whose arguments the parser does not keep.
 _NOT_SUPPORTED_IN_DUCKDB = (exp.Columns, exp.PositionalColumn, exp.Comprehension, exp.DateBin, exp.Decode)
 # The parser cannot tell the unit `'month'` from a column `month`, so only the text shows which one it is.
-_FUNCTIONS_WITH_UNIT = frozenset({"date_trunc", "datetrunc", "date_diff", "datediff"})
+_FUNCTIONS_WITH_UNIT = {
+    DUCKDB: frozenset({"date_trunc", "datetrunc", "date_diff", "datediff"}),
+    TRINO: frozenset({"date_trunc", "date_diff", "date_add"}),
+}
 _CTE_QUERIES = (exp.Select, exp.SetOperation, exp.Subquery)
 
 # Key of an expression without alias: it has a position, but the database chooses its name.
@@ -132,17 +142,18 @@ def resolve_query(
         raise UnresolvedError("the query cannot be parsed") from None
     if len(statements) != 1 or not isinstance(statements[0], _CTE_QUERIES):
         raise UnresolvedError("the query is not one SELECT")
-    if dialect == DUCKDB:
-        _refuse_computed_units(text)
+    if dialect in _FUNCTIONS_WITH_UNIT:
+        _refuse_computed_units(text, dialect)
     resolver = _QueryResolver(dialect, name_table, read_columns)
     relation = resolver.resolve(statements[0], Scope())
     return QueryLineage(relation, tuple(dict.fromkeys(resolver.tables)), resolver.is_duckdb)
 
 
-def _refuse_computed_units(text: str) -> None:
-    tokens = sqlglot.tokenize(text, read=DUCKDB)
+def _refuse_computed_units(text: str, dialect: str) -> None:
+    functions = _FUNCTIONS_WITH_UNIT[dialect]
+    tokens = sqlglot.tokenize(text, read=dialect)
     for name, bracket, unit in zip(tokens, tokens[1:], tokens[2:], strict=False):
-        is_call = name.text.lower() in _FUNCTIONS_WITH_UNIT and bracket.token_type == TokenType.L_PAREN
+        is_call = name.text.lower() in functions and bracket.token_type == TokenType.L_PAREN
         if is_call and unit.token_type != TokenType.STRING:
             raise UnresolvedError(f"the unit of `{name.text}` is not a plain text")
 
@@ -159,6 +170,19 @@ class _QueryResolver:
     def is_duckdb(self) -> bool:
         return self._dialect == DUCKDB
 
+    @property
+    def is_trino(self) -> bool:
+        return self._dialect == TRINO
+
+    @property
+    def is_lake_engine(self) -> bool:
+        """DuckDB and Trino ignore capitals, have columns with fields, and know what USING merges."""
+        return self.is_duckdb or self.is_trino
+
+    @property
+    def values_without_column(self) -> frozenset[str]:
+        return _VALUES_WITHOUT_COLUMN_IN_TRINO if self.is_trino else _VALUES_WITHOUT_COLUMN
+
     def resolve(self, query: exp.Expression, scope: Scope) -> Relation:
         scope = self._with_ctes(query, scope)
         if isinstance(query, exp.Subquery):
@@ -171,9 +195,10 @@ class _QueryResolver:
         raise UnresolvedError(f"the query reads from {type(query).__name__.upper()}")
 
     def identifier(self, node: exp.Expression) -> str:
-        """The name to find it by. PostgreSQL stores unquoted names in lower case; DuckDB ignores case."""
+        """The name to find it by. PostgreSQL stores unquoted names in lower case, and the engines of the
+        lake ignore case."""
         name: str = node.name
-        if self.is_duckdb:
+        if self.is_lake_engine:
             if name != name.lower():
                 self._names_with_capitals.add(name.lower())
             return name.lower()
@@ -187,7 +212,7 @@ class _QueryResolver:
         ctes = dict(scope.ctes)
         for cte in clause.expressions:
             name = self.identifier(cte.args["alias"].this)
-            inside = Scope(ctes=ctes, outer=scope.outer, has_structs=self.is_duckdb)
+            inside = Scope(ctes=ctes, outer=scope.outer, has_structs=self.is_lake_engine)
             ctes[name] = self._cte(cte, inside, bool(clause.args.get("recursive")))
         return replace(scope, ctes=ctes)
 
@@ -251,7 +276,7 @@ class _QueryResolver:
             alias = item.args.get("alias")
             # DuckDB lets a subquery read the tables before it, as if it said LATERAL.
             outer = scope if self.is_duckdb and (scope.relations or scope.outer) else None
-            inside = Scope(ctes=scope.ctes, outer=outer, has_structs=self.is_duckdb)
+            inside = Scope(ctes=scope.ctes, outer=outer, has_structs=self.is_lake_engine)
             relation = self._renamed(self.resolve(item, inside), alias)
             return (self.identifier(alias.this) if alias and alias.this else ""), relation
         raise UnresolvedError(f"the query reads from {type(item).__name__.upper()}")
@@ -288,7 +313,7 @@ class _SelectResolver:
         _refuse_unknown_clauses(select, _SELECT_CLAUSES | ({"qualify"} if queries.is_duckdb else set()))
         self._queries = queries
         self._select = select
-        self._scope = Scope(ctes=scope.ctes, outer=scope.outer, has_structs=queries.is_duckdb)
+        self._scope = Scope(ctes=scope.ctes, outer=scope.outer, has_structs=queries.is_lake_engine)
         self._row_inputs: list[InputField] = []
         self._row_unknowns: list[str] = []
         self._columns: dict[str, QueryColumn] = {}
@@ -314,7 +339,7 @@ class _SelectResolver:
         if source is not None:
             self._add_relation(source.this)
         joins = self._select.args.get("joins") or []
-        if self._queries.is_duckdb:
+        if self._queries.is_lake_engine:
             for join in joins:
                 self._add_joined_relation(join)
                 self._add_join(join)
@@ -335,7 +360,7 @@ class _SelectResolver:
             raise UnresolvedError(f"the query uses {join.args['kind']} JOIN, which is not supported")
         before = self._scope
         label, relation = self._add_relation(join.this)
-        if self._queries.is_duckdb:
+        if self._queries.is_lake_engine:
             for node in join.args.get("using") or []:
                 self._merge_column(join, self._queries.identifier(node), before, relation)
 
@@ -350,7 +375,7 @@ class _SelectResolver:
 
     def _add_join(self, join: exp.Join) -> None:
         self._add_row_expression(join.args.get("on"), JOIN, "JOIN ON")
-        if self._queries.is_duckdb:
+        if self._queries.is_lake_engine:
             return
         relations = self._scope.relations
         for node in join.args.get("using") or []:
@@ -361,10 +386,11 @@ class _SelectResolver:
             self._add_row_columns([r.lookup(name) for r in relations.values()], JOIN, "JOIN USING")
 
     def _merge_column(self, join: exp.Join, name: str, before: Scope, joined: Relation) -> None:
-        """The value of a USING column without a table name, which depends on the side of the join."""
+        """The value of a USING column without a table name: Trino takes the first of both that is not NULL,
+        and in DuckDB it depends on the side of the join."""
         left, right = replace(before, outer=None).lookup("", name), joined.lookup(name)
         self._add_row_columns([left, right], JOIN, "JOIN USING")
-        side = (join.args.get("side") or "").upper()
+        side = "FULL" if self._queries.is_trino else (join.args.get("side") or "").upper()
         both = QueryColumn(unique_inputs(i.changed(_COMPUTED) for i in (*left.inputs, *right.inputs)))
         value = {"RIGHT": right, "FULL": both}.get(side, left)
         if side == "FULL" and (left.unknown or right.unknown):
@@ -437,6 +463,8 @@ class _SelectResolver:
         self._add_row_columns(self._columns.values(), GROUP_BY, "DISTINCT")
 
     def _add_order(self, order: exp.Order | None) -> None:
+        if self._queries.is_trino:
+            self._scope = replace(self._scope, aliases=self._aliases, alias_wins=True)
         for item in order.expressions if order else []:
             if isinstance(item.this, exp.Var):
                 self._row_unknowns.append("ORDER BY ALL with a row limit")
@@ -447,14 +475,15 @@ class _SelectResolver:
             self._add_row_columns([column], SORT, "ORDER BY with a row limit")
 
     def _by_position_or_name(self, node: exp.Expression) -> QueryColumn:
-        """GROUP BY and ORDER BY accept an output column by its number or its alias."""
+        """GROUP BY and ORDER BY accept an output column by its number or its alias. For Trino the scope says
+        whether the alias counts."""
         if node.is_int:
             position = int(node.this) - 1
             columns = list(self._columns.values())
             if self._open_stars or position >= len(columns):
                 return QueryColumn(unknown=f"position {node.this} counts the columns of a `*`")
             return columns[position]
-        if isinstance(node, exp.Column) and not node.table:
+        if isinstance(node, exp.Column) and not node.table and not self._queries.is_trino:
             name = self._queries.identifier(node.this)
             if name in self._aliases:
                 return self._alias_or_input(name, node)
@@ -483,7 +512,7 @@ class _SelectResolver:
             for relation in self._star_sources(item):
                 self._add_star(relation)
             return
-        if self._queries.is_duckdb:
+        if self._queries.is_lake_engine:
             _refuse_several_columns_or_rows(item)
         value = item.this if isinstance(item, exp.Alias) else item
         scope = self._scope
@@ -492,15 +521,17 @@ class _SelectResolver:
         self._scope = scope
         name = self._output_name(item)
         self._add_column(name, column)
-        if name is not None and isinstance(item, exp.Alias):
+        # Trino's ORDER BY finds every output by its name, also the ones without alias.
+        if name is not None and (isinstance(item, exp.Alias) or self._queries.is_trino):
             repeated = QueryColumn(unknown=f"two columns are named `{name}`")
             self._aliases[name] = repeated if name in self._aliases else column
 
     def _add_column(self, name: str | None, column: QueryColumn) -> None:
-        if name is not None and name in self._columns and not self._queries.is_duckdb:
+        if name is not None and name in self._columns and not self._queries.is_lake_engine:
             self._columns[name] = QueryColumn(unknown=f"two columns are named `{name}`")
             return
-        if name is None or name in self._columns:  # DuckDB: the first one keeps the name
+        # DuckDB: the first one keeps the name. Trino has both, and refuses to read either by name.
+        if name is None or name in self._columns:
             name = f"{_UNNAMED}{len(self._columns) + 1}"
         elif self._open_stars and self._queries.is_duckdb:
             reason = f"the `*` before `{name}` may have a column with this name, and the first one wins"
@@ -541,6 +572,8 @@ class _SelectResolver:
         if isinstance(item, exp.Column) and self._queries.is_duckdb:
             table = self._queries.identifier(item.args["table"]) if item.table else ""
             return self._scope.lookup(table, self._queries.identifier(item.this)).name
+        if isinstance(item, exp.Column) and self._queries.is_trino:
+            return str(item.name)
         return None
 
     def _output_name(self, item: exp.Expression) -> str | None:
@@ -589,7 +622,8 @@ class _ExpressionInputs:
             raise UnresolvedError(f"`{node.sql()}` is not a plain column")
         table = self._queries.identifier(node.args["table"]) if node.table else ""
         name = self._queries.identifier(node.this)
-        if not table and not node.this.args.get("quoted") and name.lower() in _VALUES_WITHOUT_COLUMN:
+        is_plain = not table and not node.this.args.get("quoted")
+        if is_plain and name.lower() in self._queries.values_without_column:
             yield from self._value_or_column(name.lower())
             return
         yield from self._scope.lookup(table, name).required_inputs()
@@ -611,7 +645,7 @@ class _ExpressionInputs:
         unsupported = _NOT_SUPPORTED_IN_DUCKDB if self._queries.is_duckdb else ()
         if isinstance(node, (*_NOT_SUPPORTED, *unsupported)):
             raise UnresolvedError(f"`{node.sql()}` is not supported")
-        if isinstance(node, exp.Func) and node.sql_name().lower() in _VALUES_WITHOUT_COLUMN:
+        if isinstance(node, exp.Func) and node.sql_name().lower() in self._queries.values_without_column:
             yield from self._value_or_column(node.sql_name().lower())
         yield from self._all(node.iter_expressions(), _COMPUTED)
 
@@ -690,7 +724,7 @@ class _ExpressionInputs:
         yield from relation.row_inputs
 
     def _inner_scope(self) -> Scope:
-        return Scope(ctes=self._scope.ctes, outer=self._scope, has_structs=self._queries.is_duckdb)
+        return Scope(ctes=self._scope.ctes, outer=self._scope, has_structs=self._queries.is_lake_engine)
 
     def _inner_relation(self, node: exp.Expression) -> Relation:
         relation = self._queries.resolve(node, self._inner_scope())
@@ -706,7 +740,7 @@ def _refuse_unknown_clauses(node: exp.Expression, known: frozenset[str]) -> None
 
 
 def _refuse_several_columns_or_rows(item: exp.Expression) -> None:
-    """DuckDB: one item of the SELECT can stand for many columns, or make many rows of one."""
+    """DuckDB and Trino: one item of the SELECT can stand for many columns, or make many rows of one."""
     for node in _nodes_of_this_query(item):
         is_star = isinstance(node, exp.Star) and not isinstance(node.parent, exp.Count)
         makes_rows = isinstance(node, exp.Anonymous) and node.name.lower() == "generate_subscripts"

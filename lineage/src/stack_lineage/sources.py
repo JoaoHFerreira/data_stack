@@ -42,7 +42,7 @@ class JobRun:
 
 
 def read_job_file(path: Path) -> JobRun:
-    return _parsed(str(path), _load_yaml(path), None)
+    return _parsed(str(path), read_yaml(path), None)
 
 
 def read_records(path: Path) -> list[JobRun]:
@@ -54,7 +54,7 @@ def read_records(path: Path) -> list[JobRun]:
 
 
 def _read_record(path: Path) -> JobRun:
-    record = _load_yaml(path)
+    record = read_yaml(path)
     if not isinstance(record, dict) or not isinstance(record.get("result"), dict):
         raise LineageError(f"{path} is not a run record: it needs `job` and `result`")
     result = record["result"]
@@ -66,7 +66,7 @@ def read_cdc_jobs(path: Path, connectors: Iterable[Connector] = ()) -> list[JobR
 
     ``connectors`` (:func:`stack_lineage.connectors.read_connectors`) say which table is behind a topic.
     """
-    content = _load_yaml(path)
+    content = read_yaml(path)
     if not isinstance(content, dict) or not (isinstance(content.get("jobs"), dict) or "tables" in content):
         raise LineageError(f"{path} is neither a job of the CDC applier nor the values of its chart")
     jobs: dict[str, Any] = {"": content}
@@ -91,7 +91,7 @@ def _parsed(label: str, raw: Any, result: Mapping[str, Any] | None, engine: str 
         return JobRun(label, problem=str(reason), result=result)
 
 
-def _load_yaml(path: Path) -> Any:
+def read_yaml(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
@@ -143,7 +143,7 @@ class PipelineReader:
         self._variables = _VariableStub(variables or {})
 
     def read(self, path: Path) -> list[JobRun]:
-        content = _load_yaml(path)
+        content = read_yaml(path)
         tasks = content.get("tasks") if isinstance(content, dict) else None
         if not isinstance(tasks, list):
             raise LineageError(f"{path} is not a pipeline: it has no `tasks`")

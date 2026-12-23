@@ -1,6 +1,6 @@
 import { splitRef, type Tables } from '../lib/engine';
-import { chainBefore, columnsIn, mayUse, type Step, traceColumn, whyUnknown } from '../lib/lineage';
-import type { Ref, Table } from '../types';
+import { cardsOf, chainBefore, columnsIn, mayUse, type Step, traceColumn, whyUnknown } from '../lib/lineage';
+import type { CardUse, Ref, Table } from '../types';
 import { LAYERS, showTime } from './format';
 
 const Link = ({ table }: { table: Table }) => (
@@ -92,6 +92,23 @@ export function RowDeciders({ table, tables }: { table: Table; tables: Tables })
   );
 }
 
+/** One line about the dashboards: what the column does there, and the cards by dashboard. */
+function Cards({ children, cards }: { children: string; cards: CardUse[] }) {
+  const titles = [...new Set(cards.map((card) => card.dashboard))];
+  return cards.length === 0 ? null : (
+    <p>
+      {children}{' '}
+      {titles
+        .map((title) => {
+          const names = cards.filter((card) => card.dashboard === title).map((card) => card.name);
+          return title ? `${title} (${names.join('; ')})` : names.join(', ');
+        })
+        .join(', ')}
+      .
+    </p>
+  );
+}
+
 /** The whole way of one real column, back to the source system, and what uses it. */
 export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }) {
   const { after } = traceColumn(column, tables, []);
@@ -100,6 +117,8 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
     table.rowDeciders?.some((decider) => decider.column === column || after.has(decider.column)),
   );
   const unsure = mayUse(column, tables);
+  const cards = cardsOf(column, tables);
+  const uses = changes.length + decides.length + cards.shows.length + cards.decides.length;
   return (
     <div className="notice" role="status">
       <ul>
@@ -123,13 +142,20 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
       ))}
       {decides.map((table) => (
         <p key={table.id}>
-          It also decides which rows are in <Link table={table} />.
+          It also decides which rows are in <Link table={table} />
+          {table.dashboards?.length
+            ? `, and so in the dashboards ${table.dashboards.map((dashboard) => dashboard.name).join(', ')}`
+            : ''}
+          .
         </p>
       ))}
+      <Cards cards={cards.shows}>Dashboards show it, or a value that changes with it:</Cards>
+      <Cards cards={cards.decides}>In these dashboards it only decides which rows or values count:</Cards>
+      <Cards cards={cards.unknown}>We cannot tell whether these use it:</Cards>
       {unsure.length > 0 && (
         <p>
-          We cannot tell whether {changes.length + decides.length > 0 ? 'anything else' : 'anything'} uses it,
-          because not all of these can be followed:{' '}
+          We cannot tell whether {uses > 0 ? 'anything else' : 'anything'} uses it, because not all of these
+          can be followed:{' '}
           {unsure.map((table, index) => (
             <span key={table.id}>
               {index > 0 && ', '}
@@ -139,7 +165,7 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
           .
         </p>
       )}
-      {unsure.length + changes.length + decides.length === 0 && <p>Nothing uses it after this.</p>}
+      {unsure.length + uses + cards.unknown.length === 0 && <p>Nothing uses it after this.</p>}
     </div>
   );
 }

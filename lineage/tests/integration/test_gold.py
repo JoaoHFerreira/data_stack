@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -247,7 +247,10 @@ def changed_tables(tables: Tables, table: str, column: str) -> Iterator[Tables]:
         yield {**tables, table: {**tables[table], column: arrow(new, values)}}
 
 
-def observed(sql: str, tables: Tables) -> dict[tuple[str, str], set[str]]:
+Runner = Callable[[str, Tables], Values | None]
+
+
+def observed(sql: str, tables: Tables, run: Runner = run) -> dict[tuple[str, str], set[str]]:
     """For each input column, the output columns that change with it; ``*`` when a row comes or goes."""
     before = run(sql, tables)
     assert before is not None
