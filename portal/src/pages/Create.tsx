@@ -36,23 +36,30 @@ const CHOICES = [
   ],
 ] as const;
 
-export const Create = () => (
-  <div className="page">
-    <header className="head">
-      <h1>Create</h1>
-      <p>Nothing goes live before the owner of the data agrees. You can try freely.</p>
-    </header>
-    <div className="choices">
-      {CHOICES.map(([route, color, title, text, name]) => (
-        <a key={route} href={`#${route}`} className={color}>
-          <small>{name}</small>
-          <strong>{title}</strong>
-          <span>{text}</span>
-        </a>
-      ))}
+/** What a tool that receives requests can build. The others go to the sample, also next to the real tables. */
+const REAL = ['create-pipeline', 'create-gold'];
+
+export function Create() {
+  const { catalog } = usePortal();
+  return (
+    <div className="page">
+      <header className="head">
+        <h1>Create</h1>
+        <p>Nothing goes live before the owner of the data agrees. You can try freely.</p>
+      </header>
+      <div className="choices">
+        {CHOICES.map(([route, color, title, text, name]) => (
+          <a key={route} href={`#${route}`} className={color}>
+            <small>{name}</small>
+            <strong>{title}</strong>
+            <span>{text}</span>
+            {catalog && !REAL.includes(route) && <span>Sample only: nobody receives it yet.</span>}
+          </a>
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+}
 
 const PLACES = [
   'I do not know',

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from '../lib/engine';
 import { type Health, health, traceTable, troubleBefore } from '../lib/lineage';
+import { canCombine } from '../lib/request';
 import { usePortal } from '../state';
 import type { Table } from '../types';
 import { AskTable } from '../ui/AskTable';
@@ -202,7 +203,7 @@ export function TablePage({ id }: { id: string }) {
             Open the clean table
           </a>
         )}
-        {usable && !catalog && table.layer === 'silver' && (
+        {(catalog ? has('code_host') && canCombine(table) : usable && table.layer === 'silver') && (
           <a className="button main" href={`#create-gold-${id}`}>
             Combine into a new table
           </a>

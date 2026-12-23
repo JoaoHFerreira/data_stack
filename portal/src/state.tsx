@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { readCatalog } from './connection';
 import type { Tables } from './lib/engine';
 import { APIS, REQUESTS, TABLES, TERMS } from './samples/catalog';
 import {
@@ -17,6 +18,7 @@ import {
   type DataApi,
   type Kind,
   type PortalRequest,
+  type Proposal,
   type Role,
   STAGES,
   type Table,
@@ -89,6 +91,8 @@ interface Portal {
   advance: (id: string) => void;
   cancel: (id: string) => void;
   canRead: (table: Table) => boolean;
+  /** The server made this proposal. The catalog has it from now on. */
+  proposed: (proposal: Proposal) => void;
 }
 
 const find = ({ connections }: Catalog, kind: Kind) => connections.find((one) => one.kind === kind);
@@ -113,7 +117,8 @@ export const SampleWorld = ({ children }: { children: ReactNode }) => (
 );
 
 /** With a catalog the pages show the real tables, and nothing of the sample gets between them. */
-export function PortalProvider({ children, catalog }: { children: ReactNode; catalog?: Catalog }) {
+export function PortalProvider({ children, catalog: first }: { children: ReactNode; catalog?: Catalog }) {
+  const [catalog, setCatalog] = useState(first);
   const [requests, setRequests] = useStored<PortalRequest[]>('requests', REQUESTS);
   const [role, setRole] = useStored<Role>('role', 'business');
 
@@ -142,6 +147,18 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
     (id: string) => setRequests((all) => all.filter((request) => request.id !== id)),
     [setRequests],
   );
+
+  const proposed = useCallback((proposal: Proposal) => {
+    setCatalog(
+      (now) =>
+        now && {
+          ...now,
+          proposals: [proposal, ...(now.proposals ?? []).filter(({ id }) => id !== proposal.id)],
+        },
+    );
+    // When this fails, the page goes on with the proposal that it has.
+    readCatalog().then(setCatalog, () => undefined);
+  }, []);
 
   const sample = useMemo<Portal>(() => {
     const tables = new Map(TABLES.map((table) => [table.id, table]));
@@ -174,8 +191,9 @@ export function PortalProvider({ children, catalog }: { children: ReactNode; cat
       advance,
       cancel,
       canRead,
+      proposed,
     };
-  }, [requests, role, setRole, send, advance, cancel]);
+  }, [requests, role, setRole, send, advance, cancel, proposed]);
   const real = useMemo<Portal | null>(
     () =>
       catalog

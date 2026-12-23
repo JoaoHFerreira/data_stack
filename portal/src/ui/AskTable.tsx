@@ -3,6 +3,7 @@ import { askServer } from '../connection';
 import { columnOf, recipeColumns, splitRef, type Tables } from '../lib/engine';
 import { usePortal } from '../state';
 import type { Ask, Column, Filter, Recipe, Ref, Row, Table, Value } from '../types';
+import { useAnswer, Waiting } from './Answer';
 import { count, show } from './format';
 import { NoTool } from './NoTool';
 import { Bars, Code, DataTable } from './parts';
@@ -25,45 +26,6 @@ interface Origin {
   columns: string[];
   rows: Value[][];
 }
-type Answer<T> = { value?: T; problem?: string };
-
-/** Asks the server, again when the question changes. An older answer is never shown for a newer question. */
-function useAnswer<T>(path: string, question?: unknown, wait = 0): Answer<T> & { again: () => void } {
-  const [tries, setTries] = useState(0);
-  const [answer, setAnswer] = useState<Answer<T> & { key?: string }>({});
-  const body = JSON.stringify(question);
-  const key = `${path} ${body} ${tries}`;
-  useEffect(() => {
-    const leaving = new AbortController();
-    const timer = setTimeout(
-      () =>
-        askServer<T>(path, body, leaving.signal).then(
-          (value) => setAnswer({ value, key }),
-          (error: Error) => !leaving.signal.aborted && setAnswer({ problem: error.message, key }),
-        ),
-      wait,
-    );
-    // The server stops the query when the connection closes.
-    return () => {
-      clearTimeout(timer);
-      leaving.abort();
-    };
-  }, [path, body, key, wait]);
-  return { ...(answer.key === key ? answer : {}), again: () => setTries(tries + 1) };
-}
-
-function Waiting({ answer }: { answer: Answer<unknown> & { again: () => void } }) {
-  if (!answer.problem) return <p role="status">Asking...</p>;
-  return (
-    <div role="alert">
-      <p className="notice warn">{answer.problem}</p>
-      <button type="button" onClick={answer.again}>
-        Ask again
-      </button>
-    </div>
-  );
-}
-
 const zip = (names: string[], values: Value[]): Row =>
   Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
 const named = (column: Column | undefined, value: Value) => show(value, column?.type ?? 'text', column?.name);
