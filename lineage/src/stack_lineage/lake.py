@@ -6,7 +6,7 @@ import datetime as dt
 import os
 import posixpath
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
@@ -20,6 +20,7 @@ from pyarrow import fs
 from stack_lineage.delta import DeltaLog
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset
+from stack_lineage.specs import INGESTED_AT
 
 _FILE_NAME = "__filename"  # a column that pyarrow adds
 _NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__"
@@ -60,6 +61,34 @@ def utc_text(moment: dt.datetime) -> str:
     """As in the result lines; without a time zone it is UTC, as in both specs."""
     in_utc = moment.astimezone(dt.UTC) if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
     return in_utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def loaded_at(footers: Iterable[pq.FileMetaData]) -> dt.datetime | None:
+    """The one `_ingested_at` of all rows, from the statistics in the footers; None when they do not prove it.
+
+    A bronze run gives all its rows the same time, and silver copies it. So a silver and a bronze table with
+    the same answer hold the rows of the same bronze run, whatever the clocks and the run records say.
+    """
+    found: set[dt.datetime | None] = set()
+    for footer in footers:
+        for index in range(footer.num_row_groups):
+            group = footer.row_group(index)
+            found |= _extremes(group) if group.num_rows else set()
+    return found.pop() if len(found) == 1 else None
+
+
+def _extremes(group: pq.RowGroupMetaData) -> set[dt.datetime | None]:
+    chunks = (group.column(index) for index in range(group.num_columns))
+    statistics = next((c.statistics for c in chunks if c.path_in_schema == INGESTED_AT), None)
+    if statistics is None or not statistics.has_min_max or statistics.null_count != 0:
+        return {None}
+    try:
+        values = (statistics.min, statistics.max)
+    except ValueError:  # nanoseconds: no engine of this repository writes them
+        return {None}
+    if not all(isinstance(value, dt.datetime) for value in values):
+        return {None}
+    return {value if value.tzinfo else value.replace(tzinfo=dt.UTC) for value in values}
 
 
 @dataclass(frozen=True)
@@ -124,6 +153,9 @@ class LakeDataset:
             partitions |= dict.fromkeys(file.partitions, "string")
         return tuple(Column(name, kind) for name, kind in {**found, **partitions}.items())
 
+    def loaded_at(self) -> dt.datetime | None:
+        return loaded_at(self._footer(file) for file in self.files())
+
     @property
     def delta_log(self) -> DeltaLog:
         return DeltaLog(self._filesystem, self._root)
@@ -153,6 +185,10 @@ class LakeDataset:
     def schema(self, file: LakeFile) -> pa.Schema:
         with self._open(file) as handle:
             return pq.read_schema(handle)
+
+    def _footer(self, file: LakeFile) -> pq.FileMetaData:
+        with self._open(file) as handle:
+            return pq.read_metadata(handle)
 
     def tables(self) -> Iterator[tuple[LakeFile, pa.Table]]:
         for file in self.files():

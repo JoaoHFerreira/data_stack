@@ -137,3 +137,23 @@ def test_the_key_reads_the_records_of_clean_tables_only(commerce):
     assert b'"run_id"' in reader.open_input_file(record).read()
     with pytest.raises(OSError, match="ACCESS_DENIED"):
         reader.delete_file(record)
+
+
+def steps(content, name) -> dict[str, str]:
+    table = next(table for table in content["tables"] if table["id"] == f"silver-commerce-{name}")
+    return {column["name"]: column["how"] for column in table["columns"] if "how" in column}
+
+
+def test_what_was_done_to_text_is_known_while_raw_holds_the_same_load(commerce):
+    """The job empties every text column. In the raw files of these tests, `created_at` is one."""
+    known = steps(read(commerce), "orders")
+    assert (known["order_id"], known["updated_at"]) == ("changed to the type bigint", "unchanged")
+    assert known["created_at"] == "empty text becomes no value"
+    assert not any("if it is text" in how for name in TABLES for how in steps(read(commerce), name).values())
+
+    write_bronze(commerce, "orders")
+    unsure = steps(read(commerce), "orders")
+    assert unsure["created_at"] == "maybe changed: if it is text: empty text becomes no value"
+    assert "if it is text" in unsure["order_id"]
+    run_silver(commerce, "orders")
+    assert steps(read(commerce), "orders") == known

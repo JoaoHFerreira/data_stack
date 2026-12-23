@@ -6,7 +6,7 @@ import argparse
 import datetime as dt
 import json
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ from stack_lineage.replay import ENGINES
 from stack_lineage.report import dataset_lines, row_lines, trace_lines
 from stack_lineage.row_report import answer_lines
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs, read_job_file, read_records
-from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job
+from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job, SilverJob
 from stack_lineage.usage import UsageFinder
 from stack_lineage.usage_report import usage_lines
 
@@ -85,21 +85,42 @@ def read_bronze_columns(dataset: Dataset, job: Job) -> Sequence[Column] | None:
     return LakeDataset(dataset, block.get("s3")).columns()
 
 
+def same_load_types(silver: LakeDataset, bronze: LakeDataset) -> Mapping[str, str]:
+    """The types of the bronze columns, or none: bronze may not hold the load that silver was made from."""
+    loaded = silver.loaded_at()
+    if loaded is None or loaded != bronze.loaded_at():
+        return {}
+    return {column.name: column.type for column in bronze.columns() or () if column.type}
+
+
 class ColumnSources:
-    """The column names of a table: from the lake, else from its definition; each only if it was given."""
+    """The columns of a table: from the lake, else their names from its definition; each only if given."""
 
     def __init__(self, options: argparse.Namespace):
         folder: Path | None = getattr(options, "tables", None)
         self.definitions = TableDefinitions(folder) if folder else None
         self._read_lake: bool = options.read_lake
+        self._writers: dict[Dataset, set[str | None]] = {}  # a folder of records asks many times
 
     def columns(self, dataset: Dataset, job: Job) -> Sequence[Column] | None:
         found = read_bronze_columns(dataset, job) if self._read_lake else None
         return self.definitions.columns(dataset) if found is None and self.definitions else found
 
+    def raw_types(self, job: SilverJob, run: JobRun) -> Mapping[str, str]:
+        """Of the bronze columns that this run read. Its record holds only the types that it wrote."""
+        if not self._read_lake or run.result is None:
+            return {}
+        silver = LakeDataset(job.target, job.raw["target"].get("s3"))
+        if job.target not in self._writers:
+            self._writers[job.target] = {file.run_id for file in silver.files()}
+        if self._writers[job.target] != {run.result.get("run_id")}:
+            return {}
+        return same_load_types(silver, LakeDataset(job.source, job.raw["source"].get("s3")))
+
 
 def _catalog(options: argparse.Namespace) -> LineageCatalog:
-    catalog = LineageCatalog(JobArguments.read(options), ColumnSources(options).columns)
+    sources = ColumnSources(options)
+    catalog = LineageCatalog(JobArguments.read(options), sources.columns, sources.raw_types)
     for run in catalog.problems:
         sys.stderr.write(f"unknown lineage: {run.label}: {run.problem}\n")
     return catalog

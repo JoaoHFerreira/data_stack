@@ -176,6 +176,62 @@ def test_a_described_column_that_the_lake_does_not_have_is_not_followed(reposito
     assert clean["order_id"]["from"] == ["bronze-shop-orders.order_id"]
 
 
+LOADED = "2026-12-22T02:17:05.123456+00:00"
+
+
+def lake_with(raw_loaded, clean_loaded, **raw_types):
+    """What the lake says about the raw and the clean orders: which load they hold, and the types."""
+    types = {"order_id": "bigint", "town": "string"}
+    news = {
+        table_id: {
+            "lake": {"format": "parquet", "loaded": loaded},
+            "columns": {name: {"stored": kind} for name, kind in stored.items()},
+        }
+        for table_id, loaded, stored in (
+            ("bronze-shop-orders", raw_loaded, types | raw_types),
+            ("silver-shop-orders", clean_loaded, types),
+        )
+    }
+    lake = Lake()
+    lake.read = lambda _tables: Additions(news)
+    return lake
+
+
+def clean_all_text(repository):
+    path = repository / PIPELINE
+    transform = '"transform": {"trim": true, "cast": {"order_id": "bigint"}}, "deduplicate"'
+    path.write_text(path.read_text().replace('"deduplicate"', transform))
+
+
+def how(repository, *tools):
+    found = columns(catalog(repository, *tools), "silver-shop-orders")
+    return found["order_id"]["how"], found["town"]["how"]
+
+
+def test_the_types_of_the_raw_table_say_which_columns_are_text(repository):
+    clean_all_text(repository)
+    trimmed = "spaces at the ends removed"
+    maybe = f"if it is text: {trimmed}"
+    unsure = (f"changed to the type bigint, {maybe}", f"maybe changed: {maybe}")
+    assert how(repository) == unsure
+    assert how(repository, lake_with(LOADED, LOADED)) == ("changed to the type bigint", trimmed)
+    # A number that the company system keeps as text: only the raw table shows it.
+    as_text = lake_with(LOADED, LOADED, order_id="string")
+    assert how(repository, as_text) == (f"{trimmed}, changed to the type bigint", trimmed)
+    # A type without a name proves nothing.
+    assert how(repository, lake_with(LOADED, LOADED, town="other"))[1] == unsure[1]
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [(LOADED, "2026-12-21T02:17:05.654321+00:00"), (LOADED, None), (None, LOADED), (None, None)],
+)
+def test_the_raw_table_of_another_load_does_not_say_what_was_text(repository, raw, clean):
+    """It was loaded again and the clean table was not: a column may have had another type before."""
+    clean_all_text(repository)
+    assert all("if it is text" in words for words in how(repository, lake_with(raw, clean)))
+
+
 def test_the_definition_answers_for_a_star_in_gold(repository):
     copy_without_names(repository)
     query = "SELECT kind AS town, count(*) AS orders FROM (SELECT *, town AS kind FROM orders) GROUP BY 1\n"
