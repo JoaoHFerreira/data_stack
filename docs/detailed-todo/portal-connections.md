@@ -22,7 +22,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | 6 | **Prometheus and its alerts** | Home: what is broken now, and how far CDC is behind (G7) | the [observability chart](../../k8s/charts/observability/README.md) | S | ✅ |
 | 7 | **Lineage** (`stack-lineage`) | Lineage: a table or one column, back to its source (B3) | 1, and the [lineage tool](../../lineage/README.md). It covers bronze, silver, gold and live tables; the columns of a live table show with the lake (2), and so does what only the run records of a clean table know | M | ✅ |
 | 8 | **Trino** | One table: real numbers of a gold table, and Explain: the rows behind one (E1, F3) | [Trino](../../k8s/charts/trino/README.md), with a user and limits for the portal | M | ✅ gold |
-| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino: the owner, [question 19](../QUESTIONS.md#needs-some-thought) | M | ⬜ |
+| | the same, for clean tables | Create, combine tables: the real result while somebody chooses. Explain: down to the orders | clean tables in Trino, only those without personal columns ([decided](../CHECKLIST.md#decisions)) | M | ⬜ |
 | 9 | **The source databases** (PostgreSQL, MySQL), only their list of tables | Create, bring data in: the real tables and columns to choose from (C1) | 1. The user `catalog_reader`, which sees names and types and no row ([its rights](../../portal/README.md#source-databases)) | M | ✅ |
 
 ### Then: ask (a person approves every change)

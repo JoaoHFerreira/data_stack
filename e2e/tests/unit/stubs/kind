@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # The clusters are the lines of $STATE/clusters. A created cluster loads its own node image.
+config="$*"; config="${config#*--config }"
+[[ "$*" != *"--config "* ]] || cat "${config%% *}" >"$STATE/kind-config"
 echo "kind $* [$KUBECONFIG]" >>"$STATE/calls"
 name="$(sed -n 's/.*--name \([^ ]*\).*/\1/p' <<<"$*")"
 case "$1" in

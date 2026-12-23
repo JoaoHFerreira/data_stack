@@ -14,7 +14,8 @@ flowchart LR
   C --> U["demo break-row, demo run<br/>a rule must reject an order"]
   U --> W[compare again]
   W --> S["demo start again changes nothing"]
-  S --> T[install trino<br/>compare gold again, asked in SQL]
+  S --> R["ask the data portal for four new tables<br/>merge, let Airflow make them, compare"]
+  R --> T[install trino<br/>compare gold again, asked in SQL]
   T --> M[install metabase<br/>compare what the dashboard shows]
   M --> P[start the data portal's server<br/>compare what it shows, try what it must not do]
   P --> D["demo down removes the cluster"]
@@ -34,6 +35,7 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 | `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
 | `DAG_TIMEOUT` | `1200` | seconds one DAG run may take |
 | `PORTAL_PORT` | `18100` | local port of the data portal's server |
+| `REQUESTS_PORT` | `18101` | the same, for the server that takes the requests for new tables |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## What it checks
@@ -99,6 +101,21 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
 | `lineage` | no column ends in "we cannot tell" or in "if it is text", each gold table leads to its source tables, and `_record_hash` is answered from the record of this run | the policy misses `_runs/silver/`; an engine writes a record that does not fit its job, or files without the statistics of `_ingested_at` |
 | `rights` | the lake refuses to write, and to read `quarantine/` and `_runs/bronze/`; Airflow to start a run, Metabase to rename a dashboard, Trino to show other people's queries, and both databases to show a row | one right too many. A wrong password is not taken for a refusal |
 
+11. **Tables that somebody asks for.** Before Trino is installed, a second server of the portal gets four requests, as its
+   pages send them: bring in `addresses` (PostgreSQL), `purchase_orders` and `suppliers` (MySQL), and combine the last two into
+   `purchases_per_country`. The script merges each branch that the portal makes, switches the new pipelines on, and waits.
+   The cluster mounts a copy of the repository, so your files and branches do not change. Then:
+
+| Line | What must be true |
+|---|---|
+| `rows` | the raw and the clean table have every row of the source, by primary key |
+| `left out` | a column that the person left out is in neither of them |
+| `numbers` | the combined table has the purchase orders and amounts calculated from the source rows |
+| `definitions` | names, order and types of the columns are those that the portal wrote down |
+| `portal` | the requests are *accepted*, the tables are in the catalog, and nobody is offered to bring them in again |
+
+   The combined table must run once, by itself, and only after both of its tables are there.
+
 The key for Metabase is the only one that no chart makes: the test makes it as the portal's README says.
 Prometheus is not in this cluster, and the pages of the portal are not opened.
 
@@ -107,7 +124,8 @@ the logs of the task pods, which include the logs of the processor pods, and of 
 
 ## Limits
 
-One pipeline, on MinIO and kind. CDC has its own test, [cdc/](cdc/README.md), and so have the
+The pipeline `commerce__lake_daily` and four that the portal wrote, on MinIO and kind. The merge is done by the script in a
+local copy: GitHub and git-sync are not part of it. CDC has its own test, [cdc/](cdc/README.md), and so have the
 alerts, [observability/](observability/README.md). The look of the dashboard and AWS (IRSA, RDS, S3) are not covered. The
 Airflow values differ from `values-local.yaml` in two settings, explained in
 [values-airflow.yaml](values-airflow.yaml).

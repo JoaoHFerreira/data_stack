@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -28,6 +28,7 @@ from pipeline_e2e.datasets import (
     results_problem,
 )
 from pipeline_e2e.gold_check import GOLD_TABLES, Row, compare_gold
+from pipeline_e2e.pipeline import written_tables
 
 
 class KeySource(Protocol):
@@ -45,7 +46,8 @@ class ResultLake(Protocol):
 class SourceDatabases:
     """The two source databases, read as `bronze_reader` like the bronze jobs do."""
 
-    def __init__(self, environment: Mapping[str, str]) -> None:
+    def __init__(self, environment: Mapping[str, str], tables: Sequence[Dataset] = DATASETS) -> None:
+        self._tables = tables
         host = environment.get("SOURCE_HOST", "127.0.0.1")
         self._connections: dict[str, Any] = {
             "commerce": psycopg.connect(
@@ -71,7 +73,7 @@ class SourceDatabases:
 
     def rows(self, dataset: str) -> list[Row]:
         """The rows of a table that silver keeps, which are the ones gold is built from."""
-        table = next(item for item in DATASETS if item.name == dataset)
+        table = next(item for item in self._tables if item.name == dataset)
         with self._connections[table.database].cursor() as cursor:
             cursor.execute(f"SELECT * FROM {table.table} WHERE {table.silver_condition}")
             columns = [column[0] for column in cursor.description]
@@ -203,7 +205,7 @@ def check_lake() -> bool:
         *(
             LayerResult(name, f"{layer} definition", columns, problem, "columns")
             for layer in ("silver", "gold")
-            for name, columns, problem in compare_columns(lake, layer)
+            for name, columns, problem in compare_columns(lake, layer, written_tables(layer))
         ),
         check_results(lake, "silver", {dataset.name for dataset in DATASETS}),
         check_results(lake, "gold", {table.name for table in GOLD_TABLES}),

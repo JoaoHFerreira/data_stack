@@ -18,7 +18,7 @@ and we must choose the older one on purpose.
 | 3 | Is a similar engine on the laptop enough, or must it be the same one? | similar is enough. If it must be the same, use ClickHouse or PostgreSQL in both places |
 | 4 | Does Trino start by default on kind? | no, a switch: it needs about 1.5 GB more memory |
 | 5 | May Metabase read only gold, and lose its access to the source databases? | yes, after the dashboards have moved (step 6) |
-| 6 | May people query silver with SQL? | later: silver holds personal data, and access rules are chapter 5 |
+| 6 | May people query silver with SQL? | decided on 2026-12-23: only tables without personal columns. The others hold personal data, and access rules are chapter 5 |
 | 7 | How much may one query read on AWS? | 10 GB, about 5 cents; Athena stops the query above it |
 
 ## The design

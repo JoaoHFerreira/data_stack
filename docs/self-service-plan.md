@@ -493,7 +493,7 @@ cannot be added up, and two currencies are never one sum.
 large questions are refused. The page on a computer and on a phone.
 
 **Not checked.** On a cluster. The orders behind a gold row are not shown, and "Combine tables" is still a sample:
-both need clean tables in Trino, which you decide ([question 19](QUESTIONS.md#needs-some-thought)).
+both need clean tables in Trino. You decided: only those without personal columns ([decisions](CHECKLIST.md#decisions)).
 
 **Decide.** *Yes*: keep it. *No*: say what confuses you.
 
