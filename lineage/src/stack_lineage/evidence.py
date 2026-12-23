@@ -14,6 +14,7 @@ import pyarrow.compute as pc
 from stack_lineage.errors import LineageError
 from stack_lineage.lake import LakeDataset, LakeFile
 from stack_lineage.specs import INGESTED_AT, PROCESSED_AT
+from stack_lineage.suggest import did_you_mean, near
 
 _SIDE = "__side"
 
@@ -138,11 +139,17 @@ def _equal(column: pa.ChunkedArray, value: pa.Scalar) -> pa.ChunkedArray:
     return pc.fill_null(pc.equal(column, value), False)
 
 
+def no_such_column(name: str, columns: Sequence[str]) -> LineageError:
+    found = near(name, columns)
+    hint = f".{did_you_mean(found)}" if found else ""
+    return LineageError(f"there is no column {name}: {', '.join(columns)}{hint}", found)
+
+
 def typed_key(table: pa.Table, key: Mapping[str, str]) -> dict[str, pa.Scalar]:
     """The values of the command line in the types of the columns."""
     unknown: Sequence[str] = [name for name in key if name not in table.column_names]
     if unknown:
-        raise LineageError(f"there is no column {unknown[0]}: {', '.join(table.column_names)}")
+        raise no_such_column(unknown[0], table.column_names)
     values = {}
     for name, text in key.items():
         kind = table.schema.field(name).type

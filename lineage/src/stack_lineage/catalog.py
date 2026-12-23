@@ -15,6 +15,7 @@ from stack_lineage.model import Column, Dataset, Gap, InputField, JobLineage, Ou
 from stack_lineage.silver import SilverLineage
 from stack_lineage.sources import JobRun
 from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job, SilverJob, result_columns
+from stack_lineage.suggest import did_you_mean, likeness, near, nearest
 
 ColumnReader = Callable[[Dataset, Job], Sequence[Column] | None]
 TypeReader = Callable[[SilverJob, JobRun], Mapping[str, str]]
@@ -143,10 +144,11 @@ class LineageCatalog:
         exact = [d for d in outputs if text.rstrip("/") in (str(d), d.name)]
         paths = {d: f"/{d.name}".replace(".", "/") for d in outputs}
         matching = exact or [d for d, path in paths.items() if path.endswith(f"/{wanted}")]
-        if len(matching) != 1:
-            found = ", ".join(sorted(str(d) for d in matching or outputs)) or "none"
-            what = "names more than one dataset" if matching else "is not a dataset of these jobs"
-            raise LineageError(f"{text} {what}: {found}")
+        if not matching:
+            raise _no_such_dataset(text, paths)
+        if len(matching) > 1:
+            found = ", ".join(sorted(str(d) for d in matching))
+            raise LineageError(f"{text} names more than one dataset: {found}")
         return matching[0]
 
     def trace(self, dataset: Dataset, column: str, exists: bool = False) -> ColumnTrace:
@@ -182,7 +184,31 @@ def _reason_for(output: OutputLineage, column: str, exists: bool) -> str:
         return (named or general)[0]
     if exists:
         return "a job reads this column, and the job that writes the table does not make it"
-    raise LineageError(f"{output.dataset} has no column {column}")
+    names = [*output.columns, *(found.name for found in output.schema or ())]
+    found = near(column, names)
+    raise LineageError(
+        f"{output.dataset} has no column {column}{'.' if found else ''}{did_you_mean(found)}", found
+    )
+
+
+def _no_such_dataset(text: str, paths: Mapping[Dataset, str]) -> LineageError:
+    """A short message with the nearest names. ``paths``: of each dataset, its folders or its table."""
+    if not paths:
+        return LineageError(f"{text} is not a dataset of these jobs: they have none")
+    wanted = text.strip().rstrip("/")
+    dotted = "/" not in wanted
+    parts = wanted.replace(".", "/").split("/")
+    scores: dict[str, float] = {}
+    for dataset, path in paths.items():
+        # Compared, and suggested, as much of the name as was written.
+        end = path.strip("/").split("/")[-len(parts) :]
+        written = ".".join(end) if dotted else str(dataset)
+        score = max(likeness("/".join(parts), "/".join(end)), likeness(wanted, str(dataset)))
+        scores[written] = max(score, scores.get(written, 0.0))
+    found = nearest(scores, count=3)
+    other = "`stack-lineage columns` without a dataset lists the ones that the jobs write."
+    hint = did_you_mean(found) or f" No name is near it: {other}"
+    return LineageError(f"{text} is not a dataset of these jobs.{hint}", found)
 
 
 def _without_answers(job: Job, reason: str) -> JobLineage:

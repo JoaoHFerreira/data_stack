@@ -82,11 +82,18 @@ def _event_lines(answer: LiveAnswer, story: LiveStory) -> Iterator[str]:
     if story.row is None:
         yield f"    last change: {_made_by(event)}"
     yield f"    event: {topic}, partition {event.partition}, offset {event.offset}"
-    file = event.copy_of(story.row.written_at if story.row else None) or event.copies[-1][1]
-    log, _ = answer.change_logs[story.topic or ""]
-    yield f"      kept in {log}/{file.path}"
+    yield f"      kept in {kept_in(answer, story)}"
     if story.kept_columns:
         yield f"      not in it, so from an earlier change: {', '.join(story.kept_columns)}"
+
+
+def kept_in(answer: LiveAnswer, story: LiveStory) -> str:
+    """The file of the change log that holds the event of the story."""
+    event = story.event
+    assert event is not None
+    file = event.copy_of(story.row.written_at if story.row else None) or event.copies[-1][1]
+    log, _ = answer.change_logs[story.topic or ""]
+    return f"{log}/{file.path}"
 
 
 def _change_lines(answer: LiveAnswer, story: LiveStory) -> Iterator[str]:
