@@ -36,7 +36,7 @@ starts, and its decisions are then written here. What exists today is in
 - [x] A new column of a source is reported
 - [ ] Schema changes handled on purpose: may a new column stop the pipeline ([question 20](QUESTIONS.md#quick-yes-or-no))
 - [x] Lineage of columns
-- [ ] Lineage of rows of live tables, and of dashboards (O26)
+- [x] Lineage of rows of live tables, and of dashboards
 
 ## Chapter 4: usable data
 

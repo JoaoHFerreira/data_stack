@@ -593,24 +593,27 @@ brought it. What shows the most comes first.
 | # | What | Try it with | Pull request | Your decision |
 |---|---|---|---|---|
 | | **You can see it in the portal** | | | |
-| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | a browser | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#77](https://github.com/JoaoHFerreira/data_stack/pull/77) | |
+| [Portal 7](#portal-7-follow-one-column-to-its-source) | Follow one column to its source | a browser | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#77](https://github.com/JoaoHFerreira/data_stack/pull/77), [#82](https://github.com/JoaoHFerreira/data_stack/pull/82) | |
 | [Portal 8](#portal-8-ask-a-gold-table) | Ask a gold table | the cluster | [#73](https://github.com/JoaoHFerreira/data_stack/pull/73) | |
 | [O6](#o6-a-dashboard-on-gold) | A dashboard on gold | the cluster | [#68](https://github.com/JoaoHFerreira/data_stack/pull/68) | |
 | [Portal 2](#portal-2-the-real-rows-of-a-table) | The real rows of a table | the cluster | [#64](https://github.com/JoaoHFerreira/data_stack/pull/64) | |
-| [Portal 3](#portal-3-what-the-checks-found) | What the checks found | the cluster | [#64](https://github.com/JoaoHFerreira/data_stack/pull/64) | |
+| [Portal 3](#portal-3-what-the-checks-found) | What the checks found | the cluster | [#64](https://github.com/JoaoHFerreira/data_stack/pull/64), [#81](https://github.com/JoaoHFerreira/data_stack/pull/81), [#89](https://github.com/JoaoHFerreira/data_stack/pull/89) | |
 | [Portal 4](#portal-4-links-to-the-dashboards) | Links to the dashboards | the cluster | [#75](https://github.com/JoaoHFerreira/data_stack/pull/75) | |
 | [Portal 5](#portal-5-the-last-run-of-a-table) | The last run of a table | Docker | [#72](https://github.com/JoaoHFerreira/data_stack/pull/72) | |
 | [Portal 6](#portal-6-what-is-broken-now) | What is broken now | Docker | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | Docker | [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
 | | **It works in the background** | | | |
 | [O37](#o37-a-new-source-column-is-noticed) | A new source column is noticed | one command | [#69](https://github.com/JoaoHFerreira/data_stack/pull/69) | |
-| [O26](#o26-lineage-of-live-and-gold-tables) | Lineage of live and gold tables | one command | [#71](https://github.com/JoaoHFerreira/data_stack/pull/71) | |
+| [O26](#o26-lineage-up-to-the-dashboards) | Lineage up to the dashboards | one command | [#71](https://github.com/JoaoHFerreira/data_stack/pull/71), [#83](https://github.com/JoaoHFerreira/data_stack/pull/83), [#84](https://github.com/JoaoHFerreira/data_stack/pull/84), [#90](https://github.com/JoaoHFerreira/data_stack/pull/90) | |
 | [O36](#o36-pull-requests-wait-less-for-each-other) | Pull requests wait less for each other | one command | [#65](https://github.com/JoaoHFerreira/data_stack/pull/65) | |
-| [O43](#o43-no-image-is-published-untested) | No image is published untested | Docker | [#67](https://github.com/JoaoHFerreira/data_stack/pull/67), [#74](https://github.com/JoaoHFerreira/data_stack/pull/74) | |
+| [O43](#o43-no-image-is-published-untested) | No image is published untested | Docker | [#67](https://github.com/JoaoHFerreira/data_stack/pull/67), [#74](https://github.com/JoaoHFerreira/data_stack/pull/74), [#86](https://github.com/JoaoHFerreira/data_stack/pull/86) | |
 | [CDC start](#cdc-start-the-applier-waits-for-kafka) | The applier waits for Kafka | one command | [#76](https://github.com/JoaoHFerreira/data_stack/pull/76) | |
-| [Airflow start](#airflow-start-airflow-without-a-cluster-starts-again) | Airflow without a cluster starts again | Docker | [#78](https://github.com/JoaoHFerreira/data_stack/pull/78) | |
+| [O48](#o48-live-tables-keep-the-newest-value) | Live tables keep the newest value | one command | [#85](https://github.com/JoaoHFerreira/data_stack/pull/85) | |
+| [O50](#o50-the-change-log-stays-small) | The change log stays small | one command | [#91](https://github.com/JoaoHFerreira/data_stack/pull/91) | |
+| [O44](#o44-newer-images-of-the-charts-are-noticed) | Newer images of the charts are noticed | one command | [#79](https://github.com/JoaoHFerreira/data_stack/pull/79) | |
+| [Airflow start](#airflow-start-airflow-without-a-cluster-starts-again) | Airflow without a cluster starts again | Docker | [#78](https://github.com/JoaoHFerreira/data_stack/pull/78), [#80](https://github.com/JoaoHFerreira/data_stack/pull/80) | |
 | [O31](#o31-the-tests-of-the-images-run-in-ci) | The tests of the images run in CI | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
-| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | GitHub | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
+| [O32](#o32-dependabot-can-update-again) | Dependabot can update again | GitHub | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63), [#88](https://github.com/JoaoHFerreira/data_stack/pull/88) | |
 | [O33](#o33-the-scripts-folder-is-checked) | The scripts folder is checked | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | [O34](#o34-documents-match-the-code) | Documents match the code | reading | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
 | [O35](#o35-terraform-refuses-a-misspelled-setting) | Terraform refuses a misspelled setting | one command | [#63](https://github.com/JoaoHFerreira/data_stack/pull/63) | |
@@ -766,7 +769,8 @@ write. The page was also opened with the real pipeline's tables in a folder.
 
 **Before.** The portal listed the rules of a table, but not whether the data follows them.
 
-**Now.** Each rule has its result of the last run, with the number of bad rows. Fourteen small boxes show the last
+**Now.** Each rule of a clean or ready-to-use table has its result of the last run, with the number of bad rows. A
+table whose last run was stopped is not called healthy. Fourteen small boxes show the last
 days. A day without a run is grey: it is not the same as a day that passed.
 
 **Try it yourself.** With [everything started](#start-everything-once), open
@@ -776,11 +780,11 @@ days. A day without a run is grey: it is not the same as a day that passed.
 
 **How to judge.**
 - Would you use a number from this table today? Does the page help you to decide?
-- Do you see the difference between "no result" and "passed"?
+- Do you see the difference between "no result", "stopped" and "passed"?
 
-**Checked.** The tests with results that the real silver job wrote: one bad row for each rule, and a day without a run.
+**Checked.** The tests with results that the real silver and gold jobs wrote: one bad row for each rule, and a day without a run.
 
-**Not checked.** The commands on a cluster. Gold and live tables have no stored results, and their pages say so. That
+**Not checked.** The commands on a cluster. Live tables have no stored results, and their pages say so. That
 a live table has no checks at all is not said yet ([T4](#t4-say-when-nothing-checks-a-table)).
 
 **Decide.** *Yes*: keep it. *No*: say what confuses you.
@@ -957,33 +961,38 @@ when its name sounds personal, because nobody has described those tables yet.
 
 **Decide.** *Yes*: keep it. *No*: new columns go unnoticed again.
 
-### O26: Lineage of live and gold tables
+### O26: Lineage up to the dashboards
 
 *Trust, and work with an LLM*
 
 **Before.** The lineage tool stopped at the clean tables. "Where does this total come from?" had no answer.
 
 **Now.** It goes from a column of a gold or live table back to the source database, and names the columns that decide
-which rows are counted. When it cannot prove something it says "unknown", with the reason.
+which rows are counted. It also goes the other way, up to each card of a dashboard, and follows one row of a live table to
+its change in the source. When it cannot prove something it says so, with the reason.
 
 **Try it yourself.** Without a cluster:
 
 ```bash
 cd lineage
 uv run stack-lineage columns gold.commerce.product_sales units --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
+uv run stack-lineage uses commerce.sales.orders channel --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml \
+  --tables ../analytics/tables --dashboards ../analytics/dashboards
 cd ..
 ```
 
 You see `units`, then `quantity` in silver, in bronze and in `commerce.sales.order_items`. Below that:
-`status [WHERE]` and the others that decide the rows.
+`status [WHERE]` and the others that decide the rows. The second command lists five cards of *Sales and deliveries*, and only
+*Net sales per channel* shows the value itself.
 
 **How to judge.**
 - Would this answer the question "why is this number so high?" faster?
 - The same is in the portal in plain words ([Portal 7](#portal-7-follow-one-column-to-its-source)). Which one would you use?
 
-**Checked.** The command above. Its tests change each input in turn, run the query, and fail when the tool missed a dependency.
+**Checked.** The commands above. Its tests change each input in turn, run the query, and fail when the tool missed a dependency.
 
-**Not checked.** A real Kafka, and live tables in S3. Rows of live tables and the dashboards cannot be followed (O26).
+**Not checked.** A row of a live table in a cluster: the tests write such tables with the real applier. Questions that
+somebody made in Metabase itself are not seen ([question 27](QUESTIONS.md#needs-some-thought)).
 
 **Decide.** *Yes*: keep it. *No*: the question goes back to an engineer.
 
@@ -1023,7 +1032,8 @@ merge before you turn on the protection of `main` ([question 3](QUESTIONS.md#qui
 **Before.** The tests ran on an image in the pull request. Then `main` built the image again and published that one, without a test.
 
 **Now.** The build that is published is the one that was run. When its test fails, it is not published. Four images
-that had no test got one: three for CDC and the simulator.
+that had no test got one: three for CDC and the simulator. The test of `rust-silver`, which only started the image, now
+runs a real job on files.
 
 **Try it yourself.** It needs Docker, and PostgreSQL and MySQL from `scripts/dev-services.sh up`:
 
@@ -1042,8 +1052,7 @@ The first passes. The second fails, because there is no such image.
 and published the others. The fault was in the test and is repaired
 ([#65](https://github.com/JoaoHFerreira/data_stack/pull/65)).
 
-**Not checked.** The first command, for this card; CI runs it. A release with a version number. The test of
-`rust-silver` still moves no data (O43).
+**Not checked.** The first command, for this card; CI runs it. A release with a version number.
 
 **Decide.** *Yes*: keep it. *No*: a broken image can be published again.
 
@@ -1074,6 +1083,91 @@ far the applier got is still tried once per batch; a restart recovers.
 
 **Decide.** *Yes*: keep it. *No*: a start next to a new Kafka can fail.
 
+### O48: Live tables keep the newest value
+
+*Trust*
+
+**Before.** Found during this work. After somebody told the program that writes the live tables to read everything again,
+an old value could come back over a newer one. Numbers with more than 28 digits were rounded.
+
+**Now.** A change that is already in the table is never written again, also after an older version of the table was
+restored. Every digit stays.
+
+**Try it yourself.** Without Docker:
+
+```bash
+cd cdc/applier
+uv run pytest -q tests/unit/test_read_again.py tests/unit/test_restored_partitions.py
+cd ../..
+```
+
+**How to judge.**
+- Do the tests pass? As with the start, there is nothing to see.
+- Does [question 24](QUESTIONS.md#quick-yes-or-no) apply to a table of yours?
+
+**Checked.** The command above, and a separate test that lost changes with the first version of this repair and does not
+any more.
+
+**Not checked.** Tables that an older version left wrong are not repaired by themselves
+([how to find and repair them](../cdc/README.md#rows-that-an-older-version-left-wrong)).
+
+**Decide.** *Yes*: keep it. *No*: reading again can bring back old values.
+
+### O50: The change log stays small
+
+*Build*
+
+**Before.** The program that writes the live tables also keeps every change, one small file per batch. Nothing ever
+merged them: for a busy table more than ten thousand files a day, and every question about its history opens all of them.
+
+**Now.** The nightly maintenance makes one file of each day that is over. A small file is deleted only after every value in
+it was read back from the merged one. On a day of such a table a question took 35 seconds, and takes about one now.
+
+**Try it yourself.** Without Docker:
+
+```bash
+cd cdc/applier
+uv run pytest -q tests/unit/test_changelog_merge.py
+cd ../..
+```
+
+**How to judge.**
+- Do the tests pass? One of them stops the merge half-way, another changes one value.
+- Is it fine that nothing expires? How long it is kept is [question 6](QUESTIONS.md#needs-some-thought).
+
+**Checked.** The command above, and a separate test that stopped the merge at random points 120 times: no change was missing.
+
+**Not checked.** In a cluster and on AWS. A question that is asked during the merge can fail, and works when asked again.
+
+**Decide.** *Yes*: keep it. *No*: the files pile up again.
+
+### O44: Newer images of the charts are noticed
+
+*Build*
+
+**Before.** Nobody was told about newer images of MinIO, Trino or the databases. Somebody had to look.
+
+**Now.** Dependabot proposes them. For MinIO, whose tags are dates that Dependabot cannot compare, a workflow looks once a week
+and turns red when there is a newer one.
+
+**Try it yourself.**
+
+```bash
+python3 ci/scripts/newer_image_tags.py
+```
+
+You see `no newer tag`, or the newer ones.
+
+**How to judge.**
+- Is a red workflow the right way to tell you?
+
+**Checked.** The command above, and the workflow on GitHub.
+
+**Not checked.** A pull request of Dependabot for a chart image. The one for Metabase will be red until the chart and the
+Compose file name the same version.
+
+**Decide.** *Yes*: keep it. *No*: look by hand again.
+
 ### Airflow start: Airflow without a cluster starts again
 
 *Build*
@@ -1081,27 +1175,26 @@ far the applier got is still tried once per batch; a restart recovers.
 **Before.** Found during this work. `docker compose up` for Airflow prepared nothing and still reported success: it
 called a program that is not in the image. The web page never came up.
 
-**Now.** It starts from an empty database, and a test in CI proves it.
+**Now.** It starts from an empty database, and changes nothing in your files. A test in CI proves both.
 
-**Try it yourself.** It needs Docker. **Use a copy that you can throw away:** the start changes the owner of files in
-`airflow/dags`, and makes a folder `~/.kube/config` when you have no such file (O47).
+**Try it yourself.** It needs Docker.
 
 ```bash
-git clone https://github.com/JoaoHFerreira/data_stack.git ../try-airflow
-cd ../try-airflow/airflow && docker compose up -d
-docker compose ps
+cd airflow && docker compose up -d
+docker compose ps && git status --short && cd ..
 ```
 
 Wait one or two minutes before the last line: the services are `healthy`. Open <http://localhost:8080>, user and
-password `airflow`. Three pipelines with `commerce__` in their name are listed. `docker compose down -v` stops it and
-deletes its data.
+password `airflow`. Three pipelines with `commerce__` in their name are listed. `docker compose down -v` in
+`airflow/` stops it and deletes its data.
 
 **How to judge.**
 - Are the services healthy, and are the three pipelines there?
+- Does `git status` print nothing new?
 
 **Checked.** By the test of the pull request, with an empty database. Not again for this card.
 
-**Not checked.** A pipeline that runs: that needs a cluster.
+**Not checked.** A pipeline that runs: that needs a cluster. Docker Desktop on a Mac.
 
 **Decide.** *Yes*: keep it. *No*: remove this way to start Airflow; the demo has its own.
 
@@ -1128,7 +1221,7 @@ You see `Failed: image duckdb-silver:not-there not found`.
 **Checked.** The tests ran in CI for all seven images and passed
 ([run](https://github.com/JoaoHFerreira/data_stack/actions/runs/51093611628)). A missing image fails for all processors.
 
-**Not checked.** The test of `rust-silver` only proves that the image starts, not that it moves data (O43).
+**Not checked.** Nothing that we know of.
 
 **Decide.** *Yes*: keep it. *No*: broken images can pass again.
 
@@ -1139,18 +1232,19 @@ You see `Failed: image duckdb-silver:not-there not found`.
 **Before.** Its runs for the Helm charts and for DuckDB failed each week.
 
 **Now.** The cause was another one than we had written down. Dependabot may not contact `docker.io`, nor the sites of the Airflow and
-Kafka charts, and for those two it said nothing at all. The two sites are allowed now, and it no longer asks for the images: they are
-[checked by hand](../k8s/README.md#upgrades). In bronze, one line decides the version of DuckDB and its extensions.
+Kafka charts, and for those two it said nothing at all. The two sites are allowed now. The first version of this repair was itself wrong:
+Dependabot refused the whole file, and nothing updated until [#88](https://github.com/JoaoHFerreira/data_stack/pull/88). In bronze, one line decides the version of DuckDB and its extensions.
 
 **Try it yourself.** After a Monday: on GitHub, *Insights*, *Dependency graph*, *Dependabot*. The lines for `/k8s/charts/*` and
 `/processors/duckdb/bronze` have no warning.
 
 **How to judge.**
-- Is looking at the chart images by hand, from time to time, acceptable?
+- Do you see runs from after the merge of #88?
 
 **Checked.** The causes, in the logs of the failed runs and on PyPI. The tests of `ci` and of DuckDB bronze pass.
 
-**Not checked.** Dependabot itself: only its next weekly run can prove this.
+**Not checked.** A later week. The first runs after #88 ended well: the one for the charts reached both sites, and Dependabot opened
+[a pull request](https://github.com/JoaoHFerreira/data_stack/pull/92).
 
 **Decide.** *Yes*: keep it, and look after the next Monday. *No*: updates of these parts stay lost.
 
