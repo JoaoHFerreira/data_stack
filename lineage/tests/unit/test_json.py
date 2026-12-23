@@ -242,6 +242,7 @@ def test_secrets_are_hidden(
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "not-a-real-key-123")
     assert redact("x not-a-real-key-123 y") == "x *** y"
     assert redact("Server=db;Password=hunter2;x") == "Server=db;Password=***;x"
+    assert redact("mysql://me:p@ss@db/x and s3://lake/a@b") == "mysql://***@db/x and s3://lake/a@b"
     source = {"type": "postgres", "host": "admin:hunter2@db", "database": "d", "user": "u", "table": "t"}
     job = {"version": 1, "source": source, "target": {"path": "s3://lake/bronze/t"}}
     path = tmp_path / "job.json"

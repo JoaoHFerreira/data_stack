@@ -6,8 +6,9 @@ import os
 import re
 
 HIDDEN = "***"
-# The user and password before the host of an address, and the value of a password in a connection string.
-_IN_ADDRESS = re.compile(r"(?<=://)[^/\s\"'@]+(?=@)")
+# The user and password before the host of an address, up to the last @: a password can hold one.
+# And the value of a password in a connection string.
+_IN_ADDRESS = re.compile(r"(?<=://)[^/\s\"']+(?=@)")
 _ASSIGNED = re.compile(r"(?i)\b(password|passwd|pwd|secret_access_key|session_token)=[^\s;&\"'\\,]+")
 _SHORTEST_SECRET = 8  # a shorter value is a placeholder of a test, and would hide ordinary words
 _VARIABLES = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
