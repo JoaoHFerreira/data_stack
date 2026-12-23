@@ -104,7 +104,9 @@ export function mayUse(ref: Ref, tables: Tables): Table[] {
       (table) =>
         table.lineage ||
         table.rowsUnknown ||
-        (table.columnsUnknown && !followed.has(table.id)) ||
+        // What the last run read is no promise: the next one may read a column that is new.
+        ((table.columnsUnknown || table.columns.some((column) => column.fromRun)) &&
+          !followed.has(table.id)) ||
         table.columns.some((column) => whyUnknown(table, column)),
     );
 }

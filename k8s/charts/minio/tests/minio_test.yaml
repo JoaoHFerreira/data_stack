@@ -30,7 +30,8 @@ tests:
       - matchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: 'mc admin user add lake "\$READER_ACCESS_KEY"'}
       - matchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "mc admin policy attach lake read-only-logs --user"}
       - matchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "arn:aws:s3:::logs/silver/\\*"}
-      - notMatchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "s3:PutObject|s3:DeleteObject|s3:\\*|quarantine"}
+      - matchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "arn:aws:s3:::logs/_runs/silver/\\*"}
+      - notMatchRegex: {path: 'spec.template.spec.containers[0].args[0]', pattern: "s3:PutObject|s3:DeleteObject|s3:\\*|quarantine|_runs/\\*|_runs/bronze"}
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: READER_SECRET_KEY, valueFrom: {secretKeyRef: {name: minio-reader, key: secretKey}}}

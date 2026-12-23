@@ -30,6 +30,8 @@ export interface Column {
   // The rest only comes from the lineage connection.
   /** What was done to the values on the way from `from`, in plain words. */
   how?: string;
+  /** The files do not say `from`: the record of the last run does. When that run ended. */
+  fromRun?: string;
   /** Why nobody can tell what it is made from. */
   unknown?: string;
   /** It comes from no column: the job adds it, or it counts rows. */
