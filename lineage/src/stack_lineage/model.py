@@ -38,7 +38,11 @@ class Column:
 
     @property
     def is_string(self) -> bool | None:
-        return None if self.type is None else self.type == "string"
+        """Whether a silver engine cleans it as text; None when that is not known.
+
+        "other" can be text too: the rust engine reads a dictionary of strings as strings, duckdb does not.
+        """
+        return None if self.type in (None, "other") else self.type == "string"
 
 
 @dataclass(frozen=True)

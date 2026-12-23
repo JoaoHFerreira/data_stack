@@ -9,6 +9,10 @@ definition in analytics/tables, which has all of them (a job of analytics/ repor
 lake differs), or from the lake connection. The columns of the company system are no proof for a live
 table: a new one arrives with the first change of a row, and one that was removed stays.
 
+Some steps of a job change only text, and the job does not say which columns are text. The lake does, with
+the types of the raw table, but only of the load that the clean table was made from: a column may have had
+another type in another load. Without that, the answer says "if it is text".
+
 What is still not known is asked of the lake, when it is connected: the record of the run that wrote the table
 (connections/run_records.py). Such an answer carries the time of that run, `fromRun`. When the job file was
 changed since, the record is no answer: the column stays unknown, and the reason says so.
@@ -36,6 +40,7 @@ from stack_lineage.dashboards import Card, DashboardReader
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset, InputField, OutputLineage, Transformation
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
+from stack_lineage.specs import SilverJob
 from stack_lineage.usage import Usage, UsageFinder
 
 from portal_server.connections import Additions, AwayError, Connection
@@ -174,7 +179,7 @@ class _Answers:
         self._tables = {table["id"]: table for table in tables}
         self._by_path = {table["path"]: table for table in tables if "path" in table}
         self._runs = {run.job.target.name: run for run in runs if run.job}
-        self._catalog = LineageCatalog(runs, self._described_columns)
+        self._catalog = LineageCatalog(runs, self._described_columns, self._raw_types)
         self.news: dict[str, Json] = {}
         for table in self._by_path.values():
             self._table(table)
@@ -251,6 +256,14 @@ class _Answers:
         if table is None or not table["described"]:
             return None
         return [Column(column["name"]) for column in table["columns"] if not column.get("missing")]
+
+    def _raw_types(self, job: SilverJob, _run: JobRun) -> dict[str, str]:
+        """What the raw columns are in the lake, when the clean table there was made from that same load."""
+        raw, clean = self._by_path.get(job.source.name, {}), self._by_path.get(job.target.name, {})
+        loads = [table.get("lake", {}).get("loaded") for table in (raw, clean)]
+        if loads[0] is None or loads[0] != loads[1]:
+            return {}
+        return {column["name"]: column["stored"] for column in raw["columns"] if "stored" in column}
 
     def _table(self, table: Json) -> None:
         news = self._of(table["id"])

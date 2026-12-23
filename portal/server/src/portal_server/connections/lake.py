@@ -33,6 +33,7 @@ from deltalake import DeltaTable
 from deltalake.exceptions import DeltaError
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from stack_lineage.lake import loaded_at
 
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
@@ -47,7 +48,7 @@ REFUSED = "The lake refuses the key of the portal."
 DEADLINE = 8.0
 """Seconds for all tables together: less than the LIMIT of the connections."""
 FOOTERS = 100
-"""Files of one table whose footer is read for the number of rows. With more, the number is not known."""
+"""Files of one table whose footer is read, for the rows and the load. With more, both are not known."""
 HISTORY = 100
 # Operations that change the rows of a Delta table. OPTIMIZE and VACUUM only move files.
 DATA_OPERATIONS = ("WRITE", "MERGE", "DELETE", "UPDATE", "CREATE TABLE", "CREATE OR REPLACE TABLE")
@@ -73,6 +74,8 @@ class Stored:
     bytes: int
     written: datetime | None
     dataset: Callable[[], ds.Dataset]
+    loaded: datetime | None = None
+    """When the rows were copied from the company system, if that was one time for all of them."""
 
 
 class Store:
@@ -171,10 +174,12 @@ class Store:
                 partition_base_dir=base,
             )
 
-        rows = None
-        if len(files) <= FOOTERS:
-            rows = sum(pq.read_metadata(info.path, filesystem=self.fs).num_rows for info in files)
-        return Stored("parquet", schema, rows, sum(info.size for info in files), files[0].mtime, dataset)
+        size, written = sum(info.size for info in files), files[0].mtime
+        if len(files) > FOOTERS:
+            return Stored("parquet", schema, None, size, written, dataset)
+        footers = [pq.read_metadata(info.path, filesystem=self.fs) for info in files]
+        rows = sum(footer.num_rows for footer in footers)
+        return Stored("parquet", schema, rows, size, written, dataset, loaded_at(footers))
 
 
 def _hidden(relative: str) -> bool:
@@ -229,6 +234,7 @@ class Lake:
             "rows": stored.rows,
             "bytes": stored.bytes,
             "written": stored.written.isoformat() if stored.written else None,
+            "loaded": stored.loaded.isoformat() if stored.loaded else None,
         }
         news["columns"] = _columns(table["columns"], stored.schema)
         return news

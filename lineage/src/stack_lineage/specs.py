@@ -150,6 +150,7 @@ class BronzeJob:
     table: str | None
     query: str | None
     target: Dataset
+    partition_by: tuple[str, ...]
     adds_metadata: bool
 
     @classmethod
@@ -170,6 +171,7 @@ class BronzeJob:
             table=table,
             query=query,
             target=lake_dataset(_text(target, "path")),
+            partition_by=_names(target, "partition_by"),
             adds_metadata=target.get("add_metadata_columns") is not False,
         )
 

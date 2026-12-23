@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 
 from stack_lineage.errors import LineageError, UnresolvedError
 from stack_lineage.model import Column
@@ -31,10 +32,14 @@ class ColumnMapping:
         self.metadata = None if metadata is None else tuple(metadata)
         self.bronze = None if bronze is None else tuple(bronze)
         self.missing_reason = missing_reason
+        self._raw_types: Mapping[str, str] = {}
 
     @classmethod
     def from_result(cls, job: SilverJob, written: Sequence[ResultColumn]) -> ColumnMapping:
-        """The result line names the bronze column itself; the job must agree with it."""
+        """The result line names the bronze column itself; the job must agree with it.
+
+        Its type is the one in silver, so it does not tell what a column was before it was cast.
+        """
         sources = {}
         for item in written:
             name = item.column.name
@@ -78,6 +83,14 @@ class ColumnMapping:
                 continue
         return cls(job, sources, metadata, missing_reason=reason)
 
+    def add_types(self, raw_types: Mapping[str, str]) -> None:
+        """The types of bronze columns, by their bronze name, for the ones whose type is still unknown."""
+        self._raw_types = raw_types
+        self.sources = {name: self._typed(column) for name, column in self.sources.items()}
+
+    def _typed(self, column: Column) -> Column:
+        return replace(column, type=self._raw_types.get(column.name)) if column.type is None else column
+
     @property
     def is_complete(self) -> bool:
         return self.missing_reason is None
@@ -92,7 +105,7 @@ class ColumnMapping:
             return self.sources[silver_name]
         if self.is_complete:
             raise UnresolvedError(f"`{silver_name}` is not a column of the dataset")
-        return _origin_from_job(self._job, silver_name)
+        return self._typed(_origin_from_job(self._job, silver_name))
 
     def silver_names(self) -> frozenset[str] | None:
         """Every column a silver expression can use, None when some are not known."""
