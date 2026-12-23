@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import partial
 
 from stack_lineage.bronze import BronzeLineage
@@ -17,6 +17,7 @@ from stack_lineage.sources import JobRun
 from stack_lineage.specs import BronzeJob, CdcTable, GoldJob, Job, SilverJob, result_columns
 
 ColumnReader = Callable[[Dataset, Job], Sequence[Column] | None]
+TypeReader = Callable[[SilverJob, JobRun], Mapping[str, str]]
 
 
 @dataclass
@@ -37,10 +38,20 @@ class ColumnTrace:
 
 
 class LineageCatalog:
-    """The lineage of a set of jobs. ``read_columns`` looks at the files in the lake, if allowed."""
+    """The lineage of a set of jobs. ``read_columns`` looks at the files in the lake, if allowed.
 
-    def __init__(self, runs: Iterable[JobRun], read_columns: ColumnReader | None = None):
+    ``read_raw_types`` gives the types that the bronze columns (by name) had when the silver table was made.
+    It is asked for what neither a result line nor ``read_columns`` tells, and leaves out what is not proven.
+    """
+
+    def __init__(
+        self,
+        runs: Iterable[JobRun],
+        read_columns: ColumnReader | None = None,
+        read_raw_types: TypeReader | None = None,
+    ):
         self._read_columns = read_columns
+        self._read_raw_types = read_raw_types
         self._runs = list(runs)
         self.problems = [run for run in self._runs if run.job is None]
         self.resolved = [self._resolve(run) for run in self._runs if run.job is not None]
@@ -67,20 +78,30 @@ class LineageCatalog:
         return self._read_columns(job.target, job) if self._read_columns else None
 
     def _mapping(self, run: JobRun, job: SilverJob) -> ColumnMapping:
+        mapping = self._names(run, job)
+        if self._read_raw_types and None in job.cleaning.values():  # a step for every column of text
+            mapping.add_types(self._read_raw_types(job, run))
+        return mapping
+
+    def _names(self, run: JobRun, job: SilverJob) -> ColumnMapping:
         written = result_columns(run.result) if run.result else None
         if written is not None:
             return ColumnMapping.from_result(job, written)
+        # The files first: a record of the bronze job can be of a run before the one that wrote them.
+        columns = self._read_columns(job.source, job) if self._read_columns else None
         writer = self._bronze_writer(job.source)
-        columns = self._written_schema(*writer) if writer else None
-        if columns is None and self._read_columns:
-            columns = self._read_columns(job.source, job)
+        if columns is None and writer:
+            columns = self._written_schema(*writer)
         if columns is not None:
             return ColumnMapping.from_bronze(job, columns)
         return ColumnMapping.from_job(job, writer[1].adds_metadata if writer else None)
 
     def _written_schema(self, run: JobRun, job: BronzeJob) -> Sequence[Column] | None:
         """Names are enough here: a query that lists its columns gives them without any run."""
-        return BronzeLineage(job, self._bronze_columns(run, job)).resolve().outputs[0].schema
+        lineage = BronzeLineage(job, self._bronze_columns(run, job)).resolve()
+        schema = lineage.outputs[0].schema
+        # Not in the files but in the names of their folders: silver reads these as text, whatever they were.
+        return schema and [replace(c, type="string") if c.name in job.partition_by else c for c in schema]
 
     def _bronze_writer(self, dataset: Dataset) -> tuple[JobRun, BronzeJob] | None:
         writers = [

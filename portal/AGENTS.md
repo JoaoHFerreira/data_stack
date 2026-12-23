@@ -59,6 +59,8 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - Lineage is asked after the other tools (`after_others`), because the lake names the columns that nobody has
   described. Which columns a table has: its definition or the lake, never the source database, which is no proof for a
   live table. Without either, the table has `columnsUnknown`, and `mayUse` in `src/lib/lineage.ts` keeps it in doubt.
+- Types of raw columns decide "if it is text" (`_raw_types` in `connections/lineage.py`) only when raw and clean have the
+  same `lake.loaded`. Do not take the type of a clean column or of a definition instead: a cast hides the raw one.
 - Run records (`connections/run_records.py`) only fill what the files leave unknown, and only for clean tables that the
   lake has. The record is found by the run id in the file names of the table, never by "the newest". An answer has
   `fromRun`; when the job file differs from the job of the record (`same_job`), there is no answer. `mayUse` keeps a table

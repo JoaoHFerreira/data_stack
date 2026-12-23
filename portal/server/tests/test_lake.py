@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from datetime import timedelta
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -68,6 +69,16 @@ def test_rows_size_age_and_real_columns(repository, bucket):
     assert (columns["order_id"]["stored"], columns["order_id"]["type"]) == ("bigint", "number")
     assert columns["note"]["title"] == "Note"
     assert columns["town"]["personal"] is True
+
+
+def test_the_load_that_a_table_holds(repository, bucket):
+    first = lake.datetime(2026, 12, 22, 2, 17, 5, 123456, tzinfo=lake.UTC)
+    path = "silver/shop/orders/part-{}.parquet"
+    for number in range(2):
+        write(bucket / path.format(number), order_id=[number, 9], _ingested_at=[first, first])
+    assert tables(repository, bucket)[ORDERS]["lake"]["loaded"] == "2026-12-22T02:17:05.123456+00:00"
+    write(bucket / path.format(2), order_id=[2], _ingested_at=[first + timedelta(days=1)])
+    assert tables(repository, bucket)[ORDERS]["lake"]["loaded"] is None
 
 
 def test_a_table_that_was_never_written_has_no_age(repository, bucket):

@@ -131,7 +131,15 @@ export interface Table {
   /** A table of a source database that no pipeline reads. */
   notBroughtIn?: boolean;
   // From the lake (connections/lake.py).
-  lake?: { format: 'parquet' | 'delta'; rows: number | null; bytes: number; written: string | null };
+  lake?: {
+    format: 'parquet' | 'delta';
+    rows: number | null;
+    bytes: number;
+    written: string | null;
+    /** When all its rows were copied from the company system: a raw and a clean table with the same time hold the
+     * same load. Null: not one time, or not known. */
+    loaded: string | null;
+  };
   /** Why the lake has nothing to say about it, in words. */
   unread?: string;
   /** It follows a database, and is only written when that changes: an old load is not a late one. */

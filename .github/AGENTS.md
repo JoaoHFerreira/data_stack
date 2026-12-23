@@ -48,6 +48,7 @@ make -C ci lint test-unit
 - Top-level `permissions: {}` (entry) or `contents: read` (reusable); each job widens only what it needs.
 - `concurrency`: CI cancels superseded PR runs, never one on `main`; CD/release/apply never cancel in progress.
 - Every `actions/checkout` has `persist-credentials: false`.
+- Pull requests restore caches and do not save them ([the size limit](../ci/AGENTS.md#gotchas); tested).
 - Values reach shell through `env:`, never `${{ }}` inside `run:` (tested).
 - New job in ci.yml → add it to `ci-success.needs`, and to `--require` or `--expect` there (tested).
 - Deploy jobs use GitHub Environments `aws-dev` / `aws-prod`; the apply roles trust only them.

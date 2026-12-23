@@ -91,7 +91,7 @@ images and extra trigger paths. Each affected component gets one job, and a seco
 | Job | Runs | Notes |
 |-----|------|-------|
 | `<name> / test` | `make lint`, `make test-unit`, `make test-integration`, a step each | after `setup-component` installs the declared toolchains. Unit tests also run after a failed lint; the integration tests run when both passed. Services from `ci/scripts/test-services.sh` start only then; logs on failure. Each step has its own timeout, `test-integration` the one of the component |
-| `<name> / image` | `make image` via `build-images.sh`, then `make test-image` | only if `images` is set; buildx + GHA cache, `--load`, Trivy; the services of `test-integration`, on the images just built |
+| `<name> / image` | `make image` via `build-images.sh`, then `make test-image` | only if `images` is set; buildx + GHA cache (read; [written by runs of `main`](AGENTS.md#gotchas)), `--load`, Trivy; the services of `test-integration`, on the images just built |
 
 The targets share a job because GitHub runs at most 20 jobs of this account at a time, and each job starts a
 machine and installs the toolchains again. The page of the run says which target failed; the step has its name.
@@ -270,5 +270,5 @@ Path filters keep a typical PR to one or two components (~5–15 min wall time, 
 All runs together share the 20 jobs that GitHub runs at a time for this account: with several pull requests
 open, the minutes of all jobs decide how long each one waits, more than the slowest job. Biggest costs: Spark/Rust/cdc integration and the
 kind tests (Docker-heavy, 10–30 min; `e2e` more when it cannot use the image caches); image builds are cached per component (GHA
-cache, 10 GB repository limit, `mode=max`). The nightly full run catches drift. Releases
+cache, `mode=max`, written by runs of `main` within [one size limit for all caches](AGENTS.md#gotchas)). The weekday full run catches drift. Releases
 build without cache on purpose.
