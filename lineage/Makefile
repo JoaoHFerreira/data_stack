@@ -3,7 +3,8 @@
 #   make lint              ruff + flake8 (complexity plugins) + mypy
 #   make test-unit         column lineage, events against the OpenLineage schemas, tracing on small files
 #   make test-integration  runs duckdb-bronze and duckdb-silver on local files and checks the answers
-#                          against what the engines wrote (their environments are created by uv)
+#                          against what the engines wrote (their environments are created by uv), and asks
+#                          a Trino that it starts in Docker about the SQL of cards
 UV     := uv run --quiet --frozen --all-groups
 FLAKE8 := uvx --quiet --from flake8==7.3.0 --with flake8-cognitive-complexity==0.1.0 --with flake8-expression-complexity==0.0.11 flake8
 
@@ -18,8 +19,8 @@ lint:
 test-unit:  ## no engine, no Docker, no network
 	$(UV) pytest -q -p no:cacheprovider tests/unit
 
-test-integration:
-	$(UV) pytest -q -p no:cacheprovider tests/integration
+test-integration:  ## Docker, or LINEAGE_TRINO_URL: a Trino that runs already
+	tests/integration/run.sh
 
 image:
 	@echo "nothing to do: a command line tool, not a container"

@@ -327,6 +327,18 @@ What is unknown is left out of `columnLineage` and listed in a facet of our own,
 column, such as `_silver_processed_at`, is there with no input: "from no column" and "unknown" are
 different answers.
 
+## Tests
+
+```bash
+make -C lineage lint test-unit      # no engine, no network
+make -C lineage test-integration    # needs Docker
+```
+
+The integration tests run the DuckDB engines and `cdc-applier` on local files. They also start a Trino in Docker, of
+the image that the [Trino chart](../k8s/charts/trino/README.md) runs, on 127.0.0.1, and remove it at the end: what
+the tool says about the SQL of a card is compared with what Trino answers. Without Docker these tests fail; they are
+never skipped. `LINEAGE_TRINO_URL` uses a Trino that runs already instead.
+
 ## Deployment requirements
 
 None: it is not deployed and has no image. To run it: Python and `uv`, and with `--read-lake` read

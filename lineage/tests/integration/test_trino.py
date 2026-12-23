@@ -1,13 +1,14 @@
 """The answers for the SQL of a card against Trino itself, as `test_gold.py` does it with DuckDB.
 
-Needs `LINEAGE_TRINO_URL`: a Trino with the catalog `memory`, which the image has (see AGENTS.md). Run it
-after a change to what `query.py` or `scope.py` do for Trino, and with a new version of Trino or the parser.
+Needs `LINEAGE_TRINO_URL`: a Trino with the catalog `memory`, which the image has. `make test-integration`
+starts one (run.sh). Without one these tests fail and are never skipped: nothing else proves these answers.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.request
 from collections import Counter
 from collections.abc import Iterator, Mapping
@@ -23,7 +24,7 @@ from stack_lineage.query import TRINO, QueryLineage, resolve_query
 from .test_gold import SMALL, Tables, Values, assert_nothing_is_missing, observed, used_tables
 
 URL = os.environ.get("LINEAGE_TRINO_URL", "")
-pytestmark = pytest.mark.skipif(not URL, reason="LINEAGE_TRINO_URL is not set")
+pytestmark = pytest.mark.usefixtures("trino")
 
 # Columns that the queries also use as output names, or that are a word of SQL elsewhere.
 MORE = {"t": {"g": [6, 5, 4, 3], "user": ["ann", "bob", "cid", "ann"]}, "u": {"g": [2, 2, 3, 3]}}
@@ -101,6 +102,23 @@ def ask(sql: str, schema: str = "default") -> tuple[list[str], list[list[Any]]]:
         request = urllib.request.Request(page["nextUri"], headers={"X-Trino-User": "test"})
 
 
+@pytest.fixture(scope="module")
+def trino() -> None:
+    """Waits until Trino runs a query. It answers HTTP before it can."""
+    if not URL:
+        pytest.fail("LINEAGE_TRINO_URL is not set: run `make test-integration`, which starts a Trino")
+    end = time.monotonic() + 180
+    while True:
+        try:
+            ask("SELECT * FROM system.runtime.nodes")
+        except (OSError, ValueError) as error:
+            if time.monotonic() > end:
+                pytest.fail(f"the Trino at {URL} did not answer a query: {error}")
+            time.sleep(1)
+        else:
+            return
+
+
 class Copies:
     """One schema per content of the tables. A view with the values in it is made faster than a table."""
 
@@ -111,7 +129,8 @@ class Copies:
         content = {name: self._values(columns) for name, columns in {**SMALL, **tables}.items()}
         key = json.dumps(content)
         if key not in self._schemas:
-            name = f"lineage_{len(self._schemas)}"
+            # The workers of pytest-xdist share one Trino: each needs schemas of its own.
+            name = f"lineage_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}_{len(self._schemas)}"
             ask(f"DROP SCHEMA IF EXISTS {name} CASCADE")
             ask(f"CREATE SCHEMA {name}")
             for table, values in content.items():
@@ -132,7 +151,7 @@ class Copies:
 
 
 @pytest.fixture(scope="module")
-def copies() -> Iterator[Copies]:
+def copies(trino: None) -> Iterator[Copies]:
     copies = Copies()
     yield copies
     for name in copies._schemas.values():

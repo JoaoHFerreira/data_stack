@@ -216,11 +216,13 @@ paths = [
   "analytics/dashboards/**",
   "analytics/tables/**",
   "k8s/charts/metabase/files/**",
+  # The image of the Trino that its integration tests start.
+  "k8s/charts/trino/values.yaml",
   "k8s/charts/cdc-applier/values.yaml",
   "k8s/charts/kafka/values.yaml",
   "k8s/charts/kafka/files/connectors/**",
 ]
-# Its integration tests run these engines and compare the answers with what they wrote.
+# Its integration tests run these engines and compare the answers with what they wrote, and ask Trino in Docker.
 depends_on = ["duckdb-bronze", "duckdb-silver", "duckdb-gold", "cdc"]
 
 [components.e2e]
