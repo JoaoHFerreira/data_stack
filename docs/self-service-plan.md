@@ -1173,9 +1173,10 @@ Or with the [lake connected](../portal/README.md#lake): *Lineage*, clean *orders
 **How to judge.**
 - Does a column of a table that was just loaded still say "if it is text"?
 
-**Checked.** The real engine ran with and without the cleaning, and the answers were compared with what it wrote.
+**Checked.** The real engine ran with and without the cleaning, and the answers were compared with what it wrote. In the end-to-end
+test no column of the files of the three engines says "if it is text".
 
-**Not checked.** Files of Spark and Rust (O59, in work).
+**Not checked.** AWS.
 
 **Decide.** *Yes*: keep it. *No*: 48 columns say "maybe".
 
