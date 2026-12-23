@@ -1,9 +1,9 @@
 import { useState } from 'react';
+import { searchTables } from '../lib/search';
 import { TEAMS } from '../samples/catalog';
 import { usePortal } from '../state';
 import { LAYERS } from '../ui/format';
 import { SelectField, TextField } from '../ui/parts';
-import { searchTables } from './Data';
 
 const CHOICES = [
   [

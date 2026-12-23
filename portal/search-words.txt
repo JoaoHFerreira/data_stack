@@ -1,0 +1,22 @@
+# Words that people use when they look for a table. Anybody may add one: see README.md, "Search words".
+# This list only helps to find a table. It does not say what a number means: docs/business-rules.md does that.
+#
+# One line:   what people type -> what the portal then looks for in the tables
+# Commas separate words. On the right, the first word counts most.
+#
+# Money and sales
+revenue, turnover, income -> daily sales, sales
+best products, top products, popular products, best sellers, best selling products, top selling products -> product sales
+voucher, promo code -> coupon
+money back -> refund
+# Deliveries
+delayed -> late
+courier, transport company -> carrier
+parcel, package -> shipment
+# People and things
+client, buyer, shopper -> customer
+article, goods -> product
+#
+# Words of a question that say nothing about the table. They are left out.
+skip: a, an, the, of, in, on, per, by, for, to, and, our, my, we, is, are, was, did, do, how, many, much
+skip: what, which, who, where, when, show, me, best, top

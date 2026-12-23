@@ -8,9 +8,10 @@ routes and tests of the server: [server/AGENTS.md](server/AGENTS.md).
 ```
 portal/
 ├── index.html, vite.config.ts   # the build is one file, dist/index.html
+├── search-words.txt             # words people type for a table (README.md, "Search words")
 ├── src/types.ts                 # tables, recipes (gold), requests, APIs: start here
 ├── src/samples/                 # sample data: sources, rows, and the catalog made from them
-├── src/lib/                     # no React: engine (gold tables, SQL), pipeline (rules, masking), lineage, csv
+├── src/lib/                     # no React: engine (gold tables, SQL), pipeline (rules, masking), lineage, search, csv
 ├── src/connection.ts            # asks the server for the real catalog
 ├── src/state.tsx                # the real catalog or the sample; requests and drafts in localStorage, the page in location.hash
 ├── src/ui/                      # shared parts: Wizard, Graph, fields, tables, bars
@@ -42,6 +43,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 - `lookups` in `src/lib/engine.ts` follows only ways that give at most one row. Without that, a gold
   table counts sales twice, and nobody sees it.
+- Search (`src/lib/search.ts`): `search-words.txt` is the only list of words; another search (on the server) reads the
+  same file. It defines no word. A technical name (`_` or `.`) is matched only as written. `integration/search.test.tsx`
+  has real questions, and every suggestion of the search box of Home must be one of them.
 - Everything shown is calculated: sample gold tables use the same `run` as the ones a person builds.
   Do not write numbers by hand.
 - Personal columns are not offered in gold tables and APIs, and a new pipeline asks what to do with them.
