@@ -60,7 +60,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 |---|---|---|---|---|---|
 | | **Real rows in "Combine tables"** | | | | |
 | 1 | Clean tables without personal columns can be read with SQL, by people and by the portal | in [Trino](../../k8s/charts/trino/README.md#install): `SELECT count(*) FROM lake.silver_commerce.refunds` | revert, and `helm upgrade trino`: the tables leave the list, the files stay | – | ✅ |
-| 2 | The portal's server tries a combined table before somebody asks for it: it answers with the first rows, or says why it cannot | one request to the server; no page changes | revert | 1 | ⬜ |
+| 2 | The portal's server tries a combined table before somebody asks for it: it answers with the first rows, or says why it cannot | `POST /api/query_engine/try` ([README](../../portal/README.md#trino)); no page changes | revert | 1 | ✅ |
 | 3 | "Combine tables" shows these rows while somebody chooses, with Trino and with DuckDB | the page, next to the real catalog | revert: the page works as today, without rows | 2 | ⬜ |
 | | **GitHub** | | | | |
 | 4 | The GitHub connector opens a pull request, tried against a GitHub that a test plays. Off until somebody gives it a token | the shared tests of the kind `code_host` | leave the setting out | – | ⬜ |
@@ -70,8 +70,11 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | 7 | Divided into checkpoints when the way to sign in is known ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
 
 **What the rule on personal data means for 1 to 3.** `orders` and `shipment_events` have personal columns, so they stay closed as a
-whole. A table combined from them can be asked for as today, and is built by its pipeline, but shows no rows before that.
-For the same reason *Explain* cannot go from a number down to the orders. Both would need another decision: the table without its personal columns.
+whole. A table combined from them can be asked for as today, and is built by its pipeline, but shows no rows before that. This is more
+than the orders: **the currency of items and refunds is only in `orders`**, and an amount is never added up without its currency. So before
+somebody asks, the portal can show counts, quantities, weights and shipping costs, and no sales or refund amounts.
+For the same reason *Explain* cannot go from a number down to the orders. Both would need another decision: such a table without its personal columns
+([question 41](../QUESTIONS.md#needs-some-thought)).
 
 ## What is not in the list
 

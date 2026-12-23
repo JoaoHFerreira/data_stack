@@ -1,10 +1,11 @@
-"""DuckDB, a query engine inside this server: it reads the gold tables from the files of the lake.
+"""DuckDB, a query engine inside this server: it reads gold and clean tables from the files of the lake.
 
-PORTAL_DUCKDB   `yes`: ask the gold tables with DuckDB, on a computer without Trino. It needs the settings of
+PORTAL_DUCKDB   `yes`: ask the tables with DuckDB, on a computer without Trino. It needs the settings of
                 the lake (object_store.py) and no other service.
 
-Trino has users, limits and rules of its own. Here this module is the limit: a query sees the gold tables
-and nothing else, neither a file nor the network nor another setting, and gets MEMORY.
+Trino has users, limits and rules of its own. Here this module is the limit: a query sees gold and clean
+tables and nothing else, neither a file nor the network nor another setting, and gets MEMORY. It does not know
+which columns are personal: try_gold.py does, and asks no table that has one.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ from portal_server.connectors.object_store import LAKE_ERRORS, Store, away
 
 log = logging.getLogger("portal_server")
 
-LAYER = "gold"
+GOLD = "gold"
+LAYERS = (GOLD, "silver")
 MEMORY = "512MB"
 CONFIG: dict[str, str | bool | int | float | list[str]] = {
     "memory_limit": MEMORY,
@@ -92,15 +94,13 @@ class DuckDb:
         def work(query: Query) -> None:
             self._store.check()
             paths = [
-                (domain, name)
-                for domain in self._folders(LAYER)
-                for name in self._folders(f"{LAYER}/{domain}")
+                (domain, name) for domain in self._folders(GOLD) for name in self._folders(f"{GOLD}/{domain}")
             ]
             for domain, name in paths:
                 if query.is_cancelled:
                     return
-                if stored := self._store.table(f"{LAYER}/{domain}/{name}", live=False):
-                    query.rows += [[f"{LAYER}_{domain}", name, column] for column in stored.schema.names]
+                if stored := self._store.table(f"{GOLD}/{domain}/{name}", live=False):
+                    query.rows += [[f"{GOLD}_{domain}", name, column] for column in stored.schema.names]
 
         return Query("", work)
 
@@ -110,6 +110,8 @@ class DuckDb:
         def work(query: Query) -> None:
             for number, (schema, name) in enumerate(tables):
                 self._show(query.connection, number, schema, name)
+            # The day of a time is its day in UTC, wherever this computer is.
+            query.connection.execute("SET TimeZone = 'UTC'")
             query.connection.execute("SET lock_configuration = true")
             if query.is_cancelled:
                 return
@@ -122,7 +124,7 @@ class DuckDb:
     def _show(self, connection: duckdb.DuckDBPyConnection, number: int, schema: str, name: str) -> None:
         """Makes one table of the lake a table of this query, under the name that the query uses."""
         layer, _, domain = schema.partition("_")
-        stored = self._store.table(f"{layer}/{domain}/{name}", live=False) if layer == LAYER else None
+        stored = self._store.table(f"{layer}/{domain}/{name}", live=False) if layer in LAYERS else None
         if stored is None:
             raise AwayError(NOT_THERE)
         connection.register(f"files_{number}", stored.dataset())
