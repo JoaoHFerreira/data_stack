@@ -1,20 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { askServer } from '../connection';
 import { columnOf, recipeColumns, splitRef, type Tables } from '../lib/engine';
+import { resultRows, zip } from '../lib/recipe';
 import { usePortal } from '../state';
-import type { Ask, Column, Filter, Recipe, Ref, Row, Table, Value } from '../types';
-import { useAnswer, Waiting } from './Answer';
+import type { Ask, Column, Filter, Recipe, Ref, Table, Value } from '../types';
+import { type Result, useAnswer, Waiting } from './Answer';
 import { count, show } from './format';
 import { NoTool } from './NoTool';
 import { Bars, Code, DataTable } from './parts';
 import { type Choice, newGroup, OnlyWhere, SplitBy, WhichNumbers } from './QuestionFields';
 
-interface Result {
-  rows: Value[][];
-  /** There are more rows than these. */
-  more: boolean;
-  sql: string;
-}
 interface Origin {
   count: number;
   numbers: {
@@ -26,8 +21,6 @@ interface Origin {
   columns: string[];
   rows: Value[][];
 }
-const zip = (names: string[], values: Value[]): Row =>
-  Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
 const named = (column: Column | undefined, value: Value) => show(value, column?.type ?? 'text', column?.name);
 
 /** From one number back to the rows of this table, and from there to what a person cannot see yet. */
@@ -202,12 +195,7 @@ function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: 
   if (found.length === 0) return <p>No row passes these filters.</p>;
   const columns = recipeColumns(recipe, tables);
   const splits = recipe.groups.length;
-  const rows = found.map((row) =>
-    zip(
-      columns.map(({ name }) => name),
-      row.map((value, index) => (recipe.groups[index]?.by === 'month' ? String(value).slice(0, 7) : value)),
-    ),
-  );
+  const rows = resultRows(recipe, columns, found);
   const row = explained === null ? undefined : rows[explained];
   const title = columns
     .slice(0, splits)

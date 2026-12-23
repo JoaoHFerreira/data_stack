@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PortalProvider } from '../src/state';
-import type { Catalog, Column, Preview, Proposal, Table } from '../src/types';
+import type { Catalog, Column, Preview, Proposal, Table, Value } from '../src/types';
 import { tools } from './tools';
 
 const user = userEvent.setup();
@@ -74,16 +74,20 @@ const PREVIEW: Preview = {
   problems: [],
 };
 
+const ROWS = { rows: [['2026-06-01', 12]] as Value[][], more: false, sql: 'SELECT the_rows' };
+
 type Reply = { status?: number; body: unknown };
 /** The server of the portal. Every question is kept. */
-function server(replies: Partial<Record<'preview' | 'propose' | 'catalog', Reply>> = {}) {
+type Path = 'preview' | 'propose' | 'catalog' | 'try';
+function server(replies: Partial<Record<Path, Reply>> = {}) {
   const asked: [string, unknown][] = [];
   vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
     asked.push([path, options?.body && JSON.parse(String(options.body))]);
-    const name = path.split('/').at(-1) as 'preview' | 'propose' | 'catalog';
+    const name = path.split('/').at(-1) as Path;
     const known = {
       preview: { body: PREVIEW },
       propose: { body: PROPOSAL },
+      try: { body: ROWS },
       catalog: { body: { ...CATALOG, proposals: [PROPOSAL, ...OLD] } },
     };
     const { status = 200, body }: Reply = replies[name] ?? known[name];
@@ -307,6 +311,103 @@ describe('combine tables, for real', () => {
     await user.selectOptions(screen.getByLabelText('Add a split'), 'Currency');
     await next();
     expect(screen.getByLabelText('Name')).toBeTruthy();
+  });
+
+  describe('with a query engine', () => {
+    const asking = { ...CATALOG, connections: tools(['oltp', 'code_host', 'query_engine']) };
+    const base = 'silver-shop-orders';
+    const byMonth = {
+      ...{ base, measures: [{ operation: 'count' }], filters: [] },
+      groups: [{ column: `${base}.placed_at`, by: 'month' }],
+    };
+    const split = async (name = 'Placed at') => {
+      await open(`create-gold-${base}`, asking);
+      await next();
+      await user.selectOptions(screen.getByLabelText('Add a split'), name);
+    };
+
+    it('shows the first rows while somebody chooses', async () => {
+      const { bodies } = server({ try: { body: { ...ROWS, more: true } } });
+      await split();
+      const table = await screen.findByRole('table', { name: 'The first rows, counted now' });
+      expect(
+        within(table)
+          .getAllByRole('cell')
+          .map((cell) => cell.textContent),
+      ).toEqual(['2026-06', '12']);
+      expect(text()).toContain('The table will have more rows than these.');
+      expect(bodies('try')).toEqual([byMonth]);
+    });
+
+    it('asks nothing before the choice is complete', async () => {
+      const { bodies } = server();
+      await open(`create-gold-${base}`, asking);
+      expect(text()).toContain(
+        'The first rows appear here when the choice is complete. Choose at least one split',
+      );
+      await next();
+      await user.selectOptions(screen.getByLabelText('Add a split'), 'Placed at');
+      await screen.findByRole('table');
+      await user.selectOptions(screen.getByLabelText('Add a filter'), 'Placed at');
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(text()).toContain('Give each filter a value, or remove it.');
+      expect(bodies('try')).toHaveLength(1);
+    });
+
+    it('never asks for rows made from a table with personal data, and says which', async () => {
+      const { bodies } = server();
+      await split('Country (Customers)');
+      expect(text()).toContain('this needs Customers, with personal data. You can still ask for the table.');
+      await new Promise((done) => setTimeout(done, 500));
+      expect(bodies('try')).toEqual([]);
+      await next();
+      expect(screen.getByLabelText('Name')).toBeTruthy();
+    });
+
+    it('says that no row is left, and what is empty in a split', async () => {
+      server({ try: { body: { ...ROWS, rows: [] } } });
+      await split();
+      expect(await screen.findByText(/No row passes these filters, so the table would never/)).toBeTruthy();
+      cleanup();
+      localStorage.clear();
+      const columns = [
+        ...(asking.tables[0]?.columns ?? []),
+        column('floor', { type: 'number', title: 'Floor' }),
+      ];
+      const tables = asking.tables.map((table, index) => (index ? table : { ...table, columns }));
+      server({
+        try: {
+          body: {
+            ...ROWS,
+            rows: [
+              ['(empty)', 3],
+              ['1200', 1],
+            ],
+          },
+        },
+      });
+      await open(`create-gold-${base}`, { ...asking, tables });
+      await next();
+      await user.selectOptions(screen.getByLabelText('Add a split'), 'Floor');
+      const cells = within(await screen.findByRole('table')).getAllByRole('cell');
+      expect(cells.map((cell) => cell.textContent)).toEqual(['(empty)', '3', '1200', '1']);
+    });
+
+    it('can still send when the engine does not answer', async () => {
+      server({ try: { status: 503, body: { error: 'The query engine does not answer.' } } });
+      await split();
+      expect((await screen.findByRole('alert')).textContent).toContain('The query engine does not answer.');
+      expect(screen.getByRole('button', { name: 'Ask again' })).toBeTruthy();
+      await next();
+      expect(screen.getByLabelText('Name')).toBeTruthy();
+    });
+  });
+
+  it('says without a query engine what is missing', async () => {
+    const { bodies } = server();
+    await open('create-gold-silver-shop-orders');
+    expect(text()).toContain('Not connected yet: the first rows, while you choose.');
+    expect(bodies('try')).toEqual([]);
   });
 
   it('starts from the page of a table that can be combined', async () => {

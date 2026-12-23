@@ -1,4 +1,4 @@
-import type { Column, Recipe } from '../types';
+import type { Column, Recipe, Row, Value } from '../types';
 import { show } from '../ui/format';
 import type { Choice } from '../ui/QuestionFields';
 import { columnOf, groupTitle, lookups, lowerFirst, measureTitle, type Tables } from './engine';
@@ -59,6 +59,18 @@ export function splitProblem(recipe: Recipe, tables: Tables): string | undefined
     ? undefined
     : `${money.title} is an amount: split by currency, or choose one with a filter. Money in two currencies cannot be added up.`;
 }
+
+export const zip = (names: string[], values: Value[]): Row =>
+  Object.fromEntries(names.map((name, index) => [name, values[index] ?? null]));
+
+/** The answer to a recipe: its splits first, then its numbers. A month comes as its first day. */
+export const resultRows = (recipe: Recipe, columns: Column[], rows: Value[][]): Row[] =>
+  rows.map((row) =>
+    zip(
+      columns.map(({ name }) => name),
+      row.map((value, index) => (recipe.groups[index]?.by === 'month' ? String(value).slice(0, 7) : value)),
+    ),
+  );
 
 /** The choice of a person as one sentence. */
 export function recipeText(recipe: Recipe, tables: Tables): string {

@@ -242,6 +242,6 @@ it('without Trino the rest of the table stays, and nothing is asked', async () =
 it('says why combining tables is still a sample, and what works', async () => {
   await open('create-gold');
   expect(screen.getByRole('note').textContent).toContain('Sample.');
-  expect(text()).toContain('Combining needs the clean tables.');
+  expect(text()).toContain('Combining the real tables works when');
   expect(screen.getByRole('link', { name: 'Real sales' })).toBeTruthy();
 });

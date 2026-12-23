@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
 import { askServer } from '../connection';
+import type { Value } from '../types';
+
+/** What the query engine says to a recipe. */
+export interface Result {
+  rows: Value[][];
+  /** There are more rows than these. */
+  more: boolean;
+  sql: string;
+}
 
 export type Answer<T> = { value?: T; problem?: string };
 
