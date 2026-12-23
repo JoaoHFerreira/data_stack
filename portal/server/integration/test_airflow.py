@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from portal_server.connections import AwayError
-from portal_server.connections.airflow import Airflow
+from portal_server.connections.orchestrator import Orchestrator
+from portal_server.connectors.airflow import Airflow
 
 ROOT = Path(__file__).resolve().parents[3]
 PASSWORD = "only-for-this-test"
@@ -51,7 +52,7 @@ airflow users create --role Admin -u boss -p "$PORTAL_READER_PASSWORD" -e boss@x
 """The scheduler waits for the web pages: on a busy machine the two starting together take minutes."""
 PATIENCE = 420
 TABLES = [
-    {"id": step, "madeBy": {"pipeline": pipeline, "engine": "duckdb", "task": step}}
+    {"id": step, "madeBy": {"kind": "orchestrator", "pipeline": pipeline, "engine": "duckdb", "task": step}}
     for pipeline, step in [
         ("shop__good", "silver_orders"),
         ("shop__bad", "bronze_stock"),
@@ -107,7 +108,7 @@ def ask(address, method, path, body=None, user="portal"):
 def answer(address):
     """What the portal reads, once every run has got as far as it can."""
     end = time.monotonic() + PATIENCE
-    connection = Airflow(f"http://{address}", "portal", PASSWORD)
+    connection = Orchestrator(Airflow(f"http://{address}", "portal", PASSWORD))
     while True:
         found = connection.read(TABLES)
         states = {one["id"]: (one["run"] or {}).get("state") for one in found.catalog["pipelines"]}
@@ -187,7 +188,7 @@ def test_the_user_of_the_portal_reads_nothing_else(address, path):
 
 def test_a_wrong_password_is_away(address):
     with pytest.raises(AwayError, match="does not accept"):
-        Airflow(f"http://{address}", "portal", "wrong").read(TABLES)
+        Airflow(f"http://{address}", "portal", "wrong").pipelines([])
 
 
 def test_the_job_takes_back_what_somebody_added_and_takes_no_other_user(address):

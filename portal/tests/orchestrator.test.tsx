@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PortalProvider } from '../src/state';
 import type { Catalog, Pipeline, Step, Table } from '../src/types';
+import { tools } from './tools';
 
 const table = (id: string, title: string, more: Partial<Table> = {}): Table => ({
   id,
@@ -18,7 +19,7 @@ const table = (id: string, title: string, more: Partial<Table> = {}): Table => (
   checks: [],
   columns: [],
   inputs: [],
-  madeBy: { pipeline: 'shop__daily', engine: 'duckdb', file: 'daily.yaml', task: id },
+  madeBy: { kind: 'orchestrator', pipeline: 'shop__daily', engine: 'duckdb', file: 'daily.yaml', task: id },
   ...more,
 });
 const RUN = { started: '2026-05-01T02:17:00+00:00', ended: '2026-05-01T02:31:00+00:00' };
@@ -37,14 +38,13 @@ const daily = (more: Partial<Pipeline>): Pipeline => ({
   ...more,
 });
 const catalog = (pipelines: Pipeline[] | undefined, sales?: Step, more: Partial<Catalog> = {}): Catalog => ({
-  connected: pipelines ? ['files', 'airflow'] : ['files'],
-  away: {},
+  connections: tools(pipelines ? ['orchestrator'] : []),
   version: null,
   tables: [
     table('sales', 'Real sales', { step: sales }),
     table('live', 'Orders (live)', {
       layer: 'silver',
-      madeBy: { pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
+      madeBy: { kind: 'change_stream', pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
     }),
   ],
   terms: [],
@@ -131,7 +131,7 @@ it('has no tick without a result', async () => {
 
 it('says that no pipeline makes a live table, also without Airflow', async () => {
   for (const pipelines of [undefined, [daily({})]]) {
-    expect(await open('table-live', catalog(pipelines))).toContain('no pipeline of Airflow makes this table');
+    expect(await open('table-live', catalog(pipelines))).toContain('no pipeline makes this table');
     cleanup();
   }
 });
@@ -162,7 +162,7 @@ it('lists at home what failed or runs, with the tables that were not made', asyn
 });
 
 it('says that Airflow is away or not connected, and shows the rest', async () => {
-  const away = { away: { airflow: 'Airflow does not answer.' } };
+  const away = { connections: tools([], { orchestrator: 'Airflow does not answer.' }) };
   for (const route of ['home', 'table-sales']) {
     expect(await open(route, catalog(undefined, undefined, away))).toContain(
       'Cannot be read now. Airflow does not answer. Missing here:',

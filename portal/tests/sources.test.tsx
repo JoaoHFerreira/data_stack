@@ -6,6 +6,7 @@ import { App } from '../src/App';
 import { broughtIn, databaseTables, findSources, rulesFor, rulesThatStartOff } from '../src/lib/sources';
 import { PortalProvider } from '../src/state';
 import type { Catalog, Column, Table } from '../src/types';
+import { tools } from './tools';
 
 const user = userEvent.setup();
 const SHOP = 'PostgreSQL, database shop';
@@ -28,8 +29,7 @@ const PEOPLE = table('source-shop-crm-people', 'source', {
   ],
 });
 const CATALOG: Catalog = {
-  connected: ['files', 'sources'],
-  away: {},
+  connections: tools(['oltp']),
   version: null,
   tables: [
     table('source-shop-sales-orders', 'source', {
@@ -58,8 +58,7 @@ const ONE_AWAY: Catalog = {
 };
 const ALL_AWAY: Catalog = {
   ...CATALOG,
-  connected: ['files'],
-  away: { sources: 'The database shop does not answer.' },
+  connections: tools([], { oltp: 'The database shop does not answer.' }),
   tables: CATALOG.tables.map((item) => ({ ...item, columns: [] })),
   databases: undefined,
   sourceTables: undefined,

@@ -82,7 +82,7 @@ function Explain({
   title: string;
   tables: Tables;
 }) {
-  const answer = useAnswer<Origin>('api/trino/explain', { recipe, labels });
+  const answer = useAnswer<Origin>('api/query_engine/explain', { recipe, labels });
   const origin = answer.value;
   const column = (name: string) => table.columns.find((item) => item.name === name);
   const columns = origin?.columns.flatMap((name) => column(name) ?? []) ?? [];
@@ -155,7 +155,7 @@ function useNames(filters: Filter[], columns: Column[]) {
       const [table, name] = splitRef(ref);
       if (asked.current.has(ref) || columns.find((item) => item.name === name)?.type !== 'text') continue;
       asked.current.add(ref);
-      askServer<{ values: Value[]; more: boolean }>(`api/trino/values/${table}/${name}`).then(
+      askServer<{ values: Value[]; more: boolean }>(`api/query_engine/values/${table}/${name}`).then(
         // Without the list, or with one that is too long, the field stays a plain text.
         ({ values, more }) => !more && setNames((all) => ({ ...all, [ref]: values })),
         () => undefined,
@@ -234,7 +234,7 @@ interface NumbersProps {
   sqlOpen: boolean;
 }
 function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: NumbersProps) {
-  const answer = useAnswer<Result>('api/trino/ask', recipe, 400);
+  const answer = useAnswer<Result>('api/query_engine/ask', recipe, 400);
   if (!answer.value) return <Waiting answer={answer} />;
   const { rows: found, more, sql } = answer.value;
   if (found.length === 0) return <p>No row passes these filters.</p>;
@@ -288,12 +288,12 @@ function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: 
   );
 }
 
-/** One gold table, asked by a person through Trino. */
+/** One gold table, asked by a person through the query engine. */
 export function AskTable({ table }: { table: Table }) {
   const { has, tables } = usePortal();
   let body: ReactNode;
-  if (!has('trino')) {
-    body = <NoTool part="trino">the numbers of this table, split and filtered as you choose.</NoTool>;
+  if (!has('query_engine')) {
+    body = <NoTool kind="query_engine">the numbers of this table, split and filtered as you choose.</NoTool>;
   } else if (!table.ask) {
     body = <p className="notice">This table cannot be asked now. {table.noAsk}</p>;
   } else {

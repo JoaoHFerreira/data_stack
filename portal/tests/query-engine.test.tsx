@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PortalProvider } from '../src/state';
 import type { Catalog, Column, Table } from '../src/types';
+import { tools } from './tools';
 
 const user = userEvent.setup();
 const SALES = 'gold-shop-sales';
@@ -33,8 +34,7 @@ const table = (id: string, layer: Table['layer'], title: string, more: Partial<T
   ...more,
 });
 const CATALOG: Catalog = {
-  connected: ['files', 'trino'],
-  away: {},
+  connections: tools(['query_engine']),
   version: null,
   terms: [],
   problems: [],
@@ -90,9 +90,9 @@ beforeEach(() => {
   localStorage.clear();
   asked = [];
   replies = {
-    'api/trino/ask': { body: { rows: ROWS, more: false, sql: 'SELECT sum(net)' } },
-    'api/trino/explain': { body: ORIGIN },
-    [`api/trino/values/${SALES}/country`]: { body: { values: ['BR', 'US'], more: false } },
+    'api/query_engine/ask': { body: { rows: ROWS, more: false, sql: 'SELECT sum(net)' } },
+    'api/query_engine/explain': { body: ORIGIN },
+    [`api/query_engine/values/${SALES}/country`]: { body: { values: ['BR', 'US'], more: false } },
   };
   vi.stubGlobal('fetch', (path: string, init: RequestInit = {}) => {
     asked.push({
@@ -122,7 +122,7 @@ async function open(route: string, catalog = CATALOG) {
   });
 }
 const text = () => screen.getByRole('main').textContent ?? '';
-const lastAsked = () => asked.filter(({ path }) => path === 'api/trino/ask').at(-1);
+const lastAsked = () => asked.filter(({ path }) => path === 'api/query_engine/ask').at(-1);
 const withSales = (more: Partial<Table>): Catalog => ({
   ...CATALOG,
   tables: CATALOG.tables.map((item) => (item.id === SALES ? { ...item, ...more } : item)),
@@ -153,7 +153,7 @@ it('explains a number down to the last rows that may be shown, and says where it
 
 it('does not explain what the numbers do not prove', async () => {
   const [number] = ORIGIN.numbers;
-  replies['api/trino/explain'] = { body: { ...ORIGIN, numbers: [{ ...number, parts: [] }] } };
+  replies['api/query_engine/explain'] = { body: { ...ORIGIN, numbers: [{ ...number, parts: [] }] } };
   await open(`table-${SALES}`);
   await user.click((await screen.findAllByRole('button', { name: 'Explain' }))[0] as HTMLElement);
   await waitFor(() => expect(text()).toContain('Added up from'));
@@ -164,7 +164,7 @@ it('asks again when the choice changes, stops the older question, and never mixe
   await open(`table-${SALES}`);
   await waitFor(() => expect(text()).toContain('1,234.5'));
   const before = lastAsked();
-  replies['api/trino/ask'] = 'never';
+  replies['api/query_engine/ask'] = 'never';
   await user.click(screen.getByRole('checkbox', { name: 'Total orders' }));
   expect(text()).not.toContain('1,234.5');
   expect(text()).toContain('Asking...');
@@ -192,7 +192,9 @@ it('filters by the names that are in the table', async () => {
 });
 
 it('compares no two currencies in one picture', async () => {
-  replies['api/trino/ask'] = { body: { rows: [...ROWS, ['2026-05-01', 'USD', 9]], more: true, sql: '' } };
+  replies['api/query_engine/ask'] = {
+    body: { rows: [...ROWS, ['2026-05-01', 'USD', 9]], more: true, sql: '' },
+  };
   await open(`table-${SALES}`);
   const result = within(screen.getByRole('complementary', { name: 'Result' }));
   await waitFor(() => expect(result.getByRole('table')).toBeTruthy());
@@ -201,22 +203,24 @@ it('compares no two currencies in one picture', async () => {
 });
 
 it('says why there is no answer, and lets the person ask again', async () => {
-  replies['api/trino/ask'] = { status: 503, body: { error: 'This takes too long, so it was stopped.' } };
+  replies['api/query_engine/ask'] = {
+    status: 503,
+    body: { error: 'This takes too long, so it was stopped.' },
+  };
   await open(`table-${SALES}`);
   await waitFor(() => expect(text()).toContain('This takes too long'));
-  replies['api/trino/ask'] = { body: { rows: [], more: false, sql: '' } };
+  replies['api/query_engine/ask'] = { body: { rows: [], more: false, sql: '' } };
   await user.click(screen.getByRole('button', { name: 'Ask again' }));
   await waitFor(() => expect(text()).toContain('No row passes these filters.'));
 });
 
 it('without Trino the rest of the table stays, and nothing is asked', async () => {
   for (const [catalog, words] of [
-    [{ ...withSales({ ask: undefined }), connected: ['files'] }, 'Not connected yet: the numbers'],
+    [{ ...withSales({ ask: undefined }), connections: tools() }, 'Not connected yet: the numbers'],
     [
       {
         ...withSales({ ask: undefined }),
-        connected: ['files'],
-        away: { trino: 'The query engine does not answer.' },
+        connections: tools([], { query_engine: 'The query engine does not answer.' }),
       },
       'Cannot be read now. The query engine does not answer.',
     ],

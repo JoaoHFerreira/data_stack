@@ -109,7 +109,7 @@ export function Home() {
           <div className="api">
             <h3>Used by apps</h3>
             <p>API: other programs read it</p>
-            {!has('github') && <p>Not connected yet</p>}
+            {!has('code_host') && <p>Not connected yet</p>}
             <ul>
               {apis.map((api) => (
                 <li key={api.id}>
@@ -129,7 +129,7 @@ export function Home() {
         <section>
           <h2>Late or broken now</h2>
           {!has('lake') && (
-            <NoTool part="lake">
+            <NoTool kind="lake">
               this page cannot see if a table is late or has bad rows. Ask the owner of the table before you
               use a number.
             </NoTool>
@@ -161,8 +161,8 @@ export function Home() {
         </section>
         <section>
           <h2>Your requests</h2>
-          {!has('github') && <p>Not connected yet: nobody receives a request from this page.</p>}
-          {has('github') && open.length === 0 && <p>You are not waiting for anything.</p>}
+          {!has('code_host') && <p>Not connected yet: nobody receives a request from this page.</p>}
+          {has('code_host') && open.length === 0 && <p>You are not waiting for anything.</p>}
           <ul className="rows">
             {open.slice(0, 4).map((request) => (
               <li key={request.id}>

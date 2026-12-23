@@ -7,6 +7,7 @@ import json
 import pytest
 from stack_lineage.model import Transformation
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, add_connections
 from portal_server.connections.known import connections
@@ -51,7 +52,7 @@ CONNECTOR = {
 class Lake:
     """What the lake says about the live orders: all their columns, one with the name of an old setting."""
 
-    name = "lake"
+    kind = title = "lake"
 
     def read(self, _tables):
         columns = {name: {"stored": "string"} for name in ("town", "_cdc_op", "_deleted")}
@@ -78,12 +79,12 @@ def columns(content, table_id):
 
 
 def test_it_is_on_without_settings(repository):
-    assert [found.name for found in connections({}, repository)] == ["lineage"]
+    assert [found.kind for found in connections({}, repository)] == ["lineage"]
 
 
 def test_a_column_is_followed_back_to_the_system(repository):
     content = catalog(repository)
-    assert (content["connected"], content["away"]) == (["files", "lineage"], {})
+    assert (answered(content), away(content)) == (["files", "lineage"], {})
     town = columns(content, "silver-shop-orders")["town"]
     assert (town["from"], town["how"]) == (["bronze-shop-orders.town"], "unchanged")
     # What the job reads is in bronze, and a copy of personal data is personal.

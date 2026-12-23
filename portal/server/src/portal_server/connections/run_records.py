@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from portal_server.connections import Json
-from portal_server.connections.lake import LAKE_ERRORS, REFUSED, Store, away
+from portal_server.connectors.object_store import LAKE_ERRORS, REFUSED, Store, away
 
 log = logging.getLogger("portal_server")
 

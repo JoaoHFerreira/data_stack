@@ -406,7 +406,7 @@ export function CreatePipeline({ start }: { start: string }) {
           body: (
             <>
               {real && (
-                <NoTool part="github">
+                <NoTool kind="code_host">
                   sending. Nobody receives this request. It goes to the sample requests in this browser, so
                   that you can see what happens later.
                 </NoTool>

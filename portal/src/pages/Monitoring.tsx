@@ -1,4 +1,4 @@
-/** What Prometheus says: alerts in plain words, and how far the live tables are behind. */
+/** What the monitoring tool says: alerts in plain words, and how far the live tables are behind. */
 import { usePortal } from '../state';
 import type { Alert, Table } from '../types';
 import { count } from '../ui/format';
@@ -78,13 +78,13 @@ function AlertList({ alerts }: { alerts: Alert[] }) {
   );
 }
 
-function Grafana() {
-  const address = usePortal().catalog?.monitoring?.grafana;
-  if (!address) return null;
+function MoreDashboards() {
+  const more = usePortal().catalog?.monitoring?.dashboards;
+  if (!more) return null;
   return (
     <p>
-      <a href={address} rel="noreferrer" target="_blank">
-        Open the dashboards in Grafana
+      <a href={more.link} rel="noreferrer" target="_blank">
+        Open the dashboards in {more.title}
       </a>
     </p>
   );
@@ -92,22 +92,22 @@ function Grafana() {
 
 /** Home: what is broken now, what cannot be told, and the delay of the live tables. */
 export function PlatformAlerts() {
-  const { catalog, has, tables } = usePortal();
+  const { catalog, has, tables, tool } = usePortal();
   // The sample has no monitoring of its own.
   if (!catalog) return null;
   const monitoring = catalog.monitoring;
-  if (!has('prometheus') || !monitoring) {
+  if (!has('monitoring') || !monitoring) {
     return (
       <section>
         <h2>Alarms of the platform</h2>
-        <NoTool part="prometheus">
+        <NoTool kind="monitoring">
           what is broken now, and how far live tables are behind. No alarm shown here does not mean that all
           works.
         </NoTool>
       </section>
     );
   }
-  const live = [...tables.values()].filter((table) => table.watch && table.madeBy?.engine === 'cdc');
+  const live = [...tables.values()].filter((table) => table.watch && table.madeBy?.kind === 'change_stream');
   const { alerts, unknown } = monitoring;
   return (
     <section>
@@ -118,7 +118,7 @@ export function PlatformAlerts() {
       <AlertList alerts={alerts} />
       {unknown.length > 0 && (
         <div className="notice warn">
-          <strong>Unknown: Prometheus cannot tell</strong>
+          <strong>Unknown: {tool('monitoring')} cannot tell</strong>
           <ul>
             {unknown.map((text) => (
               <li key={text}>{text}</li>
@@ -139,7 +139,7 @@ export function PlatformAlerts() {
           </ul>
         </details>
       )}
-      <Grafana />
+      <MoreDashboards />
     </section>
   );
 }
@@ -148,11 +148,11 @@ export function PlatformAlerts() {
 export function TableAlerts({ table }: { table: Table }) {
   const { catalog, has } = usePortal();
   if (!catalog || !table.madeBy) return null;
-  const live = table.madeBy.engine === 'cdc';
+  const live = table.madeBy.kind === 'change_stream';
   const { watch } = table;
-  if (!has('prometheus') || !watch) {
+  if (!has('monitoring') || !watch) {
     return (
-      <NoTool part="prometheus">alarms about this table{live ? ', and how far it is behind' : ''}.</NoTool>
+      <NoTool kind="monitoring">alarms about this table{live ? ', and how far it is behind' : ''}.</NoTool>
     );
   }
   const alerts = catalog.monitoring?.alerts.filter((alert) => alert.tables.includes(table.id)) ?? [];
@@ -163,7 +163,7 @@ export function TableAlerts({ table }: { table: Table }) {
       <AlertList alerts={alerts} />
       {alerts.length === 0 && watch.unknown.length === 0 && <p>No alarm names this table.</p>}
       {watch.unknown.length > 0 && <p className="notice warn">Unknown: {watch.unknown.join(' ')}</p>}
-      <Grafana />
+      <MoreDashboards />
     </section>
   );
 }

@@ -22,6 +22,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from conftest import answered, away
 from portal_server.app import create_app
 from portal_server.connections.known import connections
 
@@ -141,8 +142,8 @@ def catalog(client: TestClient) -> tuple[dict, dict]:
 
 def test_each_dashboard_links_to_its_id_in_from_git(metabase):
     found, content = catalog(portal(metabase.base, metabase.viewer_key))
-    assert "metabase" in content["connected"]
-    assert "metabase" not in content["away"]
+    assert "dataviz" in answered(content)
+    assert "dataviz" not in away(content)
     link = f"{metabase.base}/dashboard/{metabase.ids[SHOP]}"
     for table in ("gold-commerce-daily-sales", "gold-commerce-product-sales"):
         assert found[table]["dashboards"] == [{"name": SHOP, "link": link}]
@@ -200,8 +201,8 @@ def test_the_administrator_can_rename_it_so_the_refusal_is_the_key(metabase):
 def test_a_refused_key_is_said_and_neither_the_key_nor_the_address_is_shown(metabase):
     client = portal(metabase.base, WRONG_KEY)
     found, content = catalog(client)
-    assert content["away"] == {"metabase": "Metabase refuses the key of the portal."}
-    assert "metabase" not in content["connected"]
+    assert away(content) == {"dataviz": "Metabase refuses the key of the portal."}
+    assert "dataviz" not in answered(content)
     assert found["gold-commerce-daily-sales"]["dashboards"] == [{"name": SHOP}]
     shown = client.get("/api/catalog").text
     assert WRONG_KEY not in shown
@@ -211,6 +212,6 @@ def test_a_refused_key_is_said_and_neither_the_key_nor_the_address_is_shown(meta
 def test_a_metabase_that_does_not_answer_is_said_and_the_names_stay(metabase):
     client = portal(metabase.base, metabase.viewer_key, metabase_url="http://127.0.0.1:9")
     found, content = catalog(client)
-    assert content["away"] == {"metabase": "Metabase does not answer."}
+    assert away(content) == {"dataviz": "Metabase does not answer."}
     assert found["gold-commerce-daily-sales"]["dashboards"] == [{"name": SHOP}]
     assert "127.0.0.1:9" not in client.get("/api/catalog").text

@@ -62,6 +62,7 @@ def test_how_a_table_is_made(repository):
     ]
     assert found["gold-shop-orders-per-town"]["sql"].startswith('SELECT town, count(*) AS "orders"')
     assert found["gold-shop-orders-per-town"]["madeBy"] == {
+        "kind": "orchestrator",
         "pipeline": "shop__daily",
         "engine": "duckdb",
         "file": PIPELINE,

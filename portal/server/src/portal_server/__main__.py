@@ -6,7 +6,7 @@ PORTAL_HOST        address to listen on (default 127.0.0.1: only this computer; 
 PORTAL_PORT        default 8100
 PORTAL_NAMES       names under which it may be asked, with commas (default localhost,127.0.0.1)
 
-Each tool has settings of its own, at the top of its module in portal_server/connections. Without them the
+Each tool has settings of its own, at the top of its module in portal_server/connectors. Without them the
 page says that the tool is not connected.
 """
 

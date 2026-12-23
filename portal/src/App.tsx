@@ -53,7 +53,7 @@ export function App() {
   const isSampleItem =
     !tables.has(rest) && (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
   // Bringing data in is partly real with the source databases, and says itself which part.
-  const partlyReal = name === 'create-pipeline' && (has('sources') || away('sources') !== undefined);
+  const partlyReal = name === 'create-pipeline' && (has('oltp') || away('oltp') !== undefined);
   const sample = catalog !== null && ((SAMPLE_PAGES.includes(name) && !partlyReal) || isSampleItem);
   const waiting = requests.filter((request) => request.stage !== 'Ready').length;
   useEffect(() => {

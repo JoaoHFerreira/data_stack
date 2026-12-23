@@ -62,7 +62,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
 - **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
   The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
-- **The portal gets a connection or a chart gives it a right**: add the tool to `CONNECTED`, its settings to `use_portal` in
+- **The portal gets a connection or a chart gives it a right**: add its kind to `CONNECTED`, its settings to `use_portal` in
   `kind-e2e.sh`, a check of what it shows, and an attempt in `portal_rights.py` that must be refused.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 - **A script calls `kubectl`, `helm`, `docker` or `kind` in another way**: the unit tests put the programs of
@@ -109,7 +109,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   change against containers: MinIO with the chart's policy file, the databases of `oltp_simulator/docker`, the DuckDB
   processors for every job, and Trino, Metabase and Airflow as in `portal/server/integration`. Then give it a wrong right and see
   its line fail.
-- Changes of `portal/server/.../connections/` run this test; the pages and the rest of the server do not (`ci/components.toml`).
+- Changes of `portal/server/.../connections/` and `connectors/` run this test; the pages and the rest of the server do not (`ci/components.toml`).
 - Two tasks at a time: the whole DAG asks for more CPU than a 4 CPU node has left.
 - The processor pods are deleted by Airflow when they finish; their logs are in the task pods, kept
   by `delete_worker_pods: "False"`.

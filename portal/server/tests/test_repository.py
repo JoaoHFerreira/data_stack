@@ -26,7 +26,9 @@ def test_every_file_can_be_read(catalog):
 
 def test_every_table_of_the_batch_pipeline_that_people_use_is_described(catalog):
     batch = [
-        t for t in catalog["tables"] if t["layer"] in ("silver", "gold") and t["madeBy"]["engine"] != "cdc"
+        t
+        for t in catalog["tables"]
+        if t["layer"] in ("silver", "gold") and t["madeBy"]["kind"] == "orchestrator"
     ]
     assert batch
     assert [table["path"] for table in batch if not table["described"]] == []

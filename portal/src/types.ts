@@ -122,8 +122,19 @@ export interface Table {
   schedule?: string;
   /** Where it is in the lake. */
   path?: string;
-  madeBy?: { pipeline: string; engine: string; file: string; task?: string };
-  /** From Airflow: the step that makes this table, in the last run. */
+  /** What its files are, as the job that writes them says. */
+  format?: 'parquet' | 'delta';
+  /** Whether the results of its checks are kept. */
+  checksStored?: boolean;
+  madeBy?: {
+    /** `change_stream`: it follows a database, so it has no runs. */
+    kind: 'orchestrator' | 'change_stream';
+    pipeline: string;
+    engine: string;
+    file: string;
+    task?: string;
+  };
+  /** From the orchestrator: the step that makes this table, in the last run. */
   step?: Step;
   sql?: string;
   /** False: nobody has written down what it means yet. */
@@ -169,17 +180,17 @@ export interface Table {
   rowDeciders?: { column: Ref; why: string }[];
   /** Why there may be more of them. */
   rowsUnknown?: string[];
-  /** From Trino: what may be asked about this gold table. */
+  /** From the query engine: what may be asked about this gold table. */
   ask?: Ask;
   /** Why it cannot be asked. */
   noAsk?: string;
-  /** From Prometheus. Absent: it has no part in watching this table. */
+  /** From the monitoring tool. Absent: it has no part in watching this table. */
   watch?: Watch;
   /** The dashboards of analytics/dashboards that read this table, from the files. */
   dashboards?: Dashboard[];
 }
 
-/** A dashboard that reads a table. `link`: its address in Metabase; null: Metabase has none in From Git; absent: not asked. */
+/** A dashboard that reads a table. `link`: its address in the dataviz tool; null: the tool does not have it; absent: not asked. */
 export interface Dashboard {
   name: string;
   link?: string | null;
@@ -195,7 +206,7 @@ export interface Ask {
 }
 
 export interface Watch {
-  /** What Prometheus cannot tell about this table now. */
+  /** What the monitoring tool cannot tell about this table now. */
   unknown: string[];
   /** A live table: how long a change has waited to reach it. */
   delaySeconds?: number;
@@ -223,10 +234,11 @@ export interface Monitoring {
   alerts: Alert[];
   /** What cannot be told now, so that no alert about it means nothing. */
   unknown: string[];
-  grafana?: string;
+  /** Where a person sees more. */
+  dashboards?: { title: string; link: string };
 }
 
-/** From Airflow. Times are ISO; null when it has not happened. */
+/** From the orchestrator. Times are ISO; null when it has not happened. */
 export interface Run {
   state: 'waiting' | 'running' | 'done' | 'failed';
   started: string | null;
@@ -262,23 +274,30 @@ export interface Term {
   table?: string;
 }
 
-/** What the server reads: docs/detailed-todo/portal-connections.md has the steps. */
-export type Part =
+/** What a tool is for. A page asks for a kind, and never for a tool: portal/server/src/portal_server/connectors. */
+export type Kind =
   | 'files'
   | 'lake'
   | 'quality'
-  | 'metabase'
-  | 'airflow'
-  | 'prometheus'
   | 'lineage'
-  | 'trino'
-  | 'sources'
-  | 'github';
+  | 'oltp'
+  | 'orchestrator'
+  | 'monitoring'
+  | 'dataviz'
+  | 'query_engine'
+  | 'code_host';
+export interface Connection {
+  kind: Kind;
+  /** The name of the tool, such as Airflow. */
+  title: string;
+  /** `away`: it should answer and did not. */
+  state: 'connected' | 'away';
+  /** Why it is away, in words. */
+  why?: string;
+}
 export interface Catalog {
-  /** The tools that answered. */
-  connected: Part[];
-  /** The tools that should answer and did not, and why, in words. */
-  away: Partial<Record<Part, string>>;
+  /** The tools that somebody connected. A kind that is not here is not connected. */
+  connections: Connection[];
   /** The commit of the repository that was read. */
   version: string | null;
   tables: Table[];
@@ -289,9 +308,9 @@ export interface Catalog {
   databases?: { system: string; away?: string }[];
   /** Their tables that no pipeline reads. */
   sourceTables?: Table[];
-  /** From Prometheus. */
+  /** From the monitoring tool. */
   monitoring?: Monitoring;
-  /** From Airflow. */
+  /** From the orchestrator. */
   pipelines?: Pipeline[];
 }
 

@@ -11,8 +11,11 @@ from threading import Thread
 
 import pytest
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
-from portal_server.connections import add_connections, metabase
+from portal_server.connections import add_connections
+from portal_server.connections.dataviz import Dataviz
+from portal_server.connectors import metabase
 
 INTERNAL = "http://metabase.internal:3000"
 BROWSER = "https://metabase.example.org"
@@ -65,14 +68,14 @@ def repository(repository):
 def look(repository, monkeypatch, answers: Metabase, **settings) -> dict:
     monkeypatch.setattr(metabase, "_open", answers)
     base = {"PORTAL_METABASE_URL": INTERNAL, "PORTAL_METABASE_API_KEY": KEY}
-    found = metabase.connect({**base, **settings}, repository)
+    found = Dataviz(metabase.connect({**base, **settings}))
     result = add_connections(read_catalog(repository), [found])
     result["byId"] = {table["id"]: table for table in result["tables"]}
     return result
 
 
-def test_without_an_address_nothing_is_connected(repository):
-    assert metabase.connect({"PORTAL_METABASE_API_KEY": KEY}, repository) is None
+def test_without_an_address_nothing_is_connected():
+    assert metabase.connect({"PORTAL_METABASE_API_KEY": KEY}) is None
 
 
 @pytest.mark.parametrize(
@@ -85,8 +88,8 @@ def test_without_an_address_nothing_is_connected(repository):
         {"PORTAL_METABASE_URL": INTERNAL, "PORTAL_METABASE_BROWSER_URL": "https://a:b@metabase.example.org"},
     ],
 )
-def test_only_web_addresses_are_used(repository, settings):
-    assert metabase.connect(settings, repository) is None
+def test_only_web_addresses_are_used(settings):
+    assert metabase.connect(settings) is None
 
 
 def test_the_dashboard_is_linked_by_its_id_in_from_git(repository, monkeypatch):
@@ -98,11 +101,11 @@ def test_the_dashboard_is_linked_by_its_id_in_from_git(repository, monkeypatch):
         ]
     )
     result = look(repository, monkeypatch, answers, PORTAL_METABASE_BROWSER_URL=BROWSER)
-    assert result["connected"] == ["files", "metabase"]
+    assert answered(result) == ["files", "dataviz"]
     assert result["byId"]["silver-shop-orders"]["dashboards"] == [
         {"name": NAME, "link": f"{BROWSER}/dashboard/7"}
     ]
-    assert result["away"] == {}
+    assert away(result) == {}
 
 
 def test_the_search_goes_to_the_server_address_with_the_key_in_a_header(repository, monkeypatch):
@@ -133,14 +136,14 @@ def test_the_browser_address_is_the_server_address_when_not_given(repository, mo
 def test_a_dashboard_not_in_from_git_has_no_link_and_no_guess(repository, monkeypatch, items):
     result = look(repository, monkeypatch, Metabase(items))
     assert result["byId"]["silver-shop-orders"]["dashboards"] == [{"name": NAME, "link": None}]
-    assert result["connected"] == ["files", "metabase"]
+    assert answered(result) == ["files", "dataviz"]
 
 
 def test_without_a_key_nothing_is_asked_and_it_is_said(repository, monkeypatch):
     answers = Metabase([item(7)])
     result = look(repository, monkeypatch, answers, PORTAL_METABASE_API_KEY="")
     assert answers.asked == []
-    assert result["away"] == {"metabase": "The portal has no key for Metabase."}
+    assert away(result) == {"dataviz": "The portal has no key for Metabase."}
     assert result["byId"]["silver-shop-orders"]["dashboards"] == [{"name": NAME}]
 
 
@@ -160,7 +163,7 @@ def test_a_failing_metabase_is_said_without_a_link_or_an_address(
     body = b'{"not": "a search"}' if failure is None and status == 200 else None
     answers = Metabase([item(7)], failure=failure, status=status, body=body)
     result = look(repository, monkeypatch, answers)
-    assert result["away"] == {"metabase": said}
+    assert away(result) == {"dataviz": said}
     assert result["byId"]["silver-shop-orders"]["dashboards"] == [{"name": NAME}]
     shown = json.dumps(result)
     assert KEY not in shown and INTERNAL not in shown
@@ -190,8 +193,8 @@ def test_the_key_never_follows_a_redirect(repository):
             "PORTAL_METABASE_URL": f"http://127.0.0.1:{server.server_port}",
             "PORTAL_METABASE_API_KEY": KEY,
         }
-        connection = metabase.connect(settings, repository)
+        connection = Dataviz(metabase.connect(settings))
         result = add_connections(read_catalog(repository), [connection])
         server.shutdown()
     assert keys == [KEY]
-    assert result["away"]["metabase"] == "Metabase answers with an error (302)."
+    assert away(result)["dataviz"] == "Metabase answers with an error (302)."

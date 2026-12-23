@@ -8,13 +8,15 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pytest
 
+from conftest import away
 from portal_server.catalog import read_catalog
-from portal_server.connections import AwayError, add_connections, airflow
+from portal_server.connections import AwayError, add_connections
+from portal_server.connections.orchestrator import Orchestrator
+from portal_server.connectors import airflow
 
 PASSWORD = "a-secret-word"
 START, END = "2026-05-01T02:17:00+00:00", "2026-05-01T02:31:00+00:00"
@@ -86,17 +88,17 @@ def content(repository):
 
 def connection(tool, password=PASSWORD):
     settings = {"PORTAL_AIRFLOW_URL": tool.url, "PORTAL_AIRFLOW_PASSWORD": password}
-    return airflow.connect(settings, Path())
+    return Orchestrator(airflow.connect(settings))
 
 
 def read(tool, content):
     result = add_connections(content, [connection(tool)])
-    assert result["away"] == {}
+    assert away(result) == {}
     return {table["id"]: table for table in result["tables"]}, {one["id"]: one for one in result["pipelines"]}
 
 
 def test_without_an_address_it_is_not_connected():
-    assert airflow.connect({}, Path()) is None
+    assert airflow.connect({}) is None
 
 
 def test_the_files_say_which_step_makes_a_table(content):
@@ -224,5 +226,5 @@ def test_the_time_of_a_visit_is_shared_by_its_requests(tool, monkeypatch):
 def test_settings_that_do_not_work_say_so_without_a_secret(url, password, reason, caplog):
     settings = {"PORTAL_AIRFLOW_URL": url, "PORTAL_AIRFLOW_PASSWORD": password}
     with pytest.raises(AwayError, match=reason) as error:
-        airflow.connect(settings, Path()).read([])
+        airflow.connect(settings).pipelines([])
     assert PASSWORD not in str(error.value) + caplog.text

@@ -31,7 +31,7 @@ HEADERS = {
 
 
 class AddHeaders:
-    """Not `@app.middleware`: behind that, a route cannot see that the person left (connections/trino.py)."""
+    """Not `@app.middleware`: behind that, a route cannot see that the person left (query_engine.py)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -79,7 +79,7 @@ def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[C
 
     for connection in found:
         if router := connection.routes():
-            app.include_router(router, prefix=f"/api/{connection.name}")
+            app.include_router(router, prefix=f"/api/{connection.kind}")
 
     return app
 

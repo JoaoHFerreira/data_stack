@@ -263,6 +263,7 @@ paths = [
   # The part of the data portal that talks to the installed tools. The pages and the rest of the server do not
   # run this test: the tests of the portal itself cover them in a few minutes.
   "portal/server/src/portal_server/connections/**",
+  "portal/server/src/portal_server/connectors/**",
 ]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75

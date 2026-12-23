@@ -14,9 +14,11 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
+from conftest import answered, away
 from portal_server.app import create_app
-from portal_server.connections import trino
+from portal_server.connections import query_engine
 from portal_server.connections.known import connections
+from portal_server.connectors import trino
 
 SALES = "gold-shop-orders-per-town"
 SQL = """
@@ -138,16 +140,16 @@ def catalog(client):
 
 
 def explain(client, labels=("BRL",)):
-    return client.post("/api/trino/explain", json={"recipe": QUESTION, "labels": list(labels)})
+    return client.post("/api/query_engine/explain", json={"recipe": QUESTION, "labels": list(labels)})
 
 
-def test_without_an_address_it_is_not_connected(repository):
-    assert trino.connect({}, repository) is None
+def test_without_an_address_it_is_not_connected():
+    assert trino.connect({}) is None
 
 
 def test_the_catalog_says_what_may_be_asked(client, fake):
     content, table = catalog(client)
-    assert content["connected"] == ["files", "trino", "lineage"]
+    assert answered(content) == ["files", "query_engine", "lineage"]
     numbers = ["orders", "paid", "refund", "net"]
     assert table["ask"] == {
         "numbers": numbers,
@@ -176,7 +178,7 @@ def test_a_table_that_nobody_described_shows_no_numbers(client, shop):
     (shop / "analytics/tables/gold/shop/orders_per_town.yaml").unlink()
     _, table = catalog(client)
     assert "Nobody has written down" in table["noAsk"]
-    assert client.post("/api/trino/ask", json=QUESTION).status_code == 422
+    assert client.post("/api/query_engine/ask", json=QUESTION).status_code == 422
 
 
 def test_the_answer_comes_in_pages(client, fake):
@@ -188,7 +190,7 @@ def test_the_answer_comes_in_pages(client, fake):
         page(kinds, [None, None]),
         {},
     ]
-    answer = client.post("/api/trino/ask", json=QUESTION).json()
+    answer = client.post("/api/query_engine/ask", json=QUESTION).json()
     assert answer["rows"] == [["BRL", 1234.5], [None, None]]
     assert not answer["more"]
     assert answer["sql"] == fake.asked[-1][1]
@@ -196,9 +198,9 @@ def test_the_answer_comes_in_pages(client, fake):
 
 
 def test_more_rows_than_a_person_can_read_are_left_out(client, fake, monkeypatch):
-    monkeypatch.setattr(trino, "MOST_RESULTS", 2)
+    monkeypatch.setattr(query_engine, "MOST_RESULTS", 2)
     fake.pages["GROUP BY"] = [page(["varchar", "bigint"], *[["BRL", 1]] * 3), None]
-    answer = client.post("/api/trino/ask", json=QUESTION).json()
+    answer = client.post("/api/query_engine/ask", json=QUESTION).json()
     assert (len(answer["rows"]), answer["more"]) == (2, True)
     assert len(fake.cancelled) == 1, "the rest is not fetched"
 
@@ -231,9 +233,9 @@ def test_a_sum_that_does_not_fit_is_not_shown_as_an_explanation(client, fake, re
 
 def test_the_names_for_a_filter(client, fake):
     fake.pages["DISTINCT"] = [page(["varchar"], ["Olinda"], ["Recife"])]
-    answer = client.get(f"/api/trino/values/{SALES}/town").json()
+    answer = client.get(f"/api/query_engine/values/{SALES}/town").json()
     assert answer == {"values": ["Olinda", "Recife"], "more": False}
-    assert client.get(f"/api/trino/values/{SALES}/net").status_code == 422
+    assert client.get(f"/api/query_engine/values/{SALES}/net").status_code == 422
 
 
 @pytest.mark.parametrize(
@@ -249,7 +251,7 @@ def test_the_names_for_a_filter(client, fake):
 def test_the_reason_is_in_words_and_without_secrets(client, fake, name, text, caplog):
     fake.pages["GROUP BY"] = [failure(name)]
     with caplog.at_level(logging.WARNING):
-        answer = client.post("/api/trino/ask", json=QUESTION)
+        answer = client.post("/api/query_engine/ask", json=QUESTION)
     assert answer.status_code == 503
     assert text in answer.json()["error"]
     assert "secret" not in answer.text
@@ -260,19 +262,19 @@ def test_trino_that_is_away_says_so_and_the_tables_stay(client, fake):
     fake.server.shutdown()
     fake.server.server_close()
     content, table = catalog(client)
-    assert content["away"] == {"trino": "The query engine does not answer."}
+    assert away(content) == {"query_engine": "The query engine does not answer."}
     assert table["meaning"] == "Orders per town"
-    for answer in (client.post("/api/trino/ask", json=QUESTION), explain(client)):
+    for answer in (client.post("/api/query_engine/ask", json=QUESTION), explain(client)):
         assert answer.status_code == 503
         assert "127.0.0.1" not in answer.text
 
 
 def test_trino_that_never_ends_is_given_up_and_cancelled(client, fake, monkeypatch):
-    monkeypatch.setattr(trino, "QUESTION_SECONDS", 0.2)
-    monkeypatch.setattr(trino, "VISIT_SECONDS", 0.2)
+    monkeypatch.setattr(query_engine, "QUESTION_SECONDS", 0.2)
+    monkeypatch.setattr(query_engine, "VISIT_SECONDS", 0.2)
     fake.pages = {"": [None]}
-    assert "takes too long" in client.post("/api/trino/ask", json=QUESTION).json()["error"]
-    assert "in time" in catalog(client)[0]["away"]["trino"]
+    assert "takes too long" in client.post("/api/query_engine/ask", json=QUESTION).json()["error"]
+    assert "in time" in away(catalog(client)[0])["query_engine"]
     assert len(fake.cancelled) == 2
 
 
@@ -290,7 +292,7 @@ def address(app):
 
 def leave(address, seconds=0.5):
     with pytest.raises(httpx.ReadTimeout):
-        httpx.post(f"{address}/api/trino/ask", json=QUESTION, timeout=seconds, trust_env=False)
+        httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, timeout=seconds, trust_env=False)
 
 
 def test_the_query_stops_when_the_person_leaves(address, fake):
@@ -303,14 +305,14 @@ def test_the_query_stops_when_the_person_leaves(address, fake):
 
 
 def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
-    monkeypatch.setattr(trino, "IN_LINE_SECONDS", 0.3)
+    monkeypatch.setattr(query_engine, "IN_LINE_SECONDS", 0.3)
     fake.pages["GROUP BY"] = [None]
     others = [threading.Thread(target=leave, args=(address, 2)) for _ in range(3)]
     for other in others:
         other.start()
     while len(fake.asked) < 3:
         time.sleep(0.02)
-    answer = httpx.post(f"{address}/api/trino/ask", json=QUESTION, trust_env=False)
+    answer = httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
     assert (answer.status_code, len(fake.asked)) == (503, 3)
     assert "Many people" in answer.json()["error"]
     for other in others:
@@ -319,6 +321,6 @@ def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
     while len(fake.cancelled) < 3 and time.monotonic() < end:
         time.sleep(0.05)
     fake.pages["GROUP BY"] = [page(["varchar", "bigint"], ["BRL", 1])]
-    monkeypatch.setattr(trino, "IN_LINE_SECONDS", 5)
-    answer = httpx.post(f"{address}/api/trino/ask", json=QUESTION, trust_env=False)
+    monkeypatch.setattr(query_engine, "IN_LINE_SECONDS", 5)
+    answer = httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
     assert answer.json()["rows"] == [["BRL", 1]], "the places are free again"

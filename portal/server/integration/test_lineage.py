@@ -9,6 +9,7 @@ import pyarrow as pa
 import pytest
 from deltalake import write_deltalake
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
 from portal_server.connections import add_connections
 from portal_server.connections.known import connections
@@ -28,7 +29,7 @@ def columns(content, table_id):
 
 
 def test_a_column_of_silver_orders_goes_back_to_the_shop(content):
-    assert (content["connected"], content["away"]) == (["files", "lineage"], {})
+    assert (answered(content), away(content)) == (["files", "lineage"], {})
     total = columns(content, "silver-commerce-orders")["grand_total"]
     assert total["from"] == ["bronze-commerce-orders.grand_total"]
     assert total["how"].startswith("changed to the type decimal(12,2)")
@@ -71,7 +72,7 @@ def test_live_tables_are_followed_to_both_databases(tmp_path):
         write_deltalake(tmp_path / path, pa.table({name: pa.array([1]) for name in names}))
     found = connections({"PORTAL_LAKE_URI": str(tmp_path)}, REPOSITORY)
     content = add_connections(read_catalog(REPOSITORY), found)
-    assert content["away"] == {}
+    assert away(content) == {}
     orders = columns(content, "silver-sales-orders")
     assert (orders["grand_total"]["from"], orders["grand_total"]["how"]) == (
         ["source-commerce-sales-orders.grand_total"],

@@ -51,7 +51,7 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 | [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
 | [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | 22 |
-| [O61](#o61-the-portal-knows-each-tool-by-its-name) | The portal knows each tool by its name, and a request cannot be built by a program | High | `opus` | 41, 42, 43 |
+| [O61](#o61-a-request-that-no-program-can-build) | A request of the portal cannot be built by a program | High | `opus` | – (steps 1 and 2 are done) |
 
 ## The data portal, step by step
 
@@ -268,12 +268,10 @@ it may run there, and nothing installed starts a machine when it is needed. So a
 
 **Fix:** an autoscaler, and the setting in the processor pods that allows `batch`; or remove the group: [question 35](QUESTIONS.md#needs-some-thought).
 
-### O61: the portal knows each tool by its name
+### O61: a request that no program can build
 
-- The pages ask for `airflow`, `trino` and `metabase`, and the modules of the server put the answers of a tool and our own
-  tables together. Another tool of the same kind means changing both.
 - A form saves its request as sentences (`detail` in `PortalRequest`, `portal/src/types.ts`). No program can make a pipeline from
   them, so connecting GitHub alone would not make the forms work.
+- Done: the pages and the server know kinds of tools, not tools. Another tool is one module.
 
-**Fix:** one interface per kind of tool, and a request with a schema: the steps in
-[connectors.md](detailed-todo/connectors.md#steps).
+**Fix:** a request with a schema, and connectors that write: step 3 in [connectors.md](detailed-todo/connectors.md#steps).

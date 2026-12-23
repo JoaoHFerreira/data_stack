@@ -16,9 +16,12 @@ they send. "Bring data in" is partly real: with the source databases it offers t
 | [Prometheus](#prometheus) | alerts that fire, and how far live tables are behind | `PORTAL_PROMETHEUS_URL` |
 | [Source databases](#source-databases) | the tables that nobody brought in yet | `PORTAL_SOURCES` |
 | [Metabase](#metabase) | links to the dashboards that read a table | `PORTAL_METABASE_URL` |
-| [Trino](#trino) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL` |
+| [Trino](#trino), or [DuckDB](#duckdb) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB` |
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
 | GitHub | – | not connected yet |
+
+The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
+([connectors](../docs/detailed-todo/connectors.md), also how to add one). One tool of each kind, and any number of databases.
 
 The [end-to-end test](../e2e/README.md#what-it-checks) starts the server next to the installed charts and checks every connection
 except Prometheus, with the keys and users that the charts make.
@@ -295,6 +298,25 @@ On a laptop with the platform on kind, the trino chart installed and one finishe
 ```bash
 kubectl -n bi port-forward svc/trino 8080 &
 PORTAL_TRINO_URL=http://localhost:8080 make -C portal serve
+```
+
+### DuckDB
+
+The same questions on a computer without Trino. DuckDB runs inside the server and reads the gold files of the
+[lake](#lake), with its settings and its key. Choose one of the two: with both, the server does not start.
+
+| Setting | |
+|---|---|
+| `PORTAL_DUCKDB` | `yes`. It needs `PORTAL_LAKE_URI` |
+
+A query sees the gold tables and nothing else: no other file, no network, and no memory above 512 MB. The server stops
+it after 35 seconds, or when the person leaves. For more people than a few, use Trino: DuckDB takes the memory and the
+processor of the server itself.
+
+```bash
+export PORTAL_LAKE_URI=s3://lake PORTAL_LAKE_ENDPOINT=http://localhost:9000
+export PORTAL_LAKE_ACCESS_KEY=lake-reader PORTAL_LAKE_SECRET_KEY=minioadmin-dev-only
+PORTAL_DUCKDB=yes make -C portal serve
 ```
 
 ### Airflow

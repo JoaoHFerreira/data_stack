@@ -1,4 +1,6 @@
-"""Trino itself, with the files, version and memory of the chart, on a small lake in the chart's MinIO.
+"""Each query engine gets the same questions on one small lake, and must give the same numbers.
+
+Trino has the files, version and memory of its chart. DuckDB runs in the portal and reads the same files.
 
 The gold files are written by the gold processor with the SQL of the pipeline, and the tables are registered
 by the job of analytics/. So what is tested here is the way of a real number, from an order to the page.
@@ -23,9 +25,12 @@ import uvicorn
 import yaml
 from fastapi.testclient import TestClient
 
+from conftest import answered
 from portal_server.app import create_app
 from portal_server.connections import AwayError
-from portal_server.connections.trino import Query, Trino
+from portal_server.connections.query_engine import QueryEngine
+from portal_server.connectors import duckdb, trino
+from portal_server.connectors.trino import Query
 from portal_server.pipelines import Job, read_jobs
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -125,9 +130,26 @@ def url(start_tool, minio, gold, tmp_path_factory):
     return f"http://{address}"
 
 
+def app_with(tool):
+    return create_app(REPOSITORY, REPOSITORY / "page", ["localhost"], [QueryEngine(tool, REPOSITORY)])
+
+
 @pytest.fixture(scope="module")
-def app(url):
-    return create_app(REPOSITORY, REPOSITORY / "page", ["localhost"], [Trino(url, REPOSITORY)])
+def in_trino(url):
+    return app_with(trino.connect({"PORTAL_TRINO_URL": url}))
+
+
+@pytest.fixture(scope="module")
+def in_duckdb(minio, gold):
+    keys = {"ACCESS_KEY": KEYS["AWS_ACCESS_KEY_ID"], "SECRET_KEY": KEYS["AWS_SECRET_ACCESS_KEY"]}
+    lake = {"URI": "s3://lake", "ENDPOINT": f"http://{minio}", **keys}
+    settings = {f"PORTAL_LAKE_{name}": value for name, value in lake.items()}
+    return app_with(duckdb.connect({"PORTAL_DUCKDB": "yes", **settings}))
+
+
+@pytest.fixture(scope="module", params=["in_trino", "in_duckdb"])
+def app(request):
+    return request.getfixturevalue(request.param)
 
 
 @pytest.fixture(scope="module")
@@ -147,14 +169,14 @@ def recipe(table, numbers, groups=(), filters=()):
 
 
 def ask(client, *question):
-    answer = client.post("/api/trino/ask", json=recipe(*question))
+    answer = client.post("/api/query_engine/ask", json=recipe(*question))
     assert answer.status_code == 200, answer.text
     return answer.json()["rows"]
 
 
 def test_every_gold_table_of_the_platform_can_be_asked(client):
     content = client.get("/api/catalog").json()
-    assert content["connected"] == ["files", "trino"], content["away"]
+    assert answered(content) == ["files", "query_engine"], content["connections"]
     gold = {table["id"]: table for table in content["tables"] if table["layer"] == "gold"}
     assert set(gold) >= {SALES, PRODUCTS, "gold-commerce-delivery-performance"}
     for table in gold.values():
@@ -179,7 +201,7 @@ def test_the_numbers_are_those_of_the_orders(client):
 def test_a_number_is_explained_with_the_rows_that_it_is_made_of(client):
     question = recipe(SALES, ["net_amount"], [("day", "month"), ("currency", None)])
     answer = client.post(
-        "/api/trino/explain", json={"recipe": question, "labels": ["2026-06-01", "BRL"]}
+        "/api/query_engine/explain", json={"recipe": question, "labels": ["2026-06-01", "BRL"]}
     ).json()
     signs = [(part["sign"], part["column"], part["value"]) for part in answer["numbers"][0]["parts"]]
     assert signs == [(1, "gross_amount", 70.0), (-1, "discount_amount", 0.0), (-1, "refund_amount", 50.0)]
@@ -190,8 +212,32 @@ def test_a_number_is_explained_with_the_rows_that_it_is_made_of(client):
     assert "_gold_processed_at" not in answer["columns"]
 
 
+def ways_to_split(table):
+    """Each name and each period, with the currency when there is money."""
+    types = {column["name"]: column["type"] for column in table["columns"]}
+    currency = [("currency", None)] if table["ask"]["money"] else []
+    for name in table["ask"]["splits"]:
+        periods = ("day", "week", "month") if types[name] == "date" else (None,)
+        yield from ([(name, by), *(currency if name != "currency" else [])] for by in periods)
+
+
+def test_both_engines_give_the_same_answers(in_trino, in_duckdb):
+    """Every number of every gold table, by each way to split it."""
+    clients = [TestClient(app, base_url="http://localhost") for app in (in_trino, in_duckdb)]
+    first, second = (
+        [table for table in client.get("/api/catalog").json()["tables"] if "ask" in table]
+        for client in clients
+    )
+    assert first == second
+    for table in first:
+        for groups in ways_to_split(table):
+            answers = [ask(client, table["id"], table["ask"]["numbers"], groups) for client in clients]
+            assert answers[0], (table["id"], groups)
+            assert answers[0] == answers[1], (table["id"], groups)
+
+
 def test_a_name_with_a_quote_is_a_value(client):
-    names = client.get(f"/api/trino/values/{SALES}/channel").json()["values"]
+    names = client.get(f"/api/query_engine/values/{SALES}/channel").json()["values"]
     assert names == ["mobile", "partner's shop", "web"]
     assert ask(client, SALES, ["orders"], [], [("channel", "is", names[1])]) == [[1]]
     assert ask(client, SALES, ["orders"], [], [("channel", "is", "x' OR '1'='1")]) == [[None]]
@@ -206,7 +252,7 @@ def test_a_name_with_a_quote_is_a_value(client):
         "SELECT * FROM system.runtime.queries",
     ],
 )
-def test_the_portal_cannot_change_anything(url, statement, caplog):
+def test_the_portal_cannot_change_anything_in_trino(url, statement, caplog):
     query = Query(url, statement)
     with pytest.raises(AwayError):
         while query.is_running:
@@ -214,14 +260,14 @@ def test_the_portal_cannot_change_anything(url, statement, caplog):
     assert "PERMISSION_DENIED" in caplog.text
 
 
-def test_a_query_stops_in_trino_when_the_person_leaves(app, url, monkeypatch):
+def test_a_query_stops_in_trino_when_the_person_leaves(in_trino, url, monkeypatch):
     monkeypatch.setattr("portal_server.questions.Question.result", lambda _: ENDLESS)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(in_trino, host="127.0.0.1", port=0, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.02)
     (listening,) = server.servers[0].sockets
-    address = f"http://localhost:{listening.getsockname()[1]}/api/trino/ask"
+    address = f"http://localhost:{listening.getsockname()[1]}/api/query_engine/ask"
     with pytest.raises(httpx.ReadTimeout):
         httpx.post(address, json=recipe(SALES, ["orders"]), timeout=3, trust_env=False)
     end = time.monotonic() + 15

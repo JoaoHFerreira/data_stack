@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { TABLES } from '../src/samples/catalog';
 import { PortalProvider } from '../src/state';
-import type { Catalog, Table } from '../src/types';
+import type { Catalog, Kind, Table } from '../src/types';
+import { tools } from './tools';
 
 const NOTHING = 'Nothing checks this table yet.';
 const AS_IN_SYSTEM = 'It shows what the source system holds.';
@@ -38,9 +39,8 @@ const CHECKED = [
   table('silver-shop-orders', 'silver', { inputs: ['bronze-shop-orders'], checks: RULES }),
   table('gold-shop-sales', 'gold', { inputs: ['silver-shop-orders'], checks: RULES }),
 ];
-const catalog = (tables: Table[], connected: Catalog['connected'] = ['files']): Catalog => ({
-  connected,
-  away: {},
+const catalog = (tables: Table[], connected: Kind[] = []): Catalog => ({
+  connections: tools(connected),
   version: 'abc1234',
   tables,
   terms: [],
@@ -57,7 +57,7 @@ const withLake = (tables: Table[]) =>
           ? { ...item, ranDays: [0], checks: item.checks.map((check) => ({ ...check, failed: 0 })) }
           : item,
     ),
-    ['files', 'lake', 'quality'],
+    ['lake', 'quality'],
   );
 
 /** What a person can read on the page: its text, its tooltips and the names for screen readers. */
@@ -132,7 +132,7 @@ it('tells rules without results from no rules', async () => {
   expect(away).toContain('Not connected yet: the results of these checks.');
   cleanup();
   const never = known.map((item) => (item.checks.length ? { ...item, ranDays: [] } : item));
-  const connected = await open('table-silver-shop-orders', catalog(never, ['files', 'lake', 'quality']));
+  const connected = await open('table-silver-shop-orders', catalog(never, ['lake', 'quality']));
   expect(connected).toContain('No result of a run in the last 14 days.');
   expect(connected).not.toContain('Nothing checks');
 });

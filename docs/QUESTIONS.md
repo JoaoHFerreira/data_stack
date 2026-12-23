@@ -28,8 +28,6 @@ this page.
 | 31 | Will you read questions that arrive as public GitHub issues? | yes, if you look at GitHub each week; else wait for portal step 10 | T3 of the [plan](self-service-plan.md#t3-a-question-that-reaches-a-person): two forms in plain words | |
 | 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
 | 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | O18: the real numbers for memory and time | |
-| 41 | Portal: build the [connectors](detailed-todo/connectors.md#steps), one interface per kind of tool, before new features? People see nothing new | yes: sending a request then becomes an ability of a connector, not one more module that knows Airflow | O61, steps 1 and 2 | |
-| 42 | May the portal write a branch in the local copy of the repository until GitHub is connected? | yes: only new files, never on `main`, nothing is pushed | O61, steps 3 and 4: "Bring data in" for real on a laptop, without question 8 | |
 
 ## Needs some thought
 
@@ -50,7 +48,6 @@ this page.
 | 38 | Do the [words of the portal's search](../portal/search-words.txt) mean what your company means? For example *revenue*, *turnover* and *income* find *Daily sales* | yes for now; correct them when somebody searches in vain | nothing; a changed word is one line | |
 | 34 | On AWS, how do Airflow and Metabase get a new database password when RDS replaces it: users of their own, or something that copies it? | users of their own, with passwords that only we replace | O56, with O1 | |
 | 35 | On AWS, keep the group of cheaper machines, which needs an autoscaler, or remove it? | remove it until one night's work does not fit on the normal machines | O57, with O1 | |
-| 43 | Which tool do you expect to add or replace first: another orchestrator, database, dataviz tool or query engine? | without an answer: Athena, which is [already proposed](detailed-todo/query-engine.md) | the interface that a second tool tests first | |
 
 ## Direction
 

@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from conftest import answered, away
 from portal_server.catalog import read_catalog
 from portal_server.connections import add_connections
 from portal_server.connections.quality import connect
@@ -74,7 +75,7 @@ def test_the_last_run_is_the_one_shown_and_a_stopped_run_is_a_bad_day(repository
 def test_without_a_result_nothing_passed(repository, results):
     results.mkdir(parents=True)
     content, tables = read(repository, results)
-    assert content["connected"] == ["files", "quality"]
+    assert answered(content) == ["files", "quality"]
     orders = tables[ORDERS]
     assert (orders["ranDays"], orders["badDays"]) == ([], [])
     assert "failed" not in orders["checks"][0] and "lastRun" not in orders
@@ -166,4 +167,4 @@ def test_a_file_that_cannot_be_read_makes_quality_away_without_a_path(repository
     results.mkdir(parents=True)
     (results / "result-x.parquet").write_text("not parquet")
     content = read(repository, results)[0]
-    assert content["away"] == {"quality": "The lake does not answer."}
+    assert away(content) == {"quality": "The lake does not answer."}

@@ -2,7 +2,7 @@
 
 A card reads the names after FROM and JOIN in its `sql`, always as `<layer>_<domain>.<table>`
 (analytics/README.md, "Which dashboards use a table"). Metabase is asked only for the link: see
-connections/metabase.py.
+connections/dataviz.py.
 """
 
 from __future__ import annotations

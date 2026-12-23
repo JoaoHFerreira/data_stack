@@ -84,7 +84,9 @@ class Job:
     query: str | None = None
     continuous: bool = False
     task: str = ""
-    """The task of the pipeline that writes the table. Empty for CDC: Airflow does not make it."""
+    """The task of the pipeline that writes the table. Empty for CDC: no pipeline makes it."""
+    follows_changes: bool = False
+    """It gets each change of a database (CDC): Delta files, no runs, and no stored results of checks."""
 
 
 @dataclass
@@ -227,6 +229,7 @@ def _cdc_jobs(root: Path) -> list[Job]:
                         continuous=continuous,
                         file=file,
                         engine="cdc",
+                        follows_changes=True,
                         sources=(_captured(table["topic"], databases),),
                     )
                 )

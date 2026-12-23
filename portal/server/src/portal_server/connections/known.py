@@ -1,35 +1,52 @@
-"""The connections of this portal. Not in the package itself: each module needs the shape that is there."""
+"""The tools that this portal can use, by kind. Not in the package itself: each module needs its shape."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from portal_server.connections import (
-    Connection,
-    airflow,
-    lake,
-    lineage,
-    metabase,
-    prometheus,
-    quality,
-    sources,
-    trino,
-)
+from portal_server import connectors
+from portal_server.connections import Connection, lake, lineage, oltp, quality
+from portal_server.connections.dataviz import Dataviz
+from portal_server.connections.monitoring import Monitoring
+from portal_server.connections.orchestrator import Orchestrator
+from portal_server.connections.query_engine import QueryEngine
+from portal_server.connectors import airflow, duckdb, metabase, prometheus, trino
 
-Connect = Callable[[Mapping[str, str], Path], Connection | None]
-# The databases first: they know every column, and its place.
-KNOWN: tuple[Connect, ...] = (
-    sources.connect,
-    airflow.connect,
-    prometheus.connect,
-    lineage.connect,
-    lake.connect,
-    quality.connect,
-    metabase.connect,
+Settings = Mapping[str, str]
+# mypy proves here that each tool answers what its kind must answer. The databases are in oltp.DATABASES.
+ORCHESTRATORS: tuple[Callable[[Settings], connectors.Orchestrator | None], ...] = (airflow.connect,)
+DATAVIZ: tuple[Callable[[Settings], connectors.Dataviz | None], ...] = (metabase.connect,)
+MONITORING: tuple[Callable[[Settings], connectors.Monitoring | None], ...] = (prometheus.connect,)
+QUERY_ENGINES: tuple[Callable[[Settings], connectors.QueryEngine | None], ...] = (
     trino.connect,
+    duckdb.connect,
 )
 
 
-def connections(settings: Mapping[str, str], repository: Path) -> list[Connection]:
-    return [found for connect in KNOWN if (found := connect(settings, repository))]
+def connections(settings: Settings, repository: Path) -> list[Connection]:
+    """In the order in which their answers are added. The databases first: they know the place of each
+    column."""
+    orchestrator = _one(ORCHESTRATORS, settings)
+    monitoring = _one(MONITORING, settings)
+    dataviz = _one(DATAVIZ, settings)
+    engine = _one(QUERY_ENGINES, settings)
+    found: list[Connection | None] = [
+        oltp.connect(settings),
+        Orchestrator(orchestrator) if orchestrator else None,
+        Monitoring(monitoring, repository) if monitoring else None,
+        lineage.connect(settings, repository),
+        lake.connect(settings, repository),
+        quality.connect(settings, repository),
+        Dataviz(dataviz) if dataviz else None,
+        QueryEngine(engine, repository) if engine else None,
+    ]
+    return [connection for connection in found if connection]
+
+
+def _one[T: connectors.Tool](tools: Sequence[Callable[[Settings], T | None]], settings: Settings) -> T | None:
+    found = [tool for connect in tools if (tool := connect(settings))]
+    if len(found) > 1:
+        names = " and ".join(tool.title for tool in found)
+        raise ValueError(f"{names} do the same for the portal: give the settings of one of them")
+    return found[0] if found else None

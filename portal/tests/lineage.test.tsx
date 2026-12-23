@@ -6,6 +6,7 @@ import { App } from '../src/App';
 import { mayUse } from '../src/lib/lineage';
 import { PortalProvider } from '../src/state';
 import type { CardUse, Catalog, Column, Table } from '../src/types';
+import { tools } from './tools';
 
 const user = userEvent.setup();
 const column = (name: string, more: Partial<Column> = {}): Column => ({
@@ -33,8 +34,7 @@ const table = (id: string, layer: Table['layer'], title: string, more: Partial<T
 });
 /** A copy of what the server answers with the lineage connection. */
 const CATALOG: Catalog = {
-  connected: ['files', 'lineage'],
-  away: {},
+  connections: tools(['lineage']),
   version: 'abc1234',
   terms: [],
   problems: [],
@@ -66,7 +66,7 @@ const CATALOG: Catalog = {
 
 const LIVE = table('silver-live-orders', 'silver', 'Live orders', {
   inputs: ['source-shop-orders'],
-  madeBy: { pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
+  madeBy: { kind: 'change_stream', pipeline: 'cdc-applier shop', engine: 'cdc', file: 'values.yaml' },
   rowDeciders: [],
   columnsUnknown: 'only the lake says which ones have arrived',
 });
@@ -251,8 +251,7 @@ describe('lineage with the real tables', () => {
   it('says when the tool cannot be read, and shows no origin', async () => {
     const away = {
       ...CATALOG,
-      connected: ['files'] as Catalog['connected'],
-      away: { lineage: 'No pipeline can be read.' },
+      connections: tools([], { lineage: 'No pipeline can be read.' }),
     };
     await open('lineage-silver-shop-orders', away);
     expect(text()).toContain('Cannot be read now. No pipeline can be read.');

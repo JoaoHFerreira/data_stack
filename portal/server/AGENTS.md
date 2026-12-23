@@ -14,13 +14,17 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `pipelines.py` | reads the jobs from the DAG YAML (rendered with Jinja), the applier's values and the connectors |
 | `dashboards.py` | which dashboards read a table, from `analytics/dashboards` |
 | `gold_sql.py` | which numbers of a gold table may be added up, proved from its SQL |
-| `questions.py` | a choice of a person as SQL for Trino, with only names that the catalog has |
+| `questions.py` | a choice of a person as SQL in the words of Trino, with only names that the catalog has |
 | `words.py` | schedules and rules in plain words |
 | `connections/__init__.py` | the shape of a connection, and how the answers are put into the catalog |
-| `connections/known.py` | the list of connections, in the order in which their answers are added |
+| `connections/known.py` | the tools of each kind, and the order in which their answers are added |
+| `connections/<kind>.py` | joins the answers of a kind of tool to our tables: `orchestrator`, `oltp`, `dataviz`, `monitoring`, `query_engine`, `lake` |
+| `connections/lineage.py`, `quality.py` | answers that only this platform has, so no tool behind them. `run_records.py` belongs to lineage |
+| `connectors/__init__.py` | what each kind of tool must answer |
+| `connectors/<tool>.py` | one tool: `airflow`, `metabase`, `prometheus`, `trino`, `duckdb`, `postgres`, `mysql`. It says at its top which settings it reads |
+| `connectors/object_store.py`, `names.py` | the files of the lake; what the databases have in common |
 
-The other modules of `connections/` are one tool each, except `run_records.py`, which `lineage.py` uses. Each says
-at its top which settings it reads.
+A connector imports nothing of this package except `connectors`: `tests/test_connectors.py` checks it.
 
 ## Settings of the server
 
@@ -40,7 +44,7 @@ at its top which settings it reads.
 | `GET /api/health` | `ok`, without asking a tool |
 | `GET /api/catalog` | every table. The files are read again for each visit |
 | `GET /api/lake/rows/<table id>` | a few rows (`connections/lake.py`) |
-| `POST /api/trino/ask`, `POST /api/trino/explain`, `GET /api/trino/values/<table>/<column>` | numbers of a gold table, the rows behind one, the values of a filter (`connections/trino.py`) |
+| `POST /api/query_engine/ask`, `POST /api/query_engine/explain`, `GET /api/query_engine/values/<table>/<column>` | numbers of a gold table, the rows behind one, the values of a filter (`connections/query_engine.py`) |
 
 A route of a connection exists only when its tool is connected.
 

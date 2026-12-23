@@ -10,7 +10,7 @@ import { SelectField, Tick } from './parts';
 /** The databases that cannot be read now, or all of them. Nothing when each one answers. */
 export function AwayDatabases() {
   const { catalog, away } = usePortal();
-  if (away('sources')) return <NoTool part="sources">the tables of the company systems.</NoTool>;
+  if (away('oltp')) return <NoTool kind="oltp">the tables of the company systems.</NoTool>;
   return catalog?.databases?.map(
     ({ system, away: reason }) =>
       reason && (
@@ -25,7 +25,7 @@ export function AwayDatabases() {
 export function SourceColumnsNote({ table }: { table: Table }) {
   const { has, catalog } = usePortal();
   if (!catalog) return null;
-  if (!has('sources')) return <NoTool part="sources">the full list of columns of this table.</NoTool>;
+  if (!has('oltp')) return <NoTool kind="oltp">the full list of columns of this table.</NoTool>;
   // Without a type, only a pipeline mentions the column.
   if (table.columns.some((column) => column.stored)) {
     const guessed = table.columns.some((column) => column.soundsPersonal && !column.personal);
@@ -52,7 +52,7 @@ interface ChooseProps {
 /** The tables of the source databases: first the ones that nobody brought in. */
 export function ChooseTable({ sources, chosen, onChoose }: ChooseProps) {
   const { tables, has, catalog } = usePortal();
-  const complete = has('sources') && !catalog?.databases?.some((database) => database.away);
+  const complete = has('oltp') && !catalog?.databases?.some((database) => database.away);
   const [text, setText] = useState('');
   const found = findSources(sources, text);
   const here = found.flatMap((source) => {

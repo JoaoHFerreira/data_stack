@@ -99,7 +99,7 @@ export function Lineage({ id }: { id: string }) {
         )}
         {table && <a href={`#table-${id}`}>Open {table.title}</a>}
       </div>
-      {!has('lineage') && <NoTool part="lineage">following one column.</NoTool>}
+      {!has('lineage') && <NoTool kind="lineage">following one column.</NoTool>}
       {trace && ref && real && <ColumnAnswer column={ref} tables={tables} />}
       {trace && !real && (
         <p className="notice" role="status">

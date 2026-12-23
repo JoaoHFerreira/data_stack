@@ -20,7 +20,8 @@ portal/
 ├── integration/                 # starts the server on this repository and opens every real table
 └── server/                      # Python: the page and GET /api/catalog
     ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
-    │   └── connections/         # the tools of the platform, one module each; __init__.py has the rules
+    │   ├── connectors/          # one module per tool (airflow, trino, duckdb ...); __init__.py: what each kind must answer
+    │   └── connections/         # one module per kind: joins the answers to our tables; known.py lists the tools
     └── integration/             # each connection against its real tool, in a container (start_tool)
 ```
 
@@ -74,11 +75,14 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   `src/lib/lineage.ts` finds them for earlier columns. A dashboard that cannot be read counts as "we cannot tell" for every
   column, because "nothing uses it" would be a guess.
 - A reason of the tool that is not in plain words gets a line in `PLAIN` in `connections/lineage.py`.
-- Trino (`connections/trino.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
+- A connector (`connectors/`) speaks about its tool, a connection (`connections/`) about our tables. No page and no
+  connection names a tool: the page asks `has('orchestrator')` and gets the name with `tool('orchestrator')`.
+  `tests/other-tools.test.tsx` shows the pages with tools that we do not have.
+- The query engine (`connections/query_engine.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
   catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
   offer a number that it does not prove, and do not write such a list by hand. Silver is not asked: the owner decides.
-- A run of Airflow says what Airflow did, not how old the data is: `connections/airflow.py` never sets `age`. A step
-  is shown only when Airflow names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
+- A run says what the orchestrator did, not how old the data is: `connections/orchestrator.py` never sets `age`. A step
+  is shown only when the tool names it; a table of CDC has no run, and the page says so. The portal only sends `GET`.
 - A tool that is away changes only its own part of the page, and never the time the page needs: `LIMIT`.
 - One bad file is a line in `problems`, not a portal without tables.
 - The catalog has the names of `Table` in `src/types.ts`. Change both sides together; `integration/` compares them.
@@ -86,7 +90,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 ## The lake
 
-- `connections/lake.py`: a table with `madeBy.engine` `cdc`, or with a `_delta_log`, is Delta. Never read its
+- `connections/lake.py`: a table with `format` `delta`, or with a `_delta_log`, is Delta. Never read its
   folder as Parquet: old files stay there and give wrong rows with no error.
 - The catalog reads listings, footers and Delta logs only. Rows come from `/api/lake/rows/<table id>`: only
   columns that a definition names as not personal, never `_record_hash`, at most `MAX_ROWS` rows and
@@ -109,17 +113,19 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 ## How to extend
 
-- **A connection:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).
-  1. A module in `server/src/portal_server/connections/` with `connect(settings, repository)`, and `connect` in
-     `KNOWN` (`known.py`). `read(tables)` returns `Additions`; `routes()` is for what a page asks later, below `/api/<name>`.
-     The settings start with `PORTAL_<NAME>_` and are described at the top of the module.
-  2. Its name in `Part` in `src/types.ts`. The pages show what `has('<name>')` guards. Without it, `NoTool` says
-     that the tool is not connected, or why it cannot be read now (`AwayError`).
-  3. Tests: `server/tests/` with a copy of its answers, `server/integration/` with the real tool, and
-     `tests/connected.test.tsx` for the page, also with the tool away.
-  4. The end-to-end test, `e2e/src/pipeline_e2e/portal_check.py` and `portal_rights.py`: they ask this server next to the
-     installed charts, so they know the names of the settings and of the keys of the catalog. A new name goes there too. A
-     change in `connections/` runs it in CI; elsewhere in the server it only runs at night, or for a change of a chart.
+- **A tool of a kind that exists:** [three steps](../docs/detailed-todo/connectors.md#to-add-a-tool). No page changes.
+- **A new kind of tool:** a row of [portal-connections.md](../docs/detailed-todo/portal-connections.md).
+  1. What it must answer, as a Protocol in `server/src/portal_server/connectors/__init__.py`, and a module there for the tool.
+  2. A module in `connections/` with a class: `kind`, `title`, `read(tables)`, which returns `Additions`, and `routes()` for what
+     a page asks later, below `/api/<kind>`. It goes in `known.py`.
+  3. Its name in `Kind` in `src/types.ts`. The pages show what `has('<kind>')` guards. Without it, `NoTool` says
+     that nothing is connected, or why it cannot be read now (`AwayError`).
+  4. Tests: `server/tests/` with a copy of its answers, a line in `test_connectors.py`, `server/integration/` with the real
+     tool, and `tests/` for the page, also with the tool away.
+  5. The end-to-end test, `e2e/src/pipeline_e2e/portal_check.py` and `portal_rights.py`: they ask this server next to the
+     installed charts, so they know the settings and the keys of the catalog. A new kind goes there too. A
+     change in `connections/` or `connectors/` runs it in CI; elsewhere in the server it only runs at night, or for a change
+     of a chart.
 - **A screen:** a file in `src/pages/`, a line in `PAGES` (longest route first) and in `MENU` in `src/App.tsx`.
 - **A form:** `Wizard` with one decision per step; `problem` says in words what is missing. Keep the draft
   with `useStored`, and let the address follow the choice (`go`).
@@ -128,19 +134,22 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 ## Gotchas
 
-- Metabase (`connections/metabase.py`): which dashboards read a table comes from `analytics/dashboards` (`dashboards.py`),
+- Metabase (`connectors/metabase.py`): which dashboards read a table comes from `analytics/dashboards` (`dashboards.py`),
   so it shows without Metabase. Metabase is asked only `GET /api/search`, for the id of each name in the collection
   *From Git*; a link is shown only while it answers, and `link: null` means "not in Metabase yet". Never a guessed id.
   `integration/test_metabase.py` starts the image that analytics pins and checks a view-only key.
-- Prometheus (`connections/prometheus.py`): the alert names, metrics and labels are those of
-  `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
+- Prometheus: the metrics and labels in `connectors/prometheus.py`, and the alert names in `connections/monitoring.py`, are
+  those of `k8s/charts/observability`. A new alert there needs a line in `PLAIN` (a test compares them). "No alert" is only
   said with what is unknown next to it. An alert is put at a table only when its labels name it.
 - `integration/test_prometheus.py` renders the rules of the chart with a Helm container, without the upstream
   chart, and runs the Prometheus of the chart: change its version with `PROMTOOL_VERSION` of
   `k8s/scripts/install-tools.sh`.
 
 - No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
-- `integration/test_trino.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
+- DuckDB (`connectors/duckdb.py`) has no server that limits it, so the module does: `CONFIG`, only gold tables, and the
+  settings are locked before the query. It gets the SQL of Trino, translated by sqlglot. That a translated query runs does
+  not prove that it means the same (`date_trunc` gave a time, not a date): `integration/test_query_engine.py` compares both.
+- `integration/test_query_engine.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
   are in `write_gold.py`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
@@ -148,7 +157,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   latest `execution_date`, as in the alarms of the observability chart, so that Home does not say two things.
 - `data/` is ignored by Git in the whole repository. That is why the folder is called `samples/`.
 - Routes are plain names (`#create-gold-silver-orders`). Column names have `_`, table ids have `-`.
-- Source databases (`connections/sources.py`): `information_schema` of PostgreSQL shows only tables that the user has a
+- Source databases (`connectors/postgres.py`, `connectors/mysql.py`): `information_schema` of PostgreSQL shows only tables that the user has a
   right on, `pg_catalog` shows all; in MySQL only `REFERENCES` shows columns without giving rows. A table that no pipeline
   reads is in `sourceTables`, not in `tables`, and has `notBroughtIn`: Home and Lineage leave it out. `soundsPersonal`
   is a proposal; only a person sets `personal`. The integration test runs the SQL of the README: keep both the same.

@@ -14,7 +14,8 @@ import psycopg
 import pymysql
 import pytest
 
-from conftest import docker
+from conftest import answered, docker
+from conftest import away as not_there
 from portal_server.catalog import read_catalog
 from portal_server.connections import add_connections
 from portal_server.connections.known import connections
@@ -147,7 +148,7 @@ def test_every_table_and_column_of_both_databases_is_there(catalog, databases):
     shown = {(name, c["name"]) for name, table in sources(catalog).items() for c in table["columns"]}
     assert expected
     assert shown == expected
-    assert catalog["away"] == {}
+    assert not_there(catalog) == {}
 
 
 def test_tables_that_nobody_brought_in_are_marked(catalog):
@@ -175,7 +176,7 @@ def test_names_types_keys_and_comments_are_those_of_the_database(catalog):
 
 
 def test_the_columns_have_the_order_of_the_database_also_with_lineage(catalog, databases):
-    assert "lineage" in catalog["connected"]
+    assert "lineage" in answered(catalog)
     question = (
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'sales' AND table_name = 'orders' ORDER BY ordinal_position"
@@ -270,7 +271,7 @@ def test_the_user_of_the_readme_sees_the_same_tables(databases, user, catalog):
 @pytest.mark.parametrize(("away", "works"), [("postgres", "suppliers"), ("mysql", "crm.addresses")])
 def test_one_database_away_while_the_other_works(read, away, works):
     result = read(**{away: "127.0.0.1:1"})
-    assert "sources" in result["connected"]
+    assert "oltp" in answered(result)
     assert sources(result)[works]["columns"]
     assert [bool(database.get("away")) for database in result["databases"]] == [
         away == "postgres",
@@ -298,6 +299,6 @@ def test_a_wrong_password_is_said_without_details(databases):
         "PORTAL_SOURCES_PASSWORD": "wrong-one",
     }
     result = add_connections(read_catalog(ROOT), connections(settings, ROOT))
-    assert result["away"] == {
-        "sources": "The database commerce does not answer, or does not let the portal in."
+    assert not_there(result) == {
+        "oltp": "The database commerce does not answer, or does not let the portal in."
     }
