@@ -21,8 +21,10 @@ e2e/
 │   ├── lake_check.py             # source databases and lake -> one result per dataset and layer, quality/<layer> and _runs
 │   ├── trino_check.py            # the gold tables again, read with SQL
 │   ├── metabase_check.py         # the totals on the dashboard, read through Metabase's API
+│   ├── portal_check.py           # what the server of the data portal answers, one line per subject
+│   ├── portal_rights.py          # what its keys and users must be refused; the key for Metabase
 │   ├── show.py                   # gold, quality results and quarantine as tables in the terminal
-│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | check-metabase | show-gold | show-quality | show-quarantine
+│   └── cli.py                    # pipeline-e2e images | check-lake | check-trino | check-metabase | check-portal | metabase-key | show-gold | show-quality | show-quarantine
 ├── cdc/                          # a component of its own: the CDC test (cdc/AGENTS.md)
 ├── observability/                # a component of its own: the alerts test (observability/AGENTS.md)
 └── tests/unit/                   # the comparison; that it matches the pipeline; the scripts, with stand-ins (stubs/)
@@ -60,6 +62,8 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
 - **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
   The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.
+- **The portal gets a connection or a chart gives it a right**: add the tool to `CONNECTED`, its settings to `use_portal` in
+  `kind-e2e.sh`, a check of what it shows, and an attempt in `portal_rights.py` that must be refused.
 - **The pipeline uses another image**: nothing in the script; add its component to `depends_on`.
 
 ## Decisions and gotchas
@@ -89,6 +93,14 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 - Trino and Metabase are installed after the run, so that they share neither memory nor disk with the pipeline: on GitHub Actions the
   processor images are removed from the node first. A test of its own would have to build those images and run the
   pipeline again, only to have gold files to read.
+- The data portal comes last, because it reads all the others. Its server gets no `AWS_*` key: `use_lake` exports the one of
+  the pipeline, and with it a missing right of `lake-reader` would not show.
+- `check-portal` needs a run that rejected a row, and compares its counts: that tells the last run from the one before.
+- `check-portal` needs no cluster, only the variables of `use_portal` and `with_sources`. Where kind does not start, try a
+  change against containers: MinIO with the chart's policy file, the databases of `oltp_simulator/docker`, the DuckDB
+  processors for every job, and Trino, Metabase and Airflow as in `portal/server/integration`. Then give it a wrong right and see
+  its line fail.
+- Changes of `portal/server/.../connections/` run this test; the pages and the rest of the server do not (`ci/components.toml`).
 - Two tasks at a time: the whole DAG asks for more CPU than a 4 CPU node has left.
 - The processor pods are deleted by Airflow when they finish; their logs are in the task pods, kept
   by `delete_worker_pods: "False"`.

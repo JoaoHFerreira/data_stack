@@ -2,7 +2,8 @@
 
 Proves that a real pipeline works in a real cluster: Airflow starts `commerce__lake_daily`, its
 jobs read PostgreSQL and MySQL, write bronze, silver and gold, and the result is compared with the
-source tables, first in the files, then with SQL through Trino, then on the dashboard in Metabase. The other suites test the parts; this one tests what is between them: image names,
+source tables, first in the files, then with SQL through Trino, then on the dashboard in Metabase, and last through the
+[data portal](../portal/README.md). The other suites test the parts; this one tests what is between them: image names,
 service accounts, secrets, network policies, quotas, S3 settings, the Airflow connection.
 
 The test uses the commands of the [demo](../docs/demo.md), in [demo/](demo/demo.sh), so the demo is tested too.
@@ -15,7 +16,8 @@ flowchart LR
   W --> S["demo start again changes nothing"]
   S --> T[install trino<br/>compare gold again, asked in SQL]
   T --> M[install metabase<br/>compare what the dashboard shows]
-  T --> D["demo down removes the cluster"]
+  M --> P[start the data portal's server<br/>compare what it shows, try what it must not do]
+  P --> D["demo down removes the cluster"]
 ```
 
 ## Run it
@@ -31,6 +33,7 @@ KEEP_CLUSTER=1 make -C e2e test-integration   # keep the cluster to look around
 | `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
 | `KIND_CLUSTER` | `data-stack-e2e` | name of the cluster |
 | `DAG_TIMEOUT` | `1200` | seconds one DAG run may take |
+| `PORTAL_PORT` | `18100` | local port of the data portal's server |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## What it checks
@@ -79,8 +82,28 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
    find the same administrator, connection and cards, and no card may give an error. Then the test logs in, chooses each
    currency, and compares the orders and net sales that the dashboard shows with the source rows.
 
+10. **The data portal.** The [server](../portal/README.md) runs next to the cluster, with the settings its README names and
+   every key, user and password read from the Secrets of the charts. It is asked over HTTP, as its pages do. Each line of the
+   log is one subject:
+
+| Line | What must be true | What breaks it |
+|---|---|---|
+| `connections` | all tools but Prometheus answer, and every file can be read | a wrong key, user or password in a chart |
+| `lake` | each bronze, silver and gold table has the rows of the sources, a size, and is fresh | the policy of `lake-reader` misses a layer |
+| `clean rows`, `gold rows` | a clean and a gold table show rows, without a personal column or `_record_hash` | the same, or a definition that no longer says `personal` |
+| `quality` | every check of each clean and gold table has a result, of the run that rejected the broken order | the policy misses `quality/`; the results are those of an earlier run |
+| `airflow` | the last run is the one in Airflow's database, and each table's step is done | the user `portal` is not there, or may not read runs |
+| `trino` | orders and net sales per currency are those of the source rows | the user `portal` may not read gold |
+| `metabase` | the link is the dashboard that was published | the key does not see the collection *From Git* |
+| `source databases` | the source tables have the columns that they have in both databases | `catalog_reader` is not there, or misses `REFERENCES` |
+| `lineage` | no column ends in "we cannot tell", each gold table leads to its source tables, and `_record_hash` is answered from the record of this run | the policy misses `_runs/silver/`; an engine writes a record that does not fit its job |
+| `rights` | the lake refuses to write, and to read `quarantine/` and `_runs/bronze/`; Airflow to start a run, Metabase to rename a dashboard, Trino to show other people's queries, and both databases to show a row | one right too many. A wrong password is not taken for a refusal |
+
+The key for Metabase is the only one that no chart makes: the test makes it as the portal's README says.
+Prometheus is not in this cluster, and the pages of the portal are not opened.
+
 On failure the test prints pods, node resources, warning events, task states, DAG import errors and
-the logs of the task pods, which include the logs of the processor pods.
+the logs of the task pods, which include the logs of the processor pods, and of the portal's server.
 
 ## Limits
 

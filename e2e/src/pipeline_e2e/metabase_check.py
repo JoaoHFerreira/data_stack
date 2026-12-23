@@ -27,18 +27,23 @@ class Dashboard:
         self._url = f"http://127.0.0.1:{environment['METABASE_PORT']}"
         self._http = requests.Session()
         login = {"username": environment["METABASE_EMAIL"], "password": environment["METABASE_PASSWORD"]}
-        self._http.headers["X-Metabase-Session"] = self._call("POST", "/api/session", login)["id"]
-        found = self._call("GET", f"/api/search?models=dashboard&q={DASHBOARD}")["data"]
-        number = next(item["id"] for item in found if item["name"] == DASHBOARD)
-        self._path = f"/api/dashboard/{number}"
-        content = self._call("GET", self._path)
+        self._http.headers["X-Metabase-Session"] = self.call("POST", "/api/session", login)["id"]
+        found = self.call("GET", f"/api/search?models=dashboard&q={DASHBOARD}")["data"]
+        self.id: int = next(item["id"] for item in found if item["name"] == DASHBOARD)
+        self._path = f"/api/dashboard/{self.id}"
+        content = self.call("GET", self._path)
+        self.collection: int = content["collection_id"]
         self._filter = content["parameters"][0]["id"]
         self._cards = {card["card"]["name"]: card for card in content["dashcards"]}
 
-    def _call(self, method: str, path: str, body: Any = None) -> Any:
+    def call(self, method: str, path: str, body: Any = None) -> Any:
         answer = self._http.request(method, self._url + path, json=body, timeout=TIMEOUT_SECONDS)
         answer.raise_for_status()
         return answer.json()
+
+    @property
+    def link(self) -> str:
+        return f"{self._url}/dashboard/{self.id}"
 
     def number(self, card: str, currency: str) -> Decimal:
         """The single number of a card, with the currency chosen in the filter."""
@@ -48,7 +53,7 @@ class Dashboard:
             for mapping in placed["parameter_mappings"]
         ]
         path = f"{self._path}/dashcard/{placed['id']}/card/{placed['card_id']}/query"
-        ((value,),) = self._call("POST", path, {"parameters": chosen})["data"]["rows"]
+        ((value,),) = self.call("POST", path, {"parameters": chosen})["data"]["rows"]
         return Decimal(str(value)).quantize(CENT)
 
 

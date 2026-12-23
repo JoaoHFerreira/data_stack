@@ -18,6 +18,11 @@ STUBS = Path(__file__).parent / "stubs"
 BASIC_TOOLS = ("bash", "cat", "curl", "dirname", "env", "mktemp", "python3", "sha256sum")
 
 
+def free_port():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return server.getsockname()[1]
+
+
 class Machine:
     """A copy of the scripts, a PATH that starts with the stand-ins, and their state."""
 
@@ -47,6 +52,7 @@ class Machine:
             "DEMO_SKIP_CHECKS": "1",
             "POLL_SECONDS": "0",
             "TRY_EVERY": "0.1",
+            "PORTAL_PORT": str(free_port()),
             # What the demo must never use.
             "KUBECONFIG": "/the/cluster/of/the/user",
         }
@@ -261,11 +267,6 @@ def test_a_used_port_is_named(machine):
     assert result.returncode != 0 and "DEMO_AIRFLOW_PORT" in result.stderr
 
 
-def free_port():
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        return server.getsockname()[1]
-
-
 def test_the_web_pages_stay_open_until_ctrl_c(machine):
     machine.demo("start", "full")
     ports = {"DEMO_AIRFLOW_PORT": str(free_port()), "DEMO_GRAFANA_PORT": str(free_port())}
@@ -334,8 +335,8 @@ def test_the_batch_test_checks_the_lake_before_and_after_the_broken_row(machine)
     machine.run("e2e/scripts/kind-e2e.sh")
     checks = [call.split()[-1] for call in machine.calls("uv") if "images" not in call]
     assert checks.count("check-lake") == 2
-    # The numbers after the broken row, asked in SQL and through the dashboard.
-    assert checks[-2:] == ["check-trino", "check-metabase"]
+    # The numbers after the broken row, asked in SQL, through the dashboard and through the data portal.
+    assert checks[-5:] == ["check-trino", "check-metabase", "metabase-key", "portal-server", "check-portal"]
     assert [line.split("__")[0] for line in machine.lines("runs")] == ["scheduled", "by_hand"]
 
 
@@ -372,6 +373,24 @@ def test_the_batch_test_fails_when_the_dashboard_is_not_right(machine, published
     result = machine.run("e2e/scripts/kind-e2e.sh")
     assert result.returncode != 0 and problem in result.stderr
     assert "----- log of metabase" in result.stderr
+    assert machine.lines("clusters") == []
+
+
+def test_the_portal_gets_its_own_keys_and_never_the_one_of_the_pipeline(machine):
+    machine.run("e2e/scripts/kind-e2e.sh")
+    (settings,) = machine.lines("portal-settings")
+    # Every secret of the stand-in for the cluster is the word "secret".
+    assert "PORTAL_LAKE_ACCESS_KEY=secret" in settings and "PORTAL_AIRFLOW_PASSWORD=secret" in settings
+    assert "PORTAL_SOURCES=postgres://secret@127.0.0.1:15432/commerce,mysql://" in settings
+    assert "PORTAL_METABASE_API_KEY=uv ran metabase-key" in settings
+    assert "AWS_ACCESS_KEY_ID" not in settings and "AWS_SECRET_ACCESS_KEY" not in settings
+
+
+def test_a_wrong_portal_fails_the_test_and_shows_its_log(machine):
+    machine.put("fail-check-portal")
+    result = machine.run("e2e/scripts/kind-e2e.sh")
+    assert result.returncode != 0 and "the data portal is not right" in result.stderr
+    assert "----- log of the portal\nuv ran portal-server" in result.stderr
     assert machine.lines("clusters") == []
 
 

@@ -77,6 +77,11 @@ class SourceDatabases:
             columns = [column[0] for column in cursor.description]
             return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
+    def columns(self, dataset: Dataset) -> set[str]:
+        with self._connections[dataset.database].cursor() as cursor:
+            cursor.execute(f"SELECT * FROM {dataset.table} WHERE FALSE")
+            return {column[0] for column in cursor.description}
+
 
 class Lake:
     """The Parquet datasets of the lake, addressed by layer."""

@@ -244,7 +244,13 @@ depends_on = [
   "rust-silver",
 ]
 # Components of their own, below. `analytics` brings the table definitions.
-paths = ["!e2e/cdc/**", "!e2e/observability/**"]
+paths = [
+  "!e2e/cdc/**",
+  "!e2e/observability/**",
+  # The part of the data portal that talks to the installed tools. The pages and the rest of the server do not
+  # run this test: the tests of the portal itself cover them in a few minutes.
+  "portal/server/src/portal_server/connections/**",
+]
 # Without the image caches (a new lockfile, an evicted cache) the Rust and Spark images build here.
 integration_timeout_minutes = 75
 

@@ -5,6 +5,7 @@
 # silver, gold and the quality results are compared with the source tables, once with the data of
 # the seed and once after `break-row` made a rule reject an order. Then it installs trino and
 # metabase, and compares what SQL on the lake answers, and what the dashboard shows, with the source tables.
+# Last, it starts the server of the data portal next to the cluster and asks it the same.
 # On failure it prints task states, events and logs. KEEP_CLUSTER=1 keeps the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +39,7 @@ diagnose() {
     section "log of metabase-dashboards"; kubectl -n bi logs job/metabase-dashboards --tail=50 >&2
     section "log of metabase"; kubectl -n bi logs deploy/metabase --tail=80 >&2
   fi
+  if [[ -f "$WORKDIR/portal.log" ]]; then section "log of the portal"; tail -n 50 "$WORKDIR/portal.log" >&2; fi
 }
 
 # with_sources CHECK: run a check that also reads the source databases
@@ -68,7 +70,8 @@ check_sql() {
   [[ "$registered" == *'"unreadable": {}'* ]] || die "Trino cannot read a gold file with its definition"
   if [[ "$registered" =~ created|replaced|dropped ]]; then die "registering twice changed the tables"; fi
   forward_to_free_port bi trino 8080
-  TRINO_PORT="$LOCAL_PORT" with_sources check-trino || die "Trino does not give the numbers of the sources"
+  export TRINO_PORT="$LOCAL_PORT"
+  with_sources check-trino || die "Trino does not give the numbers of the sources"
 }
 
 check_dashboard() {
@@ -82,9 +85,51 @@ check_dashboard() {
   [[ "$published" == *'"failing": {}'* ]] || die "a card of the dashboard gives an error"
   if [[ "$published" =~ \"(created|removed)\" ]]; then die "publishing twice made or removed something"; fi
   forward_to_free_port bi metabase 80
-  METABASE_PORT="$LOCAL_PORT" METABASE_EMAIL="$(secret bi metabase-admin email)" \
-    METABASE_PASSWORD="$(secret bi metabase-admin password)" \
-    with_sources check-metabase || die "the dashboard does not show the numbers of the sources"
+  METABASE_PORT="$LOCAL_PORT"
+  METABASE_EMAIL="$(secret bi metabase-admin email)"
+  METABASE_PASSWORD="$(secret bi metabase-admin password)"
+  export METABASE_PORT METABASE_EMAIL METABASE_PASSWORD
+  with_sources check-metabase || die "the dashboard does not show the numbers of the sources"
+}
+
+# The settings of portal/README.md. Every key, user and password is read from what the charts made.
+use_portal() {
+  local reader
+  PORTAL_PORT="${PORTAL_PORT:-18100}"
+  if port_is_open "$PORTAL_PORT" 2>/dev/null; then die "port $PORTAL_PORT is in use: choose one with PORTAL_PORT"; fi
+  PORTAL_LAKE_URI="s3://$LAKE_BUCKET"
+  PORTAL_LAKE_ENDPOINT="$AWS_ENDPOINT_URL_S3"
+  PORTAL_LAKE_ACCESS_KEY="$(secret lake minio-reader accessKey)"
+  PORTAL_LAKE_SECRET_KEY="$(secret lake minio-reader secretKey)"
+  reader="$(secret sources db-commerce-catalog-reader username)"
+  PORTAL_SOURCES="postgres://$reader@127.0.0.1:15432/commerce"
+  PORTAL_SOURCES_COMMERCE_PASSWORD="$(secret sources db-commerce-catalog-reader password)"
+  reader="$(secret sources db-operations-catalog-reader username)"
+  PORTAL_SOURCES+=",mysql://$reader@127.0.0.1:13306/operations"
+  PORTAL_SOURCES_OPERATIONS_PASSWORD="$(secret sources db-operations-catalog-reader password)"
+  forward_to_free_port airflow airflow-webserver 8080
+  PORTAL_AIRFLOW_URL="http://127.0.0.1:$LOCAL_PORT"
+  PORTAL_AIRFLOW_USER="$(secret airflow airflow-portal-reader username)"
+  PORTAL_AIRFLOW_PASSWORD="$(secret airflow airflow-portal-reader password)"
+  PORTAL_TRINO_URL="http://127.0.0.1:$TRINO_PORT"
+  PORTAL_METABASE_URL="http://127.0.0.1:$METABASE_PORT"
+  PORTAL_METABASE_API_KEY="$(checks metabase-key)"
+  export PORTAL_PORT PORTAL_LAKE_URI PORTAL_LAKE_ENDPOINT PORTAL_LAKE_ACCESS_KEY PORTAL_LAKE_SECRET_KEY \
+    PORTAL_SOURCES PORTAL_SOURCES_COMMERCE_PASSWORD PORTAL_SOURCES_OPERATIONS_PASSWORD PORTAL_AIRFLOW_URL \
+    PORTAL_AIRFLOW_USER PORTAL_AIRFLOW_PASSWORD PORTAL_TRINO_URL PORTAL_METABASE_URL PORTAL_METABASE_API_KEY
+}
+
+check_portal() {
+  local started
+  log "starting the server of the data portal"
+  use_portal
+  # Not with the key of the pipeline: it would hide that the one of the portal is missing.
+  env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
+    uv run --quiet --frozen --directory "$ROOT/portal/server" portal-server >"$WORKDIR/portal.log" 2>&1 &
+  TRY_EVERY=1 wait_until 120 "the data portal" curl --silent --fail "http://127.0.0.1:$PORTAL_PORT/api/health"
+  started="$(airflow_sql "SELECT extract(epoch FROM start_date) FROM dag_run WHERE dag_id = '$DAG'
+                          ORDER BY execution_date DESC LIMIT 1")"
+  LAST_RUN_STARTED="$started" with_sources check-portal || die "the data portal is not right"
 }
 
 use_cluster "$DEMO_CLUSTER" "$DEMO_HOME/kubeconfig"
@@ -113,6 +158,8 @@ log "asking the same in SQL"
 check_sql
 log "asking the same through the dashboard"
 check_dashboard
+log "asking the same through the data portal"
+check_portal
 
 if [[ "${KEEP_CLUSTER:-0}" != 1 ]]; then
   demo down

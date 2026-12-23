@@ -20,6 +20,9 @@ they send. "Bring data in" is partly real: with the source databases it offers t
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
 | GitHub | – | not connected yet |
 
+The [end-to-end test](../e2e/README.md#what-it-checks) starts the server next to the installed charts and checks every connection
+except Prometheus, with the keys and users that the charts make.
+
 [portal-connections.md](../docs/detailed-todo/portal-connections.md) has the order of the rest, and
 [self-service.md](../docs/detailed-todo/self-service.md) lists what a self-service platform needs;
 [the table below](#from-the-analysis-to-the-screens) says where each point is.
