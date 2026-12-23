@@ -54,9 +54,18 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - Plain words on the screen: "Clean", not "silver", first. A technical word may follow.
 - A colour means a stage: grey system, bronze raw, silver clean, gold ready, black app.
 - **Never show a sample as real.** With a catalog, a page without a connection is inside `SampleWorld` and has the
-  notice on top (`SAMPLE_PAGES` in `src/App.tsx`). Something unknown is said to be unknown: `has('lake')` and the
+  notice on top (`SAMPLE_PAGES` in `src/App.tsx`; `REAL_PAGES` are the forms that a code host makes real). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
-- The server only reads, and only answers to its own name on this computer, until there is a sign-in.
+- The server only answers to its own name on this computer, until there is a sign-in. It changes one thing: with `PORTAL_GIT` it adds a
+  branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
+  another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
+- **The page sends what a person chose, never a file or SQL.** The server makes the files again when it proposes them. `requests.py`
+  has the schema, and `BringIn` and `BuildGold` in `src/types.ts` mirror it. What cannot be built is refused with a sentence.
+- What a person or a database wrote goes into a job as data: `connectors/airflow_files.py` writes braces of a template as
+  JSON escapes, and SQL is made with sqlglot. Never put such a text in a template or in SQL by hand.
+- Every POST needs JSON and the `Origin` of the portal itself (`OnlyThisPage` in `app.py`).
+- A column that nobody looked at never reaches the lake: a request names every column that the database has now, and the
+  raw step reads the kept ones by name.
 - Lineage comes from `stack-lineage` as a library (`connections/lineage.py`): no lineage logic in the portal.
   A column without `from`, outside a source table and not `generated`, is "we cannot tell", never "starts here".
   The connection asks the tool about each table by its path and names no layer: what the tool learns to follow

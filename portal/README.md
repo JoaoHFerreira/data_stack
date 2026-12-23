@@ -3,9 +3,10 @@
 The front door of the platform: a page where people find a table, bring data in, build a gold table,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
-**Status: it reads, and cannot ask for anything yet.** Home, Data, One table, Lineage and Help show the real tables of
-the platform. Create and Requests still work with sample data, say so on top of the page, and nobody receives what
-they send. "Bring data in" is partly real: with the source databases it offers their real tables and columns.
+**Status: it reads, and it can propose new tables on your own computer.** Home, Data, One table, Lineage and Help show the
+real tables of the platform. With [a copy in Git](#requests-as-branches), "Bring data in" and "Combine tables" write a real pipeline and put it
+on a new branch, which a person reviews. Without it both work with a sample. A CSV file, "Give data to an app" and "Ask for missing
+data" are always a sample. A sample says so on top of the page, and nobody receives it.
 
 | Connection | What it shows | Switched on by |
 |---|---|---|
@@ -18,6 +19,7 @@ they send. "Bring data in" is partly real: with the source databases it offers t
 | [Metabase](#metabase) | links to the dashboards that read a table | `PORTAL_METABASE_URL` |
 | [Trino](#trino), or [DuckDB](#duckdb) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB` |
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
+| [Git on this computer](#requests-as-branches) | requests become branches, and which of them were merged | `PORTAL_GIT` |
 | GitHub | – | not connected yet |
 
 The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
@@ -53,7 +55,7 @@ flowchart LR
     S["portal/server<br/>GET /api/catalog"] --> W["the page"]
 ```
 
-The server reads the files again on each visit, and changes nothing. It runs no pipeline. The files
+The server reads the files again on each visit, and changes none of them. It runs no pipeline. The files
 need no password; the tools below that need one say so. What the page cannot know, it says: without the lake, rows, freshness and the results of the checks
 are "not connected yet", never a guess. A file that cannot be read is named on the first page; the other tables stay.
 If the server does not answer, the page says so and shows no sample instead.
@@ -347,6 +349,51 @@ export PORTAL_AIRFLOW_PASSWORD="$(kubectl -n airflow get secret airflow-portal-r
 make -C portal serve
 ```
 
+### Requests as branches
+
+With this connection two forms are real. A person chooses, sees the exact files that will be made, and sends them:
+
+```mermaid
+flowchart LR
+    F["the form"] -->|"what a person chose"| M["portal/server<br/>makes the files"]
+    M --> C["the checkers of<br/>airflow/ and analytics/"]
+    C -->|"no mistake"| B["branch portal/&lt;id&gt;<br/>in the local copy"]
+    B -->|"a person reviews<br/>and merges"| P["Airflow runs it"]
+```
+
+| Form | Makes |
+|---|---|
+| Bring data in | a pipeline with a raw and a clean step, and the description of the clean table |
+| Combine tables | a pipeline with one gold step, which runs when all its clean tables are new, and its description. The [business rules](../docs/business-rules.md) are not in it, and the reviewer is told so |
+
+| Setting | |
+|---|---|
+| `PORTAL_GIT` | `yes`: the portal may make branches in the copy that it reads (`PORTAL_REPOSITORY`). Without it: not connected |
+
+"Bring data in" also needs the [source databases](#source-databases), which say what the table looks like now.
+
+```bash
+PORTAL_GIT=yes make -C portal serve
+git log --oneline main..portal/bring-in-commerce-addresses   # what somebody asked for
+git diff main...portal/bring-in-commerce-addresses           # look at it, then merge it or delete the branch
+```
+
+What it does and does not do:
+
+- **It only adds files, on a new branch.** The files that you are editing, your index, `main` and every other branch stay as
+  they are. It pushes nothing, and tells nobody.
+- **It starts from the last commit** of the branch that is checked out. What is not committed is not in it.
+- **Nothing is sent with a mistake.** The same checkers as in CI look at the files first. They judge the form; whether the
+  table is a good idea is for the person who reviews. The text of the commit says what to look at.
+- **After the merge somebody switches the new pipeline on**, once: on the cluster a new pipeline is paused.
+- **Deleting the branch takes the request back.** The same table can be asked for again after that. A request counts as accepted when its files
+  are on the main branch.
+- **Only from this computer.** There is no sign-in, so everybody who reaches the portal could make a branch: with `PORTAL_GIT` and
+  another `PORTAL_HOST` the server does not start, and it refuses what another web page sends.
+
+What a request cannot do yet: hide a part of a value (no engine can mask), send a CSV file, or bring in a table of a database
+that no pipeline reads yet, because the portal takes the way to a database from a pipeline that uses it.
+
 ## The screens
 
 | Screen | What a person does there |
@@ -354,12 +401,12 @@ make -C portal serve
 | Home | search in their own words, choose a task, see what is late, stopped or broken |
 | Data | find a table by name, meaning, column or subject |
 | One table | meaning, owner, freshness, checks, a look at the rows, **Explain**: the rows behind one number |
-| Create: bring data in | choose a table or a CSV file, decide about personal data, choose rules, time and owner |
-| Create: combine tables | choose numbers, splits and filters; the result, a chart and the SQL change while they choose |
+| Create: bring data in | choose a table, decide about personal data, choose rules, time and owner, see the files, send |
+| Create: combine tables | choose numbers, splits and filters, see the SQL, send. In the sample the result and a chart change too |
 | Create: give data to an app | choose fields and filters, try the answer, copy the call |
 | Create: ask for missing data | say what is needed; the page shows what we may have already |
 | Lineage | follow a table or one column from the system to the app |
-| Requests | each request, its automatic checks, and how far it is |
+| Requests | each request, its branch and files, and whether somebody merged it |
 | Help | short guides, and the words that everybody uses in the same way |
 
 "I am a" at the top changes the order and the detail: a business user starts with gold tables, an
@@ -369,8 +416,8 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 
 - **A number is never counted twice.** When tables are combined, only ways that give at most one row
   are offered: an order leads to one customer, but not the other way round.
-- **Personal data needs a decision.** A pipeline does not go on before each personal column is masked,
-  left out or kept with access control. Gold tables and APIs do not offer personal columns.
+- **Personal data needs a decision.** A pipeline does not go on before a person said for each
+  column that sounds personal whether it is, and whether it is kept or left out. Gold tables and APIs do not offer personal columns.
 - **Nothing is live before the owner agrees.** Each form ends in a request.
 - **A warning travels.** A gold table says when a table before it is late, has bad rows, or had its last run stopped.
 
@@ -378,7 +425,7 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 
 "Screen" means that a person can see and use it here. B1 to B6 and G7 are real, once their tool is connected. So are
 the numbers of a gold table (part of E1), the links to dashboards (E2) and the list of source tables in the template
-(part of C1). B3 goes down to the rows of gold, not yet to the clean rows behind them. The others work with sample data.
+(part of C1). B3 goes down to the rows of gold, not yet to the clean rows behind them. C1, C2 and D2 are real with [a copy in Git](#requests-as-branches). The others work with sample data.
 
 | Part of [self-service.md](../docs/detailed-todo/self-service.md) | Has a screen | Has no screen yet |
 |---|---|---|

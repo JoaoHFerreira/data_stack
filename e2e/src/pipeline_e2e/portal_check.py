@@ -226,7 +226,9 @@ def source_problems(catalog: Json, tables: Tables, expected: Mapping[str, set[st
         found = {column["name"] for column in tables[name]["columns"] if "stored" in column}
         if found != columns:
             yield f"{name}: {len(columns)} columns, the portal differs in {sorted(found ^ columns)}"
-    if not catalog.get("sourceTables"):
+    # With pipelines that the portal proposed, somebody can have brought in all of them.
+    raw = [table.get("madeBy", {}).get("pipeline") for table in tables.values() if table["layer"] == "bronze"]
+    if not catalog.get("sourceTables") and set(raw) <= {PIPELINE}:
         yield "no table that nobody has brought in yet"
 
 

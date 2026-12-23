@@ -28,6 +28,7 @@ The column *Needs first* says what each one waits for. Easiest first.
 |---|---|---|---|---|---|
 | [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | some days of runs since #94 | the repair is in; whether it is enough shows only in later runs |
 | O60 | Two small faults in the end-to-end tools ([row](CHECKLIST.md#open-points)) | Low | `haiku` | nothing | CI is not affected |
+| O62 | Nobody hears that a gold table which waits for other tables is not made any more ([row](CHECKLIST.md#open-points)) | Medium | `sonnet` | nothing | one alert; only such pipelines are affected, and there is none yet |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster ([question 32](QUESTIONS.md#quick-yes-or-no)) | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
@@ -51,7 +52,6 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 | [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
 | [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | 22 |
-| [O61](#o61-a-request-that-no-program-can-build) | A request of the portal cannot be built by a program | High | `opus` | – (steps 1 and 2 are done) |
 
 ## The data portal, step by step
 
@@ -63,8 +63,6 @@ this order, from the easiest to the most difficult, as the owner decided.
 |---|---|---|---|
 | 8, second half | Trino for clean tables: real results in "Combine tables", and the orders behind a number. [Question 19](QUESTIONS.md#needs-some-thought) | High | `opus` |
 | 10 | GitHub: a request becomes a pull request. Question 8 | High | `opus` |
-| 11 | Gold tables from a form | High | `opus` |
-| 12 | Bronze and silver from a form | Very high | `fable`, then `opus` |
 | 13 | Sign-in and roles. Question 8 | Very high | `fable`, then `opus` |
 | 14 | Start a run, load a past day (needs O39) | High | `opus` |
 | 15 | CDC from a form | Very high | `fable`, then `opus` |
@@ -267,11 +265,3 @@ The group of spot machines, `batch`, is meant for the processors. It has a mark 
 it may run there, and nothing installed starts a machine when it is needed. So all work runs on the two machines of `system`.
 
 **Fix:** an autoscaler, and the setting in the processor pods that allows `batch`; or remove the group: [question 35](QUESTIONS.md#needs-some-thought).
-
-### O61: a request that no program can build
-
-- A form saves its request as sentences (`detail` in `PortalRequest`, `portal/src/types.ts`). No program can make a pipeline from
-  them, so connecting GitHub alone would not make the forms work.
-- Done: the pages and the server know kinds of tools, not tools. Another tool is one module.
-
-**Fix:** a request with a schema, and connectors that write: step 3 in [connectors.md](detailed-todo/connectors.md#steps).

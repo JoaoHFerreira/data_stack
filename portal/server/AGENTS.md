@@ -18,11 +18,25 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `words.py` | schedules and rules in plain words |
 | `connections/__init__.py` | the shape of a connection, and how the answers are put into the catalog |
 | `connections/known.py` | the tools of each kind, and the order in which their answers are added |
+| `requests.py` | what a person asks for, as data; what every plan needs to know (`Platform`) and gives back (`Plan`) |
+| `bring_in.py`, `silver_types.py` | the plan of "Bring data in": the raw and the clean job, and the description |
+| `build_gold.py`, `clean_tables.py`, `gold_query.py` | the plan of "Combine tables": which tables may be joined, the SQL, the gold job, the description |
+| `checks.py` | runs `airflow/check_pipelines.py` and `analytics/tools/check_tables.py` on a copy with the new files |
+| `connections/code_host.py` | preview and propose: request → plan → checks → proposal |
 | `connections/<kind>.py` | joins the answers of a kind of tool to our tables: `orchestrator`, `oltp`, `dataviz`, `monitoring`, `query_engine`, `lake` |
 | `connections/lineage.py`, `quality.py` | answers that only this platform has, so no tool behind them. `run_records.py` belongs to lineage |
 | `connectors/__init__.py` | what each kind of tool must answer |
 | `connectors/<tool>.py` | one tool: `airflow`, `metabase`, `prometheus`, `trino`, `duckdb`, `postgres`, `mysql`. It says at its top which settings it reads |
+| `connectors/git.py` | the local copy of the repository as a code host: a proposal is a branch |
+| `connectors/airflow_files.py` | a pipeline as the YAML of our Airflow. It asks no server and has no settings |
 | `connectors/object_store.py`, `names.py` | the files of the lake; what the databases have in common |
+
+What a gold plan keeps to (`build_gold.py` says why):
+
+- It joins only over the whole key of the other table, as `lookups` of the page does: change both together.
+- An amount needs its currency, as a split or a filter; at least one split. The page says the same earlier: `splitProblem` in
+  `src/lib/recipe.ts`.
+- No personal column. The business rules are **not** in the query, and the text of the proposal says so to the reviewer.
 
 A connector imports nothing of this package except `connectors`: `tests/test_connectors.py` checks it.
 
@@ -34,6 +48,7 @@ A connector imports nothing of this package except `connectors`: `tests/test_con
 | `PORTAL_PAGE` | `portal/dist/index.html` in that copy |
 | `PORTAL_HOST` | `127.0.0.1`. There is no sign-in: another address shows the portal to whoever reaches it |
 | `PORTAL_PORT` | `8100` |
+| `PORTAL_GIT` | off. `yes`: requests become branches of `PORTAL_REPOSITORY`. Not together with a `PORTAL_HOST` that others reach |
 | `PORTAL_NAMES` | `localhost,127.0.0.1`: a request with another host name is refused |
 
 ## Routes
@@ -45,6 +60,7 @@ A connector imports nothing of this package except `connectors`: `tests/test_con
 | `GET /api/catalog` | every table. The files are read again for each visit |
 | `GET /api/lake/rows/<table id>` | a few rows (`connections/lake.py`) |
 | `POST /api/query_engine/ask`, `POST /api/query_engine/explain`, `GET /api/query_engine/values/<table>/<column>` | numbers of a gold table, the rows behind one, the values of a filter (`connections/query_engine.py`) |
+| `POST /api/code_host/preview`, `POST /api/code_host/propose` | the files of a request and what is wrong with them; the same, sent as a proposal (`connections/code_host.py`). 422: it cannot be built, with a sentence |
 
 A route of a connection exists only when its tool is connected.
 

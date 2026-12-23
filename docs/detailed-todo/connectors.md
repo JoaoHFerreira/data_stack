@@ -1,6 +1,6 @@
 # Connectors: one interface per kind of tool
 
-**Status: steps 1 and 2 are built, steps 3 to 6 are not.** The owner asked for it on 2026-12-23: the self-service
+**Status: steps 1 to 4 are built. Step 5 waits for the owner, and nothing needs step 6 yet.** The owner asked for it on 2026-12-23: the self-service
 [portal](../../portal/README.md) should connect to *an orchestrator*, *an OLTP database* and *a dataviz tool*, not to Airflow,
 PostgreSQL and Metabase. What the owner [decided](#what-the-owner-decided) is at the end.
 
@@ -9,8 +9,8 @@ PostgreSQL and Metabase. What the owner [decided](#what-the-owner-decided) is at
 - Each **kind** of tool gets one small interface. Each **tool** gets one connector that speaks it. What is special about
   Airflow stays inside the Airflow connector, and nothing outside it knows the word.
 - For reading this works now. The query engine has two tools, Trino and DuckDB, and both give the same numbers.
-- For asking we have nothing. A form saves sentences for a person to read, and no program can build a table from them.
-  That is the largest gap, and it needs a **request** with a schema.
+- For asking it works on one computer. "Bring data in" and "Combine tables" send a **request** with a schema, which becomes
+  files on a new branch in the local copy of the repository. GitHub is not connected.
 - A connector never changes the platform by itself. It **writes files**, a person approves them in Git, and the pipelines run them.
 
 ## The words
@@ -33,13 +33,13 @@ out of a database. And [self-service.md](self-service.md#what-not-to-build-now) 
 
 | Kind | Tool today | Must | May | Another tool, to test the idea |
 |---|---|---|---|---|
-| `orchestrator` | Airflow | read pipelines and their last run | write a pipeline, start a run | Airflow 3, which has another API; Dagster |
-| `oltp` | PostgreSQL, MySQL | list tables and columns, never a row | say how a job reaches a table | SQL Server |
+| `orchestrator` | Airflow | read pipelines and their last run | write a pipeline ✅, start a run | Airflow 3, which has another API; Dagster |
+| `oltp` | PostgreSQL, MySQL | list tables and columns, never a row | – | SQL Server |
 | `dataviz` | Metabase | find the link of a dashboard | publish a dashboard, list those that people made | Superset, Power BI |
 | `query_engine` | Trino, DuckDB | list tables, run one SQL query that can be stopped | – | Athena, [proposed for AWS](query-engine.md) |
 | `lake` | MinIO, S3, a folder | describe a table, show a few rows | – | Google Cloud Storage |
 | `monitoring` | Prometheus | read alerts, and how far live tables are behind | link to its dashboards | CloudWatch |
-| `code_host` | none yet | propose a change, say how far it is | – | GitHub, GitLab, a local Git branch |
+| `code_host` | Git on this computer | give the files to start from, propose new ones, list what was proposed | – | GitHub, GitLab |
 | `change_stream` | Debezium, Kafka and the applier | – | start to follow a table | design it with [step 15](portal-connections.md#the-list) |
 
 `oltp`, `lake` and `query_engine` work with more than one tool, so their interface is tested by real use. The others have one tool
@@ -59,8 +59,8 @@ have their neutral interface already: the [job specs](../../processors/README.md
 | [test_connectors.py](../../portal/server/tests/test_connectors.py) | what every tool must do, asked in the same way |
 | The pages | ask for a kind, `has('orchestrator')`, and take the name of the tool from the catalog |
 
-Not neutral yet: [pipelines.py](../../portal/server/src/portal_server/pipelines.py) reads the YAML of Airflow, which belongs to
-step 3, and a form still saves sentences (`detail` in `PortalRequest`).
+Not neutral yet: [pipelines.py](../../portal/server/src/portal_server/pipelines.py) *reads* the YAML of Airflow, in the core. Writing it
+is in the connector. The two forms that are still a sample ("Give data to an app", "Ask for missing data") save sentences.
 
 ### To add a tool
 
@@ -118,26 +118,22 @@ class Monitoring(Tool):
     def look(self): ...  # alerts that fire, rules that work, measures
 ```
 
-For step 3 and later:
+To ask for something:
 
 ```python
-class WritesPipelines(Protocol):
+class WritesPipelines(Protocol):  # an orchestrator; needs only the files, not the running tool
     def write(self, pipeline: PipelineSpec) -> list[FileChange]: ...
 
 
-class GivesJobAddress(Protocol):  # a database
-    def address(self, table: str) -> JobAddress:
-        """The `source` block of a bronze job, and the name of the Secret with the password. Never a password."""
-
-
-class ProposesChanges(Protocol):  # the code host
-    def propose(self, change: Change) -> Proposal: ...
-    def follow(self, ids: Collection[str]) -> list[Proposal]: ...
-
-
-class StartsRuns(Protocol):  # step 14 of the portal: needs a sign-in first
-    def start(self, pipeline: str, asked_by: str) -> Run: ...
+class CodeHost(Tool):
+    def base(self, folder) -> str: ...  # the files that a change starts from, to check it against
+    def propose(self, change: Change) -> Proposal: ...  # only new files, never on the main branch
+    def proposals(self) -> list[Proposal]: ...  # waiting, accepted or refused
 ```
+
+`StartsRuns`, step 14 of the portal, needs a sign-in first. How a job reaches a database is **not** asked of the database connector, as this
+design said before: the portal has the address for a person on a laptop, and a job needs the one inside the cluster and the name of
+a Secret. Both are taken from a pipeline that reads that database already.
 
 `lake` has no interface of its own: one module, `object_store.py`, serves MinIO, S3 and a folder.
 
@@ -203,27 +199,28 @@ Built. One list in place of `connected` and `away`. A kind that is not in it is 
 ```
 
 Each table says the three facts that `engine == "cdc"` hid: `format` (`parquet` or `delta`), `madeBy.kind` (`orchestrator`
-or `change_stream`), and `checksStored`. The list gets `can`, the abilities, with step 3: until then every tool of a kind can
-do the same.
+or `change_stream`), and `checksStored`. The list has no abilities (`can`) yet: every tool of a kind can do the same.
+With a code host the catalog also has `proposals`, and always the `owners` and `domains` that a new table can have.
 
 ### 3. A request: what a person asks for
 
-Not built (step 3). This is what the form sends in place of sentences. It names no orchestrator, no engine and no code host:
+Built, in [requests.py](../../portal/server/src/portal_server/requests.py). It names no orchestrator, no engine and no code host:
 
 ```json
-{"version": 1, "kind": "bring-in",
- "source": "commerce", "table": "crm.addresses",
- "domain": "commerce", "name": "addresses",
- "meaning": "One address of a customer.", "owner": "data-team", "schedule": "41 2 * * *",
+{"version": 1, "kind": "bring-in", "source": "source-commerce-crm-addresses",
+ "domain": "commerce", "name": "addresses", "meaning": "One address of a customer", "owner": "data-team",
+ "refresh": "Every day", "readyBy": "06:00",
  "columns": [
-   {"name": "address_id", "type": "bigint", "meaning": "The address", "key": true, "keep": "keep"},
-   {"name": "customer_id", "type": "bigint", "meaning": "Whose address", "personal": true, "keep": "keep"},
-   {"name": "street", "type": "varchar", "meaning": "Street", "personal": true, "keep": "leave out"}],
+   {"name": "address_id", "keep": "keep", "personal": false, "meaning": "The address"},
+   {"name": "street", "keep": "keep", "personal": true, "meaning": "Street"},
+   {"name": "recipient_name", "keep": "leave out", "personal": true, "meaning": ""}],
  "rules": [{"kind": "unique", "column": "address_id"}]}
 ```
 
-The schema refuses what cannot be built. The form offers "Mask it" today, and no engine can mask (F6), so such a
-request is refused with that reason. A request for a gold table is the same idea around the `Recipe` that exists already.
+- It has no types and no keys: the server asks the database for them when it makes the files, and does not believe the page.
+- It names **every** column. One that the database has and the request does not was never looked at, so it is refused.
+- What cannot be built is refused with a sentence: masking (F6), a rule that does not fit the type, a table without a key.
+- `build-gold` has the same head, and the `Recipe` that "Ask this table" uses too.
 
 ### 4. From a request to files
 
@@ -235,8 +232,9 @@ sequenceDiagram
   participant O as orchestrator
   participant G as code_host
   P->>C: request
-  C->>D: does the table exist, and how does a job reach it?
-  D-->>C: columns, source block, name of the Secret
+  C->>D: does the table exist, and what does it look like now?
+  D-->>C: columns, types and key
+  C->>C: take the way of a job to this database from a pipeline that reads it
   C->>C: write the bronze and silver jobs, and the table definition
   C->>O: write this pipeline
   O-->>C: files
@@ -246,11 +244,18 @@ sequenceDiagram
 ```
 
 - **The core writes the jobs**, because the job specs are ours. The orchestrator connector only wraps them: `PipelineSpec`
-  is a name, a schedule, an owner, and steps with an image, a job and what they wait for.
+  is a name, an owner, when it runs, and steps with an image, a job and what they wait for. A job leaves open where the lake
+  is and which run it is (`${lake.silver}`, `${run.id}`): the connector fills in what its tool understands.
 - **One new file per request.** The portal never edits `lake_daily.yaml`: its comments and shared blocks are written by
   hand, and a program would lose them.
 - **The core checks what the checkers cannot.** `check-pipelines` judges the form of a file. It accepts a table that does not
-  exist and a Secret with a wrong name. Only the `oltp` connection knows those.
+  exist. Only the `oltp` connection knows that.
+- **The raw step reads the kept columns by name.** A column that somebody adds to the source later stays out until a person adds it to
+  the pipeline and to the description.
+- **A bad day stops the table, not the platform.** Rows that break a rule are set aside. When more than 1 in 100 do, the run stops
+  and the table keeps the rows of the last good run.
+- **A gold table waits for its tables, not for a time**: `schedule: {tables: [...]}` in the pipeline
+  ([how](../../airflow/README.md#waiting-for-tables)).
 
 ## What was tried
 
@@ -260,7 +265,7 @@ Before step 1, with code that was thrown away, and for the last row with the two
 |---|---|
 | Can the Airflow module lose its knowledge of our tables? | yes. Split in a connector and a core, it gave exactly today's answer for the real tables in 45 invented situations: runs that failed, wait or do not exist, and steps in 9 states |
 | Does an invented second orchestrator fit? | yes. To read it needs no change of the core. To write, the same `PipelineSpec` became an Argo workflow; Argo did not judge that file |
-| Is the request enough to build a table? | yes, in form. One request became a pipeline and a table definition without a hand on them. `check-pipelines` and `check-tables` found no mistake, and the portal showed the table with its owner, its personal column and its lineage. The jobs were **not** run on a database |
+| Is the request enough to build a table? | yes, in form. One request became a pipeline and a table definition without a hand on them. `check-pipelines` and `check-tables` found no mistake, and the portal showed the table with its owner, its personal column and its lineage. The jobs were not run on a database then; the tests of step 3 do that |
 | Do the checkers find mistakes in such files? | a wrong image, key or kind of database: yes. A wrong Secret or a table that does not exist: **no** |
 | Can one SQL serve every query engine? | not by itself. For DuckDB the translated query ran without an error, and gave a time where Trino gives a date. The connector repairs it, and the same questions now go to both engines in a test |
 
@@ -283,25 +288,24 @@ Each is useful without the next. Sizes as in [portal-connections.md](portal-conn
 |---|---|---|---|---|
 | 1 ✅ | Kinds in the catalog and the pages; `engine == "cdc"` becomes three facts | nothing new | S | – |
 | 2 ✅ | Split the modules into connectors and core; the shared tests; DuckDB as a second query engine | questions about gold on a computer without Trino | M | 1 |
-| 3 | The request and its schema; the Airflow connector writes; the local Git connector proposes | "Bring data in" makes a real branch, on a laptop | L | – |
-| 4 | The same for a gold table ([step 11](portal-connections.md#the-list)) | "Combine tables" makes a real branch | M | 3 |
+| 3 ✅ | The request and its schema; the Airflow connector writes; the local Git connector proposes | "Bring data in" makes a real branch, on a laptop | L | – |
+| 4 ✅ | The same for a gold table ([step 11](portal-connections.md#the-list)) | "Combine tables" makes a real branch | M | 3 |
 | 5 | The GitHub connector ([step 10](portal-connections.md#the-list)) | a pull request, and how far it is | M | question 8 |
 | 6 | The file with connections | – | S | the first tool that the variables cannot describe |
 
-**Step 3 does not need to wait for GitHub.** Portal steps 11 and 12 wait for step 10, and that one for the answer about the
-GitHub identity. A connector that puts the files on a new branch of the local copy needs no identity, and is a second
-tool of the kind `code_host`, which tests its interface. The person pushes the branch.
+**Steps 3 and 4 did not wait for GitHub**, which waits for the answer about its identity. A branch in the local copy needs none, and
+GitHub becomes the second tool of the kind `code_host`, which tests its interface. Until then a person pushes the branch.
 
 ## What is difficult
 
 - **A new kind of database is more than a connector.** It also needs support in the bronze processors, which accept
   `postgres` and `mysql`. The connector makes the portal ready for it, not the platform.
-- **A gold table that waits for another pipeline.** Steps can only wait for steps of their own file. A new gold table that
-  reads `silver/commerce/orders` cannot wait for `lake_daily`. To decide in step 4: a later time, which is a guess, or a
-  way to wait for a table in the DAG factory.
-- **The server starts to write.** Today it only reads. Another web page in the same browser can send a request to
-  this computer, so every route that writes must check where it comes from (`Origin`). The local Git connector works in a
-  folder of its own, never in the files that somebody is editing.
+- **Nobody knows who asked.** The proposal has no name of a person, because there is no sign-in. So it works on one computer only.
+- **A gold table that waits has no time**, so the alert on overdue runs does not see it (O62 in the [checklist](../CHECKLIST.md#open-points)).
+- **A second pipeline in a domain is new here.** The nightly [report about columns](../../analytics/README.md#columns-that-nobody-described) belongs to one
+  pipeline: it says "unknown" about the tables of another one. It is a report and stops nothing.
+- **A proposed table was never run in a cluster by a test.** Its jobs run in the tests as programs, on real databases, and its files
+  pass the checkers. The first run in Airflow is after the merge.
 - **Too much too early.** No plugin system, no marketplace, no second tool that nobody uses. A connector is a module in
   this repository.
 

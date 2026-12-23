@@ -171,6 +171,11 @@ def test_what_is_wrong_is_named_by_its_check(path, value, check, text):
     assert found == {}, "one mistake is one failed check"
 
 
+def test_every_table_can_be_brought_in_by_a_pipeline_of_somebody_else():
+    other = {"bronze-commerce-addresses": {"layer": "bronze", "madeBy": {"pipeline": "commerce__addresses"}}}
+    assert list(source_problems({"sourceTables": []}, other, {})) == []
+
+
 def test_a_run_that_rejected_nothing_cannot_be_told_from_an_earlier_one():
     nothing = Truth({}, {}, {}, {})
     assert "cannot be told" in " ".join(quality_problems({}, nothing))
