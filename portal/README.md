@@ -138,10 +138,13 @@ make -C portal serve  # http://localhost:8100/#table-silver-commerce-orders
 ### Quality results
 
 With the lake connected, a table shows what each check found in the last run, how many rows were rejected,
-and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed. The
-files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
+and each of the last 14 days: passed, failed, or no result (grey), which is not the same as passed.
+A table whose last run with results was stopped is never shown as up to date: it says **Last run stopped** on its
+page, on Home, in the list, and in the warning on the tables after it. Its page says why when the stored result shows
+it: the run found no rows, a check stopped it, or more rows were rejected than the limit allows.
+The files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
 [gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
-rejects no row: its page shows how many rows were checked, and whether a check stopped the job. CDC tables have no
+rejects no row: its page shows how many rows were checked, and whether the job was stopped. CDC tables have no
 results, and say so.
 
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
@@ -297,7 +300,7 @@ make -C portal serve
 
 | Screen | What a person does there |
 |---|---|
-| Home | search in their own words, choose a task, see what is late or broken |
+| Home | search in their own words, choose a task, see what is late, stopped or broken |
 | Data | find a table by name, meaning, column or subject |
 | One table | meaning, owner, freshness, checks, a look at the rows, **Explain**: the rows behind one number |
 | Create: bring data in | choose a table or a CSV file, decide about personal data, choose rules, time and owner |
@@ -318,7 +321,7 @@ analyst also sees clean tables and SQL, a data scientist also raw tables and Pyt
 - **Personal data needs a decision.** A pipeline does not go on before each personal column is masked,
   left out or kept with access control. Gold tables and APIs do not offer personal columns.
 - **Nothing is live before the owner agrees.** Each form ends in a request.
-- **A warning travels.** A gold table says when a table before it is late or has bad rows.
+- **A warning travels.** A gold table says when a table before it is late, has bad rows, or had its last run stopped.
 
 ## From the analysis to the screens
 

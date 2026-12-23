@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { health, troubleBefore } from '../lib/lineage';
+import { health, inTrouble, troubleBefore } from '../lib/lineage';
 import { go, usePortal } from '../state';
 import type { Role, Table } from '../types';
 import { ageText, count, LAYER_ORDER, LAYERS } from '../ui/format';
@@ -27,9 +27,7 @@ export function Home() {
   const { tables, apis, role, requests, has, catalog } = usePortal();
   const [text, setText] = useState('');
   const all = [...tables.values()].filter((table) => !table.notBroughtIn);
-  const trouble = all.filter(
-    (table) => ['late', 'broken'].includes(health(table)) && table.layer !== 'bronze',
-  );
+  const trouble = all.filter((table) => inTrouble(table) && table.layer !== 'bronze');
   // Only a catalog has them: a table that the lake says nothing about is not a table that is fine.
   const unchecked = all.filter(
     (table) => ['silver', 'gold'].includes(table.layer) && health(table) === 'unknown',
@@ -155,7 +153,7 @@ export function Home() {
                         .map(({ title }) => title)
                         .join(', ')}.`
                     : 'No ready-to-use table depends on it.'}{' '}
-                  {table.owner} takes care of it.
+                  {table.owner && `${table.owner} takes care of it.`}
                 </small>
               </li>
             ))}

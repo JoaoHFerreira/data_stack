@@ -139,6 +139,8 @@ export interface Table {
   // From the quality results (connections/quality.py).
   /** How many days ago there was a result, for the last 14 days. */
   ranDays?: number[];
+  /** Days with a run that was stopped. They are among `badDays`. */
+  stoppedDays?: number[];
   /** A gold job rejects no row: `rowsIn` and `rejected` are null. `rowsOut`: the rows it made. */
   lastRun?: {
     at: string;
@@ -146,6 +148,8 @@ export interface Table {
     rejected: number | null;
     rowsOut: number | null;
     stopped: boolean;
+    /** Why it was stopped. Absent: its result does not show it. */
+    why?: 'check' | 'limit' | 'no rows';
   };
   /** Why this table has no results of checks. */
   noResults?: string;
