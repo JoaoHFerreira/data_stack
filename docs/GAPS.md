@@ -8,7 +8,7 @@ Only what is still open, from a review of the whole repository on 2026-12-22 and
 
 1. Choose a row of [Open now](#open-now) that waits for nothing, or the next step of
    [the data portal](#the-data-portal-step-by-step).
-2. Start the session with the model of that row, and write: `/gap-analysis run O46`.
+2. Start the session with the model of that row, and write: `/gap-analysis run O18`.
 3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
    Use one session and one branch per gap.
 
@@ -23,10 +23,8 @@ The column *Needs first* says what each one waits for. Easiest first.
 
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
-| [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | nothing, **in work** | why the cache is empty is a guess so far |
-| [O52](#o52-tests-that-ci-skips) | CI skips the tests that compare lineage with a real Trino | Medium | `sonnet` | nothing, **in work** | the portal has an example to copy |
-| [O53](#o53-the-portal-is-not-tested-with-the-installed-platform) | The portal is not tested with the installed platform | High | `opus` | nothing, **in work** | only CI can start the cluster |
-| [O54](#o54-maybe-changed-where-the-type-is-known) | Lineage says "maybe changed" where the type of a column is known | High | `opus` | nothing, **in work** | a wrong answer looks right |
+| [O46](#o46-the-rust-silver-image-is-often-built-from-nothing) | The `rust-silver` image is often built from nothing in CI | Medium | `sonnet` | some days of runs since #94 | the repair is in; whether it is enough shows only in later runs |
+| [O59](#o59-the-types-in-the-files-of-spark-and-rust) | Nothing checks that lineage knows the types in the files of Spark and Rust | Low | `sonnet` | nothing, **in work** ([#102](https://github.com/JoaoHFerreira/data_stack/pull/102)) | one more line in the end-to-end test |
 | [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O39](#o39-no-safe-way-to-load-a-past-day-again) | No safe way to load a past day again | High | `opus` | O38 | can overwrite good data |
@@ -80,6 +78,9 @@ The owner decided on 2026-12-22 to do only what runs locally, so nothing that ne
 | [O29](#o29-airflow-on-aws-finds-no-pipelines) | Airflow on AWS finds no pipelines | Medium | `sonnet` | O1 |
 | O6 | A query engine and dashboards on gold on AWS: steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps) | High | `opus` | O1 |
 | [O45](#o45-the-portal-has-no-rights-on-aws) | The portal has no rights on AWS | Medium | `sonnet` | O1 |
+| [O55](#o55-the-setup-of-the-databases-cannot-start-on-aws) | The setup of the source databases cannot start on AWS | Medium | `sonnet` | O1 |
+| [O56](#o56-airflow-and-metabase-keep-an-old-password-on-aws) | Airflow and Metabase keep an old database password on AWS | High | `opus` | O1 |
+| [O57](#o57-the-cheaper-machines-on-aws-are-never-used) | The cheaper machines on AWS are never used | High | `opus` | O1 |
 | O5 | Kafka login with IAM | High | `opus` | O1, and only if MSK is used |
 | O7 | The security exception for Netty; it ends on 2027-03-31 | Low | `haiku` | a pyspark release with Netty 4.2.17 or newer |
 
@@ -88,11 +89,11 @@ of silver, become gaps after the owner has discussed them.
 
 ## What can run at the same time
 
-O46, O52, O53 and O54 touch different files and run in parallel. Most of what is left waits for an answer:
+O59 is in work, O46 needs time, and the rest waits for an answer:
 
 ```mermaid
 flowchart LR
-  A["In work: O46, O52, O53, O54"]
+  A["Some days of runs"] --> C[O46]
   L["A laptop with Docker"] --> B[O18]
   Q["Answers of the owner"] --> F["O42, rows of live tables"]
   Q --> G["Portal steps 8 and 10"]
@@ -228,31 +229,43 @@ The portal runs on a laptop only. On AWS two things are missing that exist local
 
 ### O46: the `rust-silver` image is often built from nothing
 
-From nothing it takes about 12 minutes in CI, most of it the compiler. A change of its own code alone compiles in
-about 12 seconds now (one measurement), because the code of its dependencies is no longer compiled again with it. But some runs that
-changed nothing in Rust still built everything: the cache was found, and no layer of it could be used. The likely
-reason is the size limit of GitHub's cache, which all images share. Not proven: this environment may not read the list.
+From nothing it takes about 12 minutes in CI, most of it the compiler. All caches of the repository share one limit, 10 GB
+unless it was changed. Every pull request saved its own copies, far more than that in a day by the sizes in the logs, so GitHub
+dropped layers within minutes or hours. Since [#94](https://github.com/JoaoHFerreira/data_stack/pull/94) pull requests only
+read the caches, and runs of `main` write them ([the rule](../ci/AGENTS.md#gotchas)).
 
-**Fix:** find in the logs what is written, then probably: pull requests only read the cache and `main` writes it. If that is
-not enough, the cache moves to GitHub's image registry, which the owner decides.
+**Left:** see whether it is enough. In the log of `rust-silver / image` of a pull request that changes no Rust, the build
+steps should say `CACHED`, also after a day with many runs. One full set of all caches is estimated at 15 GB, so it may not
+be. Then the owner chooses: a larger limit, which costs money, or the image layers in GitHub's image registry.
 
-### O52: tests that CI skips
+### O55: the setup of the databases cannot start on AWS
 
-The tests that compare the lineage tool with a real Trino run only when somebody gives them its address. CI does not,
-so they are skipped and the run is green. The dashboards ask Trino, so nothing else proves the answers about them.
+Two Jobs create the users in the source databases. They run in the namespace `sources` and need the passwords of
+`bronze_reader` and `debezium` there, as the [contract](../k8s/RUNTIME_CONTRACT.md) says. The Terraform module `k8s_secrets`
+copies them only to the namespaces of the pipelines, the dashboards and CDC. Read in the code, not tried on AWS.
 
-**Fix:** the tests start their own Trino, as those of the portal do.
+**Fix:** `sources` in the four entries of `namespaces`, and a Terraform test that compares them with the contract.
 
-### O53: the portal is not tested with the installed platform
+### O56: Airflow and Metabase keep an old password on AWS
 
-Each connection of the portal is tested with the real tool in Docker. Its keys, users and rights come from the charts, and
-nobody tests the two together: a wrong right in a chart would be seen first by a person.
+RDS replaces the master password of a database by itself. `airflow-metadata` and `metabase-appdb` hold a copy of it, which
+is only written again when `revision` of `k8s_secrets` changes, and `aws_stack` does not pass that setting on. After the
+first replacement both would lose their database.
 
-**Fix:** the end-to-end test starts the portal's server next to the cluster and asks it what a person would.
+**Fix:** users of their own for Airflow and Metabase, with passwords that only we replace; or something that copies the
+new one. A choice for the time of O1.
 
-### O54: "maybe changed" where the type is known
+### O57: the cheaper machines on AWS are never used
 
-The silver job trims only text, and the job file does not say which columns are text. So the tool answers "maybe changed:
-if it is text", also where the lake knows the type. Reported while closing O26, not confirmed yet.
+The group of spot machines, `batch`, is meant for the processors. It has a mark that keeps other work away, no pod says that
+it may run there, and nothing installed starts a machine when it is needed. So all work runs on the two machines of `system`.
 
-**Fix:** use the types of the bronze files and of the run records, and stay with "maybe" where they do not prove it.
+**Fix:** an autoscaler, and the setting in the processor pods that allows `batch`; or remove the group.
+
+### O59: the types in the files of Spark and Rust
+
+Lineage says what a cleaning step did to a column when the files prove its type. That needs one statistic in the files,
+the time of the load. It is tested with files of the DuckDB engine only. If Spark or Rust leave it out, the answer is "maybe
+changed: if it is text", as before: not wrong, but less than it could be.
+
+**Fix:** the check `lineage` of the end-to-end test also fails when a clean column says "if it is text".
