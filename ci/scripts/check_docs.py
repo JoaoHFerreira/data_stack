@@ -6,8 +6,9 @@ Usage:
 
 Checks: relative links and their #anchors, `make -C <folder> <target>` commands, a README.md
 and AGENTS.md for every registered component and every folder of DOC_FOLDERS, both linked from
-the root README, every Markdown file reachable by links from the root README.md or AGENTS.md, and
-a few Mermaid mistakes that GitHub refuses to render. Prints one line per problem.
+the root README, every Markdown file reachable by links from the root README.md or AGENTS.md,
+the files that a file map names (a drawing with `├── name`), and a few Mermaid mistakes that
+GitHub refuses to render. Prints one line per problem.
 
 Exit codes: 0 ok, 1 problems found.
 """
@@ -32,6 +33,12 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 MAKE = re.compile(r"make -C ([\w./-]+) ([a-z][\w-]*)")
 UNQUOTED_LABEL_WITH_PARENS = re.compile(r"\w\[(?![\"(\[/])[^\]\"]*\([^\]\"]*\]")
 LOST_PLACEHOLDER = re.compile(r"<(?!br\b|-)[a-z][\w-]*>")
+MAP_ENTRY = re.compile(r"((?:[│ ] {3})*)[├└]── (.+)")
+MAP_COMMENT = re.compile(r"\s+#|\s{2,}")
+MAP_BRACES = re.compile(r"(\S*)\{(\S+?)\}(\S*)")
+# What a map names for certain: a file with an extension, or a folder with its slash. A pattern such
+# as `*.py` or `<name>/` is left alone, and so is a word.
+MAP_NAME = re.compile(r"(?=.*\.|.*/$)[\w.-][\w./-]*")
 DOCS = ("README.md", "AGENTS.md")
 # Folders that are not components but need both pages too (checked when the folder exists).
 DOC_FOLDERS = ("analytics", "metabase", "processors", "scripts", "terraform/envs", "tests")
@@ -72,6 +79,32 @@ def flowchart_mistake(line: str) -> str | None:
     return None
 
 
+def map_names(column: str) -> list[str]:
+    """`src/a.py, b.py` and `src/{a,b}.py` name src/a.py and src/b.py."""
+    column = MAP_BRACES.sub(lambda m: " ".join(m[1] + part + m[3] for part in m[2].split(",")), column)
+    names = [name for name in re.split(r"[,\s]+", column) if MAP_NAME.fullmatch(name)]
+    folder = names[0].rstrip("/").rpartition("/")[0] if names else ""
+    return [f"{folder}/{name}" if folder and "/" not in name else name for name in names]
+
+
+def file_map(drawing: str) -> tuple[str, list[str]]:
+    """The folder on the first line of a file map, and the paths below it that the map names."""
+    root = ""
+    above: list[str] = []
+    paths = []
+    for line in drawing.splitlines():
+        entry = MAP_ENTRY.match(line)
+        column = MAP_COMMENT.split(entry[2] if entry else line)[0]
+        if entry is None:
+            root = root or next((name for name in map_names(column) if name == column), "")
+            continue
+        above = above[: len(entry[1]) // 4]
+        if all(MAP_NAME.fullmatch(folder) for folder in above):
+            paths += ["".join([*above, name]) for name in map_names(column)]
+        above.append(column.rstrip("/") + "/")
+    return root, paths
+
+
 class DocsChecker:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -91,6 +124,7 @@ class DocsChecker:
             yield from self._links(name, text)
             yield from self._make_commands(name, text)
             yield from self._diagrams(name, text)
+            yield from self._file_maps(name, text)
         yield from self._folder_docs()
         yield from self._unreachable()
 
@@ -153,6 +187,20 @@ class DocsChecker:
             for line in diagram.splitlines():
                 if reason := mistake(line):
                     yield f"{name}: Mermaid {reason}: {line.strip()}"
+
+    def _file_maps(self, name: str, text: str) -> Iterator[str]:
+        for drawing in FENCED.findall(text):
+            if "── " not in drawing:
+                continue
+            root, paths = file_map(drawing.partition("\n")[2])
+            folders = (self._relative(name, "."), self._relative(name, root), root)
+            for path in paths:
+                if not any(self._exists(folder, path) for folder in folders):
+                    yield f"{name}: the file map names {path}, which does not exist"
+
+    def _exists(self, folder: str, path: str) -> bool:
+        full = self._relative(f"{folder}/README.md", path)
+        return full in self.files or full in self.folders
 
     def _folder_docs(self) -> Iterator[str]:
         root_readme = self.texts.get("README.md", "")

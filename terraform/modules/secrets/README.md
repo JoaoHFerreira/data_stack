@@ -4,7 +4,8 @@ Secrets Manager entries `<project>/<env>/<k8s secret>`: generated `db-<source>-<
 
 ## Notes
 
-- Rotate by bumping `rotation`; then the oltp-simulator db-bootstrap Job must update the DB users.
+- Rotate by bumping `rotation` here and `revision` in [k8s_secrets](../k8s_secrets); then the oltp-simulator
+  db-bootstrap Job must update the DB users (upgrade its release).
 
 ## Usage
 

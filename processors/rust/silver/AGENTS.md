@@ -12,6 +12,8 @@ all three engines together.
 - `src/results.rs`: the file `quality.results` keeps of a run (name, schema, rows). `src/run_log.rs`: the
   file `run_log` keeps (job and result line). `src/columns.rs`: `columns` of the result line.
 - `src/pipeline.rs`: step order, dedup/merge/unique, report. `src/cli.rs`: result line and exit codes.
+- `src/naming.rs`: snake_case and partition values. `src/lib.rs` is the module map; `src/main.rs` only calls `cli`.
+- `examples/`: job files. `tests/cli.rs` and the image test read `orders.yaml`.
 - `tests/pipeline.rs` ports `test_pipeline.py`; the `src/cast.rs` tests port `test_casts.py`.
 - `tests/integration.rs` (#[ignore]) is run by `tests/run_integration.sh` against moto.
 
@@ -22,6 +24,7 @@ make lint test-unit                          # lint = fmt --check + clippy -D wa
 TEST_VENV=/path/venv make test-integration   # or TEST_S3_ENDPOINT=http://host:port
 make image DOCKER_BUILD_ARGS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY --secret id=ca,src=<ca.crt>"
 make test-image               # the built image on bronze files; fails without one; CI's image job, CD and releases
+make CARGO_JOBS=2 test-unit   # fewer compilers at once on a shared machine
 make clean
 ```
 
