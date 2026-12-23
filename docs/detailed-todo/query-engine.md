@@ -1,12 +1,12 @@
 # Query engine on the lake, and Metabase on gold
 
 **Status: steps 1 to 3 of the [steps](#steps) are built, which is all of the laptop's part; AWS is a proposal.** It covers open point O6 and
-[roadmap chapter 4](../ROADMAP.md#chapter-4-usable-data). The gold tables themselves are being built
-separately; this is about reading them.
+[roadmap chapter 4](../ROADMAP.md#chapter-4-usable-data). The gold tables themselves are made by the
+[gold jobs](../../processors/GOLD_JOB_SPEC.md); this is about reading them.
 
 **In short.** On AWS, use Athena. On a laptop, use one Trino pod. Metabase reads only gold, through
 a small catalog that says which tables exist. For a small company this costs a few dollars a month.
-One new fact changes the recommendation in GAPS.md: since December 2026, Athena has two engines,
+One new fact changes the first recommendation: since December 2026, Athena has two engines,
 and we must choose the older one on purpose.
 
 ## What the owner decides
@@ -64,7 +64,7 @@ Dashboards do not move between environments by themselves: exporting them is a p
 
 ### Athena has two engines now
 
-GAPS.md says Trino is close to Athena because Athena is built on it. That is true only for **engine
+Trino was chosen because Athena is built on it. That is true only for **engine
 version 3**. On 1 December 2026 AWS published a preview of a second engine, based on DuckDB:
 
 | | Engine version 3 | DuckDB engine (preview) |
@@ -98,7 +98,7 @@ and keeps it as small files in the bucket. ClickHouse does not.
   Athena engines. Do not choose the format of all silver before AWS says whether its new engine
   will read Delta.
 
-**Lineage** is designed separately (branch `claude/gap-lineage-design`), and depends on this in three ways:
+**Lineage** has a [design of its own](lineage.md), and depends on this in three ways:
 
 1. It names a table by its folder, `s3://<bucket>` and `silver/commerce/orders`. With the naming rule
    above, one can be computed from the other. Change either only together.

@@ -19,8 +19,9 @@ Nothing given: do `table`, and offer the other two in one line.
 1. `git fetch origin main`, and read these files from `origin/main`, not from an old branch:
    `docs/CHECKLIST.md` (status, "Decisions"), `docs/QUESTIONS.md` (what waits for the owner), `docs/GAPS.md`
    (evidence and fixes) and `docs/ROADMAP.md`.
-2. List the open pull requests and the branches named `claude/gap-*`. A gap that already has one
-   is in progress: show it so, and do not start it again.
+2. List the open pull requests, and the branches that are not merged: `git fetch origin`, then
+   `git branch -r --no-merged origin/main`. A gap that has one of these is in progress: show it so, and do not start it
+   again. A branch that is merged says nothing: many of them, also of open gaps, were never deleted.
 
 The documents may be behind the code. Before you report a gap as open, check that it still is.
 
@@ -101,8 +102,10 @@ tasks at a time; a higher number needs the owner's own words.
 6. **Add the shared documents.** On each branch, remove the gap's section from `docs/GAPS.md` and
    update its row in `docs/CHECKLIST.md`.
 7. **Report** a table: gap, branch, result, checks, what was not tested, decision needed. Pushing,
-   opening pull requests and merging each need the owner's request.
-8. **Start the next.** When a gap is finished, start the next open one that waits for nothing
-   ([AGENTS.md](../../../AGENTS.md#rules)), and keep the number of agents the same.
+   opening pull requests and merging each need the owner's request. When the owner asked for one pull request per
+   agent, change the last part of the brief so that the agent pushes its own branch and opens it; merging stays with you.
+8. **Start the next** only when the owner asked for a queue in this conversation: the general rule is paused
+   ([AGENTS.md](../../../AGENTS.md#rules)). Then keep the number of agents the same, and take only gaps that wait for
+   nothing.
 9. **Merge one at a time.** All of them edit the same two documents, so update the next branch
    from `main` after each merge.

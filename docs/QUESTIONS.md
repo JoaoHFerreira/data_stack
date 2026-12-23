@@ -26,6 +26,7 @@ this page.
 | 29 | May Claude review and merge the updates that Dependabot proposes, when all checks are green? | yes | [#100](https://github.com/JoaoHFerreira/data_stack/pull/100), which is green, and the later ones | |
 | 30 | May Claude repair O55 now? It can be tested without an AWS account, but everything for AWS is parked | yes | O55: the setup of the source databases on AWS | |
 | 31 | Will you read questions that arrive as public GitHub issues? | yes, if you look at GitHub each week; else wait for portal step 10 | T3 of the [plan](self-service-plan.md#t3-a-question-that-reaches-a-person): two forms in plain words | |
+| 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
 | 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | O18: the real numbers for memory and time | |
 
 ## Needs some thought
@@ -57,6 +58,7 @@ this page.
 | 15 | In which order do the [roadmap](ROADMAP.md#to-decide) chapters come? Reading only what changed (O38) is the largest one | – | O38, then O39 | |
 | 16 | Which of the other tasks of the [self-service plan](self-service-plan.md) do you want: T10, T12, T13 and T15? T3, T6, T9 and T14 have their own question | T10 yes; T12, T13 and T15 later | the tasks answered with yes | |
 | 36 | May an assistant ask the catalog, read only, before the talk about [agents](ROADMAP.md#chapter-6-agents)? | yes: it gives meanings, never rows | T14 of the [plan](self-service-plan.md#t14-a-catalog-that-an-assistant-can-ask) | |
+| 40 | May an agent that finishes a gap start the next one by itself again? | yes, for gaps that wait for nothing | the [rule](../AGENTS.md#rules) that is paused since 2026-12-23 | |
 | 37 | Which finished work of the [review table](self-service-plan.md#review-what-was-built-in-this-run) stays, and what goes out again? | all stays | nothing; a "no" takes it back | |
 
 Smaller choices of a single topic stay in its design: [query engine](detailed-todo/query-engine.md#what-the-owner-decides),

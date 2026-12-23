@@ -53,8 +53,8 @@ variable "endpoint_public_access_cidrs" {
 
 variable "node_groups" {
   description = <<-EOT
-    Managed node groups (null = these defaults). capacity_type SPOT for the batch pool (processor pods tolerate the
-    taint). Labels/taints are applied to the Kubernetes nodes.
+    Managed node groups (null = these defaults). capacity_type SPOT for the batch pool (no pod tolerates its
+    taint yet, so nothing runs there: O57 in docs/GAPS.md). Labels/taints are applied to the Kubernetes nodes.
   EOT
   nullable    = false
   type = map(object({

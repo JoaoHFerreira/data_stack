@@ -21,7 +21,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
-| O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | merge the branch `claude/gap-o28-pipeline-image-tag`, then prove it on AWS | ⏸ |
+| O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | update the branch `claude/gap-o28-pipeline-image-tag`, which conflicts with `main` now, and merge it; then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
 | O30 | The data portal only reads: nobody receives a request, and "Combine tables" shows a sample | requests: the owner, question 8. Combine tables: clean tables in Trino, question 19. Order of the rest: [portal-connections.md](detailed-todo/portal-connections.md) | 🟡 steps 1 to 9 done, 8 for gold only |
 | O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
@@ -29,7 +29,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
 | O42 | The portal shows no rows of live (CDC) and raw tables | definitions that mark personal columns; for the eight live tables the owner says who writes them (question 22) | 🟡 check results of gold are done |
 | O45 | The portal has no rights on AWS: no role that reads the lake, and Terraform does not create the Secrets `db-*-catalog-reader` | O1, and a chart for the portal | ⏸ |
-| O46 | The `rust-silver` image is often built from nothing in CI, about 12 minutes: the caches of all pull requests did not fit in the limit | look at later runs: do the build steps say `CACHED`? | 🟡 only `main` writes the caches now |
+| O46 | The `rust-silver` image is often built from nothing in CI, about 12 minutes: the caches of all pull requests did not fit in the limit | look at later runs: do the build steps say `CACHED`? | 🟡 only `main` writes the caches now; the first pull requests since then were `CACHED`, in about 2 minutes |
 | O55 | On AWS the Jobs that create the database users miss two passwords in `sources` | the namespace in `k8s_secrets`, with a test | ⏸ |
 | O56 | On AWS Airflow and Metabase keep the old password when RDS replaces it | users of their own, or a copy that follows | ⏸ |
 | O57 | On AWS the spot machines are never used: no pod may run there, and nothing starts them | an autoscaler and the setting in the pods, or no such group | ⏸ |
@@ -58,6 +58,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-22 | The data portal is connected to one tool at a time, from the easiest to the most difficult ([list](detailed-todo/portal-connections.md)) |
 | 2026-12-22 | [GAPS.md](GAPS.md) names a model for each gap, so that every session starts with the right one |
 | 2026-12-23 | Finish what is open and start nothing new. Everything that needs the owner waits in [QUESTIONS.md](QUESTIONS.md), to be answered together later |
+| 2026-12-23 | For that day's parallel work the owner allowed five agents at a time, one pull request for each, merged by the coordinating session when green. It is not a standing permission: a new session asks |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per

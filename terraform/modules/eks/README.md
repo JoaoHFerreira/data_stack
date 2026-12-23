@@ -24,7 +24,7 @@ See [`../aws_stack/main.tf`](../aws_stack/main.tf) (AWS) or [`../../envs/local/m
 | `kubernetes_version` | EKS Kubernetes version (minor). | `string` | `1.34` |
 | `subnet_ids` | Private subnets for the control plane ENIs and the nodes. | `list(string)` | `required` |
 | `endpoint_public_access_cidrs` | CIDRs allowed to reach the public API endpoint. [] keeps the endpoint private only (then Terraform/CI must run inside the VPC). | `list(string)` | `[]` |
-| `node_groups` | Managed node groups (null = these defaults). capacity_type SPOT for the batch pool (processor pods tolerate the taint). Labels/taints are applied to the Kubernetes nodes. | `map(...)` | `see variables.tf` |
+| `node_groups` | Managed node groups (null = these defaults). capacity_type SPOT for the batch pool (no pod tolerates its taint yet, so nothing runs there: O57 in docs/GAPS.md). Labels/taints are applied to the Kubernetes nodes. | `map(...)` | `see variables.tf` |
 | `access_entries` | IAM principals with cluster access (authentication_mode API; no aws-auth ConfigMap). policy: an EKS access policy name (AmazonEKSClusterAdminPolicy, AmazonEKSAdminPolicy, AmazonEKSAdminViewPolicy, AmazonEKSViewPolicy); namespaces: [] = cluster-wide. | `map(...)` | `{}` |
 | `log_retention_days` | Retention of the control-plane logs. | `number` | `90` |
 | `enabled_log_types` | Control-plane log types sent to CloudWatch. | `list(string)` | `see variables.tf` |
