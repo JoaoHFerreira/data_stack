@@ -59,6 +59,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - The server only answers to its own name on this computer, until there is a sign-in. It changes one thing: with `PORTAL_GIT` it adds a
   branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
   another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
+- With `PORTAL_GITHUB_REPOSITORY` it opens a pull request instead (`connectors/github.py`). `tests/fake_github.py` plays GitHub on a real Git
+  repository: a new question to GitHub needs its answer there, with the fields and codes of GitHub's own documentation. The key goes to the
+  API only: the files come from another address, which must not get it. What both code hosts share is in `connectors/branches.py`.
 - **The page sends what a person chose, never a file or SQL.** The server makes the files again when it proposes them. `requests.py`
   has the schema, and `BringIn` and `BuildGold` in `src/types.ts` mirror it. What cannot be built is refused with a sentence.
 - What a person or a database wrote goes into a job as data: `connectors/airflow_files.py` writes braces of a template as

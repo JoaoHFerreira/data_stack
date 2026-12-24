@@ -34,7 +34,8 @@ def main() -> None:
     found = connections(os.environ, repository)
     if any(connection.kind == "code_host" for connection in found) and host not in ONLY_HERE:
         raise SystemExit(
-            "PORTAL_GIT lets everybody who reaches the portal make a branch: not with PORTAL_HOST"
+            "PORTAL_GIT and PORTAL_GITHUB_REPOSITORY let everybody who reaches the portal send requests: "
+            "not with PORTAL_HOST"
         )
     hosts = (os.environ.get("PORTAL_NAMES") or "localhost,127.0.0.1").split(",")
     uvicorn.run(

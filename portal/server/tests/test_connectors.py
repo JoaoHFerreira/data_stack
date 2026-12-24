@@ -15,13 +15,13 @@ import pytest
 
 from portal_server import connectors
 from portal_server.connections import LIMIT, known, oltp
-from portal_server.connectors import AwayError, airflow, duckdb, metabase, prometheus, trino
+from portal_server.connectors import AwayError, airflow, duckdb, git, github, metabase, prometheus, trino
 from portal_server.pipelines import SYSTEMS
 
 SOURCE = Path(connectors.__file__).parent
 SECRET = "a-secret-word"
 # What several tools share, and what writes files and asks nobody.
-NO_TOOL = {"__init__", "names", "object_store", "airflow_files", "git"}
+NO_TOOL = {"__init__", "names", "object_store", "airflow_files", "git", "branches"}
 
 
 def engine(tool):
@@ -42,6 +42,11 @@ def names_of(kind):
 
 AIRFLOW = {"PORTAL_AIRFLOW_URL": "http://{}", "PORTAL_AIRFLOW_PASSWORD": SECRET}
 METABASE = {"PORTAL_METABASE_URL": "http://{}", "PORTAL_METABASE_API_KEY": SECRET}
+GITHUB = {
+    "PORTAL_GITHUB_REPOSITORY": "shop/data",
+    "PORTAL_GITHUB_API": "http://{}",
+    "PORTAL_GITHUB_TOKEN": SECRET,
+}
 LAKE = {
     "PORTAL_LAKE_URI": "s3://lake",
     "PORTAL_LAKE_ENDPOINT": "http://{}",
@@ -50,6 +55,7 @@ LAKE = {
 }
 TOOLS = {
     "airflow": (airflow.connect, AIRFLOW, lambda tool: tool.pipelines({"shop__daily"})),
+    "github": (lambda settings: github.connect(settings, SOURCE), GITHUB, lambda tool: tool.proposals()),
     "metabase": (metabase.connect, METABASE, lambda tool: tool.links({"Sales"})),
     "prometheus": (prometheus.connect, {"PORTAL_PROMETHEUS_URL": "http://{}"}, lambda tool: tool.look()),
     "trino": (trino.connect, {"PORTAL_TRINO_URL": "http://{}"}, engine),
@@ -58,7 +64,7 @@ TOOLS = {
     "mysql": names_of("mysql"),
 }
 """How to connect, the settings with {} for the address, and one question of the kind."""
-WITH_PASSWORD_OVER_HTTP = ("airflow", "metabase")
+WITH_PASSWORD_OVER_HTTP = ("airflow", "github", "metabase")
 
 
 def tool_at(name, address):
@@ -99,6 +105,7 @@ def test_every_tool_that_the_portal_knows_is_tested_here():
     assert modules == set(TOOLS)
     listed = [*known.ORCHESTRATORS, *known.DATAVIZ, *known.MONITORING, *known.QUERY_ENGINES]
     listed += oltp.DATABASES.values()
+    listed += [connect for connect in known.CODE_HOSTS if connect is not git.connect]
     assert {make.__module__.rpartition(".")[2] for make in listed} == modules
 
 

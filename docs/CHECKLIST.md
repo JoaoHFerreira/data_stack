@@ -22,7 +22,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
 | O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | update the branch `claude/gap-o28-pipeline-image-tag`, which conflicts with `main` now, and merge it; then prove it on AWS | ⏸ |
 | O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
-| O30 | The data portal proposes tables only on one computer, as a branch: GitHub is not connected | GitHub: step 5 of [connectors.md](detailed-todo/connectors.md#steps), with a token of the owner. In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 steps 1 to 9 done; 11 and 12 as local branches |
+| O30 | The data portal proposes tables only on one computer, as a branch: the GitHub connector is there and has no token | The first real pull request, with a token of the owner ([settings](../portal/README.md#requests-as-pull-requests-on-github)). In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 steps 1 to 9 done; 11 and 12 as local branches |
 | O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
 | O39 | No safe way to load a past day again | O38 | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
