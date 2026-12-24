@@ -1,8 +1,7 @@
 # Status and open points
 
 Read [Open points](#open-points) for what is left and [Components](#components) for what each
-part does and what it lacks. Below them is the build history, kept as a record: **do not take
-numbers or "next" steps from it**.
+part does and what it lacks. How it was built is in the pull requests and in Git.
 
 Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 
@@ -10,9 +9,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 
 | ID | What | Needs | Status |
 |---|---|---|---|
-| O1 | First AWS deployment (dev, then prod) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)); prod also a self-hosted runner. First apply with `enable_platform=false`, then MySQL binlog retention and `CREATE DATABASE metabase` by hand | ⏸ |
-| O5 | Kafka on MSK with IAM login | support in the Connect image and the applier; until then SCRAM or TLS | ⏸ if MSK is used |
-| O6 | No query engine on AWS, and no dashboard on gold there | O1; then steps 4 to 6 of [query-engine.md](detailed-todo/query-engine.md#steps). Taking the source databases away from Metabase also waits for question 9 | ⏸ done on a laptop: Trino, and one dashboard in Metabase |
+| O1 | Nothing runs on AWS yet. Eight parts are known to be missing or wrong there: images (O28), pipelines (O29), query engine and dashboard (O6), rights of the portal (O45), database users (O55), changed passwords (O56), cheaper machines (O57), and Kafka on MSK with IAM (O5) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)). Then [the parts, and the order of the first deployment](GAPS.md#o1-first-aws-deployment) | ⏸ |
 | O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
 | O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
@@ -20,21 +17,13 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
-| O28 | Pipelines on AWS ask for image tag `dev`, which CD never publishes; a deploy only warns when an image is missing | update the branch `claude/gap-o28-pipeline-image-tag`, which conflicts with `main` now, and merge it; then prove it on AWS | ⏸ |
-| O29 | Airflow on AWS finds no pipelines: git-sync names an example repository and follows `main` | the repository and the deployed commit set by Terraform | ⏸ |
-| O30 | The data portal proposes tables only on one computer, as a branch: the GitHub connector is there and has no token | The first real pull request, with a token of the owner ([settings](../portal/README.md#requests-as-pull-requests-on-github)). In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 steps 1 to 9 done; 11 and 12 as local branches |
-| O38 | Every night reads every table in full | a talk with the owner, then a design | ⬜ |
-| O39 | No safe way to load a past day again | O38 | ⬜ |
+| O30 | The data portal proposes tables only on one computer, as a branch: the GitHub connector is there and has no token | The first real pull request, with a token of the owner ([settings](../portal/README.md#requests-as-pull-requests-on-github)). In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 checkpoints 1 to 5 done |
+| O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
-| O42 | The portal shows no rows of live (CDC) and raw tables | definitions that mark personal columns; for the eight live tables the owner says who writes them (question 22) | 🟡 check results of gold are done |
-| O45 | The portal has no rights on AWS: no role that reads the lake, and Terraform does not create the Secrets `db-*-catalog-reader` | O1, and a chart for the portal | ⏸ |
-| O46 | The `rust-silver` image is often built from nothing in CI, about 12 minutes: the caches of all pull requests did not fit in the limit | look at later runs: do the build steps say `CACHED`? | 🟡 only `main` writes the caches now; the first pull requests since then were `CACHED`, in about 2 minutes |
-| O55 | On AWS the Jobs that create the database users miss two passwords in `sources` | the namespace in `k8s_secrets`, with a test | ⏸ |
-| O56 | On AWS Airflow and Metabase keep the old password when RDS replaces it | users of their own, or a copy that follows | ⏸ |
-| O57 | On AWS the spot machines are never used: no pod may run there, and nothing starts them | an autoscaler and the setting in the pods, or no such group | ⏸ |
-| O60 | Two small faults in the end-to-end tools: `make -C e2e test-unit` fails when another program uses port 23306, 25432 or 29000, and `pipeline-e2e metabase-key` works only once per Metabase | free ports in `kind-cdc-e2e.sh`; use the group that is there | 🔴 CI is not affected |
+| O42 | The portal shows no rows of live (CDC) and raw tables | live: a decision about rows that the source deleted and the columns of CDC; raw: definitions that mark personal columns | 🟡 the live tables are described, their rows are closed on purpose |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
+The numbers O5, O6, O28, O29, O45 and O55 to O57 are parts of O1, and O39 is a part of O38.
 
 ## Waiting for the owner
 
@@ -64,6 +53,9 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-23 | The next parts of the portal are built in [checkpoints](detailed-todo/portal-connections.md#checkpoints), one after the other without asking in between |
 | 2026-12-23 | The license is [Apache 2.0](../LICENSE), and the repository stays public |
 | 2026-12-23 | The portal opens its pull requests on GitHub with the owner's own account ([what follows](detailed-todo/connectors.md#what-the-owner-decided)) |
+| 2026-12-24 | Claude writes what the live tables and their columns mean and which are personal; the owner checks it before the merge. Live tables stay closed for SQL, and their rows are not shown |
+| 2026-12-24 | The text that a carrier writes (`description` of Shipment events) is personal, in the nightly and in the live table |
+| 2026-12-24 | The list of open points names only what can be decided or done now: all of AWS is one row, and the build history is left to Git |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
@@ -95,78 +87,8 @@ services after a restart.
 | End-to-end test | `e2e/` | ✅ | Airflow runs `commerce__lake_daily` on kind; bronze, silver and gold are compared with the sources, gold also in SQL through Trino and in the dashboard of Metabase, and what the server of the data portal answers. Four tables that are asked for in the portal are merged, made by Airflow and compared too. What the portal's keys must not do is tried too. It uses the commands of the [demo](demo.md) | bronze and silver by primary key, gold by value; `commerce__lake_daily` and four pipelines that the portal wrote, no CDC, no AWS |
 | Data portal | `portal/` | 🟡 | shows the real tables: meaning, owner, schedule, rules and SQL from the files; rows, size, freshness and check results of clean and ready-to-use tables from the lake; alerts from Prometheus; the last run from Airflow; numbers of gold through Trino or DuckDB, with the rows behind them; links to the dashboards in Metabase; the way back of a column; the tables of the source databases. The search knows everyday words, and a table that nothing checks says so. "Bring data in" and "Combine tables" make the files of a real pipeline and put them on a branch of the local copy (`PORTAL_GIT`); "Combine tables" shows the first real rows before that, except when it needs a table with personal columns | the pages are not opened in the cluster, only the server is asked; no rows of live and raw tables (O42); no sign-in, so it listens on this computer only; no image or chart |
 | Lineage | `lineage/` | ✅ | command line tool: where a column or a row comes from (batch, CDC, gold, dashboards), and which tables and cards use a column; it says which columns a cleaning step changed when the lake proves their type; the answers about cards are compared with a real Trino in CI; `--json` gives an answer as data, and a name that is nearly right gets a suggestion; also used by the portal | questions that somebody made in Metabase itself are not seen; no single row through the sums of gold; the portal shows columns, not rows |
-| Table definitions | `analytics/` | ✅ | one file per batch silver and gold table: meaning, columns, owner, personal data. `make check-tables` in `analytics/` names each mistake in them, also in CI. Three jobs: register gold in Trino, publish the dashboard to Metabase, report columns that nobody described | live and raw tables have none (O42), so a new column there is only reported when its name sounds personal |
+| Table definitions | `analytics/` | ✅ | one file per silver and gold table, also the live ones (`live: true`, never registered in Trino): meaning, columns, owner, personal data. `make check-tables` in `analytics/` names each mistake in them, also in CI. Three jobs: register gold in Trino, publish the dashboard to Metabase, report columns that nobody described | raw tables have none (O42) |
 | Terraform | `terraform/` | ✅ | 15 modules; environments bootstrap, local, aws-dev, aws-prod; local environment applied on kind in CI | never applied on AWS (O1) |
-| CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components; the images just built are tested. `main`: build, scan, test, publish, sign, deploy. A part that is skipped without a reason is red. Also checks `scripts/` | deployments not configured (O1); a build that may still start from nothing (O46) |
+| CI/CD | `.github/`, `ci/` | 🟡 | Pull requests: only affected components; the images just built are tested. `main`: build, scan, test, publish, sign, deploy. A part that is skipped without a reason is red. Also checks `scripts/` | deployments not configured (O1) |
 | End-to-end CDC test | `e2e/cdc/` | ✅ | Both simulator databases → Debezium → Kafka → applier → Delta silver on kind: first copy, changes and a reload, compared by value | one broker, no AWS |
 | Alerts test | `e2e/observability/` | ✅ | Breaks a pipeline, an applier and a connector on kind, and waits until their alerts arrive and end | the other alerts are only tested without a cluster; no receiver (O20); no AWS |
-
-# Build history
-
-The tasks that built the stack, 2026-12-20 to 2026-12-21, all finished.
-
-## Task 14: review gaps
-
-| ID | Item | Folders | Status |
-|---|---|---|---|
-| 14.1 | Repo hygiene: untrack `__pycache__`/`.pyc`; root `pytest` must not fail at collection without `~/.config/kaggle/kaggle.json` | root, src, tests | ✅ pyc untracked; tests/conftest.py dummy creds; testpaths=[tests]; 70 passed |
-| 14.2 | Rust bronze Dockerfile: empty `CARGO_BUILD_JOBS` build arg breaks cargo (fixed in silver as `BUILD_JOBS`) | processors/rust/bronze | ✅ renamed to BUILD_JOBS; image + smoke OK |
-| 14.3 | Processors fall back to `AWS_ENDPOINT_URL_S3` / `AWS_REGION` / `AWS_ALLOW_HTTP` when the job has no `s3` block (DuckDB + Spark, bronze + silver); spec text | processors | ✅ |
-| 14.4 | Spark silver: read ns timestamps (→ us UTC) and keep unsigned int types; remove the strict xfails | processors/spark/silver, silver_conformance | ✅ ns timestamps → us (rounded like DuckDB), unsigned types restored with pyarrow after write; 92 unit + 75 integration + test-image 2 pass |
-| 14.5 | Spec + contract: subnormal-double hash rule (adopt 15/16/17 round-trip, fix Spark), "all output columns nullable", conformance no longer "planned"; RUNTIME_CONTRACT bucket hash suffix, `quarantine` prefix + `LAKE_QUARANTINE_URI` in lake-config chart | processors/*SPEC.md, k8s | ✅ spec: 15/16/17 round-trip hash text (Spark fixed), all columns nullable, uint kept, conformance not "planned"; contract: LAKE_QUARANTINE_URI, bucket suffix; conformance 111 unit + 90 integration on 3 engines, no xfails |
-| 14.6 | CDC: connector DB user `cdc_debezium` vs simulator `debezium`; Airflow pod-launch RBAC in namespace `cdc` for the CDC DAGs | cdc, oltp_simulator, k8s | ✅ cdc uses the simulator user `debezium`; `rbac.namespaces` [data-pipelines, cdc]; k8s lint + 69 tests, cdc lint + 80 tests |
-| 14.7 | Airflow 2.7.3 → 2.11.0 (compose, Makefile, CI job, py version) to match the official chart | airflow, ci | ✅ 2.11.0 / Python 3.12 (ruff target py39), cncf.kubernetes 10.5.0; 62 tests on 2.11 venv; 4 DAGs parse in apache/airflow:2.11.0 with 0 import errors; old tracked airflow/logs untracked |
-| 14.8 | CI/Terraform: ecr-push role trusts `*/v*` release tags; per-image `image_tags` map; `data_stack_image_tag` Variable set by the airflow chart | terraform, ci, k8s | ✅ push_refs + `refs/tags/*/v*`; `image_tags` map (platform, aws_stack, envs) + `IMAGE_TAGS_JSON` in ci; airflow chart sets `runtime.imageTag` and `LAKE_QUARANTINE_URI` Variables; terraform lint + tests, k8s lint + 69, ci lint + 120 pass |
-| 14.9 | Final: full test run of every component, folder tree, summary | all | ✅ 2026-12-21: `make lint test-unit` ok for all 13 components; integration: airflow 0 import errors (2.11.0), oltp 13, duckdb bronze 26 / silver 6, rust bronze 6 suites / silver 3, spark bronze 18 / silver 75, cdc 19 (+1 skip), ci 1, conformance 90 on 3 engines |
-
-Accepted / documented, not fixed here: kind smoke + Terraform local apply need a normal Docker host (run in CI); MSK IAM auth; Rust silver in-memory only; Spark S3 extra copy; JSON-only CDC; prod self-hosted runner.
-
-## Task 15: code sanitization (docs/code-style.md)
-
-Baseline 2026-12-21 (ruff C90,N,SIM,PLR,ERA,RET,BLE,B + flake8 CCR001/ECE001): findings per component below. Each item: adopt the shared lint config, fix every finding, OOP + semantic names, decision-only comments, ≤2 nesting levels; all make targets still green.
-
-| ID | Component | ruff | flake8 | Status |
-|---|---|---|---|---|
-| 15.0 | Shared standard `docs/code-style.md` | | | ✅ |
-| 15.1 | Kaggle CLI (`src/`, `main.py`) + airflow factory | 7 | 2 | ✅ CLI 133 → 0 (+5 unformatted), factory 47 ruff + 2 flake8 → 0; root `.flake8` + `[tool.ruff.lint]`, `make lint-root` (in `make lint`), flake8 in `make -C airflow lint`; MainMenu/DatasetManagementMenu, `_PodArgumentsBuilder`, `_parse_tasks` split; TRY003 + per-file PLC0415 ignored with reasons; built DAG args diffed identical; root 70 + factory 62 (Airflow venv) + integration (5 DAGs, no import errors) pass. Note: `build_all` now logs skipped files with `log.exception` (traceback) |
-| 15.2 | processors/duckdb/bronze | 3 | 2 | ✅ 21 → 0; BronzeRun, ParquetWriter, BronzeCommand, _S3SettingsResolver; 160 unit + 26 integration pass |
-| 15.3 | processors/spark/bronze | 7 | 2 | ✅ 74 → 0; _S3SpecResolver, split range_predicates, _roll_back; 170 unit + 18 integration pass |
-| 15.4 | processors/duckdb/silver | 23 | 18 | ✅ 284 findings under the full config → 0; ruff + flake8 in `make lint`; classes TransformParser, RuleParser, PlanBuilder, StageQuery, SilverCommand…; errors renamed `InvalidJobError`/`QualityGateError`; 114 unit + 6 integration + conformance (duckdb) pass |
-| 15.5 | processors/spark/silver | 22 | 26 | ✅ 185 → 0; shared modules identical to duckdb (diff empty); SilverCommand, StageQuery, S3ABucketSettings, UnsignedRestorer; generated SQL byte-identical (136 outputs); 92 unit + 75 integration + test-image 2 + conformance 90/90 on 3 engines |
-| 15.6 | processors/silver_conformance | 5 | 8 | ✅ 44 → 0; DatasetReader, ConformanceReport, type table in canon; golden sha256 and probe output byte-identical; 111 unit + 90 integration (3 engines) pass |
-| 15.7 | oltp_simulator | 36 | 19 | ✅ 225 findings → 0; seed split into ledger/orders/dataset with identical output (dataset hash checked); CommandRunner, ProgressReporter; 68 unit + 13 integration + image smoke pass; per-table digests of the seed pinned by a unit test |
-| 15.8 | cdc/applier | 24 | 12 | ✅ 279 findings → 0; ruff + flake8 in `make lint`; MergeSourceBuilder, MergePlanner, PartitionPositions, KafkaRecord, ApplierCommand, InstanceRenderer; `InvalidJobError`; 80 unit + 19 integration (+1 skip) pass; cdc-connect rebuild only verifiable in CI (Alpine CDN blocked here) |
-| 15.9 | ci/scripts | 9 | 6 | ✅ 65 ruff + 6 flake8 (+7 unformatted) → 0; ci/pyproject full rule set (line 110), `ci/.flake8`, flake8 in `make -C ci lint`; `_RegistryParser`, token-based `glob_to_regex`, `ChangeDetector`, `DiffUnavailableError`, release_info helpers; outputs/exit codes diffed against HEAD; lint + 120 unit + 1 Docker integration pass |
-| 15.10 | Rust bronze + silver (clippy pedantic, naming, comments) | | | ✅ clippy pedantic 218 → 0 (bronze), 214 → 0 (silver); functions ≤ 60 lines (clippy.toml); 4 crate-wide allows with reasons; bronze 71 unit + 6 integration, silver 62 unit + 3 integration + conformance 30 (rust) pass |
-| 15.11 | Final full test run | | | ✅ 2026-12-21: `make lint test-unit` ok for all 13 components; integration: airflow 0 import errors, oltp 13, duckdb bronze 26 / silver 6, rust bronze 6 / silver 3, spark bronze 18 / silver 75, cdc 19 (+1 skip; cdc-connect image reused, Alpine CDN blocked here), ci 1, conformance 90 on 3 engines |
-
-## CI items, all resolved
-
-| ID | CI check (PR #1) | Cause | Fix to make | Blocked on |
-|---|---|---|---|---|
-| T1 | `k8s / test-integration` | Docker Hub no longer serves `minio/minio`; `quay.io/minio/minio` answers `unauthorized` (MinIO stopped free images) | chart and `kind-smoke.sh` use Pigsty's community build `pgsty/minio` + `pgsty/mc` (owner approved 2026-12-21) | ✅ `k8s / test-integration` green on PR #13 |
-| T2 | `terraform / test-integration` | same MinIO image (the local env installs the `minio` chart; the helm release hangs on the image pull until the job is cancelled) | same as T1 | ✅ `terraform / test-integration` green on PR #13 |
-| T3 | `cdc / image` (cdc-connect) | not yet confirmed green after `apk upgrade` (brotli CVE); Alpine CDN is blocked in the dev sandbox | ✅ green on run 50822892934 (cb6991f) | — |
-| T4 | `spark-bronze / image`, `spark-silver / image` | netty 4.2.7 inside pyspark's own jars (CVE-2026-75595) | ✅ green on run 50826113696 (671a9c4) with the dated exception (exp 2027-03-31); remove when pyspark ships netty ≥ 4.2.17 | — |
-
-## Log
-
-- 2026-12-21: task 15 (code sanitization) finished: every component at 0 ruff/flake8/clippy-pedantic findings, final full run green. Open: CI TODO T1/T2 (MinIO image).
-- 2026-12-21: task 14 finished: all review items fixed, final full run green. Not runnable in this sandbox: kind smoke (k8s), Terraform local apply, AWS deploy — run in CI.
-- 2026-12-21: 14.4 + 14.5 done (Spark silver ns/uint/subnormal hash; spec updated; conformance green on all engines, no xfails). Next: 14.9 final run.
-- 2026-12-21: 14.3 (S3 env fallback) verified (unit 90/170/114/160; agent ran integration); 14.7 (Airflow 2.11.0) done.
-- 2026-12-21: task 8 (silver conformance) finished and verified; task 13 (integration) finished and verified (airflow 62 tests, ci 120). Task 14 (review + fixes) next.
-- 2026-12-21: task 13 (integration) finished: root README/AGENTS/CLAUDE/Makefile, commerce example DAGs, factory security-context defaults + config_map volumes; airflow + ci tests pass. Task 14 (review) next, next to task 8.
-- 2026-12-21: task 12 (CI/CD) finished and verified locally; task 13 (integration) next, next to task 8.
-- 2026-12-21: task 11 (Terraform) finished and verified (lint + 66 unit); task 12 (CI/CD) next, next to task 8.
-- 2026-12-21: task 7 (Rust silver) finished and verified; task 8 (silver conformance) next, next to task 11.
-- 2026-12-20: task 10 (k8s) finished: lint + 69 unit verified; kind smoke blocked by sandbox. Freed 16 GB of unused build cache (disk was full). Task 11 (Terraform) next, next to task 7.
-- 2026-12-20: task 9 (CDC) finished and verified (second integration run green); next: task 10 (k8s) next to task 7.
-- 2026-12-20: task 6 (Spark silver) finished and verified (same results as DuckDB on orders fixture, `_record_hash` included); task 7 (Silver Rust) next, next to task 9.
-- 2026-12-20: task 3 (Spark bronze) finished and verified; task 6 (Spark silver) started next to task 9.
-- 2026-12-20: task 5 (silver spec + DuckDB silver) finished and verified; task 9 (CDC) started next to task 3.
-- 2026-12-20: task 4 (Rust bronze) finished and verified; task 5 (silver spec + DuckDB) started next to task 3.
-- 2026-12-20: task 1 (OLTP simulator) finished and verified; task 3 (Spark bronze) started next to task 4.
-- 2026-12-20: checkpoint mechanism (`scripts/checkpoint.sh`, auto-save every 10 min) and `scripts/dev-services.sh`; task 4 (Rust bronze) started next to task 1.
-- 2026-12-20: task 2 (DuckDB bronze) finished by the main session while task 1 runs: Dockerfile (uv via PyPI, extensions baked, proxy CA as build secret), Makefile, README, AGENTS.md.
-- 2026-12-20: switched from 9 parallel agents (stopped twice by usage limits) to one task at a time.

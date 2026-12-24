@@ -7,7 +7,7 @@ Index of every document of the repository: [README.md](README.md).
 
 | Document | Role | Changed when |
 |----------|------|--------------|
-| [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, decisions, build history | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
+| [CHECKLIST.md](CHECKLIST.md) | **tracks** status: open points (`O` numbers), component status, decisions | by the pull request that changes a row; the same row also in the component's `AGENTS.md` |
 | [QUESTIONS.md](QUESTIONS.md) | **asks**: every question that waits for the owner, with a recommendation and a place for the answer | when a question comes up; an answered one moves to the decisions in CHECKLIST.md |
 | [GAPS.md](GAPS.md) | **explains** what is missing, with the evidence, the proposed fix, the complexity, the model tier and the order | a fix removes its section in the same pull request; it never holds status |
 | [self-service-plan.md](self-service-plan.md) | **proposes** improvements for people and assistants, one card per task, and asks the owner about each; also cards to review finished work | the owner decides: a yes gets a row in CHECKLIST.md; a finished or refused card is removed |
@@ -19,8 +19,8 @@ Index of every document of the repository: [README.md](README.md).
 | [README.md](README.md) | the index: which document answers which question | when a document is added, moved or removed |
 
 Status is written once, in CHECKLIST.md. GAPS.md and ROADMAP.md point to it and do not repeat
-it. A pull request that closes an open point updates its CHECKLIST row; it does not extend the
-build history, which is a record.
+it. A pull request that closes an open point updates its CHECKLIST row. What was built, and
+when, is in the pull requests and in Git, not in a document.
 
 ## Rules for every document here
 

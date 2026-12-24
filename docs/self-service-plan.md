@@ -1,8 +1,8 @@
 # Self-service: a plan to decide, one task at a time
 
 **This page has two parts:** [finished work](#review-what-was-built-in-this-run) to look at, and
-[8 tasks](#all-tasks) to decide. No task is started before the owner says yes. Seven others are finished (T1, T2, T4, T5,
-T7, T8 and T11): they are cards in the first part now, and their numbers are not used again.
+[7 tasks](#all-tasks) to decide. No task is started before the owner says yes. Eight others are finished (T1, T2, T4, T5,
+T7, T8, T9 and T11): they are cards in the first part now, and their numbers are not used again.
 
 ## Start here: five steps that show the most
 
@@ -50,7 +50,6 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | – | |
 | [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | – | |
 | | **Medium** | | | | | |
-| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | user | M | `sonnet` | [question 22](QUESTIONS.md#needs-some-thought) | |
 | [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | |
 | | **Large** | | | | | |
 | [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | – | |
@@ -153,34 +152,6 @@ name. *No*: remove the guides that do not work.
 ---
 
 ## Medium tasks
-
-### T9: Describe the live tables
-
-*Find and trust*
-
-**Today.** The tables that follow each change in the source (CDC) have no meaning and no owner in the portal. With the
-lake connected their columns appear, but no rows, because nobody has written down which columns are personal.
-*Customers* exists only as such a table: it holds e-mail addresses and tax numbers, and the page does not say that
-this is personal data. There is also *Orders* and *Orders (live)*, without a word about which to use.
-
-**After.** The live tables have a description file like the others, personal columns marked. Where two tables look the
-same, both say when to use which: "For reports, use *Orders*. For the state of this minute, use *Orders (live)*."
-
-**Try it yourself.** In the portal, choose *Data analyst* at the top, then *Data*, and search for `orders`. Then open
-*Customers (live)*: "Nobody has written down yet what this table and its columns mean."
-
-**How to judge.**
-- Do you know which *Orders* you would use for a report?
-- Should the page of a table with personal data say so?
-
-**Done when.** Each live table has a file that passes `make -C analytics check-tables`. A test compares its columns with the source tables of the
-simulator, and fails when a column that sounds personal is not marked. Two tables from the same source name each other.
-
-**Decide.** *Yes* (recommended): the portal can then show rows of the live tables, without the personal columns. Say also
-who writes what each column means ([question 22](QUESTIONS.md#needs-some-thought)): Claude can propose it, a person must know it.
-*Later*: the live tables stay unclear. *No*: hide them from business users instead.
-
-**How to start it.** "Do task T9 of docs/self-service-plan.md."
 
 ### T10: One recipe per common job
 
@@ -321,7 +292,7 @@ step 11. *No*: `make demo` stays the only way.
 | Folder | For a person who needs data | For an assistant | Task |
 |---|---|---|---|
 | `airflow` | pipelines are for engineers | good: one command finds a mistake in a pipeline; much to read before the first change | T10 |
-| `analytics` | clear meanings, and a dashboard; one owner without an address; the live tables are missing | good: one command finds a mistake | T6, T9 |
+| `analytics` | clear meanings, and a dashboard; one owner without an address | good: one command finds a mistake | T6 |
 | `cdc` | nothing new | good: the applier has `--validate` | – |
 | `ci`, `.github` | the issue forms ask for components | good: `check_docs.py` says one problem per line | T3 |
 | `docs` | written for engineers | much to read | T10 |
@@ -373,6 +344,7 @@ brought it. What shows the most comes first.
 | [Portal 9](#portal-9-the-real-tables-to-bring-in) | The real tables to bring in | Docker | [#66](https://github.com/JoaoHFerreira/data_stack/pull/66) | |
 | [T2](#t2-search-understands-everyday-words) | Search understands everyday words | a browser | [#108](https://github.com/JoaoHFerreira/data_stack/pull/108) | |
 | [T4](#t4-the-page-says-when-nothing-checks-a-table) | The page says when nothing checks a table | a browser | [#109](https://github.com/JoaoHFerreira/data_stack/pull/109) | |
+| [T9](#t9-describe-the-live-tables) | Describe the live tables, and say which one to use | a browser | [#125](https://github.com/JoaoHFerreira/data_stack/pull/125) | |
 | | **It helps who writes or asks** | | | |
 | [T8](#t8-one-command-checks-a-pipeline) | One command checks a pipeline | one command | [#110](https://github.com/JoaoHFerreira/data_stack/pull/110) | |
 | [T5](#t5-one-command-checks-the-table-descriptions) | One command checks the table descriptions | one command | [#107](https://github.com/JoaoHFerreira/data_stack/pull/107) | |
@@ -455,8 +427,7 @@ make -C portal serve
 ```
 
 1. Open <http://localhost:8100/#lineage-gold-commerce-daily-sales>, column *Gross amount*. The way ends in PostgreSQL, without "We cannot tell".
-2. Open <http://localhost:8100/#table-silver-sales-orders>, a live table. "Not every column is listed, because every column of the company
-   system is copied under its own name, and only the lake says which ones have arrived."
+2. Open <http://localhost:8100/#table-silver-sales-orders>, a live table. All its columns are listed, with what they mean.
 3. Open <http://localhost:8100/#lineage-source-commerce-sales-orders>, column *Subtotal*. It changes *Daily sales*. Whether anything else
    uses it the page cannot tell, and it names *Orders (live)*.
 
@@ -760,6 +731,30 @@ below *Clean*, which has rules.
 
 **Decide.** *Yes*: keep it. *No*: people find out by themselves. The checks themselves are O17 in
 [GAPS.md](GAPS.md#waits-for-the-owner).
+
+### T9: Describe the live tables
+
+*Find and trust*
+
+**Before.** The tables that follow each change in the source (CDC) had no meaning and no owner in the portal. *Customers* holds e-mail
+addresses and tax numbers, and its page did not say so. There was *Orders* and *Orders (live)*, without a word about which to use.
+
+**Now.** Every live table says what it and its columns mean, and its page says when it holds personal data. Where two tables look the
+same, both say which one to use. A live table cannot be asked with SQL, and its rows are not shown yet (O42).
+
+**Try it yourself.** With `make -C portal serve`, open <http://localhost:8100/#table-silver-sales-customers> and look for the columns marked
+*Personal*. Then open <http://localhost:8100/#table-silver-sales-orders> and <http://localhost:8100/#table-silver-commerce-orders>.
+
+**How to judge.**
+- Do you know now which *Orders* you would use for a report?
+- Is a column marked that should be open, or open that should be marked?
+
+**Checked.** The columns, types and keys against the tables of the simulator, by a test. That no live table reaches Trino, also one
+without a personal column.
+
+**Not checked.** The page on a cluster. The meanings that Claude guessed are named in the pull request.
+
+**Decide.** *Yes*: keep it. *No*: say which text or mark is wrong.
 
 ### T8: One command checks a pipeline
 
