@@ -192,13 +192,14 @@ def test_a_missing_password_is_named():
         "ship_to_city",
         "customer_id",
         "card_last4",
+        "description",  # free text: a carrier can name a person in it
     ],
 )
 def test_names_that_sound_personal(name):
     assert sounds_personal(name)
 
 
-@pytest.mark.parametrize("name", ["name", "product_name", "status", "shipped_at", "description", "zipped"])
+@pytest.mark.parametrize("name", ["name", "product_name", "status", "shipped_at", "zipped"])
 def test_names_that_do_not(name):
     assert not sounds_personal(name)
 

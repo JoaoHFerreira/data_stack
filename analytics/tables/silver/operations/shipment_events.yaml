@@ -22,7 +22,8 @@ columns:
     personal: true
   - name: description
     type: varchar
-    description: Text of the carrier
+    description: Text of the carrier, who can write a name or an address in it
+    personal: true
   - name: carrier_payload
     type: varchar
     description: "JSON: the message as the carrier sent it"

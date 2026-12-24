@@ -76,7 +76,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   `BIGINT` of MySQL is `decimal(20,0)`, and a `TINYINT(1)` an integer.
 - **Act on a new column**: describe it, or leave it out of the job; the table in
   [README.md](README.md#columns-that-nobody-described) says which. If you mark a column `personal` whose name has no
-  word of `PERSONAL_WORDS`, a unit test asks you to add the word.
+  word of `PERSONAL_WORDS`, a unit test asks you to add the word. The list of the portal needs it too
+  (`portal/server/src/portal_server/connections/oltp.py`; an integration test there says so).
 - **Add or change a silver table**: with the job, in the same pull request. `make -C portal test-unit` says which
   table has no definition; the end-to-end test in CI compares the columns with the real files.
 - **Add or change a gold table**: with the query, in the same pull request; the steps are in

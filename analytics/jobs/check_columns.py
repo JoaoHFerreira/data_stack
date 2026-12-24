@@ -45,7 +45,7 @@ PERSONAL_WORDS = (
     *("location", "latitude", "longitude", "tracking"),
     *("birth", "birthday", "birthdate", "age", "gender", "nationality"),
     *("tax_id", "cpf", "cnpj", "ssn", "passport", "document", "card", "iban"),
-    *("note", "comment", "metadata", "payload"),  # free text and JSON can hold anything
+    *("note", "comment", "description", "metadata", "payload"),  # free text and JSON can hold anything
     *("locale", "segment", "tag", "preference", "loyalty", "marketing"),  # what a shop knows of a customer
     *("items", "provider_reference"),  # what somebody bought, and the number of the payment elsewhere
 )
