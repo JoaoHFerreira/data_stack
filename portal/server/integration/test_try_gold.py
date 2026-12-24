@@ -63,7 +63,7 @@ def in_trino(start_tool, lake, tmp_path_factory):
     tables = {
         path: table
         for path, table in found.items()
-        if not any(column.get("personal") for column in table["columns"])
+        if not table.get("live") and not any(column.get("personal") for column in table["columns"])
     }
     file = tmp_path_factory.mktemp("definitions") / "tables.json"
     file.write_text(json.dumps(tables))

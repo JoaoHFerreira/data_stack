@@ -340,11 +340,21 @@ def test_no_way_uses_a_part_of_a_key(platform, base, label):
         plan(asked(base, [COUNT], [split(label)]), platform)
 
 
-def test_live_and_undescribed_tables_are_not_read(platform, catalog):
-    live = next(table for table in catalog["tables"] if table.get("format") == "delta")
-    recipe = {"base": live["id"], "measures": [COUNT], "groups": [split("orders.status")]}
+def test_live_tables_are_not_read_also_when_they_are_described(platform, catalog):
+    live = [table for table in catalog["tables"] if table.get("format") == "delta"]
+    assert [table["id"] for table in live if not table["described"]] == []
+    for table in live:
+        recipe = {"base": table["id"], "measures": [COUNT], "groups": [split("orders.status")]}
+        with pytest.raises(RequestError, match="Choose a clean table"):
+            plan(asked("orders", [COUNT], recipe=recipe), platform)
+
+
+def test_an_undescribed_table_is_not_read(platform, catalog):
+    orders = next(table for table in catalog["tables"] if table["id"] == IDS + "orders")
+    others = [table for table in catalog["tables"] if table is not orders]
+    unknown = replace(platform, tables=[*others, {**orders, "described": False}])
     with pytest.raises(RequestError, match="Choose a clean table"):
-        plan(asked("orders", [COUNT], recipe=recipe), platform)
+        plan(asked("orders", [COUNT], [split("orders.status")]), unknown)
 
 
 def test_two_domains_with_the_same_table(platform, catalog):

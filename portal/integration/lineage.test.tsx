@@ -54,11 +54,12 @@ it('follows the sales of a day back through the clean orders', async () => {
   expect(answer).toContain('Company systems: Orders subtotal: unchanged');
 });
 
-it('does not forget the live table that may have the same column', async () => {
+it('follows a column of the shop to the live table too', async () => {
   await open('lineage-source-commerce-sales-orders');
   const answer = await choose('subtotal');
   expect(answer).toContain('Ready to use: Daily sales');
-  expect(answer).toMatch(/We cannot tell whether anything else uses it.*Clean: Orders \(live\)/);
+  expect(answer).toContain('it also changes Clean: Orders (live) subtotal');
+  expect(answer).not.toMatch(/We cannot tell whether anything else uses it.*Clean: Orders \(live\)/);
   expect(answer).not.toContain('Raw copy: Orders.');
 });
 
@@ -68,9 +69,18 @@ it('says on the page of a table what cannot be known', async () => {
     'We cannot tell, because it is made from every column, and not all of them are known',
   );
   expect(text()).toContain('a row that breaks the check range:grand_total is set aside');
-  cleanup();
+});
+
+it('shows what a live table means, that it holds personal data, and where each column comes from', async () => {
   await open('table-silver-sales-orders');
-  expect(text()).toContain(
-    'Not every column is listed, because every column of the company system is copied',
-  );
+  expect(text()).toContain('For reports, use Orders. For the state of this minute, use Orders (live).');
+  expect(text()).toContain('This table holds personal data.');
+  expect(text()).toContain('Company systems: Orders notes: unchanged');
+  expect(text()).not.toContain('Not every column is listed');
+  expect(text()).not.toContain('Nobody has written down yet');
+});
+
+it('says nothing about personal data where a live table has none', async () => {
+  await open('table-silver-sales-order-items');
+  expect(text()).not.toContain('personal data');
 });

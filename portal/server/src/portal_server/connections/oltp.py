@@ -42,8 +42,12 @@ PERSONAL_WORDS = {
     *("email", "mail", "phone", "mobile", "fax", "ip"),
     *("address", "street", "postal", "postcode", "zip", "destination", "location", "latitude", "longitude"),
     *("birth", "birthday", "birthdate", "dob", "gender", "salary", "passport", "ssn", "cpf", "iban", "card"),
+    *("locale", "segment", "tags", "preferences", "loyalty", "marketing", "tracking", "items"),
+    *("note", "notes", "metadata", "payload"),  # free text and JSON can hold anything
 }
-PERSONAL_NAMES = re.compile(r"(^|_)((first|last|full|middle|family|given)_?name|tax_id|ship_to)(_|$)")
+PERSONAL_NAMES = re.compile(
+    r"(^|_)((first|last|full|middle|family|given)_?name|tax_id|ship_to|provider_reference)(_|$)"
+)
 
 
 class Oltp:

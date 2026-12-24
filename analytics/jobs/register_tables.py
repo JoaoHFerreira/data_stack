@@ -3,7 +3,8 @@
     register_tables.py tables.json
 
 tables.json holds definitions of analytics/tables by path: {"gold/commerce/daily_sales": {...}}.
-Whoever reaches Trino reads every table in it, so one with a personal column is refused.
+Whoever reaches Trino reads every table in it, so one with a personal column is refused. So is a live
+table: its files are Delta, and read as Parquet they would also give rows that were changed or deleted.
 The chart `trino` makes it and runs this file as it is, so it uses the standard library only.
 
 A table is only its columns and the folder of its files: creating, replacing or dropping one here
@@ -37,7 +38,7 @@ PATH = re.compile(r"(?P<layer>[a-z]+)/(?P<domain>[a-z][a-z0-9_]*)/(?P<table>[a-z
 COLUMN = re.compile(r"[a-z_][a-z0-9_]*")
 # The types of a definition; tools/check_tables.py uses them too.
 TYPE_NAMES = ("varchar", "integer", "bigint", "double", "boolean", "date", "timestamp")
-TYPE = re.compile("|".join(TYPE_NAMES) + r"|decimal\(\d+,\d+\)")
+TYPE = re.compile("|".join(TYPE_NAMES) + r"|decimal\(\d+,\d+\)|array\(varchar\)")
 START_TIMEOUT_SECONDS = 300
 REQUEST_TIMEOUT_SECONDS = 60
 # The protocol asks to repeat a request that is answered with one of these.
@@ -83,6 +84,7 @@ def _table(path: str, definition: Any, environment: Mapping[str, str]) -> Table:
     if not environment.get(variable):
         raise DefinitionError(f"{path}: {variable} is not set")
     _refuse_personal(path, definition)
+    _refuse_live(path, definition)
     location = f"{environment[variable]}/{parts['domain']}/{parts['table']}"
     schema = f"{parts['layer']}_{parts['domain']}"
     try:
@@ -107,6 +109,11 @@ def _refuse_personal(path: str, definition: Any) -> None:
         raise DefinitionError(f"{path}: {type(error).__name__} {error}") from error
     if names:
         raise DefinitionError(f"{path}: personal columns may not be read with SQL: {', '.join(names)}")
+
+
+def _refuse_live(path: str, definition: Any) -> None:
+    if definition.get("live"):
+        raise DefinitionError(f"{path}: a live table is Delta and may not be read as Parquet")
 
 
 def _column(column: Mapping[str, str]) -> str:

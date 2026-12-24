@@ -1,5 +1,5 @@
 # Files in silver/commerce/order_items. Format: analytics/README.md.
-description: One row per product line of an order.
+description: One row per product line of an order. For reports, use Order items. For the state of this minute, use Order items (live).
 owner: data-team
 keys: [order_item_id]
 columns:

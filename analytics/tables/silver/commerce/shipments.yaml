@@ -1,5 +1,5 @@
 # Files in silver/commerce/shipments. Format: analytics/README.md.
-description: One row per parcel sent to a customer, without name and address.
+description: One row per parcel sent to a customer, without name and address. For reports, use Shipments. For the state of this minute, use Shipments (live).
 owner: data-team
 keys: [shipment_id]
 columns:

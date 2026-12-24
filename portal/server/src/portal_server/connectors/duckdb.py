@@ -4,8 +4,8 @@ PORTAL_DUCKDB   `yes`: ask the tables with DuckDB, on a computer without Trino. 
                 the lake (object_store.py) and no other service.
 
 Trino has users, limits and rules of its own. Here this module is the limit: a query sees gold and clean
-tables and nothing else, neither a file nor the network nor another setting, and gets MEMORY. It does not know
-which columns are personal: try_gold.py does, and asks no table that has one.
+tables but no live ones, and nothing else, neither a file nor the network nor another setting, and gets
+MEMORY. It does not know which columns are personal: try_gold.py does, and asks no table that has one.
 """
 
 from __future__ import annotations
@@ -125,7 +125,8 @@ class DuckDb:
         """Makes one table of the lake a table of this query, under the name that the query uses."""
         layer, _, domain = schema.partition("_")
         stored = self._store.table(f"{layer}/{domain}/{name}", live=False) if layer in LAYERS else None
-        if stored is None:
+        # Trino does not have the live tables (analytics/jobs/register_tables.py): neither has this engine.
+        if stored is None or stored.format == "delta":
             raise AwayError(NOT_THERE)
         connection.register(f"files_{number}", stored.dataset())
         table = exp.table_(name, db=schema, catalog=CATALOG, quoted=True).sql("duckdb")

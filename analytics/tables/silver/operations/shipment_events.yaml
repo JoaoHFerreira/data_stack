@@ -1,0 +1,50 @@
+# Files in silver/operations/shipment_events. Format: analytics/README.md.
+description: One row per message of a carrier about a parcel, also when the carrier sent it twice. For reports, use Shipment events. For the state of this minute, use Shipment events (live).
+owner: data-team
+live: true
+keys: [event_id]
+columns:
+  - name: event_id
+    type: decimal(20,0)
+    description: Message in the operations database
+  - name: shipment_id
+    type: decimal(20,0)
+    description: Shipment it is about
+  - name: event_type
+    type: varchar
+    description: What happened
+  - name: event_time
+    type: timestamp
+    description: When it happened
+  - name: location
+    type: varchar
+    description: Where the parcel was, as the carrier wrote it; the last one is the city of the customer
+    personal: true
+  - name: description
+    type: varchar
+    description: Text of the carrier
+  - name: carrier_payload
+    type: varchar
+    description: "JSON: the message as the carrier sent it"
+    personal: true
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source

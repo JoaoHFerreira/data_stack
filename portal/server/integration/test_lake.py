@@ -25,6 +25,8 @@ from conftest import answered, away
 from portal_server.app import create_app
 from portal_server.connections import AwayError, add_connections
 from portal_server.connections.known import connections
+from portal_server.connections.lake import CLOSED
+from portal_server.connectors.object_store import Store
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "k8s/charts/minio"
@@ -102,7 +104,8 @@ def repository(folder: Path) -> Path:
         ),
         "analytics/tables/silver/live/items.yaml": definition(
             "item_id:bigint:", "note:varchar:", "buyer:varchar:, personal: true"
-        ),
+        )
+        + "live: true\n",
         "k8s/charts/cdc-applier/values.yaml": APPLIER,
         "cdc/connectors/instances/live/shop.env": "TEMPLATE=postgres\nDOMAIN=live\n"
         "SOURCE_NAME=shop_pg\nDB_NAME=shop\n",
@@ -259,10 +262,15 @@ def test_a_delta_table_is_read_through_its_log(portal, lake):
     items = tables(portal)["silver-live-items"]
     assert (items["lake"]["format"], items["lake"]["rows"], items["age"]) == ("delta", 2, 0)
     assert items["changesOnly"] is True
-    rows = portal.get("/api/lake/rows/silver-live-items").json()
-    assert sorted((row["item_id"], row["note"]) for row in rows["rows"]) == [(1, "a"), (2, "changed")]
-    assert "buyer" not in json.dumps(rows)
+    stored = Store(settings(lake), "s3://lake").table("silver/live/items", live=True)
+    rows = stored.dataset().to_table(columns=["item_id", "note"]).to_pylist()
+    assert sorted((row["item_id"], row["note"]) for row in rows) == [(1, "a"), (2, "changed")]
     assert tables(portal)["silver-live-nothing"]["unread"] == "Nothing in the lake yet."
+
+
+def test_the_rows_of_a_live_table_are_closed_also_when_it_is_described(portal):
+    answer = portal.get("/api/lake/rows/silver-live-items")
+    assert answer.json() == {"columns": [], "rows": [], "hidden": 0, "why": CLOSED}
 
 
 def test_rows_never_have_personal_columns(portal):

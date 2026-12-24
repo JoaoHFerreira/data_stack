@@ -24,14 +24,10 @@ def test_every_file_can_be_read(catalog):
     assert catalog["terms"]
 
 
-def test_every_table_of_the_batch_pipeline_that_people_use_is_described(catalog):
-    batch = [
-        t
-        for t in catalog["tables"]
-        if t["layer"] in ("silver", "gold") and t["madeBy"]["kind"] == "orchestrator"
-    ]
-    assert batch
-    assert [table["path"] for table in batch if not table["described"]] == []
+def test_every_table_that_people_use_is_described(catalog):
+    used = [table for table in catalog["tables"] if table["layer"] in ("silver", "gold")]
+    assert {table["madeBy"]["kind"] for table in used} == {"orchestrator", "change_stream"}
+    assert [table["path"] for table in used if not table["described"]] == []
 
 
 def test_columns_that_sound_personal_are_marked(catalog):
@@ -42,7 +38,8 @@ def test_columns_that_sound_personal_are_marked(catalog):
         for table in catalog["tables"]
         for column in table["columns"]
         if table.get("described") and any(word in column["name"] for word in SOUNDS_PERSONAL)
-        if not column.get("personal") and table["madeBy"]["pipeline"] == "commerce__lake_daily"
+        if not column.get("personal")
+        if table["madeBy"]["kind"] == "change_stream" or table["madeBy"]["pipeline"] == "commerce__lake_daily"
     ]
     assert unmarked == []
 

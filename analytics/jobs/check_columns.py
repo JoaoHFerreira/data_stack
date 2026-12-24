@@ -45,7 +45,9 @@ PERSONAL_WORDS = (
     *("location", "latitude", "longitude", "tracking"),
     *("birth", "birthday", "birthdate", "age", "gender", "nationality"),
     *("tax_id", "cpf", "cnpj", "ssn", "passport", "document", "card", "iban"),
-    *("note", "comment"),  # free text can hold anything
+    *("note", "comment", "metadata", "payload"),  # free text and JSON can hold anything
+    *("locale", "segment", "tag", "preference", "loyalty", "marketing"),  # what a shop knows of a customer
+    *("items", "provider_reference"),  # what somebody bought, and the number of the payment elsewhere
 )
 _PERSONAL = re.compile(rf"_(?:{'|'.join(PERSONAL_WORDS)})(?:s|es)?_")
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")

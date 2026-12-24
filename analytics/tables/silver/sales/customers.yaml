@@ -1,0 +1,95 @@
+# Files in silver/sales/customers. Format: analytics/README.md.
+description: One row per customer account, as it is now. An account that was deleted in the source stays here, with _deleted true. It follows the source within seconds.
+owner: data-team
+live: true
+keys: [customer_id]
+columns:
+  - name: customer_id
+    type: bigint
+    description: Customer in the commerce database
+    personal: true
+  - name: customer_uuid
+    type: varchar
+    description: The same customer, as a code that is unique everywhere
+    personal: true
+  - name: email
+    type: varchar
+    description: E-mail address
+    personal: true
+  - name: first_name
+    type: varchar
+    description: First name
+    personal: true
+  - name: last_name
+    type: varchar
+    description: Last name
+    personal: true
+  - name: phone
+    type: varchar
+    description: Phone number
+    personal: true
+  - name: tax_id
+    type: varchar
+    description: Tax number of the person or the company
+    personal: true
+  - name: birth_date
+    type: date
+    description: Date of birth
+    personal: true
+  - name: locale
+    type: varchar
+    description: Language and country the customer uses the shop in
+    personal: true
+  - name: country_code
+    type: varchar
+    description: Country of the customer
+  - name: segment
+    type: varchar
+    description: "Group the shop puts the customer in: consumer, smb, enterprise or vip"
+    personal: true
+  - name: marketing_opt_in
+    type: boolean
+    description: Whether the customer agreed to get advertising
+    personal: true
+  - name: loyalty_points
+    type: integer
+    description: Points the customer has saved
+    personal: true
+  - name: tags
+    type: array(varchar)
+    description: Labels the shop gave the customer
+    personal: true
+  - name: preferences
+    type: varchar
+    description: "JSON: language, currency, newsletter and how to reach the customer"
+    personal: true
+  - name: deleted_at
+    type: timestamp
+    description: When the shop closed the account; the row itself is still in the source
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source
+  - name: _deleted
+    type: boolean
+    description: Whether the row was deleted in the source
+  - name: _deleted_at
+    type: timestamp
+    description: When the row was deleted in the source

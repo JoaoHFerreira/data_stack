@@ -41,7 +41,9 @@ def read_catalog(root: Path) -> Json:
         if job.target.id in tables:
             problems.append(f"{job.file}: {_path(job.target)} is written by two jobs")
             continue
-        tables[job.target.id] = _table(job, definitions.pop(_path(job.target), None))
+        definition = definitions.pop(_path(job.target), None)
+        problems += _live_problems(job, definition)
+        tables[job.target.id] = _table(job, definition)
     problems += [f"{DEFINITIONS}/{path}.yaml: no pipeline writes this table" for path in definitions]
     by_table, dashboard_problems = read_dashboards(root)
     problems += dashboard_problems
@@ -78,6 +80,18 @@ def _check_definition(content: Json, name: str) -> None:
         raise ReadError(f"{name}: each column needs a name, a type and a description")
     if missing := [key for key in ("description", "owner", "keys") if not content.get(key)]:
         raise ReadError(f"{name}: {', '.join(missing)} is missing")
+
+
+def _live_problems(job: Job, definition: Json | None) -> list[str]:
+    """Other tools trust the mark: Trino would read a live table without it as Parquet."""
+    if definition is None or bool(definition.get("live")) == job.follows_changes:
+        return []
+    fault = (
+        "CDC writes this table: add live: true"
+        if job.follows_changes
+        else "live: true, but CDC does not write it"
+    )
+    return [f"{DEFINITIONS}/{_path(job.target)}.yaml: {fault}"]
 
 
 def _path(dataset: Dataset) -> str:

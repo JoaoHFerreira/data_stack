@@ -41,6 +41,9 @@ MAX_GROUPS = 5
 NEVER_SHOWN = ("_record_hash",)
 """A hash without a key over every value of the row: personal values can be guessed from it."""
 
+CLOSED = "This table follows the database all the time. Its rows are not shown here yet."
+"""A live table can also hold rows that the source deleted, and columns of CDC: nobody decided about them."""
+
 
 class Lake:
     kind, title = "lake", "The lake"
@@ -109,6 +112,8 @@ class Lake:
         """Some rows, or `why` there are none."""
         if not table.get("described"):
             return _nothing("Nobody has written down which columns are personal, so no row is shown.")
+        if table["format"] == "delta":
+            return _nothing(CLOSED)
         stored = self.store.table(table["path"], table["format"] == "delta")
         if stored is None:
             return _nothing("Nothing in the lake yet.")

@@ -56,6 +56,16 @@ DEFINITION = """
       - {name: order_id, type: bigint, description: The order}
       - {name: town, type: varchar, description: Where it goes, personal: true}
 """
+LIVE_DEFINITION = """
+    description: One row per order, as it is now
+    owner: sales-team
+    live: true
+    keys: [order_id]
+    columns:
+      - {name: order_id, type: bigint, description: The order}
+      - {name: town, type: varchar, description: Where it goes, personal: true}
+      - {name: _cdc_op, type: varchar, description: What the last change was}
+"""
 QUERY = 'SELECT town, count(*) AS "orders" FROM orders GROUP BY 1\n'
 POSTGRES = "TEMPLATE=postgres\nDOMAIN=live\nSOURCE_NAME=shop_pg\nDB_NAME=shop\n"
 APPLIER = """
@@ -111,6 +121,15 @@ def repository(tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dedent(content))
     return tmp_path
+
+
+@pytest.fixture
+def described_live(repository: Path) -> Path:
+    """The same, and somebody described the live table."""
+    path = repository / "analytics/tables/silver/live/orders.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(dedent(LIVE_DEFINITION))
+    return repository
 
 
 def answered(content: dict) -> list[str]:

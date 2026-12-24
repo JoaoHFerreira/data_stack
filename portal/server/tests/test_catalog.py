@@ -148,6 +148,25 @@ def test_a_definition_of_a_table_that_nobody_writes_is_a_problem(repository):
     ]
 
 
+def test_a_described_live_table_is_still_delta(described_live):
+    table = tables(described_live)["silver-live-orders"]
+    assert (table["described"], table["title"], table["format"]) == (True, "Orders (live)", "delta")
+    assert [column["name"] for column in table["columns"] if column.get("personal")] == ["town"]
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new", "problem"),
+    [
+        ("silver/live/orders", "live: true\n", "", "CDC writes this table: add live: true"),
+        ("silver/shop/orders", "owner:", "live: true\nowner:", "live: true, but CDC does not write it"),
+    ],
+)
+def test_a_definition_that_is_wrong_about_live_is_a_problem(described_live, file, old, new, problem):
+    path = described_live / f"analytics/tables/{file}.yaml"
+    path.write_text(path.read_text().replace(old, new))
+    assert read_catalog(described_live)["problems"] == [f"analytics/tables/{file}.yaml: {problem}"]
+
+
 def test_a_folder_that_is_not_the_repository_is_an_error(tmp_path):
     with pytest.raises(ReadError, match="not a copy of the repository"):
         read_catalog(tmp_path)

@@ -1,0 +1,57 @@
+# Files in silver/sales/order_items. Format: analytics/README.md.
+description: One row per product line of an order, as it is now. For reports, use Order items. For the state of this minute, use Order items (live).
+owner: data-team
+live: true
+keys: [order_item_id]
+columns:
+  - name: order_item_id
+    type: bigint
+    description: Line in the commerce database
+  - name: order_id
+    type: bigint
+    description: Order it belongs to
+  - name: line_number
+    type: integer
+    description: Position in the order
+  - name: product_id
+    type: bigint
+    description: Product ordered
+  - name: sku
+    type: varchar
+    description: Code of the product when it was ordered
+  - name: product_name
+    type: varchar
+    description: Name of the product when it was ordered
+  - name: quantity
+    type: integer
+    description: Units ordered
+  - name: unit_price
+    type: decimal(12,2)
+    description: Price of one unit, without discount
+  - name: discount_amount
+    type: decimal(12,2)
+    description: Discount on the line
+  - name: line_total
+    type: decimal(12,2)
+    description: quantity x unit_price - discount_amount
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source

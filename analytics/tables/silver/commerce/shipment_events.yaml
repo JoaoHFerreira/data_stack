@@ -1,5 +1,5 @@
 # Files in silver/commerce/shipment_events. Format: analytics/README.md.
-description: One row per message of a carrier about a parcel, also when the carrier sent it twice.
+description: One row per message of a carrier about a parcel, also when the carrier sent it twice. For reports, use Shipment events. For the state of this minute, use Shipment events (live).
 owner: data-team
 keys: [shipment_id, event_type, event_time]
 columns:

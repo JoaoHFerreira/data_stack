@@ -1,5 +1,5 @@
 # Files in silver/commerce/orders. Format: analytics/README.md.
-description: One row per order of the shop, whatever its status.
+description: One row per order of the shop, whatever its status. For reports, use Orders. For the state of this minute, use Orders (live).
 owner: data-team
 keys: [order_id]
 columns:

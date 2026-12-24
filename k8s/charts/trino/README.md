@@ -25,9 +25,10 @@ keys are rejected).
 ## Which tables
 
 `gold/commerce/daily_sales` in the lake is `lake.gold_commerce.daily_sales` in SQL. The list comes from
-[analytics/tables](../../../analytics/README.md): every gold table, and every silver table **without a personal column**. One
+[analytics/tables](../../../analytics/README.md): every gold table, and every silver table **without a personal column** that is not live. One
 column with `personal: true` closes the whole table, because everybody who reaches Trino reads all that is registered
-([the decision](../../../docs/CHECKLIST.md#decisions)). In `commerce` these are `orders` and `shipment_events`. The Job `catalog-register` makes Trino's list equal to it after
+([the decision](../../../docs/CHECKLIST.md#decisions)). In `commerce` these are `orders` and `shipment_events`. The live tables, which CDC keeps
+up to date (`live: true`), are not here: their files are Delta, and this catalog reads Parquet. The Job `catalog-register` makes Trino's list equal to it after
 every install and upgrade; how it treats a new column, a changed type or a removed table is
 [explained there](../../../analytics/README.md#registration-in-trino). So after a definition changes:
 
@@ -65,7 +66,7 @@ sooner can read a little more.
 |---|---|
 | `helm install` or `upgrade` fails with `catalog-register` | `kubectl -n bi logs job/catalog-register`. Exit code 2: a definition is wrong, and nothing was changed. 1: Trino or the lake did not answer |
 | the result line has a table under `unreadable`, or a query says `Unsupported Trino column type` | the file has another type than the definition: run the gold job again ([why](../../../analytics/README.md#registration-in-trino)) |
-| a clean table is not there | one of its columns is personal, or nobody described the table |
+| a clean table is not there | one of its columns is personal, it is a live table, or nobody described it |
 | a table is empty | the pipeline `commerce__lake_daily` has not run yet |
 | the pod restarts with `OutOfMemoryError` or `OOMKilled` | raise `resources.limits.memory`; the heap follows it |
 
