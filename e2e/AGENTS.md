@@ -99,9 +99,10 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 - `kubectl port-forward` once hung in CI without a word, with its pod ready and the cluster idle; the cause is not
   known. `open_forward` in `kind-lib.sh` replaces a try that does not open and writes what kubectl did to the log.
   If "did not open" is in a log, read those lines: they say at which request it stood still.
-- The cluster tests forward to free local ports: the unit tests run the scripts with stubs that listen on the ports the
-  script forwards to, so a fixed port fails them when another program holds it. `kind-cdc-e2e.sh` takes `CDC_*_PORT`
-  (defaults `25432`, `23306`, `29000`), and `test_demo.py` gives each of them a free port, as it does for `PORTAL_PORT`.
+- The unit tests run the scripts of the cluster tests with stubs that listen on the ports the script forwards to, so a
+  fixed port fails them when another program holds it. `kind-cdc-e2e.sh` therefore takes `CDC_*_PORT` (defaults `25432`,
+  `23306`, `29000`), and `test_demo.py` gives each a free port, as it does for `PORTAL_PORT`. `kind-e2e.sh` still has
+  fixed ports (`15432`, `13306`).
 - `metabase-key` can run again on the same Metabase: it uses the group `Data portal` that is there, and gives it no right
   beyond the view of *From Git* (another right, or a key of that name for another group, stops it). The key of that name
   is regenerated, which makes the old key stop working at once; the new one is printed.
