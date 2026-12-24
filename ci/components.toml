@@ -203,12 +203,15 @@ images = []
 # The integration tests run Trino and Metabase with the image, memory and configuration of the charts, and a
 # unit test looks at the links of pipeline-runtime. The column check is tested on what the jobs of the pipeline write.
 # The check of the table descriptions takes the known owners from the pipelines.
+# A unit test compares the descriptions of the live tables with the applier jobs and the tables of the simulator.
 paths = [
   "k8s/charts/trino/**",
   "k8s/charts/metabase/**",
   "k8s/charts/pipeline-runtime/files/**",
   "airflow/dags/domains/**",
   "lineage/tests/integration/duckdb_file_bronze.py",
+  "k8s/charts/cdc-applier/values.yaml",
+  "oltp_simulator/src/oltp_simulator/schema/**",
 ]
 depends_on = ["duckdb-bronze", "duckdb-silver"]
 
