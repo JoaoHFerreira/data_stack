@@ -12,13 +12,13 @@ CHARTS = ANALYTICS.parent / "k8s/charts"
 
 
 def git_definitions() -> dict[str, Any]:
-    """The definitions by path, as the chart `trino` passes them: no table with a personal column."""
+    """The definitions by path, as the chart `trino` passes them: no personal column, no live table."""
     tables = ANALYTICS / "tables"
     found = _by_path(tables, "gold/**/*.yaml") | _by_path(tables, "silver/**/*.yaml")
     return {
         path: table
         for path, table in found.items()
-        if not any(column.get("personal") for column in table["columns"])
+        if not table.get("live") and not any(column.get("personal") for column in table["columns"])
     }
 
 

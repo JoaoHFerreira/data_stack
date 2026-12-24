@@ -84,6 +84,14 @@ def test_a_table_with_a_personal_column_is_not_read_at_all(tables, choice):
         tried(tables, *choice)
 
 
+def test_a_live_table_is_not_read_also_without_a_personal_column(tables):
+    live = next(table for table in tables if table["id"] == "silver-sales-order-items")
+    assert live["described"] and not any(column.get("personal") for column in live["columns"])
+    choice = {"base": live["id"], "measures": [COUNT], "groups": [{"column": f"{live['id']}.sku"}]}
+    with pytest.raises(RequestError, match="Choose a clean table"):
+        trial(Recipe.model_validate({**choice, "filters": []}), tables)
+
+
 def test_a_table_on_the_way_counts_too(tables):
     """Products leads to categories: with a personal column in products, neither can be read."""
     choice = ("order-items", [COUNT], [("categories.name", None)])

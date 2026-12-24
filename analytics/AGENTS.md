@@ -40,7 +40,7 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 4. `columns` is a list in block style, one key per line. In `{name: a, description: b, c}` YAML cuts the
    description at the comma without an error.
 5. A column about a person has `personal: true`. If in doubt, mark it: the owner of the data removes a mark. Removing the last mark of
-   a silver table opens it for everybody who can use SQL (`register_tables.py`).
+   a silver table opens it for everybody who can use SQL (`register_tables.py`), unless it is `live`.
    Gold tables have no such column.
 6. `jobs/` runs from ConfigMaps. `register_tables.py` and `publish_dashboards.py` use the standard library only: their image is a plain Python.
    `check_columns.py` may use what `duckdb-silver` has (pyarrow, yaml), because it runs in that image. The
@@ -62,8 +62,18 @@ make -C e2e test-unit                       # the comparison that the end-to-end
     be shown. A new key of the format goes into the checker, the portal and
     `processors/duckdb/gold/tests/unit/test_table_definitions.py` together.
 
+15. A table that CDC keeps up to date has `live: true`, because its files are Delta. The chart `trino` leaves it out, and
+    `register_tables.py` refuses it: keep both. A forgotten mark is found three times: `check_tables.py` (by the column
+    `_cdc_op`), `tests/unit/test_live_tables.py` (by the jobs of the chart `cdc-applier`) and the catalog of the portal.
+16. `tests/unit/test_live_tables.py` compares the live tables with the source tables of `oltp_simulator/`, in names, types and
+    order. It fails when a column that sounds personal is not marked. `NOT_PERSONAL` there has the exceptions, each with its
+    reason: a new one needs the owner. The two tables of one source name each other, with the titles of the portal.
+
 ## How to
 
+- **Add a live table**, or a column to a table that CDC copies: describe it in the same pull request as the change in the source
+  or in the chart `cdc-applier`. The type is the one that `cdc/applier/src/cdc_applier/schema.py` writes, so an unsigned
+  `BIGINT` of MySQL is `decimal(20,0)`, and a `TINYINT(1)` an integer.
 - **Act on a new column**: describe it, or leave it out of the job; the table in
   [README.md](README.md#columns-that-nobody-described) says which. If you mark a column `personal` whose name has no
   word of `PERSONAL_WORDS`, a unit test asks you to add the word.

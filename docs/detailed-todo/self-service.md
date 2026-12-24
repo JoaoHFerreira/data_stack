@@ -25,7 +25,7 @@ It does not mean without rules. If it also means selling the platform to other c
 |---|---|---|---|
 | Business user | open a dashboard | one [on gold](../../analytics/README.md#dashboards), on a laptop. On AWS Metabase reads the source databases | 🟡 |
 | Business user | know if a number is right and fresh | the portal shows the age of a table and what its checks found, on a laptop. The live tables have no checks | 🟡 |
-| Analyst | find the right table | the portal's Data page finds a table by name, meaning or column; the tables that CDC keeps up to date have no definition yet | 🟡 |
+| Analyst | find the right table | the portal's Data page finds a table by name, meaning or column, and says which of two similar tables to use | 🟡 |
 | Analyst | query the lake with SQL | the gold tables, [on a laptop](../../k8s/charts/trino/README.md). Not on AWS | 🟡 |
 | Analyst | define a metric once, for everyone | writes it again in each dashboard | ❌ |
 | Data engineer | add a table from a known source | one YAML pull request, by hand | 🟡 |
@@ -81,7 +81,7 @@ the source password of another. With one team that is fine; with two it is not.
 
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
-| B1 | Catalog: tables, columns, meaning, owner | the portal's Data page, from [analytics/tables](../../analytics/README.md); no definition yet for the CDC tables | L | 🔨 |
+| B1 | Catalog: tables, columns, meaning, owner | the portal's Data page, from [analytics/tables](../../analytics/README.md), also for the live (CDC) tables | L | 🔨 |
 | B2 | A contract per table: columns, freshness, personal data, owner | the job file says how to write a table, not what it promises | M | ❌ |
 | B3 | Lineage of columns and rows | the [lineage tool](../../lineage/README.md) answers both; the portal shows the columns | L | 🔨 |
 | B4 | Quality results with history | rejected rows and the results of each rule are kept; the portal shows those of the last 14 days. No checks on the CDC tables (O17) | M | 🔨 |

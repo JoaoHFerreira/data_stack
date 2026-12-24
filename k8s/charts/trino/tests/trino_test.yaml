@@ -75,3 +75,9 @@ tests:
     asserts:
       - notMatchRegex: {path: 'data["tables.json"]', pattern: 'silver/commerce/(orders|shipment_events)"'}
       - notMatchRegex: {path: 'data["tables.json"]', pattern: 'personal'}
+  - it: a live table never reaches Trino, also without a personal column (order_items, inventory)
+    template: templates/register.yaml
+    documentSelector: {path: kind, value: ConfigMap}
+    asserts:
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"silver/(sales|operations)/'}
+      - notMatchRegex: {path: 'data["tables.json"]', pattern: '"(live|_cdc_op)"'}

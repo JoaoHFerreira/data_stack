@@ -1,6 +1,6 @@
 # analytics/: what the tables mean
 
-One file per silver and gold table of the batch pipeline says which columns it has, what they mean and
+One file per silver and gold table says which columns it has, what they mean and
 who owns it. It is for people who want to know what they can ask, and for tools: the
 [data portal](../portal/README.md) shows the definitions, and Trino needs the list of columns before it
 can read the Parquet files of gold. The dashboards on gold are here too, and three jobs: one brings the tables to
@@ -21,8 +21,15 @@ Gold:
 | [product_sales](tables/gold/commerce/product_sales.yaml) | UTC day, currency, product |
 | [delivery_performance](tables/gold/commerce/delivery_performance.yaml) | UTC month, warehouse, carrier |
 
-Silver: [tables/silver/commerce/](tables/silver/commerce/), one file per table of the pipeline
-`commerce__lake_daily`. The tables that CDC keeps up to date have no definition yet.
+Silver, one file per table:
+
+| Folder | Written by |
+|---|---|
+| [tables/silver/commerce/](tables/silver/commerce/) | the pipeline `commerce__lake_daily`, each night |
+| [tables/silver/sales/](tables/silver/sales/), [tables/silver/operations/](tables/silver/operations/) | [CDC](../cdc/README.md), within seconds of a change in the source: the **live** tables |
+
+Some tables of a source are in both. The two descriptions then say which one to use: the nightly one for reports, the
+live one for the state of this minute.
 
 The descriptions are one line each. The rules behind the numbers are in
 [docs/business-rules.md](../docs/business-rules.md), which wins if the two ever differ.
@@ -46,7 +53,7 @@ silver/commerce/orders.yaml: column order_number: type "strng" is not known, did
 |---|---|
 | a file | that is not valid YAML, or does not end in `.yaml` |
 | a place | that is not `silver/<domain>/<table>.yaml` or `gold/<domain>/<table>.yaml`, or a comment at the top that names another table |
-| keys | unknown or missing, also in a column; `personal` in gold |
+| keys | unknown or missing, also in a column; `personal` or `live` in gold; a live table without `live: true`, seen from its column `_cdc_op` |
 | values | no description, an unknown type or owner, a column twice, a name that SQL cannot take |
 | `keys` | a key column that does not exist or is named twice |
 
@@ -64,6 +71,7 @@ It does not know whether a meaning or a number is right, or whether a pipeline w
 ```yaml
 description: Orders, refunds and money of each UTC day.
 owner: data-team              # who answers questions about the table
+live: true                    # only for a table that CDC keeps up to date (silver only)
 keys: [day, currency]         # one row per combination, never empty
 columns:                      # all of them, in the order of the file
   - name: day
@@ -78,8 +86,14 @@ columns:                      # all of them, in the order of the file
 `personal` is a mark, not a protection: it hides nothing in the lake. It does close the table for
 [SQL](#registration-in-trino). Gold has no personal columns.
 
+`live` says that the files are Delta, not Parquet. Read as Parquet, the folder also gives old versions of a row and rows
+that the source deleted, without an error. So such a table is closed for SQL and for new gold tables, also when it has no
+personal column. It has the columns that [CDC adds](../cdc/CDC_SPEC.md), and one with `_deleted` keeps the rows that the
+source deleted.
+
 The types are those a [gold job](../processors/GOLD_JOB_SPEC.md#query) can write, in lower case:
-`varchar`, `integer`, `bigint`, `double`, `decimal(p,s)`, `boolean`, `date`, `timestamp` (UTC). They
+`varchar`, `integer`, `bigint`, `double`, `decimal(p,s)`, `boolean`, `date`, `timestamp` (UTC), and
+`array(varchar)` for a list of texts. They
 name no query engine: what an engine calls them is the concern of whatever sends the definitions
 to it. The list is in [jobs/register_tables.py](jobs/register_tables.py) (`TYPE_NAMES` and `TYPE`), which the check
 above uses too. Silver keeps small and unsigned integers of the source, and its engines store them in different
@@ -88,7 +102,7 @@ widths: there the definition names the type that holds every value.
 ## Registration in Trino
 
 [jobs/register_tables.py](jobs/register_tables.py) makes the tables of Trino equal to the
-definitions of gold, and of silver without a personal column. The
+definitions of gold, and of silver without a personal column. A live table is never among them. The
 [trino chart](../k8s/charts/trino/README.md) runs it after every install and upgrade. In Trino a table is only a list of
 columns and a folder, so the job never touches a file of the lake, and running it again is safe:
 
@@ -114,7 +128,7 @@ CDC adds it by itself. [jobs/check_columns.py](jobs/check_columns.py) makes that
 |---|---|---|
 | silver, batch | the run record of the job ([silver spec](../processors/SILVER_JOB_SPEC.md#run-log)) | its definition |
 | bronze, batch | the run record of the job ([bronze spec](../processors/BRONZE_JOB_SPEC.md#run-log)) | the definition of the silver table made from it, because bronze has none |
-| kept by CDC | the schema in the log of the Delta table, as it is now | its definition; none exists yet |
+| kept by CDC | the schema in the log of the Delta table, as it is now | its definition |
 
 Gold is not checked: its jobs name every column, and a test compares them with the definitions.
 

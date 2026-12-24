@@ -10,6 +10,7 @@ from decimal import Decimal
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from deltalake import write_deltalake
 
 from portal_server.connectors import NO_REASON, NOT_THERE, TOO_MUCH, AwayError, duckdb, object_store
 
@@ -59,6 +60,13 @@ def test_only_gold_and_clean_tables_can_be_asked(engine):
         rows(engine.start('SELECT "email" FROM "lake"."bronze_shop"."people"'))
     with pytest.raises(AwayError, match=NOT_THERE):
         rows(engine.start('SELECT "x" FROM "lake"."gold_shop"."gone"'))
+
+
+def test_a_live_table_cannot_be_asked(engine, lake):
+    """It has no personal column here: DuckDB closes it because it is Delta, as Trino does not have it."""
+    write_deltalake(str(lake / "silver/online/lines"), pa.table({"line_id": [1], "_cdc_op": ["c"]}))
+    with pytest.raises(AwayError, match=NOT_THERE):
+        rows(engine.start('SELECT "line_id" FROM "lake"."silver_online"."lines"'))
 
 
 @pytest.mark.parametrize("zone", ["America/Sao_Paulo", "Asia/Tokyo"])

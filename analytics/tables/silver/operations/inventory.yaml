@@ -1,0 +1,54 @@
+# Files in silver/operations/inventory. Format: analytics/README.md.
+description: "One row per product in a warehouse: how much there is, as it is now. It follows the source within seconds."
+owner: data-team
+live: true
+keys: [inventory_id]
+columns:
+  - name: inventory_id
+    type: decimal(20,0)
+    description: Row in the operations database
+  - name: warehouse_id
+    type: bigint
+    description: Warehouse it is in
+  - name: sku
+    type: varchar
+    description: Code of the product
+  - name: quantity_on_hand
+    type: integer
+    description: Units in the warehouse
+  - name: quantity_reserved
+    type: integer
+    description: Units of these that are kept for orders
+  - name: reorder_point
+    type: integer
+    description: Number of units at which more should be bought
+  - name: reorder_quantity
+    type: integer
+    description: Units to buy then
+  - name: bin_location
+    type: varchar
+    description: Shelf in the warehouse
+  - name: last_counted_at
+    type: timestamp
+    description: When somebody last counted the units
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source

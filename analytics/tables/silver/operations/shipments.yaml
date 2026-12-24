@@ -1,0 +1,101 @@
+# Files in silver/operations/shipments. Format: analytics/README.md.
+description: One row per parcel sent to a customer, as it is now, with the name and the place it goes to. For reports, use Shipments. For the state of this minute, use Shipments (live).
+owner: data-team
+live: true
+keys: [shipment_id]
+columns:
+  - name: shipment_id
+    type: decimal(20,0)
+    description: Shipment in the operations database
+  - name: shipment_number
+    type: varchar
+    description: Number on the parcel
+  - name: order_id
+    type: decimal(20,0)
+    description: Order it is for
+  - name: order_number
+    type: varchar
+    description: Number of that order, which the customer sees
+  - name: warehouse_id
+    type: bigint
+    description: Warehouse it leaves from
+  - name: carrier
+    type: varchar
+    description: Company that delivers it
+  - name: service_level
+    type: varchar
+    description: How fast it should be
+  - name: status
+    type: varchar
+    description: Where it is in the delivery
+  - name: tracking_code
+    type: varchar
+    description: Code to follow the parcel at the carrier
+    personal: true
+  - name: recipient_name
+    type: varchar
+    description: Who receives it
+    personal: true
+  - name: destination_city
+    type: varchar
+    description: City it goes to
+    personal: true
+  - name: destination_state
+    type: varchar
+    description: State it goes to
+  - name: destination_postal_code
+    type: varchar
+    description: Postal code it goes to
+    personal: true
+  - name: destination_country
+    type: varchar
+    description: Country it goes to
+  - name: package_count
+    type: integer
+    description: Number of boxes
+  - name: weight_kg
+    type: decimal(10,3)
+    description: Weight in kilograms
+  - name: shipping_cost
+    type: decimal(12,2)
+    description: What the carrier charges us
+  - name: currency
+    type: varchar
+    description: Currency of the cost
+  - name: items
+    type: varchar
+    description: "JSON: the order lines in the parcel, with product code and quantity"
+    personal: true
+  - name: signature_required
+    type: integer
+    description: 1 when somebody has to sign for it, else 0
+  - name: estimated_delivery_on
+    type: date
+    description: Day it should arrive
+  - name: shipped_at
+    type: timestamp
+    description: When it left the warehouse
+  - name: delivered_at
+    type: timestamp
+    description: When it arrived
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source

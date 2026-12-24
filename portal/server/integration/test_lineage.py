@@ -53,13 +53,16 @@ def test_the_definitions_answer_for_every_column_of_gold(content):
     assert "silver-commerce-orders.status" in gross
 
 
-def test_a_live_table_waits_for_the_lake_and_never_names_a_column_of_the_source(content):
+def test_a_live_table_is_followed_by_its_definition_without_the_lake(content):
     live = [table for table in content["tables"] if table.get("madeBy", {}).get("engine") == "cdc"]
     assert live
     for table in live:
-        assert "lineage" not in table
-        assert table["columns"] == []
-        assert table["columnsUnknown"].endswith("only the lake says which ones have arrived")
+        assert "columnsUnknown" not in table
+        (source,) = table["inputs"]
+        for column in table["columns"]:
+            own = column["name"].startswith("_")
+            assert column["from"] == ([] if own else [f"{source}.{column['name']}"]), table["id"]
+            assert bool(column.get("generated")) == own, (table["id"], column["name"])
 
 
 def test_live_tables_are_followed_to_both_databases(tmp_path):

@@ -129,6 +129,15 @@ describe('with the real catalog', () => {
     }
   });
 
+  it('says that a table holds personal data, and only then', async () => {
+    const holds = 'This table holds personal data.';
+    await open('table-silver-shop-orders');
+    expect(text()).toContain(holds);
+    cleanup();
+    await open('table-gold-shop-sales');
+    expect(text()).not.toContain(holds);
+  });
+
   it('says when nobody has described a table', async () => {
     await open('table-silver-live-orders');
     expect(text()).toContain('Nobody has written down yet');

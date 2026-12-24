@@ -154,6 +154,20 @@ def test_a_table_nobody_described_shows_no_row(repository, bucket):
     assert "Secretville" not in answer.text
 
 
+def test_a_live_table_shows_no_row_also_when_it_is_described(described_live, bucket):
+    """Closed on purpose: nobody decided about rows that the source deleted and columns of CDC."""
+    write_deltalake(
+        str(bucket / "silver/live/orders"),
+        pa.table({"order_id": [7], "town": ["Secretville"], "_cdc_op": ["d"]}),
+    )
+    portal = client(described_live, bucket)
+    answer = portal.get("/api/lake/rows/silver-live-orders")
+    assert (answer.json()["rows"], answer.json()["columns"]) == ([], [])
+    assert answer.json()["why"] == lake.CLOSED
+    found = {table["id"]: table for table in portal.get("/api/catalog").json()["tables"]}
+    assert found["silver-live-orders"]["lake"]["rows"] == 1, "the table is there, only its rows are closed"
+
+
 def test_one_broken_table_does_not_hide_the_others(repository, bucket):
     orders(bucket)
     broken = bucket / "bronze/shop/orders/part-0.parquet"

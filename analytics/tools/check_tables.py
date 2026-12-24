@@ -34,6 +34,8 @@ LAYERS = ("silver", "gold")
 TABLE_KEYS = ("description", "owner", "keys", "columns")
 COLUMN_KEYS = ("name", "type", "description")
 PERSONAL = "personal"  # silver only: gold has no personal columns
+LIVE = "live"  # silver only: kept up to date by CDC, so its files are Delta and not Parquet
+LIVE_COLUMN = "_cdc_op"  # cdc-applier adds it to every table that it writes
 # Names that other tools use, to say which of our types was meant. They are hints, not types.
 OTHER_NAMES = {
     "string": "varchar",
@@ -114,7 +116,7 @@ def _type_mistake(kind: Any) -> str | None:
     elif close := get_close_matches(plain, list(names), n=1):
         hint = f", did you mean {names[close[0]]}?"
     else:
-        hint = f"; the types are {', '.join(TYPE_NAMES)} and decimal(p,s)"
+        hint = f"; the types are {', '.join(TYPE_NAMES)}, decimal(p,s) and array(varchar)"
     return f'type "{written}" is not known{hint}'
 
 
@@ -184,19 +186,39 @@ def _place_mistakes(path: str, text: str) -> Iterator[str]:
         yield f"the comment at the top says {other}, but the file is {path}"
 
 
+def _live_mistakes(content: dict[Any, Any]) -> Iterator[str]:
+    """A forgotten mark would open the table for SQL, so the columns have to say the same."""
+    live = content.get(LIVE, False)
+    if not isinstance(live, bool):
+        yield f"{LIVE} must be true or false"
+        return
+    columns = content.get("columns")
+    if not isinstance(columns, list):
+        return
+    names = [column.get("name") for column in columns if isinstance(column, dict)]
+    if LIVE_COLUMN in names and not live:
+        yield f"column {LIVE_COLUMN} is only in a table that CDC keeps up to date: add {LIVE}: true"
+    if live and LIVE_COLUMN not in names:
+        yield f"{LIVE}: true, but there is no column {LIVE_COLUMN}, which CDC adds to every table"
+
+
 def _table_mistakes(path: str, text: str, content: Any, owners: set[str]) -> Found:
     yield from ((None, message) for message in _place_mistakes(path, text))
     if not isinstance(content, dict):
         yield None, f"the file must have the keys {', '.join(TABLE_KEYS)}"
         return
-    yield from ((None, message) for message in _keys_of(content, TABLE_KEYS, ()))
+    layer = path.split("/", maxsplit=1)[0]
+    optional = () if layer == "gold" else (LIVE,)
+    yield from ((None, message) for message in _keys_of(content, TABLE_KEYS, optional))
+    if optional:
+        yield from ((None, message) for message in _live_mistakes(content))
     if "description" in content and not _is_text(content["description"]):
         yield None, "description must say in words what a row of the table is"
     owner = content.get("owner")
     if "owner" in content and not (isinstance(owner, str) and owner in owners):
         yield None, f'owner "{owner}" is not known{_meant(str(owner), owners)}'
     if "columns" in content:
-        yield from _columns_mistakes(content["columns"], path.split("/", maxsplit=1)[0])
+        yield from _columns_mistakes(content["columns"], layer)
     if "keys" in content:
         yield from ((None, message) for message in _key_mistakes(content["keys"], content.get("columns")))
 

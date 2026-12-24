@@ -109,6 +109,10 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 - `connections/lake.py`: a table with `format` `delta`, or with a `_delta_log`, is Delta. Never read its
   folder as Parquet: old files stay there and give wrong rows with no error.
+- **A live table shows no rows** (`CLOSED` in `connections/lake.py`), also when it is described: nobody decided about rows that the source
+  deleted and columns of CDC. "Combine tables" (`clean_tables.py`) and DuckDB refuse Delta too. Each has a test with a described live table.
+- Live comes from the job, not from the definition. When the `live` of a definition says something else, the catalog has a problem
+  (`_live_problems`), because Trino trusts the definition.
 - The catalog reads listings, footers and Delta logs only. Rows come from `/api/lake/rows/<table id>`: only
   columns that a definition names as not personal, never `_record_hash`, at most `MAX_ROWS` rows and
   `MAX_STORED_BYTES`.
@@ -163,7 +167,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   `k8s/scripts/install-tools.sh`.
 
 - No `@app.middleware` in `app.py`: behind it a route cannot see that the person has left, and the queries go on.
-- DuckDB (`connectors/duckdb.py`) has no server that limits it, so the module does: `CONFIG`, only gold and clean tables, and the
+- DuckDB (`connectors/duckdb.py`) has no server that limits it, so the module does: `CONFIG`, only gold and clean tables that are Parquet, and the
   settings are locked before the query. It gets the SQL of Trino, translated by sqlglot. That a translated query runs does
   not prove that it means the same (`date_trunc` gave a time, not a date; the day of a time followed the computer's zone): `integration/test_query_engine.py` compares both.
 - `integration/test_query_engine.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales

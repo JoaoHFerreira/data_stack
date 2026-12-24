@@ -95,6 +95,15 @@ def test_the_definitions_in_git_are_registered_once_and_need_no_files(lake, quer
     assert query(comments) == described
 
 
+def test_a_list_of_texts_is_a_type_that_trino_prints_the_same_way(lake, query):
+    labels = {"gold/shop/labels": definition({"id": "bigint", "tags": "array(varchar)"})}
+    schema = pa.schema({"id": pa.int64(), "tags": pa.list_(pa.string())})
+    lake.write("labels", [{"id": 1, "tags": ["new", "vip"]}], schema)
+    assert lake.register(labels)["tables"]["gold_shop.labels"] == "created"
+    assert lake.register(labels)["tables"] == {"gold_shop.labels": "unchanged"}
+    assert query("SELECT tags FROM lake.gold_shop.labels") == [[["new", "vip"]]]
+
+
 def test_a_new_column_is_empty_until_the_files_have_it(lake, query):
     result = lake.register({"gold/shop/sales": definition({**COLUMNS, "orders": "bigint"})})
     assert result["tables"] == {"gold_shop.sales": "replaced"}

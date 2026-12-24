@@ -1,12 +1,12 @@
 {{- if .Values.enabled }}
-{{- /* Gold, and silver without personal columns: whoever reaches Trino reads every table that it has. The job refuses
-       a table with such a column too. */}}
+{{- /* Gold, and silver without personal columns: whoever reaches Trino reads every table that it has. No live table:
+       its files are Delta, and this catalog reads Parquet. The job refuses both too. */}}
 {{- $tables := dict }}
 {{- range $path, $_ := .Files.Glob "files/tables/{gold,silver}/**.yaml" }}
 {{- $table := $.Files.Get $path | fromYaml }}
 {{- $personal := false }}
 {{- range $table.columns }}{{ if .personal }}{{ $personal = true }}{{ end }}{{ end }}
-{{- if not $personal }}
+{{- if not (or $personal $table.live) }}
 {{- $_ := set $tables ($path | trimPrefix "files/tables/" | trimSuffix ".yaml") $table }}
 {{- end }}
 {{- end }}

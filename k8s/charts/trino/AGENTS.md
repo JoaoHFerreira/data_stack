@@ -23,7 +23,7 @@ make -C analytics test-integration    # after any change in files/etc or of the 
    `files/etc/access-control.json`, tested in `analytics/tests/integration`.
 2. No password or key in `files/etc`: the S3 keys come from the environment (`lake-s3-credentials`).
 3. Tables come from `analytics/tables`: gold, and silver without a personal column, because everybody who reaches Trino reads all
-   its tables. `templates/register.yaml` leaves the others out and the Job refuses them: keep both. A column that is marked
+   its tables. Never a live table. `templates/register.yaml` leaves the others out and the Job refuses them: keep both. A column that is marked
    personal later takes its table out at the next upgrade. The Job drops a table that is not defined there, also one made by hand.
 4. The user `portal` reads gold and silver only, and its limits come from Trino (`resource-groups.json`, `session-property-config.json`);
    the portal cannot raise them. Every other user has the limits Trino has by itself: a selector without a match would refuse
@@ -32,8 +32,8 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 
 ## Gotchas
 
-- Silver kept by CDC (`silver/sales`) is Delta. No table of it has a definition; when one gets it, this chart would register its folder as
-  Parquet and show deleted and old rows too. It needs a catalog for Delta first ([design](../../../docs/detailed-todo/query-engine.md)).
+- Silver kept by CDC (`silver/sales`, `silver/operations`) is Delta. Registered as Parquet, it would show deleted and old rows too, without an
+  error. Its definitions have `live: true`, which keeps them out, also without a personal column. To open them, Trino needs a catalog for Delta first ([design](../../../docs/detailed-todo/query-engine.md)).
 - In `access-control.json` the first rule that fits decides. A rule for a user with no privileges still shows the names of the
   schemas; leaving the user out of the general rule (`(?!portal$).*`) hides them too.
 - `/v1/info` answers 200 while Trino is still starting. The startup and readiness probes use the image's

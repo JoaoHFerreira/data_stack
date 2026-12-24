@@ -4,8 +4,9 @@ import json
 
 import pytest
 
+import check_columns
 import register_tables
-from lake import definition, git_definitions
+from lake import ANALYTICS, definition, git_definitions
 from register_tables import Catalog, DefinitionError, Trino, TrinoError, main, read_tables
 
 LAKE = {"LAKE_GOLD_URI": "s3://lake/gold", "LAKE_SILVER_URI": "s3://lake/silver"}
@@ -68,6 +69,21 @@ def test_one_table_with_a_personal_column_stops_the_registration():
     people["columns"][1]["personal"] = True
     with pytest.raises(DefinitionError, match="silver/shop/people: personal columns .*: email"):
         read_tables({**SALES, "silver/shop/people": people}, LAKE)
+
+
+def test_one_live_table_stops_the_registration_also_without_a_personal_column():
+    """Its files are Delta: read as Parquet they give rows that were changed or deleted."""
+    lines = definition({"id": "bigint", "_cdc_op": "varchar"}) | {"live": True}
+    with pytest.raises(DefinitionError, match="silver/online/lines: a live table is Delta"):
+        read_tables({**SALES, "silver/online/lines": lines}, LAKE)
+
+
+def test_no_live_table_of_git_is_registered():
+    tables = check_columns.read_definitions(ANALYTICS / "tables")
+    live = {path for path, table in tables.items() if table.get("live")}
+    open_columns = [p for p in live if not any(c.get("personal") for c in tables[p]["columns"])]
+    assert open_columns, "without such a table only the personal columns would keep them out"
+    assert not live & set(git_definitions())
 
 
 @pytest.mark.parametrize(

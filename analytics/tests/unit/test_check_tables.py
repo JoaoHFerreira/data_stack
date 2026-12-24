@@ -122,6 +122,35 @@ def test_a_gold_table_has_no_personal_column(tmp_path):
     ]
 
 
+LIVE = GOOD.replace("keys:", "live: true\nkeys:") + (
+    "  - name: _cdc_op\n    type: varchar\n    description: What the last change was\n"
+)
+
+
+def test_a_live_table_says_so_and_has_the_column_of_cdc(tmp_path):
+    assert lines(tmp_path, LIVE) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        (LIVE.replace("live: true\n", ""), "column _cdc_op is only in a table that CDC keeps up to date"),
+        (LIVE.replace("live: true", "live: false"), "column _cdc_op is only in a table that CDC keeps"),
+        (LIVE.replace("live: true", "liv: true"), 'unknown key "liv", did you mean live?'),
+        (LIVE.replace("live: true", "live: maybe"), "live must be true or false"),
+        (LIVE.replace("_cdc_op", "operation"), "live: true, but there is no column _cdc_op"),
+    ],
+)
+def test_a_live_table_that_does_not_say_so_is_a_mistake(tmp_path, text, line):
+    """Without the mark it would be registered in Trino as if its files were Parquet."""
+    assert line in "\n".join(lines(tmp_path, text))
+
+
+def test_a_gold_table_is_never_live(tmp_path):
+    text = LIVE.replace("silver/shop/orders", "gold/shop/orders").replace("    personal: true\n", "")
+    assert lines(tmp_path, text, "gold/shop/orders.yaml") == ['gold/shop/orders.yaml: unknown key "live"']
+
+
 @pytest.mark.parametrize("text", ["", "- a list\n", "\x00", "keys: [[[\n"])
 def test_a_file_that_is_no_description_is_one_line(tmp_path, text):
     assert len(lines(tmp_path, text)) == 1

@@ -15,7 +15,7 @@ import pytest
 import yaml
 from conftest import KEYS
 
-from check_columns import DeltaTables, Lake
+from check_columns import DeltaTables, Lake, read_definitions
 from lake import ANALYTICS
 
 pytestmark = pytest.mark.integration
@@ -152,7 +152,9 @@ def test_a_column_that_cdc_adds_by_itself(tmp_path, last):
     assert (undescribed["status"], undescribed["new"]) == ("not_described", [])
 
     today = DeltaTables(Lake({}, str(lake))).columns("sales/customers")
-    assert {"id", "nickname"} < {column.name for column in today}
+    added = [column.name for column in today if column.name not in ("id", "nickname")]
+    lines = read_definitions(ANALYTICS / "tables")["silver/sales/order_items"]["columns"]
+    assert added == [column["name"] for column in lines if column["name"].startswith("_")]
     customers = {"silver/sales/customers": {"columns": [{"name": column.name} for column in today]}}
     assert finding(customers)["status"] == "described"
 

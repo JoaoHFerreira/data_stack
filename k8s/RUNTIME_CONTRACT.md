@@ -62,7 +62,7 @@ component charts, `airflow.irsaRoleArn` in the airflow chart). Empty ARN → no 
 | `cdc` | `cdc-connect` | Strimzi | Kafka Connect pods (created by the operator from the `KafkaConnect` named `cdc`) | none, or `kafka-cluster:*` on the MSK cluster when MSK IAM auth is used |
 | `sources` | `oltp-simulator` | rt | seed Job, db-bootstrap Job, workload Deployment | none |
 | `bi` | `metabase` | rt | Metabase | none (optional: `GetObject` on `gold/*` for Athena/S3 drivers) |
-| `bi` | `trino` | chart (local only) | Trino: SQL on gold, and on silver without personal columns | — |
+| `bi` | `trino` | chart (local only) | Trino: SQL on gold, and on silver without personal columns, never on the live tables | — |
 | `bi` | `catalog-register` | chart (local only) | the Job that registers the tables in Trino | — |
 | `lake` | `minio` | chart (local only) | MinIO | — |
 | `airflow` | `airflow-scheduler`, `airflow-worker`, `airflow-triggerer`, `airflow-webserver` (Airflow 2) / `airflow-api-server` (Airflow 3), `airflow-dag-processor` | airflow chart (names pinned in values) | Airflow | one role `<name_prefix>-airflow`: S3 `Get/PutObject` on `airflow-logs/*` of the logs bucket (default: the lake bucket), `ListBucket` |

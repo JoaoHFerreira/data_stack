@@ -232,6 +232,11 @@ export function TablePage({ id }: { id: string }) {
       )}
       <TableAlerts table={table} />
       {!allowed && usable && <AskAccess table={table} />}
+      {catalog && table.columns.some((column) => column.personal) && (
+        <p className="notice">
+          This table holds personal data. The portal never shows what is in the columns marked Personal.
+        </p>
+      )}
 
       <dl className="facts">
         <div>

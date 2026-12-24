@@ -1,0 +1,84 @@
+# Files in silver/sales/payments. Format: analytics/README.md.
+description: One row per attempt to pay an order, also the ones that failed, as it is now. It follows the source within seconds.
+owner: data-team
+live: true
+keys: [payment_id]
+columns:
+  - name: payment_id
+    type: bigint
+    description: Payment in the commerce database
+  - name: payment_uuid
+    type: varchar
+    description: The same payment, as a code that is unique everywhere
+  - name: order_id
+    type: bigint
+    description: Order it pays
+  - name: attempt
+    type: integer
+    description: 1 for the first attempt to pay the order, 2 for the next
+  - name: method
+    type: varchar
+    description: credit_card, debit_card, pix, boleto, paypal or gift_card
+  - name: status
+    type: varchar
+    description: pending, authorized, captured, failed, voided, refunded or partially_refunded
+  - name: amount
+    type: decimal(12,2)
+    description: Amount of the attempt
+  - name: currency
+    type: varchar
+    description: Currency of every amount in the row
+  - name: installments
+    type: integer
+    description: Number of parts the customer pays in
+  - name: provider
+    type: varchar
+    description: Company that handles the payment
+  - name: provider_reference
+    type: varchar
+    description: Number of the payment at that company
+    personal: true
+  - name: card_brand
+    type: varchar
+    description: Brand of the card, if it was paid with one
+    personal: true
+  - name: card_last4
+    type: varchar
+    description: Last four digits of the card
+    personal: true
+  - name: authorized_at
+    type: timestamp
+    description: When the provider approved it
+  - name: captured_at
+    type: timestamp
+    description: When the money was taken
+  - name: failed_at
+    type: timestamp
+    description: When it failed
+  - name: failure_reason
+    type: varchar
+    description: Why it failed, as a code of the provider
+  - name: refunded_amount
+    type: decimal(12,2)
+    description: Part of the amount that went back to the customer
+  - name: created_at
+    type: timestamp
+    description: When the row was created in the source
+  - name: updated_at
+    type: timestamp
+    description: When the row last changed in the source
+  - name: _source
+    type: varchar
+    description: Where the row was copied from
+  - name: _silver_processed_at
+    type: timestamp
+    description: When the last change was written to this table
+  - name: _cdc_op
+    type: varchar
+    description: "What the last change was: r read when the copying began, c created, u updated, d deleted"
+  - name: _cdc_position
+    type: varchar
+    description: Place of that change in the log of the database, to put changes in order
+  - name: _cdc_source_ts
+    type: timestamp
+    description: When that change was made in the source

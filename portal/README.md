@@ -137,8 +137,11 @@ are read through their log. Such a table is only written when the database chang
 late. With very many files the number of rows is "Not known".
 
 Rows are read only when the page of the table is open: at most 20, without personal columns and without
-`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze and today's CDC
-tables show no rows.
+`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze tables show no rows. Live
+(CDC) tables show none either, on purpose: they can hold rows that the source deleted, and columns that only say how
+the change arrived, and nobody has decided yet how to show these. Their pages do say what the table and its columns mean.
+
+A page says **This table holds personal data** when the definition marks a column as personal.
 
 | Setting | Meaning |
 |---|---|
@@ -197,8 +200,8 @@ definition is wrong, the answer can be too; a job reports each night
 [where the lake differs](../analytics/README.md#columns-that-nobody-described).
 
 What nobody can tell is said, with the reason: "We cannot tell, because ..." at a column, and "Not every column is
-listed, because ..." at a table. The live tables have no definition, so without the lake their columns are not
-listed. The columns of the database are not used in their place: a new column arrives in a live table with the
+listed, because ..." at a table. That is so for a live table that nobody described, as long as the lake is not
+connected. The columns of the database are not used in their place: a new column arrives in a live table with the
 first change of a row, and one that was removed from the database stays there. The page never says that nothing
 uses a column when such a table may.
 
