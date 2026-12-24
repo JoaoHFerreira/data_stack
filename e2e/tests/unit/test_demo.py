@@ -4,6 +4,7 @@ The stand-ins (stubs/) keep a little state in files, so a second command sees wh
 """
 
 import os
+import re
 import shutil
 import signal
 import socket
@@ -54,6 +55,9 @@ class Machine:
             "TRY_EVERY": "0.1",
             "PORTAL_PORT": str(free_port()),
             "REQUESTS_PORT": str(free_port()),
+            "CDC_COMMERCE_PORT": str(free_port()),
+            "CDC_OPERATIONS_PORT": str(free_port()),
+            "CDC_LAKE_PORT": str(free_port()),
             # What the demo must never use.
             "KUBECONFIG": "/the/cluster/of/the/user",
         }
@@ -330,6 +334,21 @@ def test_the_cluster_tests_go_through_every_step_and_clean_up(machine, script):
     assert result.returncode == 0, result.stderr
     assert "E2E OK" in result.stderr
     assert machine.lines("clusters") == []
+
+
+def test_the_cdc_test_forwards_to_the_ports_it_is_given_and_not_to_the_defaults(machine):
+    # A program that holds a default port (25432, 23306, 29000) must not make this test fail.
+    result = machine.run("e2e/cdc/scripts/kind-cdc-e2e.sh")
+    assert result.returncode == 0, result.stderr
+    forwarded = set()
+    for call in machine.calls("kubectl"):
+        if match := re.search(r"port-forward service/\S+ (\d+):\d+ ", call):
+            forwarded.add(int(match.group(1)))
+    given = {
+        int(machine.environment[name])
+        for name in ("CDC_COMMERCE_PORT", "CDC_OPERATIONS_PORT", "CDC_LAKE_PORT")
+    }
+    assert forwarded == given
 
 
 def test_the_batch_test_checks_the_lake_before_and_after_the_broken_row(machine):

@@ -29,6 +29,7 @@ KEEP_CLUSTER=1 make -C e2e/cdc test-integration   # keep the cluster to look aro
 | `KEEP_CLUSTER` | `0` | `1` leaves the kind cluster running and prints its `KUBECONFIG` |
 | `KIND_CLUSTER` | `data-stack-cdc-e2e` | name of the cluster |
 | `CDC_TIMEOUT` | `300` | seconds a table may take to become equal to its source |
+| `CDC_COMMERCE_PORT`, `CDC_OPERATIONS_PORT`, `CDC_LAKE_PORT` | `25432`, `23306`, `29000` | local ports of the forwards to PostgreSQL, MySQL and MinIO; a program that holds one stops the test |
 | `DOCKER_BUILD_ARGS` | empty | extra `docker build` flags for the images (replaced in CI by the image cache) |
 
 ## Install CDC in another cluster
