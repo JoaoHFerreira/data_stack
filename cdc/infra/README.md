@@ -58,6 +58,7 @@ TLS) can be mounted under `/certificates` with `USE_SYSTEM_CA_CERTS=1`.
 The Strimzi operator only runs images built on its own Kafka image, so Kubernetes gets another one:
 `make image-strimzi` builds `cdc-connect-strimzi` from the same Dockerfile (stage `strimzi`), with the same
 verified plugins in `/opt/kafka/plugins`. Strimzi configures the worker, so the entrypoint above is not in it.
+Cruise Control, a tool of the base image that balances brokers, is taken out: nothing here starts it, and it brings an older Kafka.
 CI builds, scans and publishes it with `cdc-connect` and `cdc-applier` (`make image`), and
 [e2e/cdc](../../e2e/cdc/README.md) runs it in a cluster, built by the same target.
 `STRIMZI_KAFKA_IMAGE` must carry the operator's version (`k8s/charts/kafka/Chart.yaml`).
