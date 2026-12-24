@@ -21,7 +21,8 @@ columns:
     personal: true
   - name: description
     type: varchar
-    description: Text of the carrier
+    description: Text of the carrier, who can write a name or an address in it
+    personal: true
   - name: created_at
     type: timestamp
     description: When the row was created in the source

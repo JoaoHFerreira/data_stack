@@ -139,6 +139,12 @@ def test_a_column_that_is_marked_in_the_nightly_copy_is_marked_here_too():
         assert marked(SILVER[copy]) <= marked(LIVE[name]), name
 
 
+def test_the_text_of_the_carrier_is_marked_where_it_is_copied():
+    """The simulator writes fixed sentences, so its data does not show that a carrier can name a person."""
+    for name in ("operations/shipment_events", "commerce/shipment_events"):
+        assert {"location", "description"} <= marked(SILVER[name]), name
+
+
 def test_two_tables_of_the_same_source_say_which_one_to_use():
     """The titles are those of the data portal: the name, and (live) behind the one of CDC."""
     assert PAIRS

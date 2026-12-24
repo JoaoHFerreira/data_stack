@@ -283,7 +283,15 @@ def test_the_places_of_the_lake_come_from_lake_config():
     [
         *("customer_id", "shipping_address_id", "ship_to_city", "ship_to_postal_code", "location", "notes"),
         *("email", "first_name", "phone", "tax_id", "birth_date", "card_last4", "recipient_name"),
-        *("destination_city", "tracking_code", "contactEmail", "FirstName", "addresses", "clientIP"),
+        *(
+            "destination_city",
+            "tracking_code",
+            "description",
+            "contactEmail",
+            "FirstName",
+            "addresses",
+            "clientIP",
+        ),
     ],
 )
 def test_names_that_sound_personal(name):
