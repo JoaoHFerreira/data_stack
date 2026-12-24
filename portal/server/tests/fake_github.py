@@ -33,6 +33,7 @@ class FakeGitHub:
     address: str = ""
     pulls: list[dict] = field(default_factory=list)
     asked: list[tuple[str, str]] = field(default_factory=list)
+    runs: list[dict] = field(default_factory=list)
     broken: dict[tuple[str, str], int] = field(default_factory=dict)
     """(method, end of the path) -> the code to answer with. 0: do the work, and then hang up."""
 
@@ -131,6 +132,22 @@ class FakeGitHub:
         names = self.git("diff", "--name-only", f"main...{head}").splitlines()
         return [{"filename": name} for name in names[: int(per_page)]]
 
+    def runs_of(self, event, per_page, head_sha):
+        found = [run for run in self.runs if (run["event"], run["head_sha"]) == (event, head_sha)]
+        return {"total_count": len(found), "workflow_runs": found[::-1][: int(per_page)]}
+
+    def add_run(self, number, status, conclusion=None, workflow=1):
+        self.runs.append(
+            {
+                "workflow_id": workflow,
+                "run_number": len(self.runs) + 1,
+                "event": "pull_request",
+                "head_sha": self.pulls[number - 1]["head"]["sha"],
+                "status": status,
+                "conclusion": conclusion,
+            }
+        )
+
     def merge(self, number):
         """As one new commit, and without the branch, as GitHub can do it."""
         pull = self.pulls[number - 1]
@@ -154,6 +171,7 @@ ROUTES = {
     ("POST", r"/pulls"): FakeGitHub.new_pull,
     ("GET", r"/pulls"): FakeGitHub.listed,
     ("GET", r"/pulls/(\d+)/files"): FakeGitHub.files,
+    ("GET", r"/actions/runs"): FakeGitHub.runs_of,
 }
 
 

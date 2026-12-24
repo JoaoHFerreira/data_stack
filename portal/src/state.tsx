@@ -93,6 +93,8 @@ interface Portal {
   canRead: (table: Table) => boolean;
   /** The server made this proposal. The catalog has it from now on. */
   proposed: (proposal: Proposal) => void;
+  /** Reads everything again. Fails with a sentence that a person can read. */
+  readAgain: () => Promise<void>;
 }
 
 const find = ({ connections }: Catalog, kind: Kind) => connections.find((one) => one.kind === kind);
@@ -148,6 +150,7 @@ export function PortalProvider({ children, catalog: first }: { children: ReactNo
     [setRequests],
   );
 
+  const readAgain = useCallback(() => readCatalog().then(setCatalog), []);
   const proposed = useCallback((proposal: Proposal) => {
     setCatalog(
       (now) =>
@@ -192,8 +195,9 @@ export function PortalProvider({ children, catalog: first }: { children: ReactNo
       cancel,
       canRead,
       proposed,
+      readAgain,
     };
-  }, [requests, role, setRole, send, advance, cancel, proposed]);
+  }, [requests, role, setRole, send, advance, cancel, proposed, readAgain]);
   const real = useMemo<Portal | null>(
     () =>
       catalog

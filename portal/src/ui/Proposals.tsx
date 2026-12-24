@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { usePortal } from '../state';
 import type { Proposal } from '../types';
 import { count, showTime } from './format';
@@ -12,9 +13,27 @@ const STATES: Record<Proposal['state'], [state: string, next: string]> = {
   refused: ['Refused', 'A person decided against it. Nothing was made.'],
 };
 
+/** While it waits: how far the automatic checks are, when the tool can say it. */
+const CHECKS: Record<NonNullable<Proposal['checks']>, [state: string, next: string]> = {
+  running: [
+    'Checks are running',
+    'The automatic checks look at it now. Then somebody of the data team reviews it and merges it.',
+  ],
+  passed: [
+    'Waits for a person',
+    'All automatic checks passed. Somebody of the data team reviews it and merges it.',
+  ],
+  failed: [
+    'A check failed',
+    'It cannot go on like this. Ask somebody of the data team to look at it: they repair it, or close it.',
+  ],
+};
+const stateOf = ({ state, checks }: Proposal) =>
+  state === 'waiting' && checks ? CHECKS[checks] : STATES[state];
+
 function Item({ proposal, first }: { proposal: Proposal; first: boolean }) {
   const { tool } = usePortal();
-  const [state, next] = STATES[proposal.state];
+  const [state, next] = stateOf(proposal);
   return (
     <li>
       <details open={first}>
@@ -49,6 +68,31 @@ function Item({ proposal, first }: { proposal: Proposal; first: boolean }) {
   );
 }
 
+function ReadAgain() {
+  const { readAgain } = usePortal();
+  const [reading, setReading] = useState(false);
+  const [problem, setProblem] = useState('');
+  const read = () => {
+    setReading(true);
+    setProblem('');
+    readAgain()
+      .catch((error: Error) => setProblem(error.message))
+      .finally(() => setReading(false));
+  };
+  return (
+    <div className="buttons">
+      <button type="button" onClick={read} disabled={reading}>
+        {reading ? 'Looking...' : 'Look again'}
+      </button>
+      {problem && (
+        <p className="problem" role="alert">
+          {problem} This is still what we saw before.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The real requests: what this portal proposed, and what people did with it. */
 export function Proposals() {
   const proposals = usePortal().catalog?.proposals ?? [];
@@ -59,10 +103,13 @@ export function Proposals() {
       </Empty>
     );
   return (
-    <ul className="requests">
-      {proposals.map((proposal, index) => (
-        <Item key={proposal.id} proposal={proposal} first={index === 0} />
-      ))}
-    </ul>
+    <>
+      <ul className="requests">
+        {proposals.map((proposal, index) => (
+          <Item key={proposal.id} proposal={proposal} first={index === 0} />
+        ))}
+      </ul>
+      {proposals.some(({ state }) => state === 'waiting') && <ReadAgain />}
+    </>
   );
 }
