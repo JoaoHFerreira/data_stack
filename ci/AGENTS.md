@@ -165,9 +165,15 @@ python3 ci/scripts/changed_components.py --files-from - <<< "processors/duckdb/b
   read; runs of `main` write (tested in `test_workflows.py`): CD the image cache on a push, the CI `image` job on
   the weekday full run and a manual run, never on a push, where CD builds the same code and two builds that are
   not byte for byte equal would store their layers twice. The price: a pull request that changes a lock file or
-  what an image installs (`Cargo.lock`, `requirements.txt`, the steps before the source is copied) builds that
-  part again on each push. A new cache needs the same rule. One full set of everything may still be larger than
+  what an image installs (`Cargo.toml`, also a line that changes no dependency such as `license`, `Cargo.lock`,
+  `requirements.txt`, the steps before the source is copied) builds that part again on each push. After the
+  merge of such a change, so does every run that starts before CD on `main` has finished writing the new cache.
+  A new cache needs the same rule. One full set of everything may still be larger than
   the limit; to see it, compare `CACHED` steps in the logs, or the list under Actions, Caches.
+- A slow `image` job is not by itself a sign of the limit. In its log, look at the last stage (the runtime image):
+  `CACHED` steps there mean that the cache was found, so look for the file of the first earlier step without
+  `CACHED` that the change, or a merge shortly before, touched. A base image with a moving tag shows as another
+  digest in the `FROM` line than in the log of a fast run.
 - A miss of the image cache is silent, and `ignore-error` is not set: a failed export fails the publish job.
 - Multi-image components share one GHA cache scope (last writer wins the index). In `cdc` the last one is
   `cdc-connect-strimzi`, so the checked Debezium download stays cached and `apk upgrade` of `cdc-connect` always runs.
