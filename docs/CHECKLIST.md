@@ -10,20 +10,20 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | ID | What | Needs | Status |
 |---|---|---|---|
 | O1 | Nothing runs on AWS yet. Eight parts are known to be missing or wrong there: images (O28), pipelines (O29), query engine and dashboard (O6), rights of the portal (O45), database users (O55), changed passwords (O56), cheaper machines (O57), and Kafka on MSK with IAM (O5) | the owner: AWS account IDs, repository variables and environments ([ci/README.md](../ci/README.md#github-settings-to-configure)). Then [the parts, and the order of the first deployment](GAPS.md#o1-first-aws-deployment) | ⏸ |
-| O7 | Remove the Trivy exception for CVE-2026-75595 | pyspark with netty ≥ 4.2.17; the exception expires on 2027-03-31 | ⬜ blocked |
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
 | O17 | Data quality: CDC tables have no checks, source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done |
-| O18 | The demo of the whole platform was never run on a laptop, so its memory is not measured | `make demo` and `make demo-full` on a laptop ([demo.md](demo.md)) | 🟡 runs in CI |
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
-| O30 | The data portal proposes tables only on one computer, as a branch: the GitHub connector is there and has no token | The first real pull request, with a token of the owner ([settings](../portal/README.md#requests-as-pull-requests-on-github)). In steps: [checkpoints](detailed-todo/portal-connections.md#checkpoints) | 🟡 checkpoints 1 to 5 done |
 | O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
 | O42 | The portal shows no rows of live (CDC) and raw tables | live: a decision about rows that the source deleted and the columns of CDC; raw: definitions that mark personal columns | 🟡 the live tables are described, their rows are closed on purpose |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
 The numbers O5, O6, O28, O29, O45 and O55 to O57 are parts of O1, and O39 is a part of O38.
+Three numbers left the list because they are no gaps: O7 is an exception with an end date in [ci/trivyignore](../ci/trivyignore), and CI is red after it;
+O18 is a measurement that nobody has made ([demo.md](demo.md#what-you-need), question 32); O30 is the plan of the portal
+([what is next](detailed-todo/portal-connections.md#checkpoints)).
 
 ## Waiting for the owner
 

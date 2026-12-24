@@ -29,7 +29,7 @@ in `.demo/`. It neither reads nor changes your current `kubectl` context, and it
 | Free disk the command asks for | 40 GiB | 50 GiB |
 
 The first two lines are the sum of the requests and limits in the charts (`values-local.yaml`); nobody has measured
-the real use yet. The other two are what `make demo` checks before it creates anything. When there is less it
+the real use yet: the demo ran in CI, with 4 CPUs, and never on a laptop. The other two are what `make demo` checks before it creates anything. When there is less it
 stops and says so; `DEMO_SKIP_CHECKS=1 make demo` tries anyway.
 
 ## Start it before people arrive

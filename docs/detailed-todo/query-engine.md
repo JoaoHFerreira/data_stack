@@ -174,7 +174,7 @@ One pull request each. Each is useful even if the next never comes.
   registers gold and compares a total from Trino with the source database.
 - [x] **3. Metabase on gold, on kind** ([analytics/dashboards](../../analytics/README.md#dashboards)). A job adds the connection and one
   dashboard through Metabase's API. *Useful alone:* the first
-  dashboard on the lake, also for the demo (O18). *CI:* `e2e` asks one question through that API and
+  dashboard on the lake, also for the [demo](../demo.md). *CI:* `e2e` asks one question through that API and
   compares the answer.
 - [ ] **4. Athena in Terraform.** Glue databases, a workgroup with engine 3 and the 10 GB limit, a place
   for results, IAM. *Useful alone:* SQL in the AWS console. *CI:* `terraform test` with mocks: the engine

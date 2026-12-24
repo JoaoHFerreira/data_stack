@@ -1,7 +1,7 @@
 # Connecting the portal to the platform
 
-**Status: all nine reading connections are built. Two forms propose real tables, as branches in the copy of the repository on one computer; GitHub
-is not connected.** The data portal ([portal/](../../portal/README.md)) has all its screens; what still shows sample data says so. This is the list of every tool of the repository that it has to talk to, in the order we
+**Status: all nine reading connections are built. Two forms propose real tables, as branches in the copy of the repository on one computer; the connection
+to GitHub is built too, and off until it has a token.** The data portal ([portal/](../../portal/README.md)) has all its screens; what still shows sample data says so. This is the list of every tool of the repository that it has to talk to, in the order we
 connect them: **one at a time, from the easiest to the most difficult.** What each screen is for comes from
 [self-service.md](self-service.md); codes such as B1 below are its items.
 
@@ -75,6 +75,9 @@ than the orders: **the currency of items and refunds is only in `orders`**, and 
 somebody asks, the portal can show counts, quantities, weights and shipping costs, and no sales or refund amounts.
 For the same reason *Explain* cannot go from a number down to the orders. Both would need another decision: such a table without its personal columns
 ([question 41](../QUESTIONS.md#needs-some-thought)).
+
+**Which model** (a judgment, [the scale](../../.claude/skills/gap-analysis/SKILL.md)): step 14 `opus`; steps 13, 15, 16 and 17 `fable` for the
+design, then `opus`. Step 14 also needs a safe way to load a past day ([O38](../GAPS.md#o38-every-night-reads-every-table-in-full)).
 
 ## What is not in the list
 
