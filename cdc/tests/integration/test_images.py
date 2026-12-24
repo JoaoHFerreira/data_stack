@@ -176,6 +176,13 @@ def loadable_plugins(listing: str) -> set[str]:
     return {row[name] for row in whole if row[loadable] == "true"}
 
 
+def test_strimzi_image_has_no_cruise_control_and_does_not_run_as_root() -> None:
+    require(STRIMZI)
+    script = "id -u; ls -d /opt/kafka /opt/cruise-control 2>/dev/null; true"
+    proc = docker("run", "--rm", "--network", "none", "--entrypoint", "sh", STRIMZI, "-c", script)
+    assert proc.stdout.split() == ["1001", "/opt/kafka"], proc.stderr[-3000:]
+
+
 def test_strimzi_image_loads_both_connectors() -> None:
     require(STRIMZI)
     proc = docker(

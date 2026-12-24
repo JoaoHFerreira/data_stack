@@ -47,6 +47,11 @@ RUN mkdir /tmp/unpacked \
 
 FROM ${STRIMZI_KAFKA_IMAGE} AS strimzi
 ARG DEBEZIUM_VERSION
+# Cruise Control balances the brokers of large clusters. We never start it, and it brings a Kafka of its own, older
+# than KAFKA_VERSION, whose CRITICALs fail the scan.
+USER root
+RUN rm -r /opt/cruise-control
+USER 1001
 COPY --from=unpacked --chown=0:0 /tmp/unpacked/ /opt/kafka/plugins/
 LABEL org.opencontainers.image.title="cdc-connect-strimzi" \
       org.opencontainers.image.description="Strimzi Kafka image with the Debezium ${DEBEZIUM_VERSION} PostgreSQL and MySQL connectors" \

@@ -11,6 +11,11 @@ LOG_NAME=kind-cdc-e2e
 # shellcheck source=e2e/scripts/kind-lib.sh
 source "$HERE/../scripts/kind-lib.sh"
 CDC_TIMEOUT="${CDC_TIMEOUT:-300}"
+# The local ports of the three forwards. The defaults are the ones people know; the unit test gives free ones, as the
+# demo does with its ports, so that a program on this machine that uses a default cannot make the unit test fail.
+CDC_COMMERCE_PORT="${CDC_COMMERCE_PORT:-25432}"
+CDC_OPERATIONS_PORT="${CDC_OPERATIONS_PORT:-23306}"
+CDC_LAKE_PORT="${CDC_LAKE_PORT:-29000}"
 
 commerce_sql() { kubectl -n sources exec commerce-postgres-0 -- psql -U postgres -d commerce -c "$1"; }
 
@@ -48,13 +53,13 @@ KIND_CLUSTER="$CLUSTER" "$HERE/scripts/install-cdc.sh"
 # The test reads the job files the chart deployed: they name the tables and their silver paths.
 kubectl -n cdc get configmap cdc-applier-jobs -o yaml >"$WORKDIR/applier-jobs.yaml"
 
-forward sources commerce-postgres 25432 5432
-forward sources operations-mysql 23306 3306
-forward lake minio 29000 9000
+forward sources commerce-postgres "$CDC_COMMERCE_PORT" 5432
+forward sources operations-mysql "$CDC_OPERATIONS_PORT" 3306
+forward lake minio "$CDC_LAKE_PORT" 9000
 log "changing the sources and comparing silver with them"
-COMMERCE_PORT=25432 COMMERCE_PASSWORD="$(secret sources db-commerce-oltp password)" \
-  OPERATIONS_PORT=23306 OPERATIONS_PASSWORD="$(secret sources db-operations-oltp password)" \
-  AWS_ENDPOINT_URL=http://127.0.0.1:29000 AWS_ALLOW_HTTP=true AWS_REGION=us-east-1 \
+COMMERCE_PORT="$CDC_COMMERCE_PORT" COMMERCE_PASSWORD="$(secret sources db-commerce-oltp password)" \
+  OPERATIONS_PORT="$CDC_OPERATIONS_PORT" OPERATIONS_PASSWORD="$(secret sources db-operations-oltp password)" \
+  AWS_ENDPOINT_URL="http://127.0.0.1:$CDC_LAKE_PORT" AWS_ALLOW_HTTP=true AWS_REGION=us-east-1 \
   AWS_ACCESS_KEY_ID="$(secret cdc lake-s3-credentials AWS_ACCESS_KEY_ID)" \
   AWS_SECRET_ACCESS_KEY="$(secret cdc lake-s3-credentials AWS_SECRET_ACCESS_KEY)" \
   uv run --quiet --frozen --project "$HERE" cdc-e2e "$WORKDIR/applier-jobs.yaml" --timeout "$CDC_TIMEOUT" \

@@ -33,6 +33,8 @@ bash -n cdc/infra/connect/entrypoint.sh   # part of make lint
 
 ## Gotchas
 
+- The base image of the stage `strimzi` holds Cruise Control with a Kafka of its own, older than `KAFKA_VERSION`: a finding of the scan in
+  `/opt/cruise-control` says nothing about the Kafka that runs. The stage removes the folder. To use Cruise Control, give it an image of its own.
 - quay.io is blocked here: `make image` stops at `image-strimzi`, its last image, and `make test-integration` does not
   need it. CI builds it. Do not switch the base to `quay.io/debezium/connect`.
 - busybox `wget` has no CA option, but it honours `SSL_CERT_FILE`: the build secret `ca` is passed that way behind a
