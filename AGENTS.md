@@ -53,7 +53,6 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   1. `make -C <component> lint test-unit` (and `test-integration` when the services are
      available: `scripts/dev-services.sh up`) pass, and you report the numbers;
   2. the task's row in docs/CHECKLIST.md is updated (open point, component status, limits);
-     its build history is a record and is not extended;
   3. the component's `AGENTS.md` (and README.md if behaviour changed) is updated.
 - **Start nothing new by yourself.** On 2026-12-23 the owner asked to finish what is open and start nothing new, which
   pauses the rule below until they say to go on ([question 40](docs/QUESTIONS.md)). Start a gap or a task of the plan only
