@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pyarrow.fs
 import pytest
+import requests
 
 from pipeline_e2e import portal_rights
 from pipeline_e2e.datasets import DATASETS
@@ -238,26 +239,120 @@ def test_a_folder_without_files_proves_nothing(tmp_path):
     assert portal_rights._read_first(files, str(tmp_path)) is None
 
 
+DUPLICATE_GROUP = "400 A group with that name already exists."
+DUPLICATE_KEY = "400 Name is already in use."
+
+
 class FakeMetabase:
+    """Metabase as far as the key is made: the groups, the graph of the collections and the API keys.
+
+    Like Metabase, a second group or key of the same name is refused. A regenerated key replaces the old one.
+    """
+
     collection = 5
+    state: dict = {}
 
     def __init__(self, environment):
         self.saved = environment
 
     def call(self, method, path, body=None):
-        if method == "PUT":
-            self.saved.update(body)
-        answers = {
-            "/api/permissions/group": {"id": 9},
-            "/api/collection/graph": {"revision": 1, "groups": {"1": {"root": "write"}}, "more": True},
-            "/api/api-key": {"unmasked_key": "the key"},
+        self.state["calls"].append(f"{method} {path}")
+        routes = {
+            ("GET", "/api/permissions/group"): lambda: list(self.state["groups"]),
+            ("POST", "/api/permissions/group"): lambda: self._create_group(body["name"]),
+            ("GET", "/api/collection/graph"): self._graph,
+            ("PUT", "/api/collection/graph"): lambda: self._save_graph(body),
+            ("GET", "/api/api-key"): self._list_keys,
+            ("POST", "/api/api-key"): lambda: self._create_key(body["name"], body["group_id"]),
         }
-        return answers[path]
+        if method == "PUT" and path.endswith("/regenerate"):
+            return self._regenerate(path)
+        if (method, path) not in routes:
+            pytest.fail(f"not asked for by the key: {method} {path}")
+        return routes[(method, path)]()
+
+    def _graph(self):
+        graph = self.state["graph"]
+        return {"revision": graph["revision"], "groups": copy.deepcopy(graph["groups"])}
+
+    def _save_graph(self, body):
+        self.state["graph"].update(body)
+        return body
+
+    def _list_keys(self):
+        return [
+            {"id": key["id"], "name": key["name"], "group_id": key["group_id"]} for key in self.state["keys"]
+        ]
+
+    def _create_group(self, name):
+        state = self.state
+        if name in [group["name"] for group in state["groups"]]:
+            raise requests.HTTPError(DUPLICATE_GROUP)
+        state["groups"].append({"id": 9, "name": name})
+        return state["groups"][-1]
+
+    def _create_key(self, name, group_id):
+        state = self.state
+        if name in [key["name"] for key in state["keys"]]:
+            raise requests.HTTPError(DUPLICATE_KEY)
+        state["count"] = state.get("count", 0) + 1
+        key = {"id": state["count"], "name": name, "group_id": group_id, "unmasked": f"key-{state['count']}"}
+        state["keys"].append(key)
+        return {"id": key["id"], "unmasked_key": key["unmasked"]}
+
+    def _regenerate(self, path):
+        state = self.state
+        (key,) = [key for key in state["keys"] if path == f"/api/api-key/{key['id']}/regenerate"]
+        state["count"] = state.get("count", 0) + 1
+        key["unmasked"] = f"key-{state['count']}"
+        return {"id": key["id"], "unmasked_key": key["unmasked"]}
 
 
-def test_the_key_of_metabase_can_only_view(monkeypatch):
+@pytest.fixture
+def metabase(monkeypatch):
+    """A Metabase with the groups of All Users and Administrators, and the collection of Git."""
+    state = {
+        "groups": [{"id": 1, "name": "All Users"}, {"id": 2, "name": "Administrators"}],
+        "graph": {"revision": 1, "groups": {"1": {"root": "write"}}},
+        "keys": [],
+        "calls": [],
+    }
+    FakeMetabase.state = state
     monkeypatch.setattr(portal_rights, "Dashboard", FakeMetabase)
+    return state
+
+
+def test_the_key_of_metabase_can_only_view(metabase):
     saved = {}
-    assert portal_rights.make_metabase_key(saved) == "the key"
+    assert portal_rights.make_metabase_key(saved) == "key-1"
     # In a new Metabase the group of all users can change everything, and the key is in it too.
-    assert saved == {"revision": 1, "groups": {"1": {"root": "write", "5": "read"}, "9": {"5": "read"}}}
+    assert metabase["graph"]["groups"] == {"1": {"root": "write", "5": "read"}, "9": {"5": "read"}}
+    assert metabase["keys"] == [{"id": 1, "name": "Data portal", "group_id": 9, "unmasked": "key-1"}]
+
+
+def test_a_second_run_uses_the_group_and_the_rights_that_are_there(metabase):
+    portal_rights.make_metabase_key({})
+    first = copy.deepcopy(metabase["graph"])
+    metabase["calls"].clear()
+    key = portal_rights.make_metabase_key({})
+    # The group is found, not made again; the rights are the same; the key is new and the old one is gone.
+    assert "POST /api/permissions/group" not in metabase["calls"]
+    assert metabase["graph"] == first
+    assert key == "key-2"
+    assert metabase["keys"] == [{"id": 1, "name": "Data portal", "group_id": 9, "unmasked": "key-2"}]
+
+
+def test_a_group_with_more_rights_than_the_collection_of_git_is_refused(metabase):
+    metabase["groups"].append({"id": 9, "name": "Data portal"})
+    metabase["graph"]["groups"]["9"] = {"root": "write"}
+    with pytest.raises(SystemExit, match="rights beyond the collection of Git"):
+        portal_rights.make_metabase_key({})
+    assert metabase["keys"] == [] and metabase["graph"]["groups"]["9"] == {"root": "write"}
+
+
+def test_a_key_of_the_same_name_for_another_group_is_refused(metabase):
+    metabase["groups"].append({"id": 9, "name": "Data portal"})
+    metabase["keys"].append({"id": 7, "name": "Data portal", "group_id": 2, "unmasked": "old"})
+    with pytest.raises(SystemExit, match="belongs to another group"):
+        portal_rights.make_metabase_key({})
+    assert metabase["keys"][0]["unmasked"] == "old"

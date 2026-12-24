@@ -24,15 +24,68 @@ ALL_USERS = "1"
 """The group of Metabase that every user is in, also a key."""
 
 
+PORTAL_NAME = "Data portal"
+"""The name of the group and of the key that the portal uses in Metabase."""
+
+
+class GroupHasMoreRights(SystemExit):
+    """Ends the command with one line: the group of the portal has rights that the portal must not have."""
+
+    def __init__(self, rights: object) -> None:
+        super().__init__(f"the group {PORTAL_NAME!r} has rights beyond the collection of Git: {rights}")
+
+
+class KeyOfAnotherGroup(SystemExit):
+    """Ends the command with one line: the key of the portal's name belongs to another group."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"the key {PORTAL_NAME!r} of Metabase belongs to another group: remove it in Metabase"
+        )
+
+
 def make_metabase_key(environment: Environment) -> str:
-    """A key that can only view the dashboards of Git, made as portal/README.md, "Metabase", says."""
+    """A key that can only view the dashboards of Git, made as portal/README.md, "Metabase", says.
+
+    On a Metabase that has the group and the key already (a second run of the demo), the group is used as it
+    is and gets no right beyond the view of the collection. Metabase does not show a key again, so the key of
+    that name is regenerated: the old key stops working at once, and the new one is returned.
+    """
     metabase = Dashboard(environment)
     graph = metabase.call("GET", "/api/collection/graph")
-    group = metabase.call("POST", "/api/permissions/group", {"name": "Data portal"})["id"]
+    group = _portal_group(metabase)
+    rights = graph["groups"].get(str(group), {})
+    ours = str(metabase.collection)
+    beyond = {
+        collection: right for collection, right in rights.items() if right != "none" and collection != ours
+    }
+    if beyond:
+        raise GroupHasMoreRights(beyond)
     for reader in (ALL_USERS, str(group)):
-        graph["groups"].setdefault(reader, {})[str(metabase.collection)] = "read"
+        graph["groups"].setdefault(reader, {})[ours] = "read"
     metabase.call("PUT", "/api/collection/graph", {key: graph[key] for key in ("revision", "groups")})
-    key = metabase.call("POST", "/api/api-key", {"name": "Data portal", "group_id": group})
+    return _portal_key(metabase, group)
+
+
+def _portal_group(metabase: Dashboard) -> int:
+    """The id of the group of the portal: the one that is there, or a new one."""
+    for group in metabase.call("GET", "/api/permissions/group"):
+        if group["name"] == PORTAL_NAME:
+            return int(group["id"])
+    return int(metabase.call("POST", "/api/permissions/group", {"name": PORTAL_NAME})["id"])
+
+
+def _portal_key(metabase: Dashboard, group: int) -> str:
+    """A new key of the group, or a new secret for the key of that name that is already there."""
+    same_name = [key for key in metabase.call("GET", "/api/api-key") if key["name"] == PORTAL_NAME]
+    if not same_name:
+        key = metabase.call("POST", "/api/api-key", {"name": PORTAL_NAME, "group_id": group})
+        return str(key["unmasked_key"])
+    (existing,) = same_name
+    owner = existing.get("group_id", existing.get("group", {}).get("id"))
+    if int(owner) != group:
+        raise KeyOfAnotherGroup()
+    key = metabase.call("PUT", f"/api/api-key/{existing['id']}/regenerate")
     return str(key["unmasked_key"])
 
 
