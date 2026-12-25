@@ -41,8 +41,12 @@ MAX_GROUPS = 5
 NEVER_SHOWN = ("_record_hash",)
 """A hash without a key over every value of the row: personal values can be guessed from it."""
 
-CLOSED = "This table follows the database all the time. Its rows are not shown here yet."
-"""A live table can also hold rows that the source deleted, and columns of CDC: nobody decided about them."""
+HOW_IT_ARRIVED = ("_cdc_", "_deleted")
+"""How the names of the columns begin that only say how a change reached a live table (cdc/CDC_SPEC.md)."""
+DELETED = "_deleted"
+"""True in a row that the source deleted and that the live table keeps. Such a row is never shown."""
+WITHOUT_DELETED = "This table also keeps rows that were deleted in the source. They are not shown."
+ONLY_DELETED = "In the part of this table that was read, every row was deleted in the source."
 
 
 class Lake:
@@ -112,15 +116,15 @@ class Lake:
         """Some rows, or `why` there are none."""
         if not table.get("described"):
             return _nothing("Nobody has written down which columns are personal, so no row is shown.")
-        if table["format"] == "delta":
-            return _nothing(CLOSED)
         stored = self.store.table(table["path"], table["format"] == "delta")
         if stored is None:
             return _nothing("Nothing in the lake yet.")
         allowed = [
             column["name"]
             for column in table["columns"]
-            if not column.get("personal") and column["name"] not in NEVER_SHOWN
+            if not column.get("personal")
+            and column["name"] not in NEVER_SHOWN
+            and not column["name"].startswith(HOW_IT_ARRIVED)
         ]
         names = [name for name in allowed if name in stored.schema.names][:MAX_COLUMNS]
         hidden = len(stored.schema.names) - len(names)
@@ -129,16 +133,20 @@ class Lake:
         found = _first_rows(stored.dataset(), names)
         if found is None:
             return _nothing("The files of this table are too large to take a look at.")
+        keeps_deleted = DELETED in stored.schema.names
+        if keeps_deleted and not found and stored.rows != 0:
+            return _nothing(ONLY_DELETED)
         columns = [
             {"name": name, "title": title_of(name), "type": _preview_type(stored.schema.field(name).type)}
             for name in names
         ]
         rows = [{name: _cell(row[name]) for name in names} for row in found]
-        return {"columns": columns, "rows": rows, "hidden": hidden, "why": ""}
+        note = WITHOUT_DELETED if keeps_deleted else ""
+        return {"columns": columns, "rows": rows, "hidden": hidden, "why": "", "note": note}
 
 
 def _nothing(why: str) -> Json:
-    return {"columns": [], "rows": [], "hidden": 0, "why": why}
+    return {"columns": [], "rows": [], "hidden": 0, "why": why, "note": ""}
 
 
 def _groups(dataset: ds.Dataset) -> Iterator[ds.ParquetFileFragment]:
@@ -150,7 +158,12 @@ def _groups(dataset: ds.Dataset) -> Iterator[ds.ParquetFileFragment]:
 
 
 def _first_rows(dataset: ds.Dataset, names: list[str]) -> list[Json] | None:
-    """Up to MAX_ROWS rows, from row groups that are small enough. None: none of them is."""
+    """Up to MAX_ROWS rows that the source still has. None: no row group is small enough to be read."""
+    read, still_there = names, None
+    if DELETED in dataset.schema.names:
+        read = [*names, DELETED]
+        # Null: written before the table began to keep deleted rows.
+        still_there = ds.field(DELETED).is_null() | (ds.field(DELETED) == False)  # noqa: E712
     rows: list[Json] = []
     stored = memory = 0
     skipped = False
@@ -159,13 +172,15 @@ def _first_rows(dataset: ds.Dataset, names: list[str]) -> list[Json] | None:
             break
         group = fragment.metadata.row_group(fragment.row_groups[0].id)
         chunks = [group.column(index) for index in range(group.num_columns)]
-        wanted = [chunk for chunk in chunks if chunk.path_in_schema.split(".")[0] in names]
+        wanted = [chunk for chunk in chunks if chunk.path_in_schema.split(".")[0] in read]
         stored += sum(chunk.total_compressed_size for chunk in wanted)
         memory += sum(chunk.total_uncompressed_size for chunk in wanted)
         if stored > MAX_STORED_BYTES or memory > MAX_MEMORY_BYTES:
             skipped = True
             break
-        scanner = ds.Scanner.from_fragment(fragment, schema=dataset.schema, columns=names, use_threads=False)
+        scanner = ds.Scanner.from_fragment(
+            fragment, schema=dataset.schema, columns=names, filter=still_there, use_threads=False
+        )
         rows += scanner.head(MAX_ROWS - len(rows)).to_pylist()
     return None if skipped and not rows else rows
 

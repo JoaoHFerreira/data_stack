@@ -137,9 +137,9 @@ are read through their log. Such a table is only written when the database chang
 late. With very many files the number of rows is "Not known".
 
 Rows are read only when the page of the table is open: at most 20, without personal columns and without
-`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze tables show no rows. Live
-(CDC) tables show none either, on purpose: they can hold rows that the source deleted, and columns that only say how
-the change arrived, and nobody has decided yet how to show these. Their pages do say what the table and its columns mean.
+`_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze tables show no rows.
+Of a live (CDC) table, a row that is marked as deleted is left out, and the page says that the table keeps such rows. One exception:
+a message of a carrier can stay after its parcel was deleted, because MySQL does not report that ([limitations](../cdc/README.md#limitations)). The columns that only say how a change arrived (`_cdc_...`, `_deleted...`) are not in the rows either.
 
 A page says **This table holds personal data** when the definition marks a column as personal.
 
