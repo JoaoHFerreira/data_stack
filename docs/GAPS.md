@@ -9,9 +9,8 @@ Only what is still open, from a review of the whole repository on 2026-12-22 and
 **Paused:** the owner asked on 2026-12-23 to start nothing new. Take a gap only when the owner asks for it
 ([question 40](QUESTIONS.md)).
 
-1. Choose a row of [Open now](#open-now) that waits for nothing, or the next step of
-   [the data portal](#the-data-portal-step-by-step).
-2. Start the session with the model of that row, and write: `/gap-analysis run O18`.
+1. Choose a row that waits for nothing, or the next step of the portal ([its plan](detailed-todo/portal-connections.md#checkpoints)).
+2. Start the session with the model of that row, and write: `/gap-analysis run O40`.
 3. [What can run at the same time](#what-can-run-at-the-same-time) says which rows are safe in parallel.
    Use one session and one branch per gap.
 
@@ -26,7 +25,6 @@ The column *Needs first* says what each one waits for. Easiest first.
 
 | ID | Gap | Complexity | Model | Needs first | Why this level |
 |---|---|---|---|---|---|
-| [O18](#o18-the-demo-was-never-run-on-a-laptop) | The demo was never run on a laptop | Medium | `sonnet` | a computer with Docker that can start the cluster ([question 32](QUESTIONS.md#quick-yes-or-no)) | the scripts are tested; the numbers of the page are not |
 | [O38](#o38-every-night-reads-every-table-in-full) | Every night reads every table in full | Very high | `fable`, then `opus` | a talk with the owner ([chapter 2](ROADMAP.md#chapter-2-know-when-it-breaks)) | changes the contract of every engine |
 | [O38](#o38-every-night-reads-every-table-in-full), second part | No safe way to load a past day again (was O39) | High | `opus` | the row above | can overwrite good data |
 
@@ -47,22 +45,7 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 | [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
-| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | [what to show of a deleted row](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) |
-
-## The data portal, step by step
-
-O30: the portal reads every tool on its list now, and can open a pull request on GitHub. The first real one waits for a token of
-the owner ([checkpoint 6](detailed-todo/portal-connections.md#checkpoints)). These are the steps of
-[portal-connections.md](detailed-todo/portal-connections.md) that are left; that page says what each one brings and needs. **One session, one step at a time**, in
-this order, from the easiest to the most difficult, as the owner decided.
-
-| Step | Connect | Complexity | Model |
-|---|---|---|---|
-| 13 | Sign-in and roles, with [the portal's own tables](detailed-todo/portal-database.md) (designed). Question 8 | Very high | `fable`, then `opus` |
-| 14 | Start a run, load a past day (needs the second part of O38) | High | `opus` |
-| 15 | CDC from a form | Very high | `fable`, then `opus` |
-| 16 | New kinds of sources | Very high | `fable`, then `opus` |
-| 17 | Data API | Very high | `fable`, then `opus` |
+| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | 42 |
 
 ## Parked or blocked
 
@@ -71,22 +54,19 @@ The owner decided on 2026-12-22 to do only what runs locally, so nothing that ne
 | ID | Gap | Complexity | Model | Waits for |
 |---|---|---|---|---|
 | [O1](#o1-first-aws-deployment) | First AWS deployment, its eight known parts, and a restore that was tried | High | `opus` | an AWS account |
-| O7 | The security exception for Netty; it ends on 2027-03-31 | Low | `haiku` | a pyspark release with Netty 4.2.17 or newer |
 
 Topics of [roadmap](ROADMAP.md) chapters 3 to 6 that are not in this list, such as one table format for all
 of silver, become gaps after the owner has discussed them.
 
 ## What can run at the same time
 
-Nothing on this page can start without an answer, a laptop or a talk. These do not touch each other:
+Nothing on this page can start without an answer or a talk. These do not touch each other:
 
 ```mermaid
 flowchart LR
-  L["A laptop with Docker"] --> B[O18]
   Q["Answers of the owner"] --> F["O42, rows of live tables"]
   Q --> D["O17, checks on live tables"]
   Q --> S["O40, security settings"]
-  K["A token of the owner"] --> G["O30, first real request"]
   T["A talk with the owner"] --> I["O38, then loading a past day"]
 ```
 
@@ -187,13 +167,6 @@ Batch silver has rules, a quarantine and stored results. Still missing:
 - Rules that many tables share are repeated in every job.
 
 **Fix:** the steps in [data-quality.md](detailed-todo/data-quality.md#steps).
-
-### O18: the demo was never run on a laptop
-
-`make demo` starts the whole platform ([demo.md](demo.md)). CI runs its scripts on kind, with 4 CPUs. Nobody has run it on
-a laptop, so the memory in that page is the sum of what the charts ask for, not a measurement.
-
-**Fix:** run `make demo` and `make demo-full` on a laptop, measure memory and time, and write both into the page.
 
 ### O20: alerts reach nobody
 

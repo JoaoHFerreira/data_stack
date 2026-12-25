@@ -25,7 +25,7 @@ this page.
 | 30 | May Claude repair O55 now? It can be tested without an AWS account, but everything for AWS is parked | yes | O55: the setup of the source databases on AWS | |
 | 31 | Will you read questions that arrive as public GitHub issues? | yes, if you look at GitHub each week; else wait for portal step 10 | T3 of the [plan](self-service-plan.md#t3-a-question-that-reaches-a-person): two forms in plain words | |
 | 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
-| 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | O18: the real numbers for memory and time | |
+| 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | the real numbers for memory and time in that page | |
 
 ## Needs some thought
 

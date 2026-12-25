@@ -155,7 +155,7 @@ API that we connect ourselves is code to maintain for years.
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
 | H1 | Guides per person: "I want a dashboard", "I want to add a table" | the documentation is written for engineers | S | ❌ |
-| H2 | A demo with everything in it | [make demo](../demo.md), never run on a laptop yet (O18) | M | 🔨 |
+| H2 | A demo with everything in it | [make demo](../demo.md), never run on a laptop yet | M | 🔨 |
 | H3 | A front page that links the tools | nothing | S | ❌ |
 | H4 | One place to ask for help, with a clear answer time | GitHub issues | S | ❌ |
 | H5 | Measure use: active people, time to a first dashboard, unused tables | nothing | S | ❌ |
