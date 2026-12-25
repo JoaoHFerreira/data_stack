@@ -119,6 +119,17 @@ def test_the_key_is_the_one_of_the_source(name):
     assert LIVE[name]["keys"] == in_the_line + of_its_own
 
 
+def test_a_live_table_that_mysql_deletes_from_in_silence_says_so():
+    """MySQL does not report what a foreign key deletes or empties: cdc/README.md, Limitations."""
+    of_mysql = [name for name, table in WRITTEN.items() if ".operations_mysql." in table["topic"]]
+    in_silence = re.compile(r"ON (DELETE|UPDATE) (CASCADE|SET NULL)")
+    silent = {name for name in of_mysql if in_silence.search(create_statement(WRITTEN[name]["topic"]))}
+    accepted = {"operations/shipment_events"}  # docs/CHECKLIST.md, Decisions
+    assert silent == accepted
+    for name in silent:
+        assert "can stay after" in LIVE[name]["description"], name
+
+
 def test_a_column_that_sounds_personal_is_marked_or_has_a_reason():
     assert undecided(LIVE) == []
 

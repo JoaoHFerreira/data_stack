@@ -34,7 +34,6 @@ this page.
 | 4 | Where do alerts go: Slack, e-mail or a pager? | – | O20 | |
 | 5 | Data quality: our own rules, a tool, or both? ([details](detailed-todo/data-quality.md#what-the-owner-decides)) | both: our rules before the write, dbt tests after it | O17 | |
 | 6 | Which personal columns does the platform need ([proposal per column](detailed-todo/data-quality.md#proposal-per-column)), and does deleting a customer erase the data in the lake too? | keep only what a report uses. How fast to erase: ask whoever answers for privacy | O23, masking in O17 | |
-| 7 | Rows that MySQL deletes through `ON DELETE CASCADE` stay in the lake: solve it, or accept it? | – | O24 | |
 | 8 | Portal: which sign-in does the company use? Two smaller questions wait with it: [who gives a role, and how long we keep who looked at what](detailed-todo/portal-database.md#what-the-owner-decides) | the one that the company already has | portal step 13 | |
 | 10 | Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of sales, refunds and dates right? | they are what the tables do today | trust in the gold numbers | |
 | 26 | Should more live tables keep every change (the change log)? Today only *Orders (live)* does. With it, a row can be followed to the exact message; it also keeps personal data that the source deleted | only where somebody needs the history, and after question 6 | one line per table | |
