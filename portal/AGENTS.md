@@ -109,7 +109,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 
 - `connections/lake.py`: a table with `format` `delta`, or with a `_delta_log`, is Delta. Never read its
   folder as Parquet: old files stay there and give wrong rows with no error.
-- **A live table shows what the source has now** (`connections/lake.py`): no row with `_deleted`, and no column of `HOW_IT_ARRIVED`. The owner's
+- **A live table shows no row that is marked as deleted** (`_deleted`, in `connections/lake.py`), and no column of `HOW_IT_ARRIVED`. The delegate's
   decision is in [CHECKLIST.md](../docs/CHECKLIST.md#decisions). The filter looks at the files, not at the definition, so a table that starts to keep deleted
   rows is safe before somebody describes it. "Combine tables" (`clean_tables.py`) and DuckDB still refuse Delta; each has a test with a described live table.
 - Live comes from the job, not from the definition. When the `live` of a definition says something else, the catalog has a problem

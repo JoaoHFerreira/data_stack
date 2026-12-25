@@ -138,8 +138,8 @@ late. With very many files the number of rows is "Not known".
 
 Rows are read only when the page of the table is open: at most 20, without personal columns and without
 `_record_hash`. A table without a definition in `analytics/tables` shows none, so bronze tables show no rows.
-A live (CDC) table shows what the source has now: a row that was deleted there is left out, and the page says that the table keeps
-such rows. The columns that only say how a change arrived (`_cdc_...`, `_deleted...`) are not in the rows either.
+Of a live (CDC) table, a row that is marked as deleted is left out, and the page says that the table keeps such rows. One exception:
+a message of a carrier can stay after its parcel was deleted, because MySQL does not report that ([limitations](../cdc/README.md#limitations)). The columns that only say how a change arrived (`_cdc_...`, `_deleted...`) are not in the rows either.
 
 A page says **This table holds personal data** when the definition marks a column as personal.
 
