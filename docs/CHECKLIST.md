@@ -17,7 +17,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
 | O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
 | O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
-| O42 | The portal shows no rows of live (CDC) and raw tables | live: a decision about rows that the source deleted and the columns of CDC; raw: definitions that mark personal columns | 🟡 the live tables are described, their rows are closed on purpose |
+| O42 | The portal shows no rows of raw tables | definitions that mark personal columns; first: does anybody need to look at raw rows? | 🟡 live tables are done |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
 The numbers O5, O6, O28, O29, O45 and O55 to O57 are parts of O1, and O39 is a part of O38.
@@ -53,7 +53,8 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-23 | The next parts of the portal are built in [checkpoints](detailed-todo/portal-connections.md#checkpoints), one after the other without asking in between |
 | 2026-12-23 | The license is [Apache 2.0](../LICENSE), and the repository stays public |
 | 2026-12-23 | The portal opens its pull requests on GitHub with the owner's own account ([what follows](detailed-todo/connectors.md#what-the-owner-decided)) |
-| 2026-12-24 | Claude writes what the live tables and their columns mean and which are personal; the owner checks it before the merge. Live tables stay closed for SQL, and their rows are not shown |
+| 2026-12-24 | Claude writes what the live tables and their columns mean and which are personal; the owner checks it before the merge. Live tables stay closed for SQL |
+| 2026-12-25 | The portal shows rows of live tables as the source has them now: without rows that were deleted there, without personal columns and without the columns that say how a change arrived (question 42, as recommended) |
 | 2026-12-24 | The text that a carrier writes (`description` of Shipment events) is personal, in the nightly and in the live table |
 | 2026-12-24 | The list of open points names only what can be decided or done now: all of AWS is one row, and the build history is left to Git |
 
