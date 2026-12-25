@@ -25,7 +25,7 @@ from conftest import answered, away
 from portal_server.app import create_app
 from portal_server.connections import AwayError, add_connections
 from portal_server.connections.known import connections
-from portal_server.connections.lake import CLOSED
+from portal_server.connections.lake import WITHOUT_DELETED
 from portal_server.connectors.object_store import Store
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -68,6 +68,7 @@ jobs:
     spec:
       tables:
         - {topic: cdc.live.shop_pg.sales.items, target: {path: s3://lake/silver/live/items}}
+        - {topic: cdc.live.shop_pg.sales.people, target: {path: s3://lake/silver/live/people}}
         - {topic: cdc.live.shop_pg.sales.nothing, target: {path: s3://lake/silver/live/nothing}}
 """
 
@@ -104,6 +105,10 @@ def repository(folder: Path) -> Path:
         ),
         "analytics/tables/silver/live/items.yaml": definition(
             "item_id:bigint:", "note:varchar:", "buyer:varchar:, personal: true"
+        )
+        + "live: true\n",
+        "analytics/tables/silver/live/people.yaml": definition(
+            "person_id:bigint:", "note:varchar:", "_cdc_op:varchar:", "_deleted:boolean:"
         )
         + "live: true\n",
         "k8s/charts/cdc-applier/values.yaml": APPLIER,
@@ -268,9 +273,27 @@ def test_a_delta_table_is_read_through_its_log(portal, lake):
     assert tables(portal)["silver-live-nothing"]["unread"] == "Nothing in the lake yet."
 
 
-def test_the_rows_of_a_live_table_are_closed_also_when_it_is_described(portal):
+def test_the_rows_of_a_live_table_are_those_that_the_source_has_now(portal):
     answer = portal.get("/api/lake/rows/silver-live-items")
-    assert answer.json() == {"columns": [], "rows": [], "hidden": 0, "why": CLOSED}
+    body = answer.json()
+    assert sorted((row["item_id"], row["note"]) for row in body["rows"]) == [(1, "a"), (2, "changed")]
+    assert [column["name"] for column in body["columns"]] == ["item_id", "note"]
+    assert "Ana" not in answer.text and "deleted-note" not in answer.text
+    assert (body["hidden"], body["note"]) == (1, "")
+
+
+def test_a_row_that_a_live_table_keeps_after_its_deletion_is_not_shown(portal, lake):
+    """As cdc-applier writes a table with `delete_mode: soft`."""
+    uri = "s3://lake/silver/live/people"
+    kept = {"person_id": [1, 2], "note": ["here", "gone-note"], "_deleted": [False, True]}
+    write_deltalake(
+        uri, pa.table({**kept, "_cdc_op": ["c", "d"]}), storage_options=delta_options(lake, ADMIN)
+    )
+    answer = portal.get("/api/lake/rows/silver-live-people")
+    body = answer.json()
+    assert body["rows"] == [{"person_id": 1, "note": "here"}]
+    assert (body["hidden"], body["note"]) == (2, WITHOUT_DELETED)
+    assert "gone-note" not in answer.text
 
 
 def test_rows_never_have_personal_columns(portal):

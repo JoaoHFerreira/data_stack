@@ -740,7 +740,7 @@ below *Clean*, which has rules.
 addresses and tax numbers, and its page did not say so. There was *Orders* and *Orders (live)*, without a word about which to use.
 
 **Now.** Every live table says what it and its columns mean, and its page says when it holds personal data. Where two tables look the
-same, both say which one to use. A live table cannot be asked with SQL, and its rows are not shown yet (O42).
+same, both say which one to use. A live table cannot be asked with SQL. With the lake connected, its page shows a few rows, as the source has them now.
 
 **Try it yourself.** With `make -C portal serve`, open <http://localhost:8100/#table-silver-sales-customers> and look for the columns marked
 *Personal*. Then open <http://localhost:8100/#table-silver-sales-orders> and <http://localhost:8100/#table-silver-commerce-orders>.
