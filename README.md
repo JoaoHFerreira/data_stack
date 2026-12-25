@@ -186,6 +186,7 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Propo
 | Area | For people | For agents |
 |------|-----------|------------|
 | Overview | [docs/architecture.md](docs/architecture.md), [docs/CHECKLIST.md](docs/CHECKLIST.md) (status, open points), [docs/GAPS.md](docs/GAPS.md) (what is missing and why), [docs/ROADMAP.md](docs/ROADMAP.md) (what comes next) | [AGENTS.md](AGENTS.md) |
+| Security | [SECURITY.md](SECURITY.md): how to report a weakness, and what is known | [AGENTS.md](AGENTS.md) |
 | Business rules | [docs/business-rules.md](docs/business-rules.md): what the numbers in gold tables and dashboards mean | [AGENTS.md](AGENTS.md) |
 | Gold tables and dashboards | [analytics/README.md](analytics/README.md): the columns, their types and their meaning, the dashboards, and how Trino and Metabase get them | [AGENTS.md](analytics/AGENTS.md) |
 | Conventions | [docs/component-contract.md](docs/component-contract.md), [docs/code-style.md](docs/code-style.md), [PR template](.github/pull_request_template.md) | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) |

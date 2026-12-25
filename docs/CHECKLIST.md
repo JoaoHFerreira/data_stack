@@ -15,7 +15,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
-| O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
+| O40 | Private reporting of weaknesses and Dependabot security updates are off | the owner: two settings ([how](GAPS.md#o40-security-settings-of-the-repository)), in a second wave | 🟡 `SECURITY.md` is there |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
 The numbers O5, O6, O28, O29, O45 and O55 to O57 are parts of O1, and O39 is a part of O38.
@@ -57,6 +57,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-25 | Delegate: rows that MySQL deletes through `ON DELETE CASCADE` stay in live tables, and O24 is closed. Only *Shipment events (live)* is concerned; the nightly tables are written new each night. To be opened again when a real source deletes this way, or when a check finds such rows |
 | 2026-12-24 | The text that a carrier writes (`description` of Shipment events) is personal, in the nightly and in the live table |
 | 2026-12-24 | The list of open points names only what can be decided or done now: all of AWS is one row, and the build history is left to Git |
+| 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per
