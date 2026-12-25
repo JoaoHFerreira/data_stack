@@ -56,6 +56,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-24 | Claude writes what the live tables and their columns mean and which are personal; the owner checks it before the merge. Live tables stay closed for SQL, and their rows are not shown |
 | 2026-12-24 | The text that a carrier writes (`description` of Shipment events) is personal, in the nightly and in the live table |
 | 2026-12-24 | The list of open points names only what can be decided or done now: all of AWS is one row, and the build history is left to Git |
+| 2026-12-25 | An agent, the [delegate](../.claude/agents/owner-delegate.md), decides in the place of the owner, who looks once a week. It may also choose new work, so the pause of 2026-12-23 is over. Its page says what stays with the owner |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
 once more on S3; Spark images are about 2.6 GB; CDC messages are JSON only; one applier per

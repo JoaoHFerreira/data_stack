@@ -1,7 +1,7 @@
 # Self-service: a plan to decide, one task at a time
 
 **This page has two parts:** [finished work](#review-what-was-built-in-this-run) to look at, and
-[7 tasks](#all-tasks) to decide. No task is started before the owner says yes. Eight others are finished (T1, T2, T4, T5,
+[7 tasks](#all-tasks) to decide. No task is started before the owner or the [delegate](../.claude/agents/owner-delegate.md) says yes. Eight others are finished (T1, T2, T4, T5,
 T7, T8, T9 and T11): they are cards in the first part now, and their numbers are not used again.
 
 ## Start here: five steps that show the most

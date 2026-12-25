@@ -19,6 +19,7 @@ that every link in this index and in the others works.
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
 | Which gold tables and dashboards exist, and what is in each column? | [analytics/README.md](../analytics/README.md) |
 | **What does the owner still have to answer?** | [QUESTIONS.md](QUESTIONS.md) |
+| Who decides while the owner is away, and what may it never decide? | [the delegate](../.claude/agents/owner-delegate.md) (an agent; it reports to the owner once a week) |
 | **What would make the platform easier for people and for assistants, and what do I decide?** | [self-service-plan.md](self-service-plan.md) (one card per task, to follow from top to bottom) |
 | What is open, and what was decided? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, decisions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
