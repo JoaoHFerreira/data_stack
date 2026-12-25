@@ -200,6 +200,7 @@ describe('with the lake and the quality results', () => {
     rows: [{ order_id: 4711 }],
     hidden: 1,
     why: '',
+    note: '',
   };
   const lake = (more: Partial<Table>): Catalog => ({
     ...CATALOG,
@@ -221,6 +222,13 @@ describe('with the lake and the quality results', () => {
       why: 'check',
     },
   };
+
+  it('says that rows are left out which the source deleted', async () => {
+    answer({ ...rows, note: 'This table also keeps rows that were deleted in the source.' });
+    await open('table-silver-shop-orders', lake(loaded));
+    expect(text()).toContain('4711');
+    expect(text()).toContain('also keeps rows that were deleted in the source');
+  });
 
   it('shows rows, size, age, the last run, and the days without a result', async () => {
     const fetched = answer(rows);

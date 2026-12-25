@@ -34,7 +34,7 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 
 | ID | Gap | Complexity | Model | Question |
 |---|---|---|---|---|
-| [O40](#o40-security-settings-of-the-repository) | No way to report a weakness; security updates are off | Low | `haiku` | 2 |
+| [O40](#o40-security-settings-of-the-repository) | Private reporting of weaknesses and security updates are off | Low | `haiku` | 2 |
 | [O9](#o9-main-is-not-protected) | `main` is not protected | Medium | `sonnet` | 3 |
 | [O20](#o20-alerts-reach-nobody) | Alerts reach nobody | Medium | `sonnet` | 4 |
 | [O20](#o20-alerts-reach-nobody) | Nobody notices when the whole cluster is gone | Medium | `sonnet` | 4 |
@@ -45,7 +45,6 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 | [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
-| [O42](#o42-the-portal-cannot-show-rows-of-live-and-raw-tables) | The portal shows no rows of live and raw tables | High | `opus` | 42 |
 
 ## Parked or blocked
 
@@ -64,8 +63,7 @@ Nothing on this page can start without an answer or a talk. These do not touch e
 
 ```mermaid
 flowchart LR
-  Q["Answers of the owner"] --> F["O42, rows of live tables"]
-  Q --> D["O17, checks on live tables"]
+  Q["Answers of the owner"] --> D["O17, checks on live tables"]
   Q --> S["O40, security settings"]
   T["A talk with the owner"] --> I["O38, then loading a past day"]
 ```
@@ -208,17 +206,8 @@ data. There is no written procedure. It needs the design above first; then a tes
 
 ### O40: security settings of the repository
 
-The repository is public, but has no `SECURITY.md` and private vulnerability reporting is off, so nobody
-knows where to report a weakness. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
+[SECURITY.md](../SECURITY.md) says how to report a weakness, but the button that it names is not there: private vulnerability reporting is
+off. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
 
-**Fix:** the owner turns on private reporting and security updates; a short `SECURITY.md` points to it.
-
-### O42: the portal cannot show rows of live and raw tables
-
-The portal shows rows only of tables that have a [definition](../analytics/README.md), because the definition
-says which columns are personal. The bronze tables have none. The live tables (CDC) have one, but their rows are closed on purpose: they
-can hold rows that the source deleted, and columns that only say how a change arrived.
-
-**Fix:** the owner decides what to show of a deleted row and of the CDC columns. Then open the live tables in
-`portal/server/src/portal_server/connections/lake.py` (`CLOSED`), without the personal columns. Then definitions for bronze.
-Checks on CDC tables themselves are O17.
+**Fix:** the owner opens *Settings → Advanced Security* of the repository and turns on *Private vulnerability reporting* and
+*Dependabot security updates*. Then the second way in `SECURITY.md` can go.

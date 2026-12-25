@@ -39,6 +39,7 @@ interface Preview {
   rows: Row[];
   hidden: number;
   why: string;
+  note: string;
 }
 
 /** A few rows, asked only when the page is open. */
@@ -73,9 +74,10 @@ export function LakeRows({ table }: { table: Table }) {
             rows={preview.rows}
             limit={preview.rows.length}
           />
+          {preview.note && <p className="quiet">{preview.note}</p>}
           {preview.hidden > 0 && (
             <p className="quiet">
-              {count(preview.hidden, 'column')} not shown: personal, or nobody has described it.
+              {count(preview.hidden, 'column')} not shown: personal, technical, or nobody has described it.
             </p>
           )}
         </>
