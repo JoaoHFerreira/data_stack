@@ -208,10 +208,11 @@ data. There is no written procedure. It needs the design above first; then a tes
 
 ### O40: security settings of the repository
 
-The repository is public, but has no `SECURITY.md` and private vulnerability reporting is off, so nobody
-knows where to report a weakness. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
+[SECURITY.md](../SECURITY.md) says how to report a weakness, but the button that it names is not there: private vulnerability reporting is
+off. GitHub's `dependabot_security_updates` is `disabled`, so a known weakness waits for the weekly update.
 
-**Fix:** the owner turns on private reporting and security updates; a short `SECURITY.md` points to it.
+**Fix:** the owner opens *Settings → Advanced Security* of the repository and turns on *Private vulnerability reporting* and
+*Dependabot security updates*. Then the second way in `SECURITY.md` can go.
 
 ### O42: the portal cannot show rows of live and raw tables
 

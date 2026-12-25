@@ -16,7 +16,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: which columns stay, and whether a delete erases them | ⬜ |
 | O24 | CDC misses rows that MySQL deletes through `ON DELETE CASCADE` | the owner: fix or accept | ⬜ documented |
 | O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
-| O40 | No `SECURITY.md`; private reporting and Dependabot security updates are off | the owner: two settings | ⬜ |
+| O40 | Private reporting of weaknesses and Dependabot security updates are off | the owner: two settings ([how](GAPS.md#o40-security-settings-of-the-repository)) | 🟡 `SECURITY.md` is there |
 | O42 | The portal shows no rows of live (CDC) and raw tables | live: a decision about rows that the source deleted and the columns of CDC; raw: definitions that mark personal columns | 🟡 the live tables are described, their rows are closed on purpose |
 
 Evidence, fixes, complexity, model and order: [GAPS.md](GAPS.md). Closed numbers are not used again; the next free one is O63.
