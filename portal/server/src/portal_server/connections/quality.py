@@ -5,7 +5,8 @@
 The endpoint and the key are the ones of the lake (connectors/object_store.py). The files have counts and rule
 names only ("Stored results" in processors/SILVER_JOB_SPEC.md and GOLD_JOB_SPEC.md). Rejected rows are in
 another folder, which the portal never reads. A day without a result is told apart from a day on which all
-checks passed. A run that was stopped is told apart from both: a gold run without rows breaks no rule.
+checks passed. A run that was stopped is told apart from both: a gold run without rows breaks no rule. The
+checks on a live table run beside it, so they never stop it.
 """
 
 from __future__ import annotations
@@ -22,8 +23,9 @@ import pyarrow.parquet as pq
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connections.lake import DEADLINE
 from portal_server.connectors.object_store import LAKE_ERRORS, Store, away
-from portal_server.pipelines import dataset, read_jobs
-from portal_server.words import ACTIONS, rule_text
+from portal_server.live_checks import jobs_with_checks
+from portal_server.pipelines import dataset
+from portal_server.words import ACTIONS, action_text, reason, rule_text
 
 DAYS = 14
 FILES = 3000
@@ -32,7 +34,7 @@ CAST = "cast_failed:"
 VERDICT = ["started_at", "target", "status", "rule", "action", "violations"]
 COLUMNS = [*VERDICT, "rows_in", "rows_rejected", "rows_out"]
 LAYERS = ("silver", "gold")
-NO_RESULTS = "Tables that follow a database live have no stored results of checks."
+NO_RESULTS = "Nothing checks this table, so there are no results."
 
 
 class Quality:
@@ -44,7 +46,7 @@ class Quality:
     def read(self, tables: Sequence[Json]) -> Additions:
         now = datetime.now(UTC)
         results = self._results(now)
-        rules = {job.target.id: job.rules for job in read_jobs(self.repository).found}
+        jobs = {job.target.id: job for job in jobs_with_checks(self.repository).found}
         news = {}
         for table in tables:
             if table["layer"] not in LAYERS:
@@ -52,7 +54,11 @@ class Quality:
             if not table["checksStored"]:
                 news[table["id"]] = {"noResults": NO_RESULTS}
             else:
-                news[table["id"]] = _news(rules[table["id"]], results.get(table["path"], []), now.date())
+                job, rows = jobs[table["id"]], results.get(table["path"], [])
+                found = _news(job.rules, rows, now.date())
+                news[table["id"]] = (
+                    _beside(found, job.rules, rows, now.date()) if job.follows_changes else found
+                )
         return Additions(news)
 
     def routes(self) -> None:
@@ -122,8 +128,7 @@ def _checks(rules: Sequence[Mapping[str, Any]], found: Mapping[str, Json]) -> li
     checks = []
     for rule in rules:
         for name, part in _named(rule):
-            action = rule.get("action", "fail")
-            check = {"text": rule_text(part), "action": ACTIONS.get(action, action)}
+            check = {"text": rule_text(part), "action": action_text(rule), **reason(rule)}
             checks.append(_with_result(check, found.get(name)))
     # A value that cannot be read as its type is shown only when there is one.
     for name, row in sorted(found.items()):
@@ -180,6 +185,25 @@ def _news(rules: Sequence[Mapping[str, Any]], rows: Sequence[Json], today: date)
     }
     if news["lastRun"]["stopped"] and (why := _why_stopped(list(found.values()))):
         news["lastRun"]["why"] = why
+    return news
+
+
+def _beside(news: Json, rules: Sequence[Mapping[str, Any]], rows: Sequence[Json], today: date) -> Json:
+    """The same for checks that run beside a live table. `failed` means that they found an error, not
+    that a run of the table was stopped, and they count no rows but the wrong ones. A
+    warning is something to know, so its day is not a bad one."""
+    errors = {_days_ago(row, today) for row in rows if row["status"] == "failed"}
+    news["warnDays"] = [day for day in news["badDays"] if day not in errors]
+    news["badDays"] = [day for day in news["badDays"] if day in errors]
+    news["stoppedDays"] = []
+    warnings = {rule_text(rule) for rule in rules if rule["action"] == "warn"}
+    news["checks"] = [
+        {**check, "warning": True} if check["text"] in warnings else check for check in news["checks"]
+    ]
+    if last := news.get("lastRun"):
+        started = datetime.fromisoformat(last["at"])
+        error = any(row["status"] == "failed" for row in rows if row["started_at"] == started)
+        news["lastRun"] = {"at": last["at"], "beside": True, "stopped": False, "error": error}
     return news
 
 

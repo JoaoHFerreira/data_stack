@@ -54,11 +54,13 @@ make -C quality test-integration   # Docker, about two minutes
 - `BIGINT UNSIGNED` of MySQL is `decimal(20,0)` in the live tables. The test messages are made like that too.
 - `unique` of dbt counts keys, not rows. Its `fail_calc` in `tables/` makes it count as the silver jobs do; each new table needs it.
 - A query over several tables names the one that it is about: `meta={"about": "<source>.<table>"}`. Without it the runner stops.
+- The portal shows `text` and `reason` of the `meta` of such a query. It reads these files without dbt, so `config(...)` holds only literals,
+  and a ready test is written as `name` or `{name: {...}}`.
 - Do not write with `DeltaStorageHandler`: it leaves an empty file and reports no error. `results.py` uses the S3 client of pyarrow.
 - `silver-runner` may write silver, which is more than this needs. It is why models are forbidden.
 - On its way in, `dbt-core` brings `text-unidecode`, which offers the Artistic licence or the GPL. We take the first. All else is Apache or MIT.
 
 ## Not built
 
-The results in the portal, the other six live tables, freshness, and checks on batch tables. They are
+The other six live tables, freshness, and checks on batch tables. They are
 part of O17 in [docs/GAPS.md](../docs/GAPS.md).

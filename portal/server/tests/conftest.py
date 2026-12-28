@@ -81,6 +81,21 @@ APPLIER = """
           tables:
             - {topic: cdc.live.stock_mysql.warehouse.stock, target: {path: s3://lake/silver/live/stock}}
 """
+LIVE_CHECKS = """
+    sources:
+      - name: live
+        tables:
+          - name: orders
+            config:
+              meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/live/orders"}
+            columns:
+              - {name: order_id, data_tests: [not_null, {unique: {config: {fail_calc: "count(*)"}}}]}
+"""
+LIVE_QUERY = """
+    {{ config(severity="warn", meta={"about": "live.orders",
+        "text": "Each order is in stock", "reason": "Some are expected."}) }}
+    select * from {{ source("live", "orders") }} anti join {{ source('shop', 'stock') }} using (order_id)
+"""
 RULES = """
     # Business rules
 
@@ -114,6 +129,8 @@ def repository(tmp_path: Path) -> Path:
         "cdc/connectors/instances/live/shop.env": POSTGRES,
         "cdc/connectors/instances/live/stock.env": "TEMPLATE=mysql\nDOMAIN=live\nSOURCE_NAME=stock_mysql\n",
         "docs/business-rules.md": RULES,
+        "quality/tables/live.yml": LIVE_CHECKS,
+        "quality/checks/live/orders_have_stock.sql": LIVE_QUERY,
         "portal/dist/index.html": '<!doctype html><html lang="en"><body>portal</body></html>',
     }
     for name, content in files.items():

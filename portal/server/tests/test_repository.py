@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from portal_server.catalog import read_catalog
+from portal_server.connections.quality import _named
+from portal_server.live_checks import read_live_checks
 from portal_server.pipelines import read_jobs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -22,6 +24,21 @@ def catalog():
 def test_every_file_can_be_read(catalog):
     assert catalog["problems"] == []
     assert catalog["terms"]
+
+
+def test_the_checks_on_live_tables_have_the_names_that_quality_stores(catalog):
+    """quality/tests/integration/test_live_tables.py finds the same five in the files of a real run."""
+    stored = {
+        place: {name for rule in rules for name, _ in _named(rule)}
+        for place, rules in read_live_checks(ROOT).items()
+    }
+    assert stored == {
+        "operations/shipments": {"not_null:shipment_id", "unique:shipment_id"},
+        "operations/shipment_events": {"not_null:event_id", "unique:event_id", "messages_have_a_parcel"},
+    }
+    live = [table for table in catalog["tables"] if table.get("format") == "delta"]
+    checked = {table["path"].removeprefix("silver/") for table in live if table["checks"]}
+    assert checked == set(stored) and len(live) > len(checked)
 
 
 def test_every_table_that_people_use_is_described(catalog):

@@ -75,6 +75,15 @@ def test_a_key_that_is_there_twice_counts_with_all_its_rows(manifest):
     assert {one["config"]["fail_calc"] for one in unique} == {"coalesce(sum(n_records), 0)"}
 
 
+def test_a_query_says_in_plain_words_what_it_asks(manifest):
+    """The portal shows them. A warning also says why it is not an error."""
+    queries = [one for one in manifest["nodes"].values() if not one.get("test_metadata")]
+    assert queries
+    for one in queries:
+        assert one["config"]["meta"]["text"], one["name"]
+        assert one["config"]["severity"].upper() == "ERROR" or one["config"]["meta"]["reason"], one["name"]
+
+
 def test_dbt_writes_no_table_and_keeps_no_row(manifest):
     kinds = {node["resource_type"] for node in manifest["nodes"].values()}
     assert kinds == {"test"}

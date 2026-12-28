@@ -1,6 +1,10 @@
 -- Messages of a carrier about a parcel that is not there. A warning, not an error: MySQL does not report the
 -- messages that it deletes with their parcel, and that was accepted (cdc/README.md, Limitations).
-{{ config(severity="warn", meta={"about": "operations.shipment_events"}) }}
+{{ config(severity="warn", meta={
+    "about": "operations.shipment_events",
+    "text": "Each message belongs to a parcel that exists",
+    "reason": "Some are expected: MySQL does not report the messages that it deletes together with their parcel.",
+}) }}
 
 -- The parcels are read first. A parcel that is created in between then has only new messages, which do not count yet:
 -- the two tables are written at different moments.

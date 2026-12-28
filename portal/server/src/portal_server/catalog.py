@@ -12,13 +12,13 @@ The names of the keys are those of `Table` in portal/src/types.ts.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from portal_server.dashboards import read_dashboards
-from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_jobs, read_yaml, source_system
-from portal_server.words import ACTIONS, rule_text, schedule_text, title_of
+from portal_server.live_checks import jobs_with_checks
+from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_yaml, source_system
+from portal_server.words import action_text, reason, rule_text, schedule_text, title_of
 
 DEFINITIONS = Path("analytics/tables")
 BUSINESS_RULES = Path("docs/business-rules.md")
@@ -32,7 +32,7 @@ Json = dict[str, Any]
 def read_catalog(root: Path) -> Json:
     if not (root / "airflow/dags/domains").is_dir():
         raise ReadError(f"{root} is not a copy of the repository: it has no airflow/dags/domains")
-    jobs = read_jobs(root)
+    jobs = jobs_with_checks(root)
     definitions, problems = _definitions(root)
     tables: dict[str, Json] = {}
     for job in jobs.found:
@@ -117,12 +117,6 @@ def source_table(source: SourceTable) -> Json:
     }
 
 
-def _action(rule: Mapping[str, Any]) -> str:
-    """`fail` is the default: processors/SILVER_JOB_SPEC.md."""
-    action = rule.get("action", "fail")
-    return ACTIONS.get(action, action)
-
-
 def _table(job: Job, definition: Json | None) -> Json:
     target = job.target
     live = job.follows_changes
@@ -139,12 +133,14 @@ def _table(job: Job, definition: Json | None) -> Json:
         "refresh": "Every day",
         "schedule": "All the time" if job.continuous else schedule_text(job.schedule, job.waits_for),
         "age": None,
-        "checks": [{"text": rule_text(rule), "action": _action(rule)} for rule in job.rules],
+        "checks": [
+            {"text": rule_text(rule), "action": action_text(rule), **reason(rule)} for rule in job.rules
+        ],
         "columns": _columns(job, definition, keys),
         "inputs": inputs,
         "path": _path(target),
         "format": "delta" if live else "parquet",
-        "checksStored": not live,
+        "checksStored": not live or bool(job.rules),
         "madeBy": {
             "kind": "change_stream" if live else "orchestrator",
             "pipeline": job.pipeline,

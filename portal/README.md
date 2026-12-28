@@ -175,11 +175,16 @@ it: the run found no rows, a check stopped it, or more rows were rejected than t
 The files are the stored results of the [silver](../processors/SILVER_JOB_SPEC.md#stored-results) and
 [gold](../processors/GOLD_JOB_SPEC.md#stored-results) jobs; they hold counts and rule names, never rows. A gold job
 rejects no row: its page shows how many rows were checked, and whether the job was stopped.
-A table without rules, such as a raw or a live (CDC) one, says under **Checks** that nothing checks it, with or
+A table without rules, such as a raw one and most live (CDC) ones, says under **Checks** that nothing checks it, with or
 without the lake.
 
+A live table has checks when [quality/](../quality/README.md) names it. They run each night beside the change stream, so its page
+never says that a run was stopped: it says that the last check found an error. A warning is yellow, with its number and the reason that
+somebody wrote down, and does not count as trouble. When the last check is older than a day, the page says how old it is. Without a result in 14 days,
+for example because the pipeline is switched off, the checks stay grey.
+
 Settings and key are those of the lake; `PORTAL_QUALITY_URI` points somewhere else than
-`<PORTAL_LAKE_URI>/quality`, which has a folder per layer. Rights: list the bucket and get `quality/*`. To try it, use
+`<PORTAL_LAKE_URI>/quality`, which has a folder per layer, and `live`. Rights: list the bucket and get `quality/*`. To try it, use
 the commands above and open a silver or gold table: **Checks** has the result of each rule and the 14 days.
 
 ### Lineage
