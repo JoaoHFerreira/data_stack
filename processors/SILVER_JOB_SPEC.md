@@ -671,7 +671,7 @@ also those without violations. The directory is one table, and one query reads i
 |--------|------|-------|
 | `run_id` | string | `quality.results.run_id`, else the run's own uuid |
 | `started_at` | timestamp | start of the run, the value of `_silver_processed_at` |
-| `engine` | string | `duckdb`, `spark` or `rust` |
+| `engine` | string | `duckdb`, `spark` or `rust`; `dbt` for the checks on live tables |
 | `target` | string | `target.path`, as in the result line: which table this is about |
 | `status` | string | `ok`, or `failed` when a gate stopped the job |
 | `error` | string | the gate's message when `failed`, else NULL |
@@ -693,6 +693,8 @@ also those without violations. The directory is one table, and one query reads i
 - The file uses `target.s3` and `target.compression`. The result line does not change.
 - Gold jobs store results with the same columns and file names, in a directory of their own
   ([what differs](GOLD_JOB_SPEC.md#stored-results)): change both specs together.
+- The nightly checks on live tables ([quality/](../quality/README.md)) write the same columns and file names, with `engine`
+  `dbt` and empty row counts, to `<lake>/quality/live`. They have a copy of the columns: change it too.
 - To know which run of a job made a result, see [Run log](#run-log): both keep the same
   `quality.results.run_id`.
 

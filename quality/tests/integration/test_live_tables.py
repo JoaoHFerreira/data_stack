@@ -152,7 +152,7 @@ def test_a_key_that_is_there_twice_or_missing_is_stored_and_then_an_error(tables
     tables.write_beside_the_applier(event=None)
     answer = tables.check()
     assert answer.exit_code == 1
-    assert tables.found()["unique:event_id"] == ("failed", 1)
+    assert tables.found()["unique:event_id"] == ("failed", 2), "both rows, as in the silver jobs"
     assert tables.found()["not_null:event_id"] == ("failed", 1)
     assert tables.found()["unique:shipment_id"] == ("ok", 0)
 

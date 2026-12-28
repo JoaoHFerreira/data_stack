@@ -66,6 +66,15 @@ def test_the_key_of_each_table_is_there_and_unique(manifest, sources):
             assert (source["unique_id"], key, check, "ERROR") in checked, f"{name}: {check} {key}"
 
 
+def test_a_key_that_is_there_twice_counts_with_all_its_rows(manifest):
+    """SILVER_JOB_SPEC.md, `unique`. The results of all engines are read together."""
+    unique = [
+        one for one in manifest["nodes"].values() if one.get("test_metadata", {}).get("name") == "unique"
+    ]
+    assert unique
+    assert {one["config"]["fail_calc"] for one in unique} == {"coalesce(sum(n_records), 0)"}
+
+
 def test_dbt_writes_no_table_and_keeps_no_row(manifest):
     kinds = {node["resource_type"] for node in manifest["nodes"].values()}
     assert kinds == {"test"}

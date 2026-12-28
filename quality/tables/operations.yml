@@ -1,4 +1,5 @@
 # Live tables that CDC writes, and the checks on their keys. What a column means: analytics/tables.
+# `fail_calc`: count every row of a key that is there twice, as the silver jobs do. dbt alone counts the keys.
 sources:
   - name: operations
     tables:
@@ -6,9 +7,9 @@ sources:
         config:
           meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/shipments"}
         columns:
-          - {name: shipment_id, data_tests: [not_null, unique]}
+          - {name: shipment_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
       - name: shipment_events
         config:
           meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/shipment_events"}
         columns:
-          - {name: event_id, data_tests: [not_null, unique]}
+          - {name: event_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}

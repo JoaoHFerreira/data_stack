@@ -52,6 +52,7 @@ make -C quality test-integration   # Docker, about two minutes
 - `dbt show` does not load the tables of a plugin, so it finds no schema. The README has another way to see the rows.
 - A missing table is a `Compilation Error` of the check, not a failed check. The exit code is 1 in both cases.
 - `BIGINT UNSIGNED` of MySQL is `decimal(20,0)` in the live tables. The test messages are made like that too.
+- `unique` of dbt counts keys, not rows. Its `fail_calc` in `tables/` makes it count as the silver jobs do; each new table needs it.
 - A query over several tables names the one that it is about: `meta={"about": "<source>.<table>"}`. Without it the runner stops.
 - Do not write with `DeltaStorageHandler`: it leaves an empty file and reports no error. `results.py` uses the S3 client of pyarrow.
 - `silver-runner` may write silver, which is more than this needs. It is why models are forbidden.

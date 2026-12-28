@@ -217,7 +217,7 @@ depends_on = ["duckdb-bronze", "duckdb-silver"]
 
 [components.quality]
 path = "quality"
-description = "Checks on finished tables of the lake, with dbt ; what they found is stored for the portal"
+description = "Checks on finished tables of the lake, with dbt; what they found is stored for the portal"
 toolchains = ["python", "docker"]
 services = []
 images = ["quality-checks"]
