@@ -55,12 +55,10 @@ def test_text_is_quoted():
 def test_the_definitions_in_git_are_accepted():
     """There can be more: the data portal proposes tables."""
     ours = {"gold_commerce.daily_sales", "gold_commerce.delivery_performance", "gold_commerce.product_sales"}
-    ours |= {"silver_commerce.order_items", "silver_commerce.refunds"}
+    ours |= {"silver_commerce.order_items", "silver_commerce.refunds", "silver_commerce.shipment_events"}
     names = {table.full_name for table in read_tables(git_definitions(), LAKE)}
     assert ours <= names
-    assert not names & {"silver_commerce.orders", "silver_commerce.shipment_events"}, (
-        "they have personal columns"
-    )
+    assert "silver_commerce.orders" not in names, "it has a personal column"
 
 
 def test_one_table_with_a_personal_column_stops_the_registration():

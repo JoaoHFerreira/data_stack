@@ -39,6 +39,9 @@
 # run_id makes a retried task replace its own file. How to query it: airflow/README.md,
 # "Quality results".
 #
+# Silver leaves out the personal columns that no gold table, rule or dashboard uses (`exclude`): the owner's decision of
+# 2026-12-28, docs/CHECKLIST.md. To bring one back: take it out of `exclude` and describe it in analytics/tables.
+#
 # Each run of a job keeps the job and its result line, which names the run and its columns, in
 # s3://<lake>/_runs/<layer>/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
 # stack-lineage reads them, and follows a column or a row back to its source: airflow/README.md,
@@ -214,7 +217,9 @@ tasks:
       - >-
         {"version": 1,
          "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/orders"},
-         "transform": {"exclude": ["metadata", "notes"], "trim": ["coupon_code"], "empty_to_null": true,
+         "transform": {"exclude": ["metadata", "notes", "shipping_address_id", "billing_address_id",
+                                   "ship_to_city", "ship_to_postal_code"],
+                       "trim": ["coupon_code"], "empty_to_null": true,
                        "uppercase": ["currency", "ship_to_country"],
                        "cast": {"order_id": "bigint", "customer_id": "bigint",
                                 "grand_total": "decimal(12,2)", "placed_at": "timestamp"}},
@@ -253,8 +258,7 @@ tasks:
       - >-
         {"version": 1,
          "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipment_events"},
-         "transform": {"exclude": ["carrier_payload"], "trim": ["location", "description"],
-                       "empty_to_null": true,
+         "transform": {"exclude": ["carrier_payload", "location", "description"], "empty_to_null": true,
                        "cast": {"event_id": "bigint", "shipment_id": "bigint", "event_time": "timestamp"}},
          "deduplicate": {"keys": ["shipment_id", "event_type", "event_time"],
                          "order_by": ["event_id"], "keep": "earliest"},

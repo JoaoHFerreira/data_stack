@@ -255,8 +255,8 @@ MONEY = [total("order-items.line_total")]
         (("order-items", [COUNT], [split("orders.nothing")]), "it is not there, or no key leads to it"),
         (("order-items", [COUNT], [split("orders._record_hash")]), "it is not there, or no key leads to it"),
         (
-            ("order-items", [COUNT], [split("orders.ship_to_city")]),
-            "ship_to_city says something about a person",
+            ("order-items", [COUNT], [split("orders.customer_id")]),
+            "customer_id says something about a person",
         ),
         (
             ("order-items", [COUNT], SKU, [only("orders.customer_id", "is", "7")]),

@@ -9,6 +9,7 @@ import json
 import re
 
 import pytest
+import yaml
 from dag_factory.config import load_pipeline
 
 from .conftest import DOMAINS_DIR
@@ -142,6 +143,25 @@ def test_personal_data_that_gold_does_not_need_stays_out_of_the_lake():
     for task_id, words in personal.items():
         query = jobs[task_id]["source"]["query"]
         assert [word for word in words if word in query] == [], task_id
+
+
+def test_silver_leaves_out_the_personal_columns_that_nothing_uses():
+    """Decided by the owner. Without `exclude` a column is copied, also when nobody describes it."""
+    jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
+    unused = {
+        "silver_orders": {"shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code"},
+        "silver_shipment_events": {"location", "description"},
+    }
+    for task_id, columns in unused.items():
+        assert columns <= set(jobs[task_id]["transform"]["exclude"]), task_id
+    tables = DOMAINS_DIR.parents[2] / "analytics" / "tables" / "silver" / "commerce"
+    personal = {
+        f"{path.stem}.{column['name']}"
+        for path in tables.glob("*.yaml")
+        for column in yaml.safe_load(path.read_text())["columns"]
+        if column.get("personal")
+    }
+    assert personal == {"orders.customer_id"}
 
 
 def test_lake_daily_keeps_a_record_of_every_run():

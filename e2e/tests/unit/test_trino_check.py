@@ -26,8 +26,8 @@ def problems(sql):
     return {name: problem for name, problem in compare_clean(Source(), sql) if problem}
 
 
-def test_orders_are_closed_and_their_items_are_open():
-    assert "order_items" in OPEN and not OPEN & {"orders", "shipment_events"}
+def test_orders_are_closed_and_tables_without_a_person_are_open():
+    assert {"order_items", "shipment_events"} <= OPEN and "orders" not in OPEN
 
 
 def test_all_rows_and_no_personal_table():

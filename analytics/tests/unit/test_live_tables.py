@@ -150,10 +150,11 @@ def test_a_column_that_is_marked_in_the_nightly_copy_is_marked_here_too():
         assert marked(SILVER[copy]) <= marked(LIVE[name]), name
 
 
-def test_the_text_of_the_carrier_is_marked_where_it_is_copied():
+def test_the_text_of_the_carrier_is_marked_and_not_in_the_nightly_copy():
     """The simulator writes fixed sentences, so its data does not show that a carrier can name a person."""
-    for name in ("operations/shipment_events", "commerce/shipment_events"):
-        assert {"location", "description"} <= marked(SILVER[name]), name
+    text = {"location", "description"}
+    assert text <= marked(SILVER["operations/shipment_events"])
+    assert not text & {column["name"] for column in SILVER["commerce/shipment_events"]["columns"]}
 
 
 def test_two_tables_of_the_same_source_say_which_one_to_use():
