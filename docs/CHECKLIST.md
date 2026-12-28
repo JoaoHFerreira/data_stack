@@ -60,6 +60,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-25 | An agent, the [delegate](../.claude/agents/owner-delegate.md), decides in the place of the owner, who looks once a week. It may also choose new work, so the pause of 2026-12-23 is over. Its page says what stays with the owner, who approved it |
 | 2026-12-28 | Delegate: dbt tests, without dbt models, check finished tables. First a trial on *Shipments (live)* and *Shipment events (live)* (part of question 5). To take it back, revert #134 |
 | 2026-12-28 | Delegate: the dbt checks run each night in `commerce__live_checks`, paused like the rest of CDC, with the account `silver-runner`, and store their counts in `quality/live` in the format of the silver jobs. An error in a key makes the run red; a message without a parcel stays a warning. The portal shows them in a pull request of its own; the other six live tables wait |
+| 2026-12-28 | Delegate: in the portal, a warning of the nightly checks on live tables is yellow, with its number and reason, and does not count as trouble. A `warn` rule of the nightly tables stays red as before. Without a result in 14 days the portal says that the check may be switched off. To take it back, revert #163 |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 
