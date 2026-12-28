@@ -1,5 +1,5 @@
 global: {environment: local, imageRegistry: ""}
-image: {repository: metabase/metabase, tag: v0.66.1.1, pullPolicy: IfNotPresent}
+image: {repository: metabase/metabase, tag: v0.66.2, pullPolicy: IfNotPresent}
 serviceAccountName: metabase            # created by pipeline-runtime
 replicas: 1
 javaOpts: "-Xmx1g"
