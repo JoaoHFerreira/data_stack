@@ -3,8 +3,9 @@
 [dbt](https://github.com/dbt-labs/dbt-core) asks questions about tables after they were written, and answers with a number: how many
 rows are wrong. It uses dbt for its tests only. There are no dbt models, so nothing here writes to the lake.
 
-**This is a trial.** It checks two of the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. A person starts it;
-no pipeline runs it yet, and the [portal](../portal/README.md) doesn't show the results. The checks before the write are part of the silver
+It checks two of the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. The pipeline
+[commerce__live_checks](../airflow/dags/domains/commerce/live_checks.yaml) runs it each night after their maintenance, and stores the
+results. The [portal](../portal/README.md) doesn't show them yet. The checks before the write are part of the silver
 jobs ([SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md)). Why two ways: [data-quality.md](../docs/detailed-todo/data-quality.md).
 
 ## What is checked
@@ -22,7 +23,21 @@ two tables are written at different moments.
 The warning can be wrong for a moment: when a parcel and its messages are deleted while the check runs, or during the first load of
 the tables. Run it again before you search for a mistake.
 
-## Run it
+## What a run does
+
+| Result | Exit code, task | Stored | Alert |
+|---|---|---|---|
+| all good | 0, green | yes, with zeros | no |
+| a warning | 0, green, with the number in the log | yes, `status` `ok` | no |
+| an error in a key | 1, red | yes, `status` `failed` | `PipelineFailed` |
+| a table is missing, the lake does not answer, or a check could not run | 1, red | nothing for that table | `PipelineFailed` |
+| the result cannot be stored | 1, red | no | `PipelineFailed` |
+
+It never stops CDC and never changes a table. The results are files in `<lake>/quality/live/`, one per table and run, with the columns of
+[Stored results](../processors/SILVER_JOB_SPEC.md#stored-results): `engine` is `dbt`, and the counts of rows are empty. A retry replaces its file.
+The pipeline is created paused, like the other two of CDC, because CDC is optional.
+
+## Run it by hand
 
 ```bash
 export LAKE_SILVER_URI=s3://lake/silver
@@ -62,11 +77,18 @@ Then add a case to `tests/integration/` that breaks the rule on purpose, and run
 |---|---|
 | Does dbt read Delta on S3 correctly? | yes, with its [Delta plugin](https://github.com/duckdb/dbt-duckdb), which is marked experimental: on tables that cdc-applier wrote, also after deletes and a compaction |
 | Is it fast enough? | 1 million parcels and 5 million messages in small columns: 8 seconds for the five checks, on MinIO on the same machine |
-| How much memory? | about 730 MB for that |
+| How much memory? | about 730 MB for that. The image with 1 million parcels and 3 million messages, all columns filled: 7 seconds, about 570 MiB (sampled) |
 | Can it stay green by mistake? | not when a table or the lake is missing. dbt is content when no check fits a name, so `make check` has no way to choose |
 
-Not tried: S3 on AWS, a table in a cluster while it is being written, and wide tables of this size.
+Not tried: S3 on AWS. In a cluster it runs beside the appliers in [e2e/observability](../e2e/observability/README.md).
 
 ## Deployment requirements
 
-None yet: no image, no pod. It needs Python 3.12 or 3.13, about 1 GB of memory, and `s3:GetObject` and `s3:ListBucket` on `silver/`.
+| What | Value |
+|---|---|
+| Image | `quality-checks`: Python 3.12, user 10001, works with a read-only disk and an `emptyDir` on `/tmp` |
+| Arguments | `--run-id`: the same for each attempt of a run, so a retry replaces its files |
+| Environment | `LAKE_SILVER_URI`, `LAKE_QUALITY_URI`; the endpoint, region and key of S3 as for the CDC applier |
+| CPU, memory | request 250m and 1 GiB, limit 1 and 2 GiB |
+| S3 | `GetObject` on `silver/*`, `PutObject` on `quality/*`, `ListBucket`. The pipeline uses `silver-runner` |
+| Ports, secrets, databases | none |

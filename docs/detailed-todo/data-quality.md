@@ -1,6 +1,6 @@
 # Data quality: our own framework or a tool?
 
-**Status: a proposal.** Of the [steps](#steps) the first is built, and the second has begun: a [trial of dbt](../../quality/README.md) on two live
+**Status: a proposal.** Of the [steps](#steps) the first is built, and the second has begun: [dbt tests](../../quality/README.md) each night on two live
 tables. The stored results of each rule exist too
 ([what is stored](../../processors/SILVER_JOB_SPEC.md#stored-results)). Words such as `max_ratio`, `mask` and
 `column_types` are proposals, not keys that work today.
@@ -38,6 +38,9 @@ flowchart LR
 ```
 
 ## What the owner decides
+
+Decided, for checks after the write: a tool, and it is dbt (questions 1 and 2, [2026-12-28](../CHECKLIST.md#decisions)). Before the write,
+question 1 is still open, as are the others.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -295,7 +298,7 @@ part of step 2.
 - **Removing a CDC column.** Bringing it back needs a new snapshot, and its history is lost.
 - **Keys in the spec.** Three engines and every job depend on them.
 
-Easy to reverse: dbt tests (delete the folder) and the shared file (commit the expanded jobs).
+Easy to reverse: dbt tests (revert #134 and what was built on it) and the shared file (commit the expanded jobs).
 
 ## Found on the way
 

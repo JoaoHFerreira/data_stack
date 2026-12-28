@@ -1,4 +1,4 @@
-"""A lake on MinIO, with the image of the chart, and the key that the chart gives to readers."""
+"""Lakes on MinIO, with the image of the chart. One key only reads, another may also store results."""
 
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from project import ROOT
-
+PROJECT = Path(__file__).resolve().parents[2]
+ROOT = PROJECT.parent
 CHART = ROOT / "k8s/charts/minio"
 ADMIN = ("minioadmin", "minioadmin-dev-only")
 READER = ("lake-reader", "quality-test-only-reader")
+RUNNER = ("quality-runner", "quality-test-only-runner")
 
 
 def docker(*arguments: str) -> str:
@@ -33,8 +34,16 @@ def image(values: dict[str, str]) -> str:
 
 
 class Lake:
-    def __init__(self, address: str) -> None:
-        self.address = address
+    def __init__(self, address: str, client: str = "") -> None:
+        self.address, self.client = address, client
+
+    def add(self, bucket: str) -> None:
+        self.administer(f"mc mb lake/{bucket}")
+
+    def administer(self, script: str) -> None:
+        login = f"mc alias set lake http://{self.address} {ADMIN[0]} {ADMIN[1]}\n"
+        options = ["--rm", "--memory", "256m", "--network", "host", "--entrypoint", "/bin/sh"]
+        docker("run", *options, self.client, "-ec", login + script)
 
     def keys(self, user: tuple[str, str]) -> dict[str, str]:
         return {
@@ -70,25 +79,26 @@ def lake() -> Iterator[Lake]:
         docker("run", *options, *user, image(images["image"]), "server", "/data")
         address = docker("port", name, "9000/tcp").splitlines()[0]
         _wait(f"http://{address}/minio/health/ready")
-        _add_reader(address, image(images["client"]["image"]))
-        yield Lake(address)
+        lake = Lake(address, image(images["client"]["image"]))
+        lake.administer(_users())
+        yield lake
     finally:
         subprocess.run(["docker", "rm", "--force", "--volumes", name], capture_output=True, check=False)
 
 
-def _add_reader(address: str, client: str) -> None:
-    policy = (CHART / "files/read-only-policy.json").read_text().replace("__BUCKET__", "lake")
-    script = f"""mc alias set lake http://{address} {ADMIN[0]} {ADMIN[1]}
-mc mb lake/lake
-mc admin user add lake {READER[0]} {READER[1]}
-cat > /tmp/policy.json <<'POLICY'
-{policy}
-POLICY
-mc admin policy create lake read-only-lake /tmp/policy.json
-mc admin policy attach lake read-only-lake --user {READER[0]}
+def _users() -> str:
+    """The reader of the chart, and a runner with those rights of silver-runner that this needs."""
+    reader = json.loads((CHART / "files/read-only-policy.json").read_text().replace("__BUCKET__", "*"))
+    store = {"Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ["arn:aws:s3:::*/quality/*"]}
+    runner = {**reader, "Statement": [*reader["Statement"], store]}
+    script = ""
+    for (name, secret), policy in ((READER, reader), (RUNNER, runner)):
+        script += f"""mc admin user add lake {name} {secret}
+echo '{json.dumps(policy)}' > /tmp/{name}.json
+mc admin policy create lake {name} /tmp/{name}.json
+mc admin policy attach lake {name} --user {name}
 """
-    options = ["--rm", "--memory", "256m", "--network", "host", "--entrypoint", "/bin/sh"]
-    docker("run", *options, client, "-ec", script)
+    return script
 
 
 def _wait(url: str, seconds: int = 60) -> None:

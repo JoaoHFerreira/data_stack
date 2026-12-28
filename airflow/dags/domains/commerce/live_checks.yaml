@@ -1,0 +1,28 @@
+# DAG commerce__live_checks: dbt tests on live tables (quality/README.md), after the nightly maintenance.
+# It only reads them and stores what it found in <lake>/quality/live. An error makes the task red, which is an alert;
+# CDC goes on. A warning keeps it green. Paused like the other two pipelines of CDC, because CDC is optional.
+description: Check the live tables and store the results
+schedule: "17 5 * * *"
+is_paused_upon_creation: true
+tags: [cdc, quality]
+default_args:
+  retries: 1
+  execution_timeout: 10m
+
+tasks:
+  - task_id: check_live_tables
+    operator: kubernetes_pod
+    image: "quality-checks:{{ var.value.get('data_stack_image_tag', 'dev') }}"
+    # It reads silver and writes quality. It may also write silver: the checks have no dbt models, and a test keeps it so.
+    service_account_name: silver-runner
+    labels:
+      data-stack.io/layer: silver
+      data-stack.io/domain: commerce
+      data-stack.io/pipeline: live_checks
+    arguments: ["--run-id", "{{ run_id }}"]   # the same for a retry, which then replaces its files
+    env_from:
+      - {config_map: lake-config}
+      - {secret: lake-s3-credentials, optional: true}
+    resources:
+      requests: {cpu: 250m, memory: 1Gi}
+      limits: {cpu: "1", memory: 2Gi}

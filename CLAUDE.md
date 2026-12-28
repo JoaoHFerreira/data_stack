@@ -32,7 +32,7 @@ for a yes: docs/self-service-plan.md.
 | `cdc/` | Debezium connectors, Kafka Connect image, `cdc-applier` (Kafka → Delta silver) |
 | `lineage/` | command line tool: where a column or a row comes from, and which tables and dashboards use a column |
 | `analytics/` | table descriptions (what each silver and gold table and column means, its owner), dashboards on gold, and the jobs that bring them to Trino and Metabase |
-| `quality/` | dbt tests on finished tables, no models; a trial on two live tables that nothing runs by itself yet |
+| `quality/` | dbt tests on finished tables, no models; each night on two live tables, results stored in the lake |
 | `airflow/` | YAML → DAG factory (`dags/dag_factory/`), pipelines in `dags/domains/<domain>/` |
 | `k8s/` | Helm charts and [RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md) (names shared by charts, Terraform, pipelines) |
 | `terraform/` | AWS + local kind environments |

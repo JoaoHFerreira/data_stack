@@ -18,6 +18,7 @@ PIPELINES = sorted(p for p in COMMERCE.glob("*.yaml") if not p.name.startswith("
 PROCESSOR_IMAGES = {
     "duckdb-bronze", "spark-bronze", "rust-bronze",
     "duckdb-silver", "spark-silver", "rust-silver", "duckdb-gold", "cdc-applier",
+    "quality-checks",
 }  # fmt: skip
 # Top-level keys of the job specs in processors/ (strict on both sides).
 BRONZE_KEYS = {"version", "source", "target", "run_log", "engine_options"}
@@ -64,7 +65,7 @@ def image_name(task):
 
 def test_commerce_pipelines_exist():
     """There can be more: the data portal proposes pipelines, and the tests below look at each one."""
-    assert {"cdc_apply", "cdc_maintenance", "lake_daily"} <= {p.stem for p in PIPELINES}
+    assert {"cdc_apply", "cdc_maintenance", "lake_daily", "live_checks"} <= {p.stem for p in PIPELINES}
 
 
 @pytest.mark.parametrize("path", PIPELINES, ids=lambda p: p.stem)
@@ -217,6 +218,20 @@ def test_cdc_pipelines_mount_the_chart_job_files_and_start_paused():
             assert args["namespace"] == "cdc"
 
 
+def test_the_live_tables_are_checked_after_their_maintenance():
+    """quality/README.md. The run id makes a retry replace its result."""
+    spec = load_pipeline(COMMERCE / "live_checks.yaml")
+    maintenance = load_pipeline(COMMERCE / "cdc_maintenance.yaml")
+    minute, hour = (int(part) for part in spec.dag_args["schedule"].split()[:2])
+    before, at = (int(part) for part in maintenance.dag_args["schedule"].split()[:2])
+
+    assert spec.dag_args["is_paused_upon_creation"] is True
+    assert (hour, minute) > (at + 1, before), "its tasks may take an hour"
+    (task,) = spec.tasks
+    assert task.arguments["arguments"] == ["--run-id", "{{ run_id }}"]
+    assert task.arguments["service_account_name"] == "silver-runner"
+
+
 def test_max_active_runs_and_domain_defaults_pass_through(domains):
     domains("sales/_defaults.yaml", "start_date: 2025-01-01\nmax_active_runs: 3\n")
     one = domains("sales/a.yaml", "tasks: [{task_id: t, operator: empty}]\n")
@@ -244,7 +259,8 @@ def test_example_dags_build(airflow_builder):
     build_all, _ = airflow_builder
     dags = build_all(DOMAINS_DIR, strict=True)
 
-    assert {"commerce__lake_daily", "commerce__cdc_apply", "commerce__cdc_maintenance"} <= set(dags)
+    examples = ("lake_daily", "cdc_apply", "cdc_maintenance", "live_checks")
+    assert {f"commerce__{name}" for name in examples} <= set(dags)
     daily = dags["commerce__lake_daily"]
     assert daily.max_active_runs == 1
     assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}

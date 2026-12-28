@@ -217,17 +217,20 @@ depends_on = ["duckdb-bronze", "duckdb-silver"]
 
 [components.quality]
 path = "quality"
-description = "Checks on finished tables of the lake, with dbt (a trial: two live tables)"
+description = "Checks on finished tables of the lake, with dbt; what they found is stored for the portal"
 toolchains = ["python", "docker"]
 services = []
-images = []
-# Its unit tests compare the checks with the table definitions and the applier jobs. Its integration tests start the MinIO of
+images = ["quality-checks"]
+version_file = "pyproject.toml"
+# Its unit tests compare the checks with the table definitions, the applier jobs and the results of duckdb-silver. Its integration tests start the MinIO of
 # the chart, with the rights of its reader.
 paths = [
   "analytics/tables/silver/**",
   "k8s/charts/cdc-applier/values.yaml",
   "k8s/charts/minio/values.yaml",
   "k8s/charts/minio/files/**",
+  "processors/duckdb/silver/src/silver_duckdb/results.py",
+  "processors/duckdb/silver/uv.lock",
 ]
 # cdc-applier writes the tables that its integration tests check.
 depends_on = ["cdc"]
@@ -314,14 +317,15 @@ toolchains = ["python", "docker"]
 services = []
 images = []
 # `cdc` builds the Connect image and the applier, `k8s` stands for the charts.
-depends_on = ["cdc", "k8s", "oltp-simulator"]
-# What it shares with `e2e` and `e2e-cdc`, and the pipeline it breaks. Not `airflow` as a whole: `e2e` runs
+depends_on = ["cdc", "k8s", "oltp-simulator", "quality"]
+# What it shares with `e2e` and `e2e-cdc`, the pipeline it breaks, and the checks on live tables that it runs. Not `airflow` as a whole: `e2e` runs
 # for every change there.
 paths = [
   "e2e/scripts/kind-lib.sh",
   "e2e/cdc/scripts/install-cdc.sh",
   "e2e/values-airflow.yaml",
   "airflow/dags/domains/commerce/cdc_maintenance.yaml",
+  "airflow/dags/domains/commerce/live_checks.yaml",
   "airflow/dags/domains/commerce/_defaults.yaml",
 ]
 integration_timeout_minutes = 45

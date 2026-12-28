@@ -81,7 +81,7 @@ updates:
       npm-minor: {update-types: [minor, patch]}
 
   - package-ecosystem: docker
-    directories: ["/processors/*/*", "/cdc/**", "/oltp_simulator"]
+    directories: ["/processors/*/*", "/cdc/**", "/oltp_simulator", "/quality"]
     schedule: {interval: weekly, day: monday}
     cooldown: {default-days: 7}
     groups:
