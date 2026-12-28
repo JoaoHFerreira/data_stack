@@ -35,6 +35,7 @@ VERDICT = ["started_at", "target", "status", "rule", "action", "violations"]
 COLUMNS = [*VERDICT, "rows_in", "rows_rejected", "rows_out"]
 LAYERS = ("silver", "gold")
 NO_RESULTS = "Nothing checks this table, so there are no results."
+UNREAD = "The checks of this table could not be read, so its results are not shown."
 
 
 class Quality:
@@ -52,7 +53,7 @@ class Quality:
             if table["layer"] not in LAYERS:
                 continue
             if not table["checksStored"]:
-                news[table["id"]] = {"noResults": NO_RESULTS}
+                news[table["id"]] = {"noResults": UNREAD if table.get("checksUnread") else NO_RESULTS}
             else:
                 job, rows = jobs[table["id"]], results.get(table["path"], [])
                 found = _news(job.rules, rows, now.date())

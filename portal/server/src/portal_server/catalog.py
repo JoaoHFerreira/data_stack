@@ -149,6 +149,8 @@ def _table(job: Job, definition: Json | None) -> Json:
         },
         "described": definition is not None,
     }
+    if job.rules_unread:
+        table["checksUnread"] = True
     if job.task:
         table["madeBy"]["task"] = job.task
     if job.query:

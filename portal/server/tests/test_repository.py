@@ -27,18 +27,24 @@ def test_every_file_can_be_read(catalog):
 
 
 def test_the_checks_on_live_tables_have_the_names_that_quality_stores(catalog):
-    """quality/tests/integration/test_live_tables.py finds the same five in the files of a real run."""
+    """quality/tests/integration/test_live_tables.py finds the same in the files of a real run."""
     stored = {
         place: {name for rule in rules for name, _ in _named(rule)}
         for place, rules in read_live_checks(ROOT).items()
     }
-    assert stored == {
-        "operations/shipments": {"not_null:shipment_id", "unique:shipment_id"},
-        "operations/shipment_events": {"not_null:event_id", "unique:event_id", "messages_have_a_parcel"},
+    live = {
+        table["path"].removeprefix("silver/"): table
+        for table in catalog["tables"]
+        if table.get("format") == "delta"
     }
-    live = [table for table in catalog["tables"] if table.get("format") == "delta"]
-    checked = {table["path"].removeprefix("silver/") for table in live if table["checks"]}
-    assert checked == set(stored) and len(live) > len(checked)
+    keys = {
+        place: next(column["name"] for column in table["columns"] if column.get("key"))
+        for place, table in live.items()
+    }
+    expected = {place: {f"not_null:{key}", f"unique:{key}"} for place, key in keys.items()}
+    expected["operations/shipment_events"].add("messages_have_a_parcel")
+    assert stored == expected and len(stored) == 8  # noqa: PLR2004 - all that CDC writes
+    assert all(table["checks"] for table in live.values())
 
 
 def test_every_table_that_people_use_is_described(catalog):

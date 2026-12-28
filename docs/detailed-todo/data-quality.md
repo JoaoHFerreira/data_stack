@@ -1,7 +1,7 @@
 # Data quality: our own framework or a tool?
 
-**Status: a proposal.** Of the [steps](#steps) the first is built, and the second has begun: [dbt tests](../../quality/README.md) each night on two live
-tables. The stored results of each rule exist too
+**Status: a proposal.** Of the [steps](#steps) the first is built, and the second has begun: [dbt tests](../../quality/README.md) each night on the keys of
+the live tables. The stored results of each rule exist too
 ([what is stored](../../processors/SILVER_JOB_SPEC.md#stored-results)). Words such as `max_ratio`, `mask` and
 `column_types` are proposals, not keys that work today.
 

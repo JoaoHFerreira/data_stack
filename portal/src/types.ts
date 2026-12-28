@@ -130,6 +130,8 @@ export interface Table {
   format?: 'parquet' | 'delta';
   /** Whether the results of its checks are kept. */
   checksStored?: boolean;
+  /** A file with checks could not be read, so nobody can say whether something checks this table. */
+  checksUnread?: boolean;
   madeBy?: {
     /** `change_stream`: it follows a database, so it has no runs. */
     kind: 'orchestrator' | 'change_stream';

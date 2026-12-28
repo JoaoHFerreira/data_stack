@@ -34,12 +34,10 @@ def definition(name: str) -> dict:
     return yaml.safe_load((ROOT / f"analytics/tables/silver/{name}.yaml").read_text())
 
 
-def test_a_table_is_read_where_the_applier_writes_it(sources):
+def test_every_table_is_read_where_the_applier_writes_it(sources):
     values = yaml.safe_load((ROOT / "k8s/charts/cdc-applier/values.yaml").read_text())
     written = {table["target"]["path"] for job in values["jobs"].values() for table in job["spec"]["tables"]}
-    assert sources
-    for source in sources.values():
-        assert source["meta"]["delta_table_path"] in written
+    assert {source["meta"]["delta_table_path"] for source in sources.values()} == written
 
 
 def test_the_columns_are_those_of_the_description(sources):
