@@ -5,7 +5,7 @@ rows are wrong. It uses dbt for its tests only. There are no dbt models, so noth
 
 It checks two of the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. The pipeline
 [commerce__live_checks](../airflow/dags/domains/commerce/live_checks.yaml) runs it each night after their maintenance, and stores the
-results. The [portal](../portal/README.md) doesn't show them yet. The checks before the write are part of the silver
+results. The [portal](../portal/README.md#quality-results) shows them on the page of each table. The checks before the write are part of the silver
 jobs ([SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md)). Why two ways: [data-quality.md](../docs/detailed-todo/data-quality.md).
 
 ## What is checked
@@ -67,7 +67,8 @@ SQL
 1. Table not in [tables/](tables/) yet? Add it with its key, checked with `not_null` and `unique`. It needs a
    [description](../analytics/README.md) first.
 2. A rule about one column: dbt has [ready tests](https://docs.getdbt.com/docs/build/data-tests), such as `accepted_values`.
-3. A rule about several tables: a query in [checks/](checks/) that returns the wrong rows.
+3. A rule about several tables: a query in [checks/](checks/) that returns the wrong rows. Its `meta` has the `text` that the portal
+   shows, and the `reason` when some wrong rows are expected.
 
 Then add a case to `tests/integration/` that breaks the rule on purpose, and run `make -C quality lint test-unit test-integration`.
 

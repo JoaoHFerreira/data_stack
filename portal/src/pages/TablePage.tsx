@@ -395,6 +395,7 @@ export function TablePage({ id }: { id: string }) {
                 <li key={check.text} className={checkState(check, table.lastRun)}>
                   {check.text}
                   <small>{checkText(check, table.lastRun)}</small>
+                  {check.reason && <small>{check.reason}</small>}
                 </li>
               ))}
             </ul>

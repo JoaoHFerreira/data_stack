@@ -90,7 +90,7 @@ class Job:
     waits_for: tuple[str, ...] = ()
     """The tables that start the pipeline when each of them was written again: `silver/shop/orders`."""
     follows_changes: bool = False
-    """It gets each change of a database (CDC): Delta files, no runs, and no stored results of checks."""
+    """It gets each change of a database (CDC): Delta files, no runs. Its checks: live_checks.py."""
 
 
 @dataclass(frozen=True)

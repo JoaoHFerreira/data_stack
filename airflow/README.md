@@ -278,6 +278,8 @@ SELECT *, split_part(target, '/', -3) AS layer, split_part(target, '/', -1) AS t
        coalesce(rows_in, rows_out) AS rows_checked   -- gold checks the rows it made
 FROM read_parquet(['s3://lake/quality/silver/*.parquet', 's3://lake/quality/gold/*.parquet']);
 
+-- When commerce__live_checks has run: add 's3://lake/quality/live/*.parquet' to the list. It counts no rows_checked.
+
 -- What did the rules find in the last 7 days? Add AND action = 'warn' for the warnings alone.
 SELECT started_at, layer, table_name, rule, action, violations, rows_checked, status
 FROM quality

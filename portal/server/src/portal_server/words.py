@@ -53,7 +53,20 @@ def listed(names: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
 
 
+def action_text(rule: Mapping[str, Any]) -> str:
+    """What happens to a row that breaks it. `fail` is the default: processors/SILVER_JOB_SPEC.md."""
+    action = rule.get("action", "fail")
+    return str(rule.get("otherwise") or ACTIONS.get(action, action))
+
+
+def reason(rule: Mapping[str, Any]) -> dict[str, str]:
+    """Why some rows are known to break it, when somebody wrote that down."""
+    return {"reason": rule["reason"]} if "reason" in rule else {}
+
+
 def rule_text(rule: Mapping[str, Any]) -> str:
+    if rule["type"] == "query":
+        return str(rule["text"])
     columns = ", ".join(rule.get("columns") or filter(None, [rule.get("column")]))
     if rule["type"] == "expression":
         return f"{title_of(rule.get('name') or 'Rule')}: {rule['expression']}"

@@ -81,9 +81,67 @@ def test_without_a_result_nothing_passed(repository, results):
     assert "failed" not in orders["checks"][0] and "lastRun" not in orders
 
 
-def test_live_tables_say_that_they_have_none(repository, results):
+LIVE = "silver-live-orders"
+
+
+def live_result(results, *found, status="ok", days_ago=0):
+    """What quality/ stores of one night: (rule, action, violations). It counts no other rows."""
+    folder = results.parent / "live"
+    folder.mkdir(parents=True, exist_ok=True)
+    run = {"started_at": datetime.now(UTC) - timedelta(days=days_ago), "status": status}
+    run |= {
+        "target": "s3://lake/silver/live/orders",
+        "rows_in": None,
+        "rows_rejected": None,
+        "rows_out": None,
+    }
+    rows = [{**run, "rule": rule, "action": action, "violations": broken} for rule, action, broken in found]
+    table = pa.Table.from_pylist(rows)
+    for name in ("rows_in", "rows_rejected", "rows_out"):
+        table = table.set_column(table.schema.get_field_index(name), name, pa.nulls(len(rows), pa.int64()))
+    pq.write_table(table, folder / f"result-live-{days_ago}.parquet")
+
+
+GOOD = (("not_null:order_id", "fail", 0), ("unique:order_id", "fail", 0))
+
+
+def test_a_live_table_that_nothing_checks_says_so(repository, results):
     results.mkdir(parents=True)
-    assert "live" in read(repository, results)[1]["silver-live-orders"]["noResults"]
+    stock = read(repository, results)[1]["silver-live-stock"]
+    assert (stock["checks"], stock["checksStored"]) == ([], False)
+    assert stock["noResults"]
+
+
+def test_a_warning_on_a_live_table_has_its_number_and_reason_and_is_no_error(repository, results):
+    live_result(results, *GOOD, ("orders_have_stock", "warn", 2))
+    orders = read(repository, results)[1][LIVE]
+    assert [(check["text"], check["failed"], check.get("reason")) for check in orders["checks"]] == [
+        ("order_id: never empty", 0, None),
+        ("order_id: never twice", 0, None),
+        ("Each order is in stock", 2, "Some are expected."),
+    ]
+    run = orders["lastRun"]
+    assert (run["beside"], run["error"], run["stopped"]) == (True, False, False)
+    assert (orders["ranDays"], orders["badDays"], orders["warnDays"]) == ([0], [], [0])
+    assert [check.get("warning", False) for check in orders["checks"]] == [False, False, True]
+
+
+def test_an_error_on_a_live_table_stopped_nothing(repository, results):
+    live_result(results, *GOOD, days_ago=1)
+    live_result(results, GOOD[0], ("unique:order_id", "fail", 2), status="failed")
+    orders = read(repository, results)[1][LIVE]
+    run = orders["lastRun"]
+    assert (run["error"], run["stopped"], run.get("why")) == (True, False, None)
+    assert (orders["ranDays"], orders["badDays"], orders["stoppedDays"]) == ([0, 1], [0], [])
+    assert orders["warnDays"] == []
+
+
+def test_a_live_table_without_a_result_did_not_pass(repository, results):
+    results.mkdir(parents=True)
+    orders = read(repository, results)[1][LIVE]
+    assert orders["ranDays"] == [] and "lastRun" not in orders
+    assert len(orders["checks"]) == 3
+    assert not any("failed" in check for check in orders["checks"])
 
 
 def gold_result(results, *found, status="ok", rows_out=3):

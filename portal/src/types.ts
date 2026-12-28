@@ -58,6 +58,10 @@ export interface Check {
   action?: string;
   /** False: rows that broke it in the last run were not taken out. */
   aside?: boolean;
+  /** Something to know, not an error: a table is not in trouble because of it. */
+  warning?: boolean;
+  /** Why some rows are known to break it. */
+  reason?: string;
 }
 
 export type Rule =
@@ -158,14 +162,20 @@ export interface Table {
   // From the quality results (connections/quality.py).
   /** How many days ago there was a result, for the last 14 days. */
   ranDays?: number[];
+  /** Days with a warning and no error. Only for checks beside a live table. */
+  warnDays?: number[];
   /** Days with a run that was stopped. They are among `badDays`. */
   stoppedDays?: number[];
   /** A gold job rejects no row: `rowsIn` and `rejected` are null. `rowsOut`: the rows it made. */
   lastRun?: {
     at: string;
-    rowsIn: number | null;
-    rejected: number | null;
-    rowsOut: number | null;
+    rowsIn?: number | null;
+    rejected?: number | null;
+    rowsOut?: number | null;
+    /** The checks run beside a live table: they stop nothing, and count only the wrong rows. */
+    beside?: boolean;
+    /** They found an error, not only something to know. */
+    error?: boolean;
     stopped: boolean;
     /** Why it was stopped. Absent: its result does not show it. */
     why?: 'check' | 'limit' | 'no rows';

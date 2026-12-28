@@ -376,6 +376,58 @@ describe('with the lake and the quality results', () => {
     expect(text()).not.toMatch(/set aside in|Up to date|found no rows/);
   });
 
+  describe('a live table with checks beside it', () => {
+    const REASON = 'Some are expected.';
+    const live = (more: Partial<Table>) =>
+      lake({
+        format: 'delta',
+        changesOnly: true,
+        checks: [
+          { text: 'order_id: never twice', failed: 0, aside: false },
+          { text: 'Each order is in stock', failed: 2, aside: false, warning: true, reason: REASON },
+        ],
+        ranDays: [0],
+        badDays: [],
+        warnDays: [0],
+        stoppedDays: [],
+        lastRun: { at: '2026-01-01T00:00:00+00:00', beside: true, stopped: false, error: false },
+        ...more,
+      });
+
+    it('shows a warning with its number and its reason, and stopped nothing', async () => {
+      answer(rows);
+      await open('table-silver-shop-orders', live({}));
+      expect(text()).toContain(`Each order is in stock2 rows broke this rule in the last check${REASON}`);
+      expect(text()).toContain('Last check: 1 Jan 2026.');
+      expect(text()).not.toMatch(/stopped|found an error|read 0 rows|rejected|It should run|Bad rows found/);
+      expect(text()).toContain('0 days with a failed check, 1 day with a warning');
+      expect(document.querySelector('.checks li.warn')?.textContent).toContain('Each order is in stock');
+    });
+
+    it('says that the check found an error, and that the table goes on', async () => {
+      answer(rows);
+      const lastRun = { at: '2026-01-01T00:00:00+00:00', beside: true, stopped: false, error: true };
+      await open('table-silver-shop-orders', live({ lastRun }));
+      expect(text()).toContain('It found an error. The table goes on as it is.');
+      expect(text()).not.toMatch(/stopped/);
+    });
+
+    it('says how old an old result is', async () => {
+      answer(rows);
+      await open('table-silver-shop-orders', live({ ranDays: [5, 9], warnDays: [5] }));
+      expect(text()).toContain('5 days ago. It should run every night');
+    });
+
+    it('calls nothing passed without a result', async () => {
+      answer(rows);
+      const checks = [{ text: 'order_id: never twice', action: 'If not, the row is counted' }];
+      await open('table-silver-shop-orders', live({ checks, ranDays: [], badDays: [], lastRun: undefined }));
+      expect(text()).toContain('Not checked in the last 14 days.');
+      expect(text()).not.toMatch(/All rows pass|all passed|Up to date/);
+      expect(document.querySelector('.checks li')?.className).toBe('unknown');
+    });
+  });
+
   it('does not say why a run stopped when its result does not show it', async () => {
     answer(rows);
     const lastRun = { ...noRows.lastRun, rowsOut: 5, why: undefined } as Table['lastRun'];

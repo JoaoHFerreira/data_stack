@@ -352,6 +352,9 @@ paths = [
     # The user with which it reads Airflow: the integration test runs this file.
     "airflow/jobs/**",
     "analytics/tables/**",
+    # Which live tables have checks, and what they ask.
+    "quality/tables/**",
+    "quality/checks/**",
     "cdc/connectors/instances/**",
     "docs/business-rules.md",
     "k8s/charts/cdc-applier/values.yaml",
