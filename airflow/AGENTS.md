@@ -40,7 +40,8 @@ airflow/
             ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines) -> gold, --job-json; check_columns
             ├── gold/              # the query of each gold table, included in its job: daily_sales.sql, product_sales.sql, delivery_performance.sql
             ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
-            └── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
+            ├── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
+            └── live_checks.yaml   # quality-checks nightly, after the maintenance (paused)
 ```
 
 Tests: `tests/dag_factory/` and `tests/pipeline_check/` at the repository root; what each file tests is in
@@ -135,6 +136,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   name holds a hash of target and run id). A `duckdb-gold` image from before `quality.results` refuses the job
   (exit 2): deploy images first. `run_id` is what makes a retry replace its result: without
   it, each attempt counts as a run. How to query them: README.md, "Quality results".
+- **Checks on live tables** (`commerce__live_checks`): no job and no `--job-json`; the image holds the checks
+  ([quality/](../quality/AGENTS.md)). It stores its results next to those of silver and gold, in `quality/live`.
 - **Run records** (`commerce__lake_daily`): every job has a `run_log` path
   `_runs/<layer>/commerce/<table>/{{ ts_nodash }}` in the lake bucket, outside the table, because
   `overwrite` deletes what is in it (`test_example_pipelines.py`). An image from before `run_log`

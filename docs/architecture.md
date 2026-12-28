@@ -80,8 +80,8 @@ Four parts read what the pipelines leave behind. None of them moves data:
   which tables and dashboards use a column.
 - **The data portal**, [portal/](../portal/README.md): pages where people find a table with its meaning, checks, last run and
   lineage. It only reads, and runs on a laptop.
-- **Checks on finished tables**, [quality/](../quality/README.md): dbt tests that count wrong rows. A trial on two live tables; a
-  person starts it.
+- **Checks on finished tables**, [quality/](../quality/README.md): dbt tests that count wrong rows. Each night on two live
+  tables; the results are stored, and the portal does not show them yet.
 
 ## Where state lives
 

@@ -976,9 +976,9 @@ wheels = [
 ]
 
 [[package]]
-name = "quality"
+name = "quality-checks"
 version = "1.0.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "dbt-core" },
     { name = "dbt-duckdb" },

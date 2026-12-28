@@ -1,7 +1,7 @@
 [project]
-name = "quality"
+name = "quality-checks"
 version = "1.0.0"
-description = "Checks on finished tables of the lake, with dbt: tests only, no models."
+description = "Checks on finished tables of the lake, with dbt: tests only, no models. Stores what they found."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
@@ -22,22 +22,31 @@ dev = [
     "types-pyyaml>=6.0",
 ]
 
-[tool.uv]
-package = false
+[project.scripts]
+quality-checks = "quality_checks.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "quality_checks"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+markers = ["docker: runs the image quality-checks"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["tests", "tests/integration"]
+src = ["src", "tests/integration"]
 
 [tool.ruff.lint]
 # docs/code-style.md
 select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+# TRY003: the message is what the person who runs the checks reads.
+ignore = ["TRY003"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert literal expected counts; naming each one would hide the expectation.
@@ -51,4 +60,8 @@ max-nested-blocks = 3
 
 [tool.mypy]
 python_version = "3.12"
-files = ["tests/project.py"]
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "deltalake.*"]
+ignore_missing_imports = true
