@@ -29,7 +29,8 @@ from test_lake import ADMIN, ROOT, filesystem, lake, settings  # noqa: F401
 
 PIPELINE = "airflow/dags/domains/commerce/lake_daily.yaml"
 TABLES = ("orders", "products")
-EXCLUDED = {"orders": ("metadata", "notes"), "products": ()}
+ADDRESS = ("shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code")
+EXCLUDED = {"orders": ("metadata", "notes", *ADDRESS), "products": ()}
 
 
 def write_bronze(address, name) -> None:
@@ -119,7 +120,10 @@ def test_a_job_that_was_changed_after_its_run(commerce, tmp_path):
         (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / file, tmp_path / file)
     path = tmp_path / PIPELINE
-    path.write_text(path.read_text().replace('{"exclude": ["metadata", "notes"]', '{"exclude": ["metadata"]'))
+    before = path.read_text()
+    after = before.replace('{"exclude": ["metadata", "notes", ', '{"exclude": ["metadata", ')
+    assert after != before
+    path.write_text(after)
     content = read(commerce, tmp_path)
     changed = record_hash(content, "orders")
     assert changed["from"] == [] and "fromRun" not in changed
