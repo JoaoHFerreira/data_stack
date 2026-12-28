@@ -93,6 +93,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 
 ## Decisions and gotchas
 
+- A column that a silver job leaves out has no definition. That opened `silver/commerce/shipment_events` for SQL on 2026-12-28: its two personal columns are
+  gone. `orders` stays closed because of `customer_id`. The live tables keep and mark theirs.
 - The job compares the statement it would send with the answer of `SHOW CREATE TABLE`. If a new Trino version prints
   something differently, every table is "replaced" at each run: harmless, and the integration test fails.
 - A table is replaced, not altered. `ALTER TABLE` cannot change a type or the order of columns, and with metadata only

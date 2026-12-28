@@ -69,7 +69,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | | **Sign-in** | | | | |
 | 7 | Divided into checkpoints when the way to sign in is known ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
 
-**What the rule on personal data means for 1 to 3.** `orders` and `shipment_events` have personal columns, so they stay closed as a
+**What the rule on personal data means for 1 to 3.** `orders` has a personal column, so it stays closed as a
 whole. A table combined from them can be asked for as today, and is built by its pipeline, but shows no rows before that. This is more
 than the orders: **the currency of items and refunds is only in `orders`**, and an amount is never added up without its currency. So before
 somebody asks, the portal can show counts, quantities, weights and shipping costs, and no sales or refund amounts.

@@ -130,6 +130,9 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   (README.md, "Gold tables"). It follows [docs/business-rules.md](../docs/business-rules.md). Its tests
   are in [processors/duckdb/gold](../processors/duckdb/gold/AGENTS.md), and
   [e2e/](../e2e/AGENTS.md) compares the tables with the source.
+- **Unused personal columns** (`commerce__lake_daily`): silver leaves them out with `exclude`, because the owner wants only what is used
+  there (2026-12-28). Bronze still has them. `test_silver_leaves_out_the_personal_columns_that_nothing_uses` names the six and allows one personal column in the
+  nightly silver tables, `customer_id`. Before you add one, ask `stack-lineage uses` and the owner.
 - **Quality results** (`commerce__lake_daily`): every silver and gold job has
   `quality.results: {path: lake_quality_uri + "/<layer>", run_id: "{{ run_id }}"}`; the same test
   file checks it, so a new silver or gold task needs it too. The jobs of a layer share the directory (the file

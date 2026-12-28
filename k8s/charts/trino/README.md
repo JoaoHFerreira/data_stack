@@ -27,7 +27,7 @@ keys are rejected).
 `gold/commerce/daily_sales` in the lake is `lake.gold_commerce.daily_sales` in SQL. The list comes from
 [analytics/tables](../../../analytics/README.md): every gold table, and every silver table **without a personal column** that is not live. One
 column with `personal: true` closes the whole table, because everybody who reaches Trino reads all that is registered
-([the decision](../../../docs/CHECKLIST.md#decisions)). In `commerce` these are `orders` and `shipment_events`. The live tables, which CDC keeps
+([the decision](../../../docs/CHECKLIST.md#decisions)). In `commerce` this is `orders`, because of `customer_id`. The live tables, which CDC keeps
 up to date (`live: true`), are not here: their files are Delta, and this catalog reads Parquet. The Job `catalog-register` makes Trino's list equal to it after
 every install and upgrade; how it treats a new column, a changed type or a removed table is
 [explained there](../../../analytics/README.md#registration-in-trino). So after a definition changes:

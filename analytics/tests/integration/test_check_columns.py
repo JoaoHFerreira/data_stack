@@ -25,6 +25,15 @@ PIPELINE = ROOT / "airflow/dags/domains/commerce/lake_daily.yaml"
 FILE_AS_SOURCE = ROOT / "lineage/tests/integration/duckdb_file_bronze.py"
 VARIABLE = re.compile(r"\{\{ var\.value\.get\('\w+', '([^']*)'\) \}\}")
 ORDERS = ("bronze.commerce.orders", "silver.commerce.orders")
+# The columns of the source that the silver job leaves out, so that no definition has them.
+LEFT_OUT = {
+    "billing_address_id": "bigint",
+    "metadata": "varchar",
+    "notes": "varchar",
+    "ship_to_city": "varchar",
+    "ship_to_postal_code": "varchar",
+    "shipping_address_id": "bigint",
+}
 FIRST, SECOND, THIRD = "20261219T021700", "20261220T021700", "20261221T021700"
 
 
@@ -54,8 +63,7 @@ class Orders:
         self.lake = folder / "lake"
         definition = yaml.safe_load((ANALYTICS / "tables/silver/commerce/orders.yaml").read_text())
         columns = {c["name"]: c["type"] for c in definition["columns"] if not c["name"].startswith("_")}
-        # The two that the silver job leaves out, so that no definition has them.
-        columns |= {"metadata": "varchar", "notes": "varchar"}
+        columns |= LEFT_OUT
         listed = ", ".join(f"{name} {kind}" for name, kind in columns.items())
         self.sql(f"CREATE SCHEMA sales; CREATE TABLE sales.orders ({listed})")
         self.sql(
@@ -98,7 +106,7 @@ def test_a_column_added_to_the_source_is_reported_by_the_run_that_brings_it(orde
     orders.run(FIRST)
     before = check("--lake", orders.lake, "--run", FIRST)
     assert [before[table]["status"] for table in ORDERS] == ["described", "described"]
-    assert sorted(before[ORDERS[0]]["left_out"]) == ["metadata", "notes"]
+    assert sorted(before[ORDERS[0]]["left_out"]) == sorted(LEFT_OUT)
     assert before["silver.commerce.products"]["status"] == "unknown", "its job did not run here"
 
     orders.sql("ALTER TABLE sales.orders ADD COLUMN customer_phone VARCHAR")

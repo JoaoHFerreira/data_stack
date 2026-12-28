@@ -192,7 +192,7 @@ def test_no_rows_or_a_personal_column_is_a_problem():
 
 
 def test_a_clean_table_with_personal_columns_is_looked_at():
-    assert {"customer_id", "_record_hash"} < hidden_columns(ORDERS)
+    assert hidden_columns(ORDERS) == {"customer_id", "_record_hash"}
 
 
 @pytest.mark.parametrize(

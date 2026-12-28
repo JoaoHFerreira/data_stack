@@ -180,6 +180,8 @@ paths = [
   "k8s/charts/pipeline-runtime/values.yaml",
   "k8s/charts/airflow/values.yaml",
   "k8s/charts/cdc-applier/values.yaml",
+  # A test compares the personal columns there with what the silver jobs leave out.
+  "analytics/tables/silver/**",
 ]
 
 [components.k8s]

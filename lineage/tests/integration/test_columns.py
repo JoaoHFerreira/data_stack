@@ -128,7 +128,9 @@ def test_lake_daily_orders_is_complete(lake_daily_orders: tuple[Stack, list[str]
     output = catalog.output(dataset)
     assert output is not None and output.is_complete
     assert output.schema == LakeDataset(dataset).columns()
-    assert len(output.columns["_record_hash"]) == 26
+    assert len(output.columns["_record_hash"]) == 22
+    left_out = {"shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code"}
+    assert not left_out & set(output.columns)
 
 
 def test_the_command_follows_a_column_to_the_source(
