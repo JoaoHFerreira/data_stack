@@ -154,18 +154,62 @@ def test_a_table_nobody_described_shows_no_row(repository, bucket):
     assert "Secretville" not in answer.text
 
 
-def test_a_live_table_shows_no_row_also_when_it_is_described(described_live, bucket):
-    """Closed on purpose: nobody decided about rows that the source deleted and columns of CDC."""
+def live_orders(bucket, *deleted: bool | None, **more) -> None:
+    """One row per value: whether the source deleted it."""
+    numbers = list(range(1, len(deleted) + 1))
     write_deltalake(
         str(bucket / "silver/live/orders"),
-        pa.table({"order_id": [7], "town": ["Secretville"], "_cdc_op": ["d"]}),
+        pa.table(
+            {
+                "order_id": numbers,
+                "town": [f"Secretville {number}" for number in numbers],
+                "_cdc_op": ["d" if gone else "u" for gone in deleted],
+                "_deleted": pa.array(deleted, pa.bool_()),
+                "_deleted_at": [f"at {number}" for number in numbers],
+                **more,
+            }
+        ),
+        mode="append",
     )
+
+
+def test_a_live_table_shows_what_the_source_has_now(described_live, bucket):
+    """No row that the source deleted, no personal column, and none that says how a change arrived."""
+    live_orders(bucket, False, True, None)
+    live_orders(bucket, True)
     portal = client(described_live, bucket)
     answer = portal.get("/api/lake/rows/silver-live-orders")
-    assert (answer.json()["rows"], answer.json()["columns"]) == ([], [])
-    assert answer.json()["why"] == lake.CLOSED
-    found = {table["id"]: table for table in portal.get("/api/catalog").json()["tables"]}
-    assert found["silver-live-orders"]["lake"]["rows"] == 1, "the table is there, only its rows are closed"
+    body = answer.json()
+    assert body["rows"] == [{"order_id": 1}, {"order_id": 3}]
+    assert [column["name"] for column in body["columns"]] == ["order_id"]
+    assert (body["hidden"], body["note"], body["why"]) == (4, lake.WITHOUT_DELETED, "")
+    assert "Secretville" not in answer.text
+
+
+def test_a_live_table_that_drops_deleted_rows_says_nothing_about_them(described_live, bucket):
+    path = str(bucket / "silver/live/orders")
+    write_deltalake(path, pa.table({"order_id": [7, 8], "town": ["Secretville"] * 2, "_cdc_op": ["c"] * 2}))
+    DeltaTable(path).delete("order_id = 8")
+    body = client(described_live, bucket).get("/api/lake/rows/silver-live-orders").json()
+    assert (body["rows"], body["hidden"], body["note"]) == ([{"order_id": 7}], 2, "")
+
+
+def test_twenty_rows_are_looked_for_behind_the_deleted_ones(described_live, bucket):
+    live_orders(bucket, *[True] * 30, *[False] * 30)
+    rows = client(described_live, bucket).get("/api/lake/rows/silver-live-orders").json()["rows"]
+    assert [row["order_id"] for row in rows] == list(range(31, 51))
+
+
+def test_when_all_rows_are_deleted_the_page_says_so(described_live, bucket):
+    live_orders(bucket, True, True)
+    body = client(described_live, bucket).get("/api/lake/rows/silver-live-orders").json()
+    assert (body["rows"], body["why"]) == ([], lake.ONLY_DELETED)
+
+
+def test_a_live_table_nobody_described_shows_no_row(repository, bucket):
+    live_orders(bucket, False)
+    answer = client(repository, bucket).get("/api/lake/rows/silver-live-orders")
+    assert answer.json()["rows"] == [] and "personal" in answer.json()["why"]
 
 
 def test_one_broken_table_does_not_hide_the_others(repository, bucket):
