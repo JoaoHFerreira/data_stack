@@ -259,9 +259,8 @@ def test_example_dags_build(airflow_builder):
     build_all, _ = airflow_builder
     dags = build_all(DOMAINS_DIR, strict=True)
 
-    assert {"commerce__lake_daily", "commerce__cdc_apply", "commerce__cdc_maintenance", "commerce__live_checks"} <= set(
-        dags
-    )
+    examples = ("lake_daily", "cdc_apply", "cdc_maintenance", "live_checks")
+    assert {f"commerce__{name}" for name in examples} <= set(dags)
     daily = dags["commerce__lake_daily"]
     assert daily.max_active_runs == 1
     assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}
