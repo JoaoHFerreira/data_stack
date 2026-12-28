@@ -129,7 +129,7 @@ Terraform: [terraform/envs/local](terraform/README.md#local-environment)):
 make -C k8s tools deps && export PATH=$PWD/k8s/.bin:$PATH
 sed "s#REPO_ROOT#$PWD#" k8s/kind/cluster.yaml > /tmp/kind.yaml
 kind create cluster --config /tmp/kind.yaml                  # cluster "data-stack"
-for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver duckdb-gold cdc-applier oltp-simulator; do
+for c in duckdb-bronze spark-bronze rust-bronze duckdb-silver spark-silver rust-silver duckdb-gold quality-checks cdc-applier oltp-simulator; do
   kind load docker-image "$c:dev" --name data-stack          # after make image
 done
 # then the charts in install order (k8s/README.md): pipeline-runtime, minio, oltp-simulator,
@@ -146,6 +146,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 | `commerce__lake_daily` | bronze snapshots of `sales.products`, `operations.warehouses` (DuckDB), `sales.orders` (Spark, parallel JDBC), `operations.shipment_events` (Rust), then silver curation of each with the matching silver engine. The same for the other tables that gold reads (`categories`, `order_items`, `refunds`, `shipments`), and then the three gold tables ([what is in each layer](processors/README.md#what-is-in-each-layer)) |
 | `commerce__cdc_apply` | `cdc-applier --once` every 15 min for both sources (paused; for once-mode clusters) |
 | `commerce__cdc_maintenance` | nightly `cdc-applier --maintenance` (compaction, vacuum, merge of the change log files) |
+| `commerce__live_checks` | nightly `quality-checks` on two live tables: keys, and messages without a parcel ([quality/](quality/README.md); paused) |
 
 ## Repository map
 
@@ -168,7 +169,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 ├── terraform/                modules + envs (bootstrap, local, aws-dev, aws-prod)
 ├── e2e/                      end-to-end tests on kind: a batch pipeline from database to gold, CDC in e2e/cdc,
 │                             the alerts in e2e/observability; the demo in e2e/demo
-├── quality/                  checks on finished tables, with dbt (a trial: two live tables)
+├── quality/                  checks on finished tables, with dbt; the results are stored for the portal
 ├── lineage/                  where a column or a row comes from, and what uses it (command line tool)
 ├── portal/                   self-service data portal: the real tables, and forms with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows

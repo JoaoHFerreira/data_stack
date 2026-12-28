@@ -6,21 +6,27 @@ For AI coding agents. Human docs: [README.md](README.md).
 
 ```
 quality/
+├── Dockerfile                      # image quality-checks: the runner and the checks
+├── src/quality_checks/
+│   ├── cli.py                      # runs all checks, stores the results, then ends with 0 or 1
+│   ├── project.py                  # runs dbt and reads its files
+│   ├── verdicts.py                 # the answer of dbt, per table and rule
+│   └── results.py                  # the stored file: columns and name of SILVER_JOB_SPEC.md
 ├── dbt_project.yml, profiles.yml   # tests only; DuckDB in memory with the Delta plugin
 ├── tables/<domain>.yml             # which tables are read, and the checks on one column
 ├── checks/<domain>/<rule>.sql      # a rule about several tables: the query returns the wrong rows
 └── tests/
-    ├── project.py                  # runs dbt and reads its answer
-    ├── unit/                       # dbt parse against analytics/tables and the jobs of the chart cdc-applier
+    ├── unit/                       # dbt parse against analytics/tables and the jobs of the chart cdc-applier; answers of dbt by hand
     └── integration/                # MinIO in Docker; apply_changes.py writes in the environment of cdc/applier
 ```
 
 ## Commands
 
 ```bash
-make -C quality check              # all checks on the lake of LAKE_SILVER_URI and AWS_...
+make -C quality check              # all checks on the lake of LAKE_SILVER_URI and AWS_..., nothing stored
+make -C quality image test-image   # builds quality-checks, and runs it on a lake
 make -C quality lint test-unit     # no Docker
-make -C quality test-integration   # Docker, about half a minute
+make -C quality test-integration   # Docker, about two minutes
 ```
 
 ## Invariants
@@ -33,8 +39,12 @@ make -C quality test-integration   # Docker, about half a minute
 5. `threads: 1`. The plugin loads a table again each time that a query names it, under the same name.
 6. In a check with two live tables, name the parent first and leave out rows of the child that are newer than 15 minutes. The order in the
    file is the order in which dbt reads the tables.
-7. `duckdb` and `pyarrow` have the versions of `processors/duckdb/silver`.
-8. The usage statistics of dbt stay off (`send_anonymous_usage_stats`).
+7. `duckdb` and `pyarrow` have the versions of `processors/duckdb/silver`; a unit test compares the lock files. An update of one needs the other.
+8. **No verdict is not a pass.** A check without an answer makes the exit code 1, and nothing is stored for its table. A result that cannot be
+   stored is an error too. A failed check is stored first, and then the exit code is 1.
+9. The stored file has the columns and the name of the silver jobs, and `not_null:<column>` and `unique:<column>` are their rule names. A change
+   there belongs to all engines. The name of a file in `checks/` is the name of its rule: renaming it cuts its history.
+10. The usage statistics of dbt stay off (`send_anonymous_usage_stats`).
 
 ## Gotchas
 
@@ -42,10 +52,12 @@ make -C quality test-integration   # Docker, about half a minute
 - `dbt show` does not load the tables of a plugin, so it finds no schema. The README has another way to see the rows.
 - A missing table is a `Compilation Error` of the check, not a failed check. The exit code is 1 in both cases.
 - `BIGINT UNSIGNED` of MySQL is `decimal(20,0)` in the live tables. The test messages are made like that too.
-- The file `tests/project.py` must not be called `dbt.py`: it would hide the package.
+- A query over several tables names the one that it is about: `meta={"about": "<source>.<table>"}`. Without it the runner stops.
+- Do not write with `DeltaStorageHandler`: it leaves an empty file and reports no error. `results.py` uses the S3 client of pyarrow.
+- `silver-runner` may write silver, which is more than this needs. It is why models are forbidden.
 - On its way in, `dbt-core` brings `text-unidecode`, which offers the Artistic licence or the GPL. We take the first. All else is Apache or MIT.
 
 ## Not built
 
-A task in Airflow, an image, results that the portal can show, the other six live tables, freshness, and checks on batch tables. They are
+The results in the portal, the other six live tables, freshness, and checks on batch tables. They are
 part of O17 in [docs/GAPS.md](../docs/GAPS.md).

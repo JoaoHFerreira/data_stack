@@ -295,7 +295,8 @@ Connectors are not run by Airflow. The applier can be (instead of a Deployment),
 operator of the DAG factory. The two pipelines of this repository are
 [cdc_apply.yaml](../airflow/dags/domains/commerce/cdc_apply.yaml) and
 [cdc_maintenance.yaml](../airflow/dags/domains/commerce/cdc_maintenance.yaml). They are created paused, and take their
-job files from the ConfigMap of the `cdc-applier` chart. The example below is a made-up domain with its job in the
+job files from the ConfigMap of the `cdc-applier` chart. A third one,
+[live_checks.yaml](../airflow/dags/domains/commerce/live_checks.yaml), checks two of the tables ([quality/](../quality/README.md)). The example below is a made-up domain with its job in the
 YAML.
 
 ```yaml

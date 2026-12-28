@@ -52,6 +52,7 @@ make -C e2e/observability test-integration  # kind; not possible in the sandbox 
   there too, more than doubles that test, and a red CDC test would no longer mean that CDC is broken. In `e2e` there is
   no Kafka, and that is already the slowest job. Here it runs next to the others instead of making one longer.
 - The pipeline is `commerce__cdc_maintenance` because it needs no image that CDC does not have already.
+- `commerce__live_checks` runs here because CDC and Airflow are both here, and nowhere else.
 - The wrong password goes into the Secret of the namespace `cdc`. Running pods keep the environment they started
   with, so only the pipeline fails. Restore the Secret before the applier starts again.
 - `PipelineFailed` comes last: the pipeline keeps its retry and its delay. The three faults are made together, so

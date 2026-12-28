@@ -41,7 +41,8 @@ Everything is read through the HTTP APIs of Prometheus, Alertmanager and Grafana
    labels. A rule on a name that nobody sends would stay silent for ever.
 3. **Dashboards.** "Pipelines" and "CDC" are in the folder "Data stack", and every query of every panel, asked
    through Grafana, returns numbers. No panel is allowed to be empty.
-4. **Silence.** For a minute no alert fires, and none is about to.
+4. **Checks on live tables.** `commerce__live_checks` ends well: it reads the tables while the appliers run, and stores what it found.
+5. **Silence.** For a minute no alert fires, and none is about to.
 
 **After breaking three things at once:**
 

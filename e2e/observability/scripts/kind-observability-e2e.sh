@@ -11,6 +11,8 @@ LOG_NAME=kind-observability-e2e
 source "$HERE/../scripts/kind-lib.sh"
 # The pipeline whose image is here already, because CDC uses it. It reads and writes the lake.
 DAG=commerce__cdc_maintenance
+# The checks on live tables (quality/), which read while the appliers write.
+CHECKS=commerce__live_checks
 APPLIER=sales-commerce
 CONNECTOR=cdc-operations-operations-mysql
 RUN_TIMEOUT="${RUN_TIMEOUT:-600}"
@@ -25,7 +27,7 @@ diagnose() {
   section "DAG runs"; airflow_sql "SELECT run_id, state FROM dag_run WHERE dag_id = '$DAG'" >&2
   section "tasks"
   airflow_sql "SELECT run_id, task_id, state, try_number, start_date, end_date FROM task_instance
-               WHERE dag_id = '$DAG' ORDER BY start_date" >&2
+               WHERE dag_id IN ('$DAG', '$CHECKS') ORDER BY start_date" >&2
   section "DAG import errors"; airflow_sql "SELECT filename, stacktrace FROM import_error" >&2
   for pod in $(kubectl -n airflow get pods -l component=worker -o name); do
     section "log of $pod"; kubectl -n airflow logs --tail=80 "$pod" >&2
@@ -44,22 +46,22 @@ diagnose() {
   section "log of the Airflow exporter"; kubectl -n airflow logs deploy/airflow-exporter --tail=60 >&2
 }
 
-dag_is_registered() { [[ "$(airflow_sql "SELECT is_active FROM dag WHERE dag_id = '$DAG'")" == t ]]; }
+dag_is_registered() { [[ "$(airflow_sql "SELECT is_active FROM dag WHERE dag_id = '$1'")" == t ]]; }
 
-# wait_for_run STATE RUN_ID: a run of the DAG ends in STATE. RUN_ID is a SQL LIKE pattern.
+# wait_for_run STATE RUN_ID [DAG]: a run of the DAG ends in STATE. RUN_ID is a SQL LIKE pattern.
 wait_for_run() {
-  local deadline=$((SECONDS + RUN_TIMEOUT)) state previous=""
+  local deadline=$((SECONDS + RUN_TIMEOUT)) state previous="" dag="${3:-$DAG}"
   while ((SECONDS < deadline)); do
-    state="$(airflow_sql "SELECT state FROM dag_run WHERE dag_id = '$DAG' AND run_id LIKE '$2' ORDER BY id LIMIT 1")" \
+    state="$(airflow_sql "SELECT state FROM dag_run WHERE dag_id = '$dag' AND run_id LIKE '$2' ORDER BY id LIMIT 1")" \
       || state="$previous"
-    if [[ "$state" != "$previous" ]]; then log "run $2 of $DAG: $state"; previous="$state"; fi
+    if [[ "$state" != "$previous" ]]; then log "run $2 of $dag: $state"; previous="$state"; fi
     case "$state" in
       "$1") return ;;
-      success | failed) die "run $2 of $DAG is '$state', expected '$1'" ;;
+      success | failed) die "run $2 of $dag is '$state', expected '$1'" ;;
     esac
     sleep 5
   done
-  die "run $2 of $DAG is not '$1' after ${RUN_TIMEOUT}s"
+  die "run $2 of $dag is not '$1' after ${RUN_TIMEOUT}s"
 }
 
 render_rules() { helm template observability "$CHARTS/observability" --show-only templates/alerts.yaml "$@"; }
@@ -80,6 +82,7 @@ checks same-rules "$WORKDIR/default-rules.yaml" "$WORKDIR/rules.yaml" --values "
 
 start_cluster "${KIND_CLUSTER:-data-stack-observability-e2e}"
 load_image oltp-simulator oltp-simulator oltp_simulator
+load_image quality-checks quality quality
 install_sources
 KIND_CLUSTER="$CLUSTER" "$HERE/../cdc/scripts/install-cdc.sh"
 log "installing airflow"
@@ -96,10 +99,14 @@ helm install observability "$CHARTS/observability" -n observability -f "$CHARTS/
 kubectl -n observability wait prometheus/observability-prometheus alertmanager/observability-alertmanager \
   --for=condition=Available --timeout=300s >/dev/null || die "Prometheus or Alertmanager does not start"
 
-wait_until 300 "Airflow to register $DAG" dag_is_registered
+wait_until 300 "Airflow to register $DAG" dag_is_registered "$DAG"
 log "unpausing $DAG: its daily run starts at once"
 airflow_cli dags unpause "$DAG"
 wait_for_run success 'scheduled__%'
+log "unpausing $CHECKS: it is green only when it could read every table and store the results"
+wait_until 300 "Airflow to register $CHECKS" dag_is_registered "$CHECKS"
+airflow_cli dags unpause "$CHECKS"
+wait_for_run success 'scheduled__%' "$CHECKS"
 
 forward observability observability-prometheus 39090 9090
 forward observability observability-alertmanager 39093 9093
