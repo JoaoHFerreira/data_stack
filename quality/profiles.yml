@@ -1,0 +1,10 @@
+# DuckDB in memory. Address and key of the lake come from the environment (AWS_...), as for the CDC applier.
+quality:
+  target: lake
+  outputs:
+    lake:
+      type: duckdb
+      path: ":memory:"
+      # One at a time: a check reads a table again under the same name, and a check with two tables needs them in order.
+      threads: 1
+      plugins: [{module: delta}]

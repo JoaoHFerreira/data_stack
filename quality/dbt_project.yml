@@ -1,0 +1,12 @@
+# dbt for checks only: no models, so it never writes a table. README.md says what is checked.
+name: quality
+version: "1.0.0"
+profile: quality
+model-paths: ["tables"]  # only descriptions of tables that others write
+test-paths: ["checks"]
+flags:
+  # Off, or every run reports to the makers of dbt.
+  send_anonymous_usage_stats: false
+data_tests:
+  # The answer is a number. The rows behind it can be personal, so they are not kept.
+  +store_failures: false

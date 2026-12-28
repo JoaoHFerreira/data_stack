@@ -1,6 +1,7 @@
 # Data quality: our own framework or a tool?
 
-**Status: a proposal.** Of the [steps](#steps) only the first is built. The stored results of each rule exist too
+**Status: a proposal.** Of the [steps](#steps) the first is built, and the second has begun: a [trial of dbt](../../quality/README.md) on two live
+tables. The stored results of each rule exist too
 ([what is stored](../../processors/SILVER_JOB_SPEC.md#stored-results)). Words such as `max_ratio`, `mask` and
 `column_types` are proposals, not keys that work today.
 
@@ -310,7 +311,7 @@ Easy to reverse: dbt tests (delete the folder) and the shared file (commit the e
 
 - The extension ran only on DuckDB. Spark and Rust are expected to work, because `sha256` exists in
   both, but were not run. Nothing ran in a cluster or against S3.
-- dbt's Delta plugin was tried on small tables and one of a million rows, on local disk.
+- dbt's Delta plugin was tried on local disk and on MinIO ([results](../../quality/README.md#what-the-trial-showed)), not on AWS.
 - The status of dbt version 2 and whether it runs our DuckDB tests: sources disagree, so start with
   version 1.
 - The vendor sites of dbt, Soda and DuckDB were not reachable; those facts come from GitHub, PyPI and

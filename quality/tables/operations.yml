@@ -1,0 +1,14 @@
+# Live tables that CDC writes, and the checks on their keys. What a column means: analytics/tables.
+sources:
+  - name: operations
+    tables:
+      - name: shipments
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/shipments"}
+        columns:
+          - {name: shipment_id, data_tests: [not_null, unique]}
+      - name: shipment_events
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/shipment_events"}
+        columns:
+          - {name: event_id, data_tests: [not_null, unique]}

@@ -157,8 +157,9 @@ GitHub has no rulesets, so a pull request with failing checks can be merged. The
 
 Batch silver has rules, a quarantine and stored results. Still missing:
 
-- CDC silver tables take whatever the source holds.
-- Nothing checks links between tables, or how fresh a table is.
+- CDC silver tables take whatever the source holds. Two of the eight have checks in [quality/](../quality/README.md), a trial of dbt that a
+  person starts; the results are not stored for the portal.
+- Nothing checks other links between tables, or how fresh a table is.
 - Bronze is compared with the source only in the end-to-end test, not after each load.
 - Rules that many tables share are repeated in every job.
 
