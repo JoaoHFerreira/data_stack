@@ -1,0 +1,102 @@
+"""A lake on MinIO, with the image of the chart, and the key that the chart gives to readers."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import yaml
+
+from project import ROOT
+
+CHART = ROOT / "k8s/charts/minio"
+ADMIN = ("minioadmin", "minioadmin-dev-only")
+READER = ("lake-reader", "quality-test-only-reader")
+
+
+def docker(*arguments: str) -> str:
+    result = subprocess.run(["docker", *arguments], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, f"docker {arguments[0]}: {result.stdout}{result.stderr}"
+    return result.stdout.strip()
+
+
+def image(values: dict[str, str]) -> str:
+    return f"{values['repository']}:{values['tag']}"
+
+
+class Lake:
+    def __init__(self, address: str) -> None:
+        self.address = address
+
+    def keys(self, user: tuple[str, str]) -> dict[str, str]:
+        return {
+            "AWS_ENDPOINT_URL": f"http://{self.address}",
+            "AWS_ALLOW_HTTP": "true",
+            "AWS_REGION": "us-east-1",
+            "AWS_ACCESS_KEY_ID": user[0],
+            "AWS_SECRET_ACCESS_KEY": user[1],
+        }
+
+    def write(self, *changes: dict) -> None:
+        """By the code of cdc-applier, in its own environment."""
+        script = Path(__file__).with_name("apply_changes.py")
+        command = ["uv", "run", "--quiet", "--frozen", "--project", ROOT / "cdc/applier", "python", script]
+        result = subprocess.run(
+            command,
+            input=json.dumps(changes),
+            env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **self.keys(ADMIN)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+
+@pytest.fixture(scope="session")
+def lake() -> Iterator[Lake]:
+    images = yaml.safe_load((CHART / "values.yaml").read_text())
+    name = f"quality-test-{uuid.uuid4().hex[:8]}"
+    user = ["--env", f"MINIO_ROOT_USER={ADMIN[0]}", "--env", f"MINIO_ROOT_PASSWORD={ADMIN[1]}"]
+    options = ["--detach", "--name", name, "--memory", "1g", "--publish", "127.0.0.1::9000"]
+    try:
+        docker("run", *options, *user, image(images["image"]), "server", "/data")
+        address = docker("port", name, "9000/tcp").splitlines()[0]
+        _wait(f"http://{address}/minio/health/ready")
+        _add_reader(address, image(images["client"]["image"]))
+        yield Lake(address)
+    finally:
+        subprocess.run(["docker", "rm", "--force", "--volumes", name], capture_output=True, check=False)
+
+
+def _add_reader(address: str, client: str) -> None:
+    policy = (CHART / "files/read-only-policy.json").read_text().replace("__BUCKET__", "lake")
+    script = f"""mc alias set lake http://{address} {ADMIN[0]} {ADMIN[1]}
+mc mb lake/lake
+mc admin user add lake {READER[0]} {READER[1]}
+cat > /tmp/policy.json <<'POLICY'
+{policy}
+POLICY
+mc admin policy create lake read-only-lake /tmp/policy.json
+mc admin policy attach lake read-only-lake --user {READER[0]}
+"""
+    options = ["--rm", "--memory", "256m", "--network", "host", "--entrypoint", "/bin/sh"]
+    docker("run", *options, client, "-ec", script)
+
+
+def _wait(url: str, seconds: int = 60) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            with urllib.request.urlopen(url, timeout=3):
+                return
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    pytest.fail(f"{url} did not answer in {seconds} s")

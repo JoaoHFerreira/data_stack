@@ -21,7 +21,6 @@ this page.
 | 21 | In Metabase, may everybody who logs in edit, or only view? A new Metabase lets everybody edit | – | the rights of the group *All Users*, before other people use it | |
 | 24 | Was the applier of a real table ever started with `--reset-offsets earliest` after a snapshot, or has a source numbers with more than 28 digits? | – | if yes, [repair those tables](../cdc/README.md#rows-that-an-older-version-left-wrong) | |
 | 25 | Keep the compiler setting of `rust-silver` that builds faster and needs 2 to 4 % more instructions when it runs? | yes | nothing; "no" takes it back | |
-| 29 | May Claude review and merge the updates that Dependabot proposes, when all checks are green? | yes | [#100](https://github.com/JoaoHFerreira/data_stack/pull/100), which is green, and the later ones | |
 | 30 | May Claude repair O55 now? It can be tested without an AWS account, but everything for AWS is parked | yes | O55: the setup of the source databases on AWS | |
 | 31 | Will you read questions that arrive as public GitHub issues? | yes, if you look at GitHub each week; else wait for portal step 10 | T3 of the [plan](self-service-plan.md#t3-a-question-that-reaches-a-person): two forms in plain words | |
 | 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
@@ -32,7 +31,7 @@ this page.
 | # | Question | Recommended | What it starts | Answer |
 |---|---|---|---|---|
 | 4 | Where do alerts go: Slack, e-mail or a pager? | – | O20 | |
-| 5 | Data quality: our own rules, a tool, or both? ([details](detailed-todo/data-quality.md#what-the-owner-decides)) | both: our rules before the write, dbt tests after it | O17 | |
+| 5 | Data quality before the write: a limit for missing values and masking, in our own three engines? (After the write we use dbt tests.) ([details](detailed-todo/data-quality.md#what-the-owner-decides)) | yes, both | O17 | |
 | 6 | Which personal columns does the platform need ([proposal per column](detailed-todo/data-quality.md#proposal-per-column)), and does deleting a customer erase the data in the lake too? | keep only what a report uses. How fast to erase: ask whoever answers for privacy | O23, masking in O17 | |
 | 8 | Portal: which sign-in does the company use? Two smaller questions wait with it: [who gives a role, and how long we keep who looked at what](detailed-todo/portal-database.md#what-the-owner-decides) | the one that the company already has | portal step 13 | |
 | 10 | Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) of sales, refunds and dates right? | they are what the tables do today | trust in the gold numbers | |

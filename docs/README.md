@@ -28,7 +28,7 @@ that every link in this index and in the others works.
 | Where does a column or a row come from, and how should lineage be built? | [detailed-todo/lineage.md](detailed-todo/lineage.md) (the design, with its steps), and the tool: [README](../lineage/README.md), [AGENTS](../lineage/AGENTS.md) |
 | What is missing before people can use the platform by themselves? | [detailed-todo/self-service.md](detailed-todo/self-service.md) (an analysis) |
 | How will people find data and ask for pipelines without an engineer? | [portal](../portal/README.md) (the real tables; the forms still use sample data), [AGENTS](../portal/AGENTS.md), [AGENTS of its server](../portal/server/AGENTS.md) |
-| Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal, not built) |
+| Should data quality and masking be our own framework or a tool? | [detailed-todo/data-quality.md](detailed-todo/data-quality.md) (a proposal; the first checks after the write are a trial in [quality/](../quality/README.md)) |
 | How can the portal work with *an* orchestrator or *a* dataviz tool, and not only with Airflow and Metabase? | [detailed-todo/connectors.md](detailed-todo/connectors.md) (steps 1 to 4 are built: kinds of tools, interfaces, schemas, steps) |
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | What will the portal remember in a database of its own, and why only that? | [detailed-todo/portal-database.md](detailed-todo/portal-database.md) (a design, not built) |
@@ -74,6 +74,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow (agents) | What may and may not change in the DAG factory? | [airflow/AGENTS.md](../airflow/AGENTS.md) |
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
 | Table definitions | How is a silver or gold table described, what checks the description, and how does Trino get it? How is a dashboard made? Which columns has nobody described? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
+| Checks on finished tables | What is checked after a table was written, how do I run it, and what did the trial of dbt show? | [README](../quality/README.md), [AGENTS](../quality/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | End-to-end test | What proves that the batch pipeline works in a cluster? | [README](../e2e/README.md), [AGENTS](../e2e/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |

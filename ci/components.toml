@@ -215,6 +215,23 @@ paths = [
 ]
 depends_on = ["duckdb-bronze", "duckdb-silver"]
 
+[components.quality]
+path = "quality"
+description = "Checks on finished tables of the lake, with dbt (a trial: two live tables)"
+toolchains = ["python", "docker"]
+services = []
+images = []
+# Its unit tests compare the checks with the table definitions and the applier jobs. Its integration tests start the MinIO of
+# the chart, with the rights of its reader.
+paths = [
+  "analytics/tables/silver/**",
+  "k8s/charts/cdc-applier/values.yaml",
+  "k8s/charts/minio/values.yaml",
+  "k8s/charts/minio/files/**",
+]
+# cdc-applier writes the tables that its integration tests check.
+depends_on = ["cdc"]
+
 [components.lineage]
 path = "lineage"
 description = "Lineage of the batch pipelines, CDC and dashboards: where a column or a row comes from, and what uses it"

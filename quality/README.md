@@ -1,0 +1,72 @@
+# quality/: checks on finished tables
+
+[dbt](https://github.com/dbt-labs/dbt-core) asks questions about tables after they were written, and answers with a number: how many
+rows are wrong. It uses dbt for its tests only. There are no dbt models, so nothing here writes to the lake.
+
+**This is a trial.** It checks two of the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. A person starts it;
+no pipeline runs it yet, and the [portal](../portal/README.md) doesn't show the results. The checks before the write are part of the silver
+jobs ([SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md)). Why two ways: [data-quality.md](../docs/detailed-todo/data-quality.md).
+
+## What is checked
+
+| Table | Check | When it finds something |
+|---|---|---|
+| *Shipments (live)* | each row has a `shipment_id`, and none is there twice | error |
+| *Shipment events (live)* | each row has an `event_id`, and none is there twice | error |
+| both | each message of a carrier belongs to a parcel that exists | warning |
+
+The last one is a warning because the reason is known and [accepted](../cdc/README.md#limitations): MySQL does not report the messages that
+it deletes together with their parcel, so they stay in the live table. A message counts 15 minutes after it was written, because the
+two tables are written at different moments.
+
+The warning can be wrong for a moment: when a parcel and its messages are deleted while the check runs, or during the first load of
+the tables. Run it again before you search for a mistake.
+
+## Run it
+
+```bash
+export LAKE_SILVER_URI=s3://lake/silver
+export AWS_ENDPOINT_URL=http://localhost:9000 AWS_ALLOW_HTTP=true AWS_REGION=us-east-1   # MinIO; leave the first two out on AWS
+export AWS_ACCESS_KEY_ID=lake-reader AWS_SECRET_ACCESS_KEY=...                          # a key that only reads is enough
+make -C quality check
+```
+
+`WARN 2` means two messages without a parcel. The exit code is 1 when a check found an error, and also when a table is missing or
+the lake does not answer. A warning keeps exit code 0. `target/run_results.json` has the number of each check.
+
+dbt does not keep the wrong rows, because they can hold personal data, and `dbt show` does not work with the Delta plugin. To look at
+them, ask the tables yourself, with the same variables:
+
+```bash
+cd quality && uv run python - <<'SQL'
+import os, duckdb
+from deltalake import DeltaTable
+folder = os.environ["LAKE_SILVER_URI"] + "/operations/"
+shipments, shipment_events = (DeltaTable(folder + name).to_pyarrow_dataset() for name in ("shipments", "shipment_events"))
+print(duckdb.sql("select event_id, shipment_id from shipment_events anti join shipments using (shipment_id) limit 20"))
+SQL
+```
+
+## Add a check
+
+1. Table not in [tables/](tables/) yet? Add it with its key, checked with `not_null` and `unique`. It needs a
+   [description](../analytics/README.md) first.
+2. A rule about one column: dbt has [ready tests](https://docs.getdbt.com/docs/build/data-tests), such as `accepted_values`.
+3. A rule about several tables: a query in [checks/](checks/) that returns the wrong rows.
+
+Then add a case to `tests/integration/` that breaks the rule on purpose, and run `make -C quality lint test-unit test-integration`.
+
+## What the trial showed
+
+| Question | Answer |
+|---|---|
+| Does dbt read Delta on S3 correctly? | yes, with its [Delta plugin](https://github.com/duckdb/dbt-duckdb), which is marked experimental: on tables that cdc-applier wrote, also after deletes and a compaction |
+| Is it fast enough? | 1 million parcels and 5 million messages in small columns: 8 seconds for the five checks, on MinIO on the same machine |
+| How much memory? | about 730 MB for that |
+| Can it stay green by mistake? | not when a table or the lake is missing. dbt is content when no check fits a name, so `make check` has no way to choose |
+
+Not tried: S3 on AWS, a table in a cluster while it is being written, and wide tables of this size.
+
+## Deployment requirements
+
+None yet: no image, no pod. It needs Python 3.12 or 3.13, about 1 GB of memory, and `s3:GetObject` and `s3:ListBucket` on `silver/`.
