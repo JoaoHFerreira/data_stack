@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from stack_lineage.cli import main
 
@@ -21,18 +22,10 @@ def run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, str, 
 def test_lake_daily_gives_an_event_per_job(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, err = run(capsys, "events", "--pipeline", str(PIPELINE))
     names = [json.loads(line)["job"]["name"] for line in out.splitlines()]
-    first = ["products", "warehouses", "orders", "shipment_events"]
-    for_gold = ["categories", "order_items", "refunds", "shipments"]
+    tasks = [task for task in yaml.safe_load(PIPELINE.read_text())["tasks"] if "--job-json" in str(task)]
     assert (code, err) == (0, "")
-    assert names == [
-        *(
-            f"{layer}.commerce.{table}"
-            for tables in (first, for_gold)
-            for layer in ("bronze", "silver")
-            for table in tables
-        ),
-        *(f"gold.commerce.{table}" for table in ("daily_sales", "product_sales", "delivery_performance")),
-    ]
+    assert names == [task["task_id"].replace("_", ".commerce.", 1) for task in tasks]
+    assert {"bronze.commerce.orders", "silver.commerce.orders", "gold.commerce.daily_sales"} <= set(names)
 
 
 def test_a_column_the_job_names_is_followed_without_any_run(capsys: pytest.CaptureFixture[str]) -> None:

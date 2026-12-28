@@ -16,6 +16,7 @@ Index of every document of the repository: [README.md](README.md).
 | [business-rules.md](business-rules.md) | **defines** what the numbers in gold tables and dashboards mean; the only place for these definitions | the owner decides a rule; in the same pull request as the SQL and its tests |
 | [component-contract.md](component-contract.md) | the `make` targets every component has | when a target is added or its meaning changes |
 | [code-style.md](code-style.md) | the Python and Rust rules that `make lint` enforces | with the lint configuration |
+| [recipes/](recipes/add-a-table.md) | **shows** how to do one common job, on one screen: the files to change, an example to copy, the commands that prove it. Rules stay where they are, behind links | a job needs another file or command. Follow the page yourself, in a copy, before you change it |
 | [README.md](README.md) | the index: which document answers which question | when a document is added, moved or removed |
 
 Status is written once, in CHECKLIST.md. GAPS.md and ROADMAP.md point to it and do not repeat

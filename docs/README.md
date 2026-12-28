@@ -21,6 +21,7 @@ that every link in this index and in the others works.
 | **What does the owner still have to answer?** | [QUESTIONS.md](QUESTIONS.md) |
 | Who decides while the owner is away, and what may it never decide? | [the delegate](../.claude/agents/owner-delegate.md) (an agent; it reports to the owner once a week) |
 | **What would make the platform easier for people and for assistants, and what do I decide?** | [self-service-plan.md](self-service-plan.md) (one card per task, to follow from top to bottom) |
+| How do I add a table to the nightly pipeline? | [recipes/add-a-table.md](recipes/add-a-table.md) (one page: the files, an example and the commands) |
 | What is open, and what was decided? | [CHECKLIST.md](CHECKLIST.md) (open points, component status, decisions) |
 | What is missing in the repository, with the evidence? | [GAPS.md](GAPS.md) |
 | How will Metabase and SQL read the lake: which engine, catalog, cost and steps? | [detailed-todo/query-engine.md](detailed-todo/query-engine.md) (built on a laptop, a proposal for AWS) |

@@ -60,6 +60,17 @@ def job_specs(spec):
             yield task, json.loads(render(args[args.index("--job-json") + 1]))
 
 
+def defined(layer):
+    """The tables of commerce that analytics/tables describes, without those that another pipeline writes."""
+    folder = DOMAINS_DIR.parents[2] / "analytics/tables" / layer / "commerce"
+    others = {
+        task.table for path in PIPELINES if path.stem != "lake_daily" for task in load_pipeline(path).tasks
+    }
+    return {path.stem for path in folder.glob("*.yaml")} - {
+        table.rsplit("/", 1)[-1] for table in others if table and table.startswith(f"{layer}/commerce/")
+    }
+
+
 def image_name(task):
     return render(task.arguments["image"]).split(":")[0]
 
@@ -169,7 +180,10 @@ def test_lake_daily_keeps_a_record_of_every_run():
     specs = job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))
     jobs = [job for task, job in specs if not task.task_id.startswith("gold_")]  # gold has no run_log yet
 
-    assert len(jobs) == 16
+    written = sorted(job["target"]["path"].removeprefix("s3://lake/") for job in jobs)
+    assert written == sorted(
+        f"{layer}/commerce/{name}" for layer in ("bronze", "silver") for name in defined("silver")
+    )
     for job in jobs:
         table = job["target"]["path"].removeprefix("s3://lake/")
         assert table.startswith(("bronze/", "silver/"))
@@ -197,14 +211,20 @@ def test_lake_daily_quarantines_rejected_rows():
 def test_lake_daily_keeps_the_quality_results():
     jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
 
-    for layer, tables in (("silver", 8), ("gold", 3)):
+    for layer in ("silver", "gold"):
         checked = {task_id: job for task_id, job in jobs.items() if task_id.startswith(f"{layer}_")}
-        assert len(checked) == tables
+        assert set(checked) == {f"{layer}_{name}" for name in defined(layer)}
         for task_id, job in checked.items():
             # One directory for every table of a layer (one dataset to query) and the DAG run's id,
             # which a retried task has in common with its first attempt.
             expected = {"path": f"s3://lake/quality/{layer}", "run_id": RUN_ID}
             assert job["quality"].get("results") == expected, task_id
+
+
+def test_silver_done_waits_for_every_silver_table():
+    tasks = {task.task_id: task for task in load_pipeline(COMMERCE / "lake_daily.yaml").tasks}
+    silver = {name for name in tasks if name.startswith("silver_")} - {"silver_done"}
+    assert set(tasks["silver_done"].upstream) == silver
 
 
 def test_lake_daily_reports_new_columns_and_stops_nothing():
@@ -284,10 +304,7 @@ def test_example_dags_build(airflow_builder):
     daily = dags["commerce__lake_daily"]
     assert daily.max_active_runs == 1
     assert daily.get_task("silver_orders").upstream_task_ids == {"bronze_orders"}
-    assert daily.get_task("silver_done").upstream_task_ids == {
-        "silver_products", "silver_warehouses", "silver_orders", "silver_shipment_events",
-        "silver_categories", "silver_order_items", "silver_refunds", "silver_shipments",
-    }  # fmt: skip
+    assert daily.get_task("silver_done").upstream_task_ids == {f"silver_{name}" for name in defined("silver")}
     for task in daily.tasks:
         if task.task_type == "KubernetesPodOperator":
             assert task.security_context == {
