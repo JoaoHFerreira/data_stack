@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import runpy
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from quality_checks import cli
+from quality_checks.project import Answer, DbtProject
 from quality_checks.results import SCHEMA, ResultStore, file_name
 from quality_checks.verdicts import IncompleteProjectError, TableVerdict, read_verdicts
 
@@ -114,3 +116,17 @@ def test_a_lake_that_nobody_named_stops_before_dbt(monkeypatch, capsys):
         cli.main([])
     assert stopped.value.code == 2
     assert "LAKE_QUALITY_URI" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("dbt_exit_code", [0, 2])
+def test_a_bad_end_of_dbt_is_never_a_good_one(tmp_path, monkeypatch, dbt_exit_code):
+    """Also when its files look complete."""
+    (tmp_path / "live").mkdir()
+    monkeypatch.setenv("LAKE_SILVER_URI", "s3://lake/silver")
+    monkeypatch.setenv("LAKE_QUALITY_URI", str(tmp_path))
+    manifest = {"sources": SOURCES, "nodes": {UNIQUE["unique_id"]: UNIQUE}}
+    found = {"results": [{"unique_id": UNIQUE["unique_id"], "status": "pass", "failures": 0}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "run_results.json").write_text(json.dumps(found))
+    monkeypatch.setattr(DbtProject, "run", lambda *_: Answer(dbt_exit_code, "", tmp_path))
+    assert cli.main([]) == (0 if dbt_exit_code == 0 else 1)

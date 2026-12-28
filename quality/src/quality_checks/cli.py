@@ -49,7 +49,9 @@ def main(arguments: list[str] | None = None) -> int:
     lines = [report(verdict, store) for verdict in verdicts]
     for line in lines:
         print(json.dumps(line))
-    return 0 if all(line["status"] == "ok" for line in lines) else 1
+    # dbt ends with 0 after a warning, so another code means a trouble that the lines may not show.
+    good = answer.exit_code == 0 and all(line["status"] == "ok" for line in lines)
+    return 0 if good else 1
 
 
 def report(verdict: TableVerdict, store: ResultStore) -> dict[str, Any]:

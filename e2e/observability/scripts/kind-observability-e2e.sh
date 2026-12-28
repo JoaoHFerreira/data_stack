@@ -24,9 +24,9 @@ airflow_cli() { kubectl -n airflow exec deploy/airflow-scheduler -c scheduler --
 
 diagnose() {
   local pod namespace resource
-  section "DAG runs"; airflow_sql "SELECT run_id, state FROM dag_run WHERE dag_id = '$DAG'" >&2
+  section "DAG runs"; airflow_sql "SELECT dag_id, run_id, state FROM dag_run WHERE dag_id IN ('$DAG', '$CHECKS')" >&2
   section "tasks"
-  airflow_sql "SELECT run_id, task_id, state, try_number, start_date, end_date FROM task_instance
+  airflow_sql "SELECT dag_id, run_id, task_id, state, try_number, start_date, end_date FROM task_instance
                WHERE dag_id IN ('$DAG', '$CHECKS') ORDER BY start_date" >&2
   section "DAG import errors"; airflow_sql "SELECT filename, stacktrace FROM import_error" >&2
   for pod in $(kubectl -n airflow get pods -l component=worker -o name); do
