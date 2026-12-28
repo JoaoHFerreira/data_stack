@@ -9,6 +9,7 @@
 
 - [docs/README.md](docs/README.md): the index of every document, grouped by what you want to do
 - [AGENTS.md](AGENTS.md): rules for AI agents that apply everywhere in the repository
+- [.claude/agents/owner-delegate.md](.claude/agents/owner-delegate.md): the agent that decides while the owner is away, and its limits
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, decisions and glossary
 - [docs/demo.md](docs/demo.md): the whole platform on a laptop with one command, and how to present it
 - [docs/business-rules.md](docs/business-rules.md): what the numbers in the gold tables mean

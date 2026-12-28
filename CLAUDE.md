@@ -73,6 +73,6 @@ make -C airflow test-integration    # parse DAGs inside apache/airflow:2.11.0
 - A finished task updates docs/CHECKLIST.md and the component's AGENTS.md.
 - One open point per PR; its description always has What, Why and Reference docs, and the
   change is recorded in the touched AGENTS.md (AGENTS.md, "Pull requests").
-- Start nothing new by yourself: a gap or a task of the plan only when the owner asks for it (paused on 2026-12-23,
-  AGENTS.md, "Rules").
-- At most two tasks at a time, unless the owner names more; do not commit or push unless asked.
+- Decisions of the owner go to the agent `owner-delegate` first (AGENTS.md, "Rules"): it merges, answers questions and chooses the next task, within
+  the limits of [its page](.claude/agents/owner-delegate.md). The owner looks once a week.
+- At most two tasks at a time, unless the owner names more; commit and push only for a task that the owner or the delegate chose.

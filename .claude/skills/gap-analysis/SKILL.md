@@ -81,7 +81,7 @@ start now, and which gaps edit the same files.
 
 ## 5. Run gaps in parallel (`run` only)
 
-Start agents only when the owner asked for it in this conversation. The repository allows two
+Start agents only when the owner asked for it in this conversation, or when the [delegate](../../agents/owner-delegate.md) chose the gaps. The repository allows two
 tasks at a time; a higher number needs the owner's own words.
 
 1. **Choose.** Take only gaps that can start now. Leave out those waiting for a decision, an
@@ -102,10 +102,9 @@ tasks at a time; a higher number needs the owner's own words.
 6. **Add the shared documents.** On each branch, remove the gap's section from `docs/GAPS.md` and
    update its row in `docs/CHECKLIST.md`.
 7. **Report** a table: gap, branch, result, checks, what was not tested, decision needed. Pushing,
-   opening pull requests and merging each need the owner's request. When the owner asked for one pull request per
+   opening pull requests and merging each need a yes of the owner or the delegate. When the owner asked for one pull request per
    agent, change the last part of the brief so that the agent pushes its own branch and opens it; merging stays with you.
-8. **Start the next** only when the owner asked for a queue in this conversation: the general rule is paused
-   ([AGENTS.md](../../../AGENTS.md#rules)). Then keep the number of agents the same, and take only gaps that wait for
-   nothing.
+8. **Start the next** when the delegate chose it ([AGENTS.md](../../../AGENTS.md#rules)). Keep the number of agents the same, and take only gaps
+   that wait for nothing.
 9. **Merge one at a time.** All of them edit the same two documents, so update the next branch
    from `main` after each merge.
