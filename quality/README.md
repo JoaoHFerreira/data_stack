@@ -3,7 +3,7 @@
 [dbt](https://github.com/dbt-labs/dbt-core) asks questions about tables after they were written, and answers with a number: how many
 rows are wrong. It uses dbt for its tests only. There are no dbt models, so nothing here writes to the lake.
 
-It checks two of the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. The pipeline
+It checks the eight live tables, those that [CDC](../cdc/README.md) keeps up to date. The pipeline
 [commerce__live_checks](../airflow/dags/domains/commerce/live_checks.yaml) runs it each night after their maintenance, and stores the
 results. The [portal](../portal/README.md#quality-results) shows them on the page of each table. The checks before the write are part of the silver
 jobs ([SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md)). Why two ways: [data-quality.md](../docs/detailed-todo/data-quality.md).
@@ -12,11 +12,13 @@ jobs ([SILVER_JOB_SPEC.md](../processors/SILVER_JOB_SPEC.md)). Why two ways: [da
 
 | Table | Check | When it finds something |
 |---|---|---|
-| *Shipments (live)* | each row has a `shipment_id`, and none is there twice | error |
-| *Shipment events (live)* | each row has an `event_id`, and none is there twice | error |
-| both | each message of a carrier belongs to a parcel that exists | warning |
+| each of the eight | each row has its key, for example `order_id`, and none is there twice | error |
+| *Shipments (live)* and *Shipment events (live)* | each message of a carrier belongs to a parcel that exists | warning |
 
-The last one is a warning because the reason is known and [accepted](../cdc/README.md#limitations): MySQL does not report the messages that
+CDC merges on the key, so an error means a fault, or that something else wrote to the table. Deleted customers stay in *Customers (live)*,
+marked as deleted, and their keys count too.
+
+The last check is a warning because the reason is known and [accepted](../cdc/README.md#limitations): MySQL does not report the messages that
 it deletes together with their parcel, so they stay in the live table. A message counts 15 minutes after it was written, because the
 two tables are written at different moments.
 
@@ -78,7 +80,7 @@ Then add a case to `tests/integration/` that breaks the rule on purpose, and run
 |---|---|
 | Does dbt read Delta on S3 correctly? | yes, with its [Delta plugin](https://github.com/duckdb/dbt-duckdb), which is marked experimental: on tables that cdc-applier wrote, also after deletes and a compaction |
 | Is it fast enough? | 1 million parcels and 5 million messages in small columns: 8 seconds for the five checks, on MinIO on the same machine |
-| How much memory? | about 730 MB for that. The image with 1 million parcels and 3 million messages, all columns filled: 7 seconds, about 570 MiB (sampled) |
+| How much memory? | about 730 MB for that. The image with 1 million parcels and 3 million messages, all columns filled: 7 seconds, about 570 MiB (sampled). All eight tables with 14 million rows, all columns filled: 7 seconds, 703 MiB at the peak. It also ended well with a limit of 1 GiB |
 | Can it stay green by mistake? | not when a table or the lake is missing. dbt is content when no check fits a name, so `make check` has no way to choose |
 
 Not tried: S3 on AWS. In a cluster it runs beside the appliers in [e2e/observability](../e2e/observability/README.md).

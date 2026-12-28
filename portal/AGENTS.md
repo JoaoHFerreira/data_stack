@@ -123,8 +123,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   policy file of the minio chart.
 
 - **Checks on live tables** (`live_checks.py`) come from `quality/tables` and `quality/checks`, never from a list here. The files are only
-  parsed: dbt is not a dependency. A mistake in them becomes a problem of the catalog, and the tables stay. The rule names must be
-  those that `quality/` stores: `test_repository.py` here and the integration tests there name the same five.
+  parsed: dbt is not a dependency. A mistake in them becomes a problem of the catalog, and the tables stay, each live one
+  with `checksUnread`: without its rules it must not look like a table that nothing checks. The rule names must be
+  those that `quality/` stores: `test_repository.py` here and the integration tests there name the same ones.
 - `connections/quality.py` names each check as the engines name its result (`_named`): a change of the rule
   names in SILVER_JOB_SPEC.md changes it too. A day without a result is never drawn as passed (`ranDays`).
 - A run can be stopped with no broken rule (a gold query without rows), so read `lastRun.stopped`, not only the

@@ -1,0 +1,25 @@
+# Live tables that CDC writes, and the checks on their keys, as in operations.yml.
+# Deleted customers stay in their table, marked with `_deleted`; their keys count too.
+sources:
+  - name: sales
+    tables:
+      - name: customers
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/sales/customers"}
+        columns:
+          - {name: customer_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
+      - name: orders
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/sales/orders"}
+        columns:
+          - {name: order_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
+      - name: order_items
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/sales/order_items"}
+        columns:
+          - {name: order_item_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
+      - name: payments
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/sales/payments"}
+        columns:
+          - {name: payment_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}

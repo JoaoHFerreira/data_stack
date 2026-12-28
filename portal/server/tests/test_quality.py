@@ -112,6 +112,16 @@ def test_a_live_table_that_nothing_checks_says_so(repository, results):
     assert stock["noResults"]
 
 
+def test_checks_that_cannot_be_read_are_not_no_checks(repository, results):
+    live_result(results, *GOOD)
+    (repository / "quality/tables/live.yml").write_text("sources: [{name: live}]")
+    found = read(repository, results)[1]
+    for table in (found[LIVE], found["silver-live-stock"]):
+        assert table["checksUnread"] is True
+        assert "could not be read" in table["noResults"]
+    assert "checksUnread" not in found["silver-shop-orders"]
+
+
 def test_a_warning_on_a_live_table_has_its_number_and_reason_and_is_no_error(repository, results):
     live_result(results, *GOOD, ("orders_have_stock", "warn", 2))
     orders = read(repository, results)[1][LIVE]

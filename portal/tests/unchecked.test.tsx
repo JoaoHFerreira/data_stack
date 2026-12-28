@@ -31,13 +31,24 @@ const table = (id: string, layer: Table['layer'], more: Partial<Table>): Table =
 });
 const RULES = [{ text: 'order_id: never empty', action: 'If not, the row is set aside' }];
 const UNCHECKED = [
-  table('source-shop-orders', 'source', { system: 'PostgreSQL, database shop' }),
+  table('source-shop-orders', 'source', {
+    system: 'PostgreSQL, database shop',
+  }),
   table('bronze-shop-orders', 'bronze', { inputs: ['source-shop-orders'] }),
-  table('silver-live-orders', 'silver', { inputs: ['source-shop-orders'], changesOnly: true }),
+  table('silver-live-orders', 'silver', {
+    inputs: ['source-shop-orders'],
+    changesOnly: true,
+  }),
 ];
 const CHECKED = [
-  table('silver-shop-orders', 'silver', { inputs: ['bronze-shop-orders'], checks: RULES }),
-  table('gold-shop-sales', 'gold', { inputs: ['silver-shop-orders'], checks: RULES }),
+  table('silver-shop-orders', 'silver', {
+    inputs: ['bronze-shop-orders'],
+    checks: RULES,
+  }),
+  table('gold-shop-sales', 'gold', {
+    inputs: ['silver-shop-orders'],
+    checks: RULES,
+  }),
 ];
 const catalog = (tables: Table[], connected: Kind[] = []): Catalog => ({
   connections: tools(connected),
@@ -56,7 +67,11 @@ const withLake = (tables: Table[]) =>
       item.id === 'silver-live-orders'
         ? { ...item, noResults: LIVE_RESULTS }
         : item.checks.length > 0
-          ? { ...item, ranDays: [0], checks: item.checks.map((check) => ({ ...check, failed: 0 })) }
+          ? {
+              ...item,
+              ranDays: [0],
+              checks: item.checks.map((check) => ({ ...check, failed: 0 })),
+            }
           : item,
     ),
     ['lake', 'quality'],
@@ -80,7 +95,10 @@ async function open(route: string, known?: Catalog) {
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', () => {});
-  vi.stubGlobal('fetch', async () => ({ ok: false, json: async () => ({ error: 'Away.' }) }));
+  vi.stubGlobal('fetch', async () => ({
+    ok: false,
+    json: async () => ({ error: 'Away.' }),
+  }));
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -126,6 +144,16 @@ describe.each([
       cleanup();
     }
   });
+});
+
+it('says that checks could not be read, and not that there are none', async () => {
+  const unread = UNCHECKED.map((item) =>
+    item.id === 'silver-live-orders' ? { ...item, checksUnread: true } : item,
+  );
+  const text = await open('table-silver-live-orders', catalog(unread, ['lake', 'quality']));
+  expect(text).toContain('The checks of this table could not be read. The home page names the file.');
+  expect(text).not.toContain('Nothing checks');
+  expect(text).not.toMatch(PROMISE);
 });
 
 it('tells rules without results from no rules', async () => {

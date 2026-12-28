@@ -384,9 +384,11 @@ export function TablePage({ id }: { id: string }) {
         <h2>Checks</h2>
         {unchecked ? (
           <p className="notice">
-            {inPlatform
-              ? `Nothing checks this table yet.${asInSystem ? ' It shows what the source system holds.' : ''}`
-              : 'Nothing here checks this table. It is the table in the company system itself.'}
+            {table.checksUnread
+              ? 'The checks of this table could not be read. The home page names the file.'
+              : inPlatform
+                ? `Nothing checks this table yet.${asInSystem ? ' It shows what the source system holds.' : ''}`
+                : 'Nothing here checks this table. It is the table in the company system itself.'}
           </p>
         ) : (
           <>

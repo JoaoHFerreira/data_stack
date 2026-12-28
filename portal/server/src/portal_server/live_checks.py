@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from portal_server.pipelines import Jobs, ReadError, read_jobs, read_yaml
-from portal_server.words import title_of
+from portal_server.words import rule_text, title_of
 
 TABLES, QUERIES = "quality/tables", "quality/checks"
 PLACE = re.compile(r"\{\{\s*env_var\('LAKE_SILVER_URI'\)\s*\}\}/(.+)")
@@ -25,18 +25,22 @@ ACTIONS = {
     "fail": "If not, the nightly check reports an error; the table stays as it is",
     "warn": "If not, the row is counted; the table stays as it is",
 }
+ABOUT_A_TEST = {"arguments", "config", "name", "description"}
+"""What dbt allows beside the arguments, when these are written without `arguments:`."""
 UNREADABLE = (KeyError, TypeError, ValueError, AttributeError, SyntaxError, OSError)
 
 Rule = dict[str, Any]
 
 
 def jobs_with_checks(root: Path) -> Jobs:
-    """`read_jobs`, and the live tables with their checks. A mistake in those files hides no table."""
+    """`read_jobs`, and the live tables with their checks. A mistake in those files hides no table,
+    but any of the files can be about any of the tables: then no live table says that nothing checks it."""
     jobs = read_jobs(root)
     try:
         rules = read_live_checks(root)
     except ReadError as error:
         jobs.problems.append(str(error))
+        jobs.found = [replace(job, rules_unread=job.follows_changes) for job in jobs.found]
         return jobs
     jobs.found = [
         replace(job, rules=tuple(rules.get(f"{job.target.domain}/{job.target.name}", ())))
@@ -86,8 +90,11 @@ def _tables(content: dict[str, Any]) -> Iterator[tuple[str, str, list[Rule]]]:
 
 def _ready_made(column: str, test: str | dict[str, Any]) -> Rule:
     """A test of dbt about one column: its name, or its name with settings."""
-    kind, settings = (test, {}) if isinstance(test, str) else next(iter(test.items()))
-    rule = {**settings.get("arguments", {}), "type": kind, "columns": [column]}
+    written: dict[str, Any] = {test: {}} if isinstance(test, str) else test
+    ((kind, settings),) = written.items()
+    arguments = {name: value for name, value in settings.items() if name not in ABOUT_A_TEST}
+    rule = {**arguments, **settings.get("arguments", {}), "type": kind, "columns": [column]}
+    rule_text(rule)  # a rule that cannot be shown is a mistake in this file, and not one of the page
     return _with_action(rule, settings.get("config", {}).get("severity"))
 
 

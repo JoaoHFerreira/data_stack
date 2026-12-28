@@ -13,3 +13,13 @@ sources:
           meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/shipment_events"}
         columns:
           - {name: event_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
+      - name: inventory
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/inventory"}
+        columns:
+          - {name: inventory_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}
+      - name: stock_movements
+        config:
+          meta: {plugin: delta, delta_table_path: "{{ env_var('LAKE_SILVER_URI') }}/operations/stock_movements"}
+        columns:
+          - {name: movement_id, data_tests: [not_null, {unique: {config: {fail_calc: "coalesce(sum(n_records), 0)"}}}]}

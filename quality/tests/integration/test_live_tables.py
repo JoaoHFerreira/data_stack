@@ -23,6 +23,27 @@ from conftest import ADMIN, PROJECT, READER, RUNNER, Lake
 PERSON = "Maria Exemplo"
 NEW, SETTLED = 1, 60  # minutes; a message counts after 15
 ORPHANS = "messages_have_a_parcel"
+CUSTOMER = {
+    "first_name": PERSON,
+    "last_name": PERSON,
+    "email": f"{PERSON}@example.com",
+    "phone": f"+55 {PERSON}",
+    "tax_id": f"id {PERSON}",
+}
+SALES = {
+    "customers": "customer_id",
+    "orders": "order_id",
+    "order_items": "order_item_id",
+    "payments": "payment_id",
+}
+KEYS = {
+    **{f"sales/{table}": key for table, key in SALES.items()},
+    "operations/inventory": "inventory_id",
+    "operations/stock_movements": "movement_id",
+    "operations/shipments": "shipment_id",
+    "operations/shipment_events": "event_id",
+}
+CHECKS = 2 * len(KEYS) + 1
 IMAGE = os.environ.get("QUALITY_IMAGE", "quality-checks:dev")
 
 
@@ -34,7 +55,7 @@ class Outcome:
 
 
 class Tables:
-    """Three parcels with two messages each, in a lake of its own."""
+    """Three parcels with two messages each, and three rows in each other table, in a lake of its own."""
 
     def __init__(self, lake: Lake, bucket: str) -> None:
         self.lake, self.address = lake, lake.address
@@ -47,7 +68,19 @@ class Tables:
     def fill(self) -> Tables:
         self.change(self.parcels, "shipment_id", [self.parcel(number) for number in (1, 2, 3)])
         self.receive([(1, 1), (2, 1), (3, 2), (4, 2), (5, 3), (6, 3)])
+        others = [name for name in KEYS if name not in ("operations/shipments", "operations/shipment_events")]
+        self.lake.write(*(self.rows(name, (1, 2, 3)) for name in others))
         return self
+
+    def rows(self, name: str, numbers: tuple[int, ...], op: str = "c") -> dict:
+        """A change of a table that has no part in a query over several tables."""
+        more = CUSTOMER if name == "sales/customers" else {}
+        kind = {"connector": "postgres"} if name.startswith("sales/") else {}
+        if name == "sales/customers":
+            kind["delete_mode"] = "soft"  # as in the chart cdc-applier
+        rows = [{KEYS[name]: number, **more} for number in numbers]
+        path = f"{self.silver}/{name}"
+        return {"path": path, "key": KEYS[name], "rows": rows, "op": op, "minutes_ago": SETTLED, **kind}
 
     @staticmethod
     def parcel(number: int) -> dict:
@@ -74,6 +107,12 @@ class Tables:
         write_deltalake(
             self.messages, pa.table(row), mode="append", schema_mode="merge", storage_options=self.admin
         )
+
+    def write_customer_beside_the_applier(self, number: int | None) -> None:
+        row = {"customer_id": pa.array([number], pa.int64())}
+        row |= {name: pa.array([value]) for name, value in CUSTOMER.items()}
+        path = f"{self.silver}/sales/customers"
+        write_deltalake(path, pa.table(row), mode="append", schema_mode="merge", storage_options=self.admin)
 
     def environment(self, user: tuple[str, str] = RUNNER) -> dict[str, str]:
         return {"LAKE_SILVER_URI": self.silver, "LAKE_QUALITY_URI": self.quality, **self.lake.keys(user)}
@@ -120,13 +159,13 @@ def test_good_tables_end_well_and_every_check_is_stored(tables):
     answer = tables.check()
     assert answer.exit_code == 0, answer.text
     rows = tables.stored()
-    assert {(row["target"], row["rule"], row["action"]) for row in rows} == {
-        (tables.parcels, "not_null:shipment_id", "fail"),
-        (tables.parcels, "unique:shipment_id", "fail"),
-        (tables.messages, "not_null:event_id", "fail"),
-        (tables.messages, "unique:event_id", "fail"),
-        (tables.messages, ORPHANS, "warn"),
-    }
+    asked = {(row["target"], row["rule"], row["action"]) for row in rows}
+    on_keys = set()
+    for name, key in KEYS.items():
+        place = f"{tables.silver}/{name}"
+        on_keys |= {(place, f"not_null:{key}", "fail"), (place, f"unique:{key}", "fail")}
+    assert asked == {*on_keys, (tables.messages, ORPHANS, "warn")}
+    assert len(rows) == CHECKS
     assert {(row["run_id"], row["engine"], row["status"], row["violations"]) for row in rows} == {
         ("night", "dbt", "ok", 0)
     }
@@ -157,6 +196,23 @@ def test_a_key_that_is_there_twice_or_missing_is_stored_and_then_an_error(tables
     assert tables.found()["unique:shipment_id"] == ("ok", 0)
 
 
+def test_a_customer_that_is_there_twice_or_has_no_key_is_an_error(tables):
+    """A table of PostgreSQL. A deleted customer stays, marked, so its key still counts."""
+    tables.lake.write(tables.rows("sales/customers", (3,), op="d"))
+    kept = DeltaTable(f"{tables.silver}/sales/customers", storage_options=tables.admin).to_pyarrow_dataset()
+    assert sorted(kept.to_table()["_deleted"].to_pylist()) == [False, False, True]
+    assert tables.check().exit_code == 0
+    tables.write_customer_beside_the_applier(3)
+    tables.write_customer_beside_the_applier(None)
+    answer = tables.check()
+    assert answer.exit_code == 1
+    assert tables.found()["unique:customer_id"] == ("failed", 2)
+    assert tables.found()["not_null:customer_id"] == ("failed", 1)
+    assert {row["target"] for row in tables.stored() if row["status"] == "failed"} == {
+        f"{tables.silver}/sales/customers"
+    }
+
+
 def test_a_missing_table_is_an_error_and_no_verdict(empty):
     empty.change(empty.parcels, "shipment_id", [empty.parcel(1)])
     answer = empty.check()
@@ -184,9 +240,9 @@ def test_a_second_attempt_leaves_one_file_and_another_night_adds_one(tables):
     tables.delete_with_cascade(2)
     tables.check()
     assert tables.found()[ORPHANS] == ("ok", 2)
-    assert len(tables.stored()) == 5
+    assert len(tables.stored()) == CHECKS
     tables.check(run_id="next night")
-    assert len(tables.stored()) == 10
+    assert len(tables.stored()) == 2 * CHECKS
 
 
 def test_files_that_were_replaced_are_not_read(tables):
@@ -200,6 +256,7 @@ def test_files_that_were_replaced_are_not_read(tables):
 def test_no_personal_value_is_printed_or_kept(tables, tmp_path):
     tables.delete_with_cascade(2)
     tables.write_beside_the_applier(event=1)
+    tables.write_customer_beside_the_applier(1)
     command = [
         Path(sys.executable).with_name("dbt"),
         "test",
