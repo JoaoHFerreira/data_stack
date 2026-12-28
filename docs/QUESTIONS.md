@@ -1,7 +1,7 @@
 # Questions for the owner
 
-Every decision that waits for the owner, in one place. Nothing here is urgent: work that needs an answer
-waits, and other work goes on.
+Every decision that waits, in one place. The owner looks once a week; in between the [delegate](../.claude/agents/owner-delegate.md) answers what its
+page allows, and the rest waits for the owner. Nothing here is urgent: other work goes on.
 
 **To answer:** write in the last column, or tell Claude, for example "question 1: yes". An empty column
 means not answered. Afterwards the decision moves to [Decisions](CHECKLIST.md#decisions) and its row leaves
@@ -55,7 +55,6 @@ this page.
 | 15 | In which order do the [roadmap](ROADMAP.md#to-decide) chapters come? Reading only what changed (O38) is the largest one | – | O38, and then loading a past day again | |
 | 16 | Which of the other tasks of the [self-service plan](self-service-plan.md) do you want: T10, T12, T13 and T15? T3, T6 and T14 have their own question | T10 yes; T12, T13 and T15 later | the tasks answered with yes | |
 | 36 | May an assistant ask the catalog, read only, before the talk about [agents](ROADMAP.md#chapter-6-agents)? | yes: it gives meanings, never rows | T14 of the [plan](self-service-plan.md#t14-a-catalog-that-an-assistant-can-ask) | |
-| 40 | May an agent that finishes a gap start the next one by itself again? | yes, for gaps that wait for nothing | the [rule](../AGENTS.md#rules) that is paused since 2026-12-23 | |
 | 37 | Which finished work of the [review table](self-service-plan.md#review-what-was-built-in-this-run) stays, and what goes out again? | all stays | nothing; a "no" takes it back | |
 
 Smaller choices of a single topic stay in its design: [query engine](detailed-todo/query-engine.md#what-the-owner-decides),

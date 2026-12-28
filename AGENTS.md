@@ -13,7 +13,7 @@ applies everywhere. Every document, by question: [docs/README.md](docs/README.md
    [docs/GAPS.md](docs/GAPS.md) has the evidence and proposed fix of the open points; a fix removes
    its section there.
    [docs/ROADMAP.md](docs/ROADMAP.md) lists future topics: do not start a chapter before the
-   owner has discussed it.
+   owner has discussed it, or the [delegate](.claude/agents/owner-delegate.md) has chosen a part of it.
 2. Read [docs/component-contract.md](docs/component-contract.md) and, for anything that runs
    in Kubernetes or is named in a pipeline, [k8s/RUNTIME_CONTRACT.md](k8s/RUNTIME_CONTRACT.md).
 3. Read the component's `README.md` and `AGENTS.md`, and the spec it implements
@@ -54,14 +54,12 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
      available: `scripts/dev-services.sh up`) pass, and you report the numbers;
   2. the task's row in docs/CHECKLIST.md is updated (open point, component status, limits);
   3. the component's `AGENTS.md` (and README.md if behaviour changed) is updated.
-- **Start nothing new by yourself.** On 2026-12-23 the owner asked to finish what is open and start nothing new, which
-  pauses the rule below until they say to go on ([question 40](docs/QUESTIONS.md)). Start a gap or a task of the plan only
-  when the owner asks for it.
-- **Finish one, start the next (paused, see above).** When a gap is finished, start the next one of
-  [docs/GAPS.md](docs/GAPS.md#open-now) without asking, from the top of the list. Skip a gap that
-  waits for the owner or for something outside, and one that is already being built; say which
-  were skipped and why. This does not decide anything for the owner: their questions stay open
-  until they answer. Stop when only such gaps are left.
+- **The delegate decides, the owner looks once a week.** Where a document here says that something needs the owner or waits for the owner,
+  ask the agent [owner-delegate](.claude/agents/owner-delegate.md) first. Its page says what it may decide and what stays with the owner. Give it the
+  question and where the evidence is, not the answer that you want. What it decides is written into
+  [Decisions](docs/CHECKLIST.md#decisions), in the pull request that carries it out. It never decides about its own page.
+- **Finish one, start the next.** When a task is finished, ask the delegate for the next one. Start nothing that it did not choose, unless the owner
+  asks for it. What the owner says goes before what the delegate decided.
 - **Docs describe what exists.** Mark what is not built as such. Do not write numbers that go
   stale (test counts, dates of runs) or notes about one session. A label with parentheses in a
   Mermaid flowchart needs quotes and `<name>` must be `&lt;name&gt;`; sequence text cannot
@@ -72,7 +70,8 @@ what is missing, with a model tier for each gap, and can run gaps in parallel wh
   (also `make checkpoint`); `scripts/checkpoint.sh loop` saves every 10 min. Restore with
   `scripts/checkpoint.sh list` / `restore <ref>`. Checkpoints never touch the branch. They are
   local refs: on a cloud machine they disappear with it, so also push a branch.
-- **Commits.** Do not commit or push unless the user asks; never rewrite shared history.
+- **Commits.** Commit and push for a task that the owner asked for or the delegate chose, on its own branch, and for nothing else; never rewrite
+  shared history.
 - **Generated and heavy files** (`.venv*`, `target/`, `data/`, images, caches) are never
   committed; see `.gitignore`.
 - **License.** [Apache 2.0](LICENSE): a package file that names a license says `Apache-2.0`. Do not copy code from elsewhere
@@ -123,7 +122,7 @@ Every change reaches `main` through a pull request, also when an agent writes it
    applies everywhere. A PR whose knowledge exists only in its description is not finished.
 4. **Report checks honestly**: commands and numbers, and what was not run and why. Never
    skip or disable a test to get green.
-5. Merging is the owner's decision; agents open PRs and do not merge them unless asked.
+5. Merging is the decision of the owner or of the [delegate](.claude/agents/owner-delegate.md), and never of the agent that wrote the change.
 
 ## Commands
 

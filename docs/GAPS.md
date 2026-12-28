@@ -6,8 +6,7 @@ Only what is still open, from a review of the whole repository on 2026-12-22 and
 
 ## Take a gap in a new session
 
-**Paused:** the owner asked on 2026-12-23 to start nothing new. Take a gap only when the owner asks for it
-([question 40](QUESTIONS.md)).
+The [delegate](../.claude/agents/owner-delegate.md) of the owner chooses which gap is next. Take one that it chose, or that the owner asked for.
 
 1. Choose a row that waits for nothing, or the next step of the portal ([its plan](detailed-todo/portal-connections.md#checkpoints)).
 2. Start the session with the model of that row, and write: `/gap-analysis run O40`.

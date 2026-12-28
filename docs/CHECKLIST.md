@@ -57,6 +57,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-25 | Delegate: raw tables show no rows in the portal, on purpose, and O42 is closed. To be opened again when a named person needs raw rows |
 | 2026-12-24 | The text that a carrier writes (`description` of Shipment events) is personal, in the nightly and in the live table |
 | 2026-12-24 | The list of open points names only what can be decided or done now: all of AWS is one row, and the build history is left to Git |
+| 2026-12-25 | An agent, the [delegate](../.claude/agents/owner-delegate.md), decides in the place of the owner, who looks once a week. It may also choose new work, so the pause of 2026-12-23 is over. Its page says what stays with the owner, who approved it |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
