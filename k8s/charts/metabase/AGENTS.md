@@ -42,3 +42,7 @@ make -C k8s lint
 Metabase needs a writable root filesystem (plugins, H2 temp); everything else is restricted. It uses far
 more memory than its Java heap (`javaOpts`): with a memory limit close to the heap it is OOM-killed while
 starting. Raise the limit together with the heap. Data sources: `db-*` ConfigMaps and `*-bronze-reader` Secrets exist in `bi`.
+
+Tried on 2026-12-28 from v0.66.1.1 to v0.66.2, with Postgres 16 and the memory of `values-local.yaml`: 27 s to start, two migrations, a saved question on a
+dashboard still answers, 1.3 GiB of 2 GiB. The backup of before brought v0.66.1.1 back. That version also started on the migrated database
+this time: do not count on it.
