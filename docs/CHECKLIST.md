@@ -60,6 +60,8 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-25 | An agent, the [delegate](../.claude/agents/owner-delegate.md), decides in the place of the owner, who looks once a week. It may also choose new work, so the pause of 2026-12-23 is over. Its page says what stays with the owner, who approved it |
 | 2026-12-28 | Delegate: dbt tests, without dbt models, check finished tables. First a trial on *Shipments (live)* and *Shipment events (live)* (part of question 5). To take it back, delete `quality/` and its entry in `ci/components.toml` |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
+| 2026-12-28 | Personal columns that no report uses are no longer copied to silver (part of question 6). Bronze is not decided |
+| 2026-12-28 | Claude defines the business rules that were open, as long as the data is synthetic: the answers are what the tables do today ([business-rules.md](business-rules.md#defined-for-synthetic-data), question 10). Somebody who knows the business confirms them before real data arrives |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file

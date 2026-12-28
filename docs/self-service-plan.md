@@ -138,8 +138,8 @@ table *Orders*. There are no Python lines, and no way to ask for access.
 
 **How to judge.**
 - Could a new colleague finish a guide without asking you?
-- Are the [proposed definitions](business-rules.md#proposed-not-confirmed-by-the-owner) right? That is
-  question 10 in [QUESTIONS.md](QUESTIONS.md#needs-some-thought), and it decides what this page may say.
+- Are the [definitions for synthetic data](business-rules.md#defined-for-synthetic-data) right for your company? They are to be
+  confirmed before real data arrives, and that decides what this page may say.
 
 **Done when.** A test follows each guide on the real tables and fails when a step is not there. One person who did not build it
 finishes a guide without help.

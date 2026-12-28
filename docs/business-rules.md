@@ -39,14 +39,15 @@ Always, for all tables. There are no local time zones.
 > An order placed at 22:30 on 31 May in São Paulo (UTC-3) was placed at 01:30 UTC on 1 June. It
 > counts on 1 June, and in June.
 
-## Proposed, not confirmed by the owner
+## Defined for synthetic data
 
-The three rules leave questions open. These answers are what the tables do today; the owner has not
-confirmed them.
+The three rules leave questions open. On 2026-12-28 the owner asked Claude to read these questions and define the
+answers, because all data is synthetic for now. The answers are what the tables do today. **Before real data arrives,
+somebody who knows the business confirms them.** Until then, changing one still needs the owner.
 
 ### Orders and refunds
 
-| Question | Today |
+| Question | Answer |
 |---|---|
 | Which statuses are a sale? | `paid`, `processing`, `shipped`, `delivered` and `refunded`. A refunded order was a sale; the refund is counted by itself |
 | And an order that is not paid yet? | `pending` is in no column. It counts, on the day it was placed, when it is paid |
