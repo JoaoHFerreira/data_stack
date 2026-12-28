@@ -48,15 +48,13 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | | **Small** | | | | | |
 | [T3](#t3-a-question-that-reaches-a-person) | A question that reaches a person | user | S | `haiku` | – | |
 | [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | – | |
-| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | – | |
+| [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | – | later (delegate) |
 | | **Medium** | | | | | |
-| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | |
+| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | yes, one at a time (delegate); [add a table](recipes/add-a-table.md) is done |
 | | **Large** | | | | | |
-| [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | – | |
+| [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | – | later (delegate) |
 | [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | – | |
-| [T15](#t15-a-small-practice-lake) | A small practice lake, without Docker | both | L | `opus` | – | |
-
-**No time?** Say yes to T10. It makes each later request faster, and nothing that people see changes.
+| [T15](#t15-a-small-practice-lake) | A small practice lake, without Docker | both | L | `opus` | – | later (delegate) |
 
 ---
 
@@ -157,11 +155,10 @@ name. *No*: remove the guides that do not work.
 
 *Build, and work with an LLM*
 
-**Today.** To add one table, the rules send an assistant to about nine documents, as long as a short book. Nothing lists
-the files that must change. We tried it: one more table in the pipeline breaks tests in four folders (`tests`, `portal`,
-`lineage`, `e2e`), some only because they count the tables.
+**Today.** [Add a table](recipes/add-a-table.md) has its recipe, and no test counts the tables any more. For the other jobs, the rules
+send an assistant to about nine documents, as long as a short book, and nothing lists the files that must change.
 
-**After.** One page per job, short enough for one screen: *add a table*, *add a gold table*, *add a quality
+**After.** One page per job, short enough for one screen: *add a table* (done), *add a gold table*, *add a quality
 rule*, *change what a column means*. Each names the files, one example to copy, and the command that proves it. Claude
 finds the same pages as skills.
 
@@ -185,7 +182,7 @@ links, not repeated.
 **Decide.** *Yes* (recommended): each later request becomes faster and cheaper. *Later*: assistants keep reading
 the long documents. *No*: every session starts from zero.
 
-**How to start it.** "Do task T10 of docs/self-service-plan.md. Start with: add a table."
+**How to start it.** "Do task T10 of docs/self-service-plan.md. Next recipe: add a gold table."
 
 ---
 
@@ -296,7 +293,7 @@ step 11. *No*: `make demo` stays the only way.
 | `cdc` | nothing new | good: the applier has `--validate` | – |
 | `ci`, `.github` | the issue forms ask for components | good: `check_docs.py` says one problem per line | T3 |
 | `docs` | written for engineers | much to read | T10 |
-| `e2e` | nothing to use here | one more table fails here late, but with a clear message | T10 |
+| `e2e` | nothing to use here | a new table fails here late when its column names are wrong, but with a clear message | T10 |
 | `k8s` | nothing to use here | good: every chart has a schema and a README | T13 copies the idea |
 | `lineage` | answers one of the best questions, for live and gold tables too; the portal shows it | good: `--json`, and a near name for a typo | – |
 | `metabase` | this one, with Docker Compose, starts empty; the dashboard on gold comes with the chart in `k8s` | nothing new | – |
@@ -305,7 +302,7 @@ step 11. *No*: `make demo` stays the only way.
 | `processors` | nothing to use here | good messages, which `check-pipelines` asks for before a job runs | T13 |
 | `scripts` | nothing to use here | nothing new after O33 | – |
 | `terraform` | nothing to use here | nothing new; AWS is parked | – |
-| `tests` | nothing to use here | two tests count tables and fail for a correct new one | T10 |
+| `tests` | nothing to use here | good: they say which table is missing, and where | – |
 | `.claude` | nothing to use here | one skill; none for the daily jobs | T10 |
 | `AGENTS.md`, `CLAUDE.md`, `README.md` | the README starts with technology, and the portal is far down | clear rules, much to read | T10 |
 | `llms.txt` | – | good: names every component | – |

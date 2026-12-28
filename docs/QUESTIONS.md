@@ -51,7 +51,6 @@ this page.
 | 11 | Self-service for our own company, or a product to sell? And who is the first real user? ([details](detailed-todo/self-service.md#what-the-owner-decides)) | our own company first | the order of the portal steps | |
 | 14 | Is there an AWS account for a development environment? | parked: only local work for now | O1 with all its parts | |
 | 15 | In which order do the [roadmap](ROADMAP.md#to-decide) chapters come? Reading only what changed (O38) is the largest one | – | O38, and then loading a past day again | |
-| 16 | Which of the other tasks of the [self-service plan](self-service-plan.md) do you want: T10, T12, T13 and T15? T3, T6 and T14 have their own question | T10 yes; T12, T13 and T15 later | the tasks answered with yes | |
 | 36 | May an assistant ask the catalog, read only, before the talk about [agents](ROADMAP.md#chapter-6-agents)? | yes: it gives meanings, never rows | T14 of the [plan](self-service-plan.md#t14-a-catalog-that-an-assistant-can-ask) | |
 | 37 | Which finished work of the [review table](self-service-plan.md#review-what-was-built-in-this-run) stays, and what goes out again? | all stays | nothing; a "no" takes it back | |
 

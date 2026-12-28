@@ -24,6 +24,7 @@ def pipeline(domains, schedule, *tasks, name="reports/sales.yaml"):
 
 
 def test_every_job_of_the_daily_pipeline_says_which_table_it_writes():
+    """That no table is missing: test_example_pipelines.py, which compares with analytics/tables."""
     spec = load_pipeline(DAILY)
     layers = ("bronze_", "silver_", "gold_")
     expected = {
@@ -32,7 +33,7 @@ def test_every_job_of_the_daily_pipeline_says_which_table_it_writes():
         if task.task_id.startswith(layers) and not task.task_id.endswith("_done")
     }
     assert {task.task_id: task.table for task in spec.tasks if task.table} == expected
-    assert len(expected) == 19
+    assert {name.split("/")[0] for name in expected.values()} == {"bronze", "silver", "gold"}
 
 
 @pytest.mark.parametrize(
