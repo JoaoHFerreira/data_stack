@@ -68,6 +68,7 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 16. `tests/unit/test_live_tables.py` compares the live tables with the source tables of `oltp_simulator/`, in names, types and
     order. It fails when a column that sounds personal is not marked. `NOT_PERSONAL` there has the exceptions, each with its
     reason: a new one needs the owner. The two tables of one source name each other, with the titles of the portal.
+    A live table of MySQL that can keep rows after a cascaded delete says so; a second one makes a test fail, because only one was accepted.
 
 ## How to
 

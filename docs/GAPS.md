@@ -43,7 +43,6 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O17](#o17-tables-without-quality-checks) | A limit for missing values, and masking, in three engines | Very high | `fable`, then `opus` | 5, 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
-| [O24](#o24-cdc-misses-cascaded-deletes-in-mysql) | CDC misses cascaded deletes in MySQL | High | `opus` | 7 |
 
 ## Parked or blocked
 
@@ -177,20 +176,14 @@ check outside the cluster that expects a sign of life.
 ### O23: personal data is kept and readable
 
 - The CDC table `customers` only marks a deleted customer as deleted; the personal data stays.
+- Whoever erases a person must also delete the messages of the carriers about their parcels in *Shipment events (live)*: CDC does not do it when
+  the source deletes them through `ON DELETE CASCADE`.
 - `bronze_orders` copies personal columns that nothing uses.
 - Nothing is masked in silver.
 - The CDC change log and the layers `raw`, `bronze`, `silver` and `gold` have no expiry date.
 
 **Fix:** the owner chooses which columns to keep; the proposal per column is in
 [data-quality.md](detailed-todo/data-quality.md#personal-data).
-
-### O24: CDC misses cascaded deletes in MySQL
-
-When MySQL deletes child rows through `ON DELETE CASCADE`, it does not write them to its log, so they
-stay in the lake. It is [documented](../cdc/README.md), not solved.
-
-**Fix, if the owner wants one:** design it first. One way is a regular comparison of the keys in the
-source and in the lake.
 
 ### O38: every night reads every table in full
 
