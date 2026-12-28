@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import os
+import tomllib
+from pathlib import Path
+
 import pytest
 import yaml
 
-from project import PROJECT, ROOT, run
+from quality_checks.project import DbtProject
 
+PROJECT = Path(__file__).resolve().parents[2]
+ROOT = PROJECT.parent
 LAKE = "s3://lake/silver"  # as the jobs of the chart cdc-applier say it
 
 
 @pytest.fixture(scope="module")
 def manifest(tmp_path_factory):
-    answer = run("parse", tmp_path_factory.mktemp("parse"), {"LAKE_SILVER_URI": LAKE})
+    answer = DbtProject(PROJECT).run(
+        "parse", tmp_path_factory.mktemp("parse"), {**os.environ, "LAKE_SILVER_URI": LAKE}
+    )
     assert answer.exit_code == 0, answer.text
     return answer.read("manifest.json")
 
@@ -62,6 +70,16 @@ def test_dbt_writes_no_table_and_keeps_no_row(manifest):
     kinds = {node["resource_type"] for node in manifest["nodes"].values()}
     assert kinds == {"test"}
     assert not any(node["config"]["store_failures"] for node in manifest["nodes"].values())
+
+
+def test_the_engine_has_the_version_that_writes_the_nightly_tables():
+    """Dependabot updates each folder by itself, so they could part."""
+
+    def versions(folder: Path) -> dict[str, str]:
+        packages = tomllib.loads((folder / "uv.lock").read_text())["package"]
+        return {one["name"]: one["version"] for one in packages if one["name"] in ("duckdb", "pyarrow")}
+
+    assert versions(PROJECT) == versions(ROOT / "processors/duckdb/silver")
 
 
 def test_dbt_does_not_report_to_its_makers():
