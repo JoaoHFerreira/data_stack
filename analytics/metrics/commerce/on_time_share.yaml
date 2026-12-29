@@ -1,0 +1,9 @@
+# The share on time, one definition for everybody who shows it. Format: analytics/README.md.
+title: Share on time
+description: Of the delivered shipments with an estimated day, the share that arrived on or before it.
+owner: data-team
+table: gold/commerce/delivery_performance
+formula: CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)
+unit: share
+split_by: [month, warehouse_id, warehouse_code, warehouse_name, carrier]
+rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-and-carrier

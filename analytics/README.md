@@ -5,7 +5,8 @@ who owns it. It is for people who want to know what they can ask, and for tools:
 [data portal](../portal/README.md) shows the definitions, and Trino needs the list of columns before it
 can read the Parquet files of gold. The dashboards on gold are here too, and three jobs: one brings the tables to
 Trino, one the dashboards to Metabase, and one reports the columns of the lake that
-[nobody described](#columns-that-nobody-described).
+[nobody described](#columns-that-nobody-described). A number that several people use, such as the share on time, is
+defined once, in [metrics/](#metrics-one-definition-for-each-number).
 
 ```
 analytics/tables/gold/commerce/daily_sales.yaml     the definition
@@ -98,6 +99,47 @@ name no query engine: what an engine calls them is the concern of whatever sends
 to it. The list is in [jobs/register_tables.py](jobs/register_tables.py) (`TYPE_NAMES` and `TYPE`), which the check
 above uses too. Silver keeps small and unsigned integers of the source, and its engines store them in different
 widths: there the definition names the type that holds every value.
+
+## Metrics: one definition for each number
+
+A metric is a number on top of a gold table that everybody should calculate in the same way. One file in
+[metrics/](metrics/) defines it. This is the first step of the [semantic layer](../docs/detailed-todo/numbers-access-api.md#1-semantic-layer):
+**the files exist and are checked; the dashboard and the portal do not read them yet.** Until the dashboard does, a unit test
+compares its formula with the file.
+
+```yaml
+# analytics/metrics/<domain>/<name>.yaml; the file name is the name of the metric
+title: Share on time
+description: Of the delivered shipments with an estimated day, the share that arrived on or before it.
+owner: data-team
+table: gold/commerce/delivery_performance     # one gold table, by the path of its definition
+formula: CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)
+unit: share                                   # share, count or amount
+split_by: [month, carrier]                    # the columns by which it may be split; with money always currency
+rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-and-carrier
+```
+
+`make -C analytics check-metrics` finds mistakes in the same way as `check-tables`: one line each, in seconds, or JSON with
+`ARGS=--json`. Besides names, owners and links it refuses formulas that give a wrong number **without an error**:
+
+| Refused | Because |
+|---|---|
+| `avg(...)`, or `sum()` of a `double` such as `days_to_deliver_avg` | an average of averages is wrong |
+| a column outside `sum()` | the result would depend on how the number is split |
+| a division of whole numbers without `CAST(... AS double)` | 3 / 4 is 0 in SQL |
+| a `CAST` to anything but `double`, a `nullif` with another value than 0, a table name before a column | each hides a wrong number, or reads another table |
+| a division without `nullif(..., 0)` | a month without deliveries would give an error in place of an empty number |
+| money without `currency` in `split_by`, whatever `unit` says; an `amount` on a table without `currency` in its keys | two currencies are never added up |
+| a split by a measure (`double`, `decimal`, or a column of the formula) or by a column that starts with `_` | it gives one group per value |
+
+**For money, `currency` in `split_by` is a duty, not a choice:** every answer is for one currency, by a split or by a filter. There is
+no total over all currencies.
+
+Limits: a `decimal` column of a table with a currency is taken for money, and a `double` never is a total. Both are true for
+the gold tables of today. A whole number that is a measure but not in the formula, such as `shipments`, is accepted as a split.
+
+A metric never decides what a number means. That is in [business-rules.md](../docs/business-rules.md), and `rule` links to the
+heading there. A new metric, or another meaning of one, needs the owner.
 
 ## Registration in Trino
 
@@ -244,7 +286,7 @@ cards:
 ## Run it
 
 ```bash
-make -C analytics lint test-unit       # no Docker; test-unit starts with check-tables
+make -C analytics lint test-unit       # no Docker; test-unit starts with check-tables and check-metrics
 make -C analytics test-integration     # Trino and Metabase in Docker, as in their charts; about 3 GB of memory;
                                        # and the column check on what duckdb-bronze, duckdb-silver and cdc-applier write
 ```
@@ -266,6 +308,7 @@ each file.
 | Check | When | Catches |
 |---|---|---|
 | [`check-tables`](#check-the-files), the first step of `make -C analytics test-unit` | every pull request that touches a definition or a pipeline | a mistake in the form of a file: keys, types, owners, key columns, place |
+| `check-metrics`, also part of `make -C analytics test-unit` | every pull request that touches a metric, a definition or the business rules | a metric with a wrong name, owner, formula or rule, and a dashboard whose formula differs |
 | [test_table_definitions.py](../processors/duckdb/gold/tests/unit/test_table_definitions.py) runs the pipeline's jobs on a few rows and compares names, order, types and keys with the Parquet files they write | every pull request that touches a definition, a query or the gold processor | a changed query or definition, a measure that the business rules do not explain, a table without a definition |
 | the [portal](../portal/server/tests/test_repository.py) reads them together with the pipelines | every pull request that touches a definition or a pipeline | a silver or gold table without a definition, a definition without a table, other keys than the job, a column that sounds personal without the mark |
 | the [end-to-end test](../e2e/README.md#what-it-checks) compares the silver and gold files in the lake, asks Trino for every row of gold, and the dashboard for its totals | a pull request that affects the pipeline | a type that comes from the real source tables, or a gold table that Trino or Metabase cannot read |

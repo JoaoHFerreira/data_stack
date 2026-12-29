@@ -18,6 +18,8 @@ dev = [
     "boto3>=1.40",
     "moto[server]>=5.2.7",
     "pyarrow==26.0.1",
+    # Reads the formulas of metrics/. The version of lineage/, which reads the same SQL.
+    "sqlglot>=30.4,<31",
 ]
 
 [tool.uv]
