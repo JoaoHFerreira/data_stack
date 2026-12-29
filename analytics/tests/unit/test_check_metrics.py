@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from check_metrics import METRICS, RULES, check, main
+from check_metrics import DASHBOARDS, METRICS, RULES, check, check_dashboards, main
 from check_tables import PIPELINES, TABLES, read_yaml
 from lake import git_dashboards
 
@@ -97,7 +97,7 @@ FORMULA = "CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)"
         ("nullif(sum(on_time) + sum(late), 0)", "(sum(on_time) + sum(late))", "divide by nullif(..., 0)"),
         (FORMULA, "sum(CAST(on_time AS double) / nullif(late, 0))", "divide the sums"),
         (FORMULA, "(SELECT sum(on_time) FROM other)", "is not allowed"),
-        (FORMULA, "CAST(1 AS double)", "must add something up with sum()"),
+        (FORMULA, "CAST(on_time AS double)", "must add something up with sum()"),
         (FORMULA, "sum(on_time", "formula must be one calculation in SQL"),
         (FORMULA, "sum(on_time); DROP TABLE x", "formula must be one calculation in SQL"),
         ("owner: data-team", "owner: dta-team", 'owner "dta-team" is not known, did you mean data-team?'),
@@ -121,6 +121,9 @@ FORMULA = "CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)"
         ("AS double", "AS varchar", "CAST(SUM(on_time) AS VARCHAR) is not allowed"),
         ("CAST(", "TRY_CAST(", "TRY_CAST(SUM(on_time) AS DOUBLE) is not allowed"),
         (", 0)", ", 5)", "the second value of nullif() is always 0"),
+        (FORMULA, "sum(on_time) + 1", "a fixed number is not allowed"),
+        (FORMULA, "sum(1)", "a fixed number is not allowed"),
+        ("sum(late)", "sum(sum(late))", "a sum() cannot be inside another sum()"),
         ("sum(late)", "sum(x.late)", "x.late names a table"),
         ("[month, carrier]", "[month, late]", "split_by: late is a measure or a technical column"),
         ("[month, carrier]", "[month, days_avg]", "split_by: days_avg is a measure or a technical column"),
@@ -167,6 +170,7 @@ def test_the_command_in_words_and_in_json(tmp_path, capsys):
         for name, path in zip(("metrics", "tables", "pipelines", "rules"), paths, strict=True)
         for text in (f"--{name}", str(path))
     ]
+    options += ["--dashboards", str(tmp_path / "none")]
     assert main(options) == 1
     assert capsys.readouterr().out.startswith('shop/number.yaml: unit "x" is not known')
     assert main([*options, "--json"]) == 1
@@ -178,11 +182,31 @@ def test_a_folder_without_files_does_not_pass(tmp_path):
     assert main(["--metrics", str(tmp_path)]) == 2
 
 
-def test_the_dashboards_use_the_formula_of_the_metric():
-    """Until a card can name a metric, its SQL holds a copy: the two must not drift apart."""
-    metrics = {path.stem: read_yaml(path)[1]["formula"] for path in METRICS.glob("*/*.yaml")}
-    cards = [card for dashboard in git_dashboards().values() for card in dashboard["cards"]]
-    for name, formula in metrics.items():
-        shown = [card for card in cards if f" AS {name}\n" in card["sql"]]
-        assert shown, f"no card shows {name}"
-        assert all(f"{formula} AS {name}\n" in card["sql"] for card in shown), name
+def test_the_dashboards_take_the_number_by_its_name_and_hold_no_copy():
+    assert check_dashboards(DASHBOARDS, METRICS) == []
+    cards = [card["sql"] for dashboard in git_dashboards().values() for card in dashboard["cards"]]
+    assert sum("metric(on_time_share)" in sql for sql in cards) == 2
+    for path in METRICS.glob("*/*.yaml"):
+        assert not [sql for sql in cards if read_yaml(path)[1]["formula"] in sql]
+
+
+@pytest.mark.parametrize(
+    ("sql", "line"),
+    [
+        ("SELECT metric(on_tim) FROM gold_shop.parcels", "there is no metric on_tim"),
+        ("SELECT metric(on_time) FROM gold_shop.sales", "metric on_time needs FROM gold_shop.parcels and"),
+        ("SELECT metric('on_time') FROM gold_shop.parcels", "a metric is written as metric(name)"),
+        (
+            "SELECT metric(on_time) FROM gold_shop.parcels JOIN gold_shop.sales ON true",
+            "metric on_time needs FROM gold_shop.parcels and nothing else",
+        ),
+    ],
+)
+def test_a_card_with_a_wrong_metric_is_one_line(tmp_path, sql, line):
+    metrics = folders(tmp_path, {"shop/on_time.yaml": METRIC})[0]
+    dashboards = tmp_path / "dashboards"
+    dashboards.mkdir()
+    (dashboards / "a.yaml").write_text(json.dumps({"cards": [{"name": "Card", "sql": sql}]}))
+    found = [str(item) for item in check_dashboards(dashboards, metrics)]
+    assert len(found) == 1, found
+    assert found[0].startswith("dashboards/a.yaml: card Card: ") and line in found[0]

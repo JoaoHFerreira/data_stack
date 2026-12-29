@@ -1,9 +1,13 @@
-{{- /* The administrator, the connection to Trino and the dashboards of analytics/dashboards. */}}
+{{- /* The administrator, the connection to Trino and the dashboards of analytics/dashboards, with the formulas of analytics/metrics. */}}
 {{- if .Values.gold.enabled }}
 {{- $secret := .Values.gold.admin.existingSecret | default "metabase-admin" }}
 {{- $dashboards := dict }}
 {{- range $path, $_ := .Files.Glob "files/dashboards/**.yaml" }}
 {{- $_ := set $dashboards ($path | trimPrefix "files/dashboards/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
+{{- end }}
+{{- $metrics := dict }}
+{{- range $path, $_ := .Files.Glob "files/metrics/**.yaml" }}
+{{- $_ := set $metrics ($path | trimPrefix "files/metrics/" | trimSuffix ".yaml") ($.Files.Get $path | fromYaml) }}
 {{- end }}
 {{- if not .Values.gold.admin.existingSecret }}
 {{- /* Made once and then kept: Metabase stores the password at its first start and does not read it again. */}}
@@ -31,6 +35,7 @@ metadata:
   labels: {{- include "ds.labels" (dict "ctx" . "component" "dashboards") | nindent 4 }}
 data:
   dashboards.json: {{ $dashboards | toJson | quote }}
+  metrics.json: {{ $metrics | toJson | quote }}
   publish_dashboards.py: {{ .Files.Get "files/publish_dashboards.py" | toJson }}
 ---
 apiVersion: batch/v1
@@ -57,7 +62,7 @@ spec:
         - name: publish
           image: {{ include "ds.image" (dict "ctx" . "image" .Values.gold.image) }}
           imagePullPolicy: {{ .Values.gold.image.pullPolicy }}
-          command: [python3, -I, /job/publish_dashboards.py, /job/dashboards.json]
+          command: [python3, -I, /job/publish_dashboards.py, /job/dashboards.json, /job/metrics.json]
           env:
             - {name: METABASE_URL, value: "http://metabase:{{ .Values.service.port }}"}
             - {name: METABASE_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: {{ $secret }}, key: email}}}

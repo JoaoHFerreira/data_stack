@@ -26,6 +26,7 @@ from stack_lineage.sources import read_yaml
 DASHBOARD = "dashboard"
 _SCHEMA = re.compile(r"(?P<layer>bronze|silver|gold)_(?P<domain>\w+)")
 _VARIABLE = re.compile(r"\{\{\s*(\w+)\s*\}\}")  # as analytics/jobs/publish_dashboards.py finds them
+_METRIC = re.compile(r"\bmetric\(\s*(\w+)\s*\)")  # as analytics/jobs/publish_dashboards.py finds them
 _CHOSEN_VALUE = "a value chosen in the filter"
 
 
@@ -48,6 +49,27 @@ class TableDefinitions:
             raise LineageError(f"{path} is not a table definition: it needs `columns` with names") from None
 
 
+class Metrics:
+    """The formulas of analytics/metrics, by the name of the file: `metric(name)` in a card stands for one."""
+
+    def __init__(self, folder: Path | None = None):
+        if folder is not None and not folder.is_dir():
+            raise LineageError(f"{folder} is not a folder with metrics")
+        self._files = {path.stem: path for path in folder.rglob("*.yaml")} if folder else {}
+
+    def fill(self, sql: str) -> str:
+        """The query with each formula in its place, in brackets, as the metabase chart sends it."""
+        return _METRIC.sub(lambda found: f"({self._formula(found[1])})", sql)
+
+    def _formula(self, name: str) -> str:
+        if name not in self._files:
+            raise UnresolvedError(f"the metric `{name}` is not among the given metrics")
+        formula = read_yaml(self._files[name]).get("formula")
+        if not isinstance(formula, str):
+            raise UnresolvedError(f"the metric `{name}` has no formula")
+        return formula
+
+
 @dataclass(frozen=True)
 class Card:
     """``lineage`` has one output, the card, and the tables that it reads as inputs."""
@@ -63,10 +85,19 @@ class Card:
 
 
 class DashboardReader:
-    """``definitions`` give the columns of a table; without them, the job that writes it does."""
+    """``definitions`` give the columns of a table; without them, the job that writes it does.
 
-    def __init__(self, catalog: LineageCatalog, definitions: TableDefinitions | None = None):
+    ``metrics`` give the formulas that a card takes by their name.
+    """
+
+    def __init__(
+        self,
+        catalog: LineageCatalog,
+        definitions: TableDefinitions | None = None,
+        metrics: Metrics | None = None,
+    ):
         self._catalog = catalog
+        self._metrics = metrics or Metrics()
         self._definitions = definitions
 
     def read(self, path: Path) -> list[Card]:
@@ -90,7 +121,7 @@ class DashboardReader:
         output = OutputLineage(Dataset(dashboard, name))
         lineage = JobLineage(f"{dashboard}/{name}", DASHBOARD, (), (output,), query_dialect=TRINO)
         try:
-            sql = _with_values(card.get("sql"), variables)
+            sql = self._metrics.fill(_with_values(card.get("sql"), variables))
         except UnresolvedError as reason:
             output.gaps = _all_unknown(reason)
             return Card(name, dashboard, lineage, str(reason))

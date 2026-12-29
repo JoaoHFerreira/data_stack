@@ -176,6 +176,7 @@ def test_uses_is_the_same_answer_as_text_and_as_data(capsys: pytest.CaptureFixtu
     dashboards = PIPELINE.parents[4] / "analytics/dashboards"
     arguments = ("uses", "commerce.sales.orders", "channel", *JOBS)
     arguments += ("--dashboards", str(dashboards), "--tables", str(TABLES))
+    arguments += ("--metrics", str(dashboards.with_name("metrics")))
     _, text, _ = run(capsys, *arguments)
     answer = data(capsys, *arguments)
     assert (answer["dataset"], answer["column"], "note" in answer) == (SOURCE_TABLE, "channel", False)

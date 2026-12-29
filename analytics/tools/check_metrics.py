@@ -1,8 +1,10 @@
 """Find the mistakes in the metrics of analytics/metrics: one file per number that people share.
 
     check_metrics.py [--json] [--metrics FOLDER] [--tables FOLDER] [--pipelines FOLDER] [--rules FILE]
+                     [--dashboards FOLDER]
 
-One line per mistake, all of them at once, as check_tables.py does. It needs no Docker and no network.
+One line per mistake, all of them at once, as check_tables.py does. It also looks at the cards of
+analytics/dashboards that name a metric. It needs no Docker and no network.
 It finds formulas that would give a wrong number without an error: an average added up, whole numbers
 that divide to 0, a division by nothing, two currencies in one total. Whether a formula means the right
 thing is for docs/business-rules.md and the owner.
@@ -12,6 +14,7 @@ Exit codes: 0 no mistake, 1 mistakes, 2 there is nothing to check.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -36,8 +39,10 @@ from check_tables import (
     read_yaml,
     table_files,
 )
+from publish_dashboards import metric_mistakes
 
 METRICS = REPOSITORY / "analytics/metrics"
+DASHBOARDS = REPOSITORY / "analytics/dashboards"
 RULES = REPOSITORY / "docs/business-rules.md"
 RULES_LINK = "docs/business-rules.md#"
 KEYS = ("title", "description", "owner", "table", "formula", "unit", "split_by", "rule")
@@ -116,6 +121,11 @@ def _part_mistakes(formula: exp.Expression) -> Found:
     for nullif in formula.find_all(exp.Nullif):
         if nullif.expression != exp.Literal.number(0):
             yield f"formula: {nullif.sql(DIALECT)} is not allowed; the second value of nullif() is always 0"
+    numbers = [number.parent for number in formula.find_all(exp.Literal)]
+    if not all(isinstance(place, (exp.Nullif, exp.DataTypeParam)) for place in numbers):
+        yield "formula: a fixed number is not allowed: it counts once per group. Only the 0 of nullif() is"
+    if any(inner.find_ancestor(exp.Sum) for inner in formula.find_all(exp.Sum)):
+        yield "formula: a sum() cannot be inside another sum()"
     for column in formula.find_all(exp.Column):
         if column.table:
             yield f"formula: {column.sql(DIALECT)} names a table; write only the column"
@@ -261,6 +271,25 @@ def check(metrics: Path, tables: Path, pipelines: Path, rules: Path) -> list[Mis
     return [*mistakes, *_repeated(names, "name"), *_repeated(titles, "title")]
 
 
+def check_dashboards(dashboards: Path, metrics: Path) -> list[Mistake]:
+    """The cards that name a metric. The rest of a dashboard is checked by publish_dashboards.py."""
+    known = {}
+    for path in table_files(metrics):
+        with contextlib.suppress(ValueError):  # the metric has a line of its own
+            known[path.stem] = read_yaml(path)[1]
+    mistakes = []
+    for path in sorted(dashboards.rglob("*.yaml")):
+        file = f"dashboards/{path.relative_to(dashboards).as_posix()}"
+        try:
+            cards = [(str(card["name"]), str(card["sql"])) for card in read_yaml(path)[1]["cards"]]
+            found = [(name, text) for name, sql in cards for text in metric_mistakes(sql, known)]
+        except (KeyError, TypeError, ValueError) as error:
+            mistakes.append(Mistake(file, None, f"cannot be read: {type(error).__name__} {error}"))
+            continue
+        mistakes += [Mistake(file, None, f"card {name}: {text}") for name, text in found]
+    return mistakes
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="check_metrics.py", description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--json", action="store_true", help="one JSON object instead of lines")
@@ -268,12 +297,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tables", type=Path, default=TABLES, help="default: analytics/tables")
     parser.add_argument("--pipelines", type=Path, default=PIPELINES, help="default: airflow/dags/domains")
     parser.add_argument("--rules", type=Path, default=RULES, help="default: docs/business-rules.md")
+    parser.add_argument("--dashboards", type=Path, default=DASHBOARDS, help="default: analytics/dashboards")
     options = parser.parse_args(argv)
     files = len(table_files(options.metrics))
     if not files:
         print(f"there are no metrics in {options.metrics}", file=sys.stderr)
         return 2
     mistakes = check(options.metrics, options.tables, options.pipelines, options.rules)
+    mistakes += check_dashboards(options.dashboards, options.metrics)
     if options.json:
         print(json.dumps({"version": 1, "files": files, "mistakes": [asdict(item) for item in mistakes]}))
     else:

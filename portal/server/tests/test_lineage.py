@@ -321,6 +321,17 @@ def test_which_cards_use_a_column_of_gold(repository):
     assert columns(content, "gold-shop-orders-per-town")["town"]["cards"][0]["dashboard"] == "Shop"
 
 
+def test_a_card_uses_the_columns_of_the_metric_that_it_names(repository):
+    write_dashboard(repository, "Shop", ("total", "SELECT metric(total) AS n FROM gold_shop.orders_per_town"))
+    unknown = cards(catalog(repository), "gold-shop-orders-per-town")
+    assert unknown["orders"] == unknown["town"] == [("total", "unknown")]
+    folder = repository / "analytics/metrics/shop"
+    folder.mkdir(parents=True)
+    (folder / "total.yaml").write_text("formula: sum(orders)\n")
+    found = cards(catalog(repository), "gold-shop-orders-per-town")
+    assert found["orders"] == [("total", "shows")] and found["town"] == []
+
+
 def test_a_dashboard_that_cannot_be_read_can_use_every_column(repository):
     """Without it the page would say that nothing uses the column."""
     write_dashboard(repository, "Shop", ("towns", "SELECT town FROM gold_shop.orders_per_town"))

@@ -25,7 +25,7 @@ src/stack_lineage/
 ├── gold.py         # silver -> gold, through one query
 ├── cdc.py          # source -> silver Delta table and change log, through the applier
 ├── catalog.py      # all jobs together; follows a column through them
-├── dashboards.py   # the cards of analytics/dashboards, and the columns of analytics/tables
+├── dashboards.py   # the cards of analytics/dashboards, with the formulas of analytics/metrics, and the columns of analytics/tables
 ├── usage.py        # the way forward: what uses a column or a table; usage_report.py: text
 ├── openlineage.py  # events; report.py: text; cli.py: commands
 ├── json_report.py  # --json of columns, row and uses, from the objects that the text is printed from
@@ -169,7 +169,8 @@ too.
 ## Gotchas
 
 - Metabase sends a variable as a text, so `dashboards.py` puts a text in its place before it parses. The regular
-  expression is the one of `analytics/jobs/publish_dashboards.py`: change both together.
+  expression is the one of `analytics/jobs/publish_dashboards.py`: change both together. The same goes for `metric(name)`,
+  which it replaces by the formula of `analytics/metrics`.
 - For Trino, the parser drops the unit of `date_trunc`, `date_diff` and `date_add` when it is a column.
   `test_no_function_of_trino_loses_an_argument` finds others.
 - delta-rs makes no commit for a merge that changes nothing, so the offset stored in the table can be behind the one

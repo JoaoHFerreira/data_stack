@@ -27,6 +27,11 @@ def git_dashboards() -> dict[str, Any]:
     return _by_path(ANALYTICS / "dashboards", "**/*.yaml")
 
 
+def git_metrics() -> dict[str, Any]:
+    """The metrics by path, as the chart `metabase` passes them to the job."""
+    return _by_path(ANALYTICS / "metrics", "**/*.yaml")
+
+
 def _by_path(folder: Path, pattern: str) -> dict[str, Any]:
     return {
         path.relative_to(folder).with_suffix("").as_posix(): yaml.safe_load(path.read_text())

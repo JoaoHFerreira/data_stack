@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; step 1 of the semantic layer is built.** The owner asked to attach three
+**Status: decided on 29 December 2026; steps 1 and 2 of the semantic layer are built.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -38,8 +38,8 @@ with its meaning and its owner. Somebody who builds a dashboard takes a number b
 **Today.**
 
 - The meanings are in [business-rules.md](../business-rules.md), for people. No program reads them.
-- Each card of the [dashboard](../../analytics/dashboards/commerce/sales_and_deliveries.yaml) carries its own formula. The one of
-  the share on time is written twice.
+- The cards of the [dashboard](../../analytics/dashboards/commerce/sales_and_deliveries.yaml) take the share on time by its name. The
+  other numbers still carry their own formula.
 - The portal's *Ask this table* only adds up. It refuses averages and shares, because the average of averages is wrong
   ([questions.py](../../portal/server/src/portal_server/questions.py)). So the share on time cannot be asked there.
 
@@ -52,7 +52,7 @@ number, is in [analytics/](../../analytics/README.md#metrics-one-definition-for-
 | Step | What | The proof, without an account |
 |---|---|---|
 | 1 ✅ | First a comparison on half a page: the share on time in a file of our own, in dbt's semantic layer and in Metabase's metrics. Then the format, a check of it, and this first number | CI refuses a file with an unknown table or column, or without an owner or rule |
-| 2 | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
+| 2 ✅ | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
 | 3 | The portal shows the numbers of a table, with meaning and owner | the page of the table, from the real files |
 | 4 | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
 | 5 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |

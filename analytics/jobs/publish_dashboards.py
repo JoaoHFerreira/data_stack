@@ -1,9 +1,11 @@
 """Give Metabase its connection to Trino, and the dashboards defined in Git.
 
-    publish_dashboards.py dashboards.json
+    publish_dashboards.py dashboards.json metrics.json
 
-dashboards.json holds the files of analytics/dashboards by path: {"commerce/sales_and_deliveries": {...}}.
-The chart `metabase` makes it and runs this file as it is, so it uses the standard library only.
+dashboards.json holds the files of analytics/dashboards by path: {"commerce/sales_and_deliveries": {...}},
+and metrics.json those of analytics/metrics: {"commerce/on_time_share": {...}}. In the SQL of a card,
+`metric(on_time_share)` stands for the formula of that metric. The chart `metabase` makes both files and
+runs this one as it is, so it uses the standard library only.
 
 Everything made here is found again by its name and changed in place, so running it again is safe and
 links keep working. It works in one collection, which it makes equal to Git: what is in that collection
@@ -42,6 +44,8 @@ DASHBOARD_WIDTH = 24
 START_TIMEOUT_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 120
 
+METRIC = re.compile(r"\bmetric\(\s*(\w+)\s*\)")  # lineage/ finds them in the same way
+
 log = logging.getLogger("publish_dashboards")
 Json = dict[str, Any]
 
@@ -56,6 +60,66 @@ class MetabaseError(Exception):
 
 class RefusedError(MetabaseError):
     """Metabase answered, with an error."""
+
+
+def by_name(metrics: Mapping[str, Any]) -> dict[str, Json]:
+    """The metrics by path -> by name, which is the last part of the path."""
+    return {path.rsplit("/", 1)[-1]: metric for path, metric in metrics.items()}
+
+
+def _reads_only(table: str, sql: str) -> bool:
+    """Is this one SELECT from this one table, named once? A table read twice would double a total.
+
+    There is no SQL parser in the image of this job, so whatever is not plainly right is refused.
+    """
+    text = re.sub(r"'[^']*'", "''", sql)
+    if re.search(r"--|/\*", text) or len(re.findall(r"(?i)\bselect\b", text)) != 1:
+        return False
+    # What is in brackets reads no table, as there is no second SELECT: EXTRACT(year FROM day).
+    while (shorter := re.sub(r"\([^()]*\)", " ", text)) != text:
+        text = shorter
+    clauses = re.findall(r"(?is)\bfrom\b(.*?)(?=\b(?:where|group|having|order|limit)\b|$)", text)
+    return [clause.strip() for clause in clauses] == [table]
+
+
+def metric_mistakes(sql: str, metrics: Mapping[str, Json]) -> list[str]:
+    """What is wrong with the metrics that a card names. Also asked by tools/check_metrics.py."""
+    mistakes = []
+    for name in dict.fromkeys(METRIC.findall(sql)):
+        if name not in metrics:
+            mistakes.append(f"there is no metric {name}")
+            continue
+        layer, domain, table = str(metrics[name]["table"]).split("/")
+        if not _reads_only(f"{layer}_{domain}.{table}", sql):
+            mistakes.append(
+                f"metric {name} needs FROM {layer}_{domain}.{table} and nothing else: "
+                "no other table, alias, subquery or comment"
+            )
+    if re.search(r"(?i)\bmetric\s*\(", METRIC.sub("", sql)):
+        mistakes.append("a metric is written as metric(name)")
+    return mistakes
+
+
+def with_formulas(dashboards: Mapping[str, Any], metrics: Mapping[str, Any]) -> dict[str, Any]:
+    """The dashboards with the formula in the place of each `metric(name)`."""
+    known = by_name(metrics)
+    filled = {}
+    for path, dashboard in dashboards.items():
+        try:
+            cards = [_with_formula(card, known) for card in dashboard["cards"]]
+        except (KeyError, TypeError, ValueError) as error:
+            raise DefinitionError(f"{path}: {type(error).__name__} {error}") from error
+        filled[path] = {**dashboard, "cards": cards}
+    return filled
+
+
+def _with_formula(card: Json, metrics: Mapping[str, Json]) -> Json:
+    if mistakes := metric_mistakes(card["sql"], metrics):
+        raise DefinitionError(f"{card['name']}: {mistakes[0]}")
+    # In brackets, so that `1 - metric(x)` is right for every formula.
+    formulas = {name: f"({metric['formula']})" for name, metric in metrics.items()}
+    sql = METRIC.sub(lambda found: formulas[found[1]], card["sql"])
+    return {**card, "sql": sql}
 
 
 def check_dashboards(dashboards: Mapping[str, Any]) -> None:
@@ -321,7 +385,10 @@ def _placed(card: Json, number: int, choice: Json, new_id: int) -> Json:
     }
 
 
-def publish(dashboards: Mapping[str, Any], environment: Mapping[str, str]) -> Json:
+def publish(
+    dashboards: Mapping[str, Any], metrics: Mapping[str, Any], environment: Mapping[str, str]
+) -> Json:
+    dashboards = with_formulas(dashboards, metrics)
     check_dashboards(dashboards)
     if missing := [name for name in SETTINGS if not environment.get(name)]:
         raise DefinitionError(f"not set: {', '.join(missing)}")
@@ -355,9 +422,12 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="publish_dashboards.py")
     parser.add_argument("dashboards", type=Path, help="JSON file with the dashboards by path")
+    parser.add_argument("metrics", type=Path, help="JSON file with the metrics by path")
     arguments = parser.parse_args()
     try:
-        result = publish(json.loads(arguments.dashboards.read_text()), os.environ)
+        dashboards = json.loads(arguments.dashboards.read_text())
+        metrics = json.loads(arguments.metrics.read_text())
+        result = publish(dashboards, metrics, os.environ)
     except (DefinitionError, OSError, ValueError) as error:
         result, code = {"status": "invalid", "error": str(error)}, 2
     except MetabaseError as error:

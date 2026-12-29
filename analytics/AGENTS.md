@@ -77,11 +77,14 @@ make -C e2e test-unit                       # the comparison that the end-to-end
     formula may contain (`PARTS`); a wider list needs a reason why the number stays right for every split.
 18. The portal runs `tools/check_tables.py` alone, in a copy with few packages. So it must not import `check_metrics.py` or
     `sqlglot`; the other way round is fine.
+19. `metric(name)` in a card is found by one regular expression in `jobs/publish_dashboards.py`, and by the same one in
+    `lineage/src/stack_lineage/dashboards.py`: a test here compares the two. Everything that reads the SQL of a card for its columns needs
+    the metrics too. The names after `FROM` are readable without them.
 
 ## How to
 
-- **Add a metric**: only with the owner's yes. The rule comes first, in docs/business-rules.md, then the file in `metrics/`. While
-  a card of a dashboard shows the same number, it needs the same formula (`tests/unit/test_check_metrics.py`).
+- **Add a metric**: only with the owner's yes. The rule comes first, in docs/business-rules.md, then the file in `metrics/`. A card
+  then says `metric(name)`; a test refuses a copy of the formula (`tests/unit/test_check_metrics.py`).
 - **Add a live table**, or a column to a table that CDC copies: describe it in the same pull request as the change in the source
   or in the chart `cdc-applier`. The type is the one that `cdc/applier/src/cdc_applier/schema.py` writes, so an unsigned
   `BIGINT` of MySQL is `decimal(20,0)`, and a `TINYINT(1)` an integer.

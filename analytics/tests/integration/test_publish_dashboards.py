@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from lake import ANALYTICS, git_dashboards, git_definitions
+from lake import ANALYTICS, git_dashboards, git_definitions, git_metrics
 from publish_dashboards import Metabase
 
 pytestmark = pytest.mark.integration
@@ -67,15 +67,16 @@ GOLD = {
         sales(date(2026, 6, 3), "USD", "web", 1, gross_amount=7),
     ],
     "product_sales": [product(1, 100), product(2, 40), {**product(3, 5), "product_name": None, "sku": None}],
-    "delivery_performance": [deliveries("ups", 3, 1), deliveries("loggi", 1, 3)],
+    "delivery_performance": [deliveries("ups", 3, 1), deliveries("loggi", 1, 3), deliveries("new", 0, 0)],
 }
 
 
-def run_job(name, content, folder, environment):
-    file = folder / f"{name}.json"
-    file.write_text(json.dumps(content))
+def run_job(name, folder, environment, *contents):
+    files = [folder / f"{number}.json" for number in range(len(contents))]
+    for file, content in zip(files, contents, strict=True):
+        file.write_text(json.dumps(content))
     return subprocess.run(
-        [sys.executable, "-I", ANALYTICS / f"jobs/{name}.py", file],
+        [sys.executable, "-I", ANALYTICS / f"jobs/{name}.py", *files],
         env={**os.environ, **environment},
         capture_output=True,
         text=True,
@@ -94,7 +95,7 @@ def gold(s3, bucket, trino_url, tmp_path_factory):
 
     def register(definitions):
         lake = {"TRINO_URL": trino_url, "LAKE_GOLD_URI": f"s3://{bucket}/gold"}
-        job = run_job("register_tables", definitions, tmp_path_factory.mktemp("job"), lake)
+        job = run_job("register_tables", tmp_path_factory.mktemp("job"), lake, definitions)
         assert job.returncode == 0, job.stdout + job.stderr
 
     for path, table in gold_definitions().items():
@@ -121,7 +122,9 @@ def publish(gold, trino_url, metabase_url, tmp_path_factory):
 
     def run(dashboards, **changed):
         environment = {**place, **ADMIN, **changed}
-        return run_job("publish_dashboards", dashboards, tmp_path_factory.mktemp("job"), environment)
+        return run_job(
+            "publish_dashboards", tmp_path_factory.mktemp("job"), environment, dashboards, git_metrics()
+        )
 
     first = run(git_dashboards())
     assert first.returncode == 0, first.stdout + first.stderr
@@ -174,7 +177,7 @@ def test_the_dashboard_shows_the_numbers_of_the_chosen_currency(publish, metabas
         ["Puzzle (TOY-2)", 40],
         ["Product 3", 5],
     ]
-    assert brl["On time per carrier, all currencies"] == [["ups", 0.75], ["loggi", 0.25]]
+    assert brl["On time per carrier, all currencies"] == [["ups", 0.75], ["loggi", 0.25], ["new", None]]
     usd = shown(metabase, result["dashboards"][DASHBOARD], "USD")
     assert (usd["Net sales"], usd["Orders"], usd[ON_TIME]) == ([[7]], [[1]], [[0.5]])
 

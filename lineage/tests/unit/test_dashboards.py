@@ -10,7 +10,7 @@ import yaml
 
 from stack_lineage.catalog import ColumnTrace, LineageCatalog
 from stack_lineage.cli import main
-from stack_lineage.dashboards import Card, DashboardReader, TableDefinitions
+from stack_lineage.dashboards import Card, DashboardReader, Metrics, TableDefinitions
 from stack_lineage.errors import LineageError, UnresolvedError
 from stack_lineage.model import Column, Dataset
 from stack_lineage.query import TRINO, QueryLineage, resolve_query
@@ -21,6 +21,7 @@ from .test_gold import PIPELINE, ROOT, SHOP, columns, short
 
 INSTALLED = ROOT / "k8s/charts/metabase/files/dashboards"  # what the chart publishes
 TABLES = ROOT / "analytics/tables"
+METRICS = ROOT / "k8s/charts/metabase/files/metrics"
 
 ORDERS, ITEMS, REFUNDS, PRODUCTS = (
     f"{SHOP}.sales.{name}" for name in ("orders", "order_items", "refunds", "products")
@@ -110,7 +111,7 @@ def origins(trace: ColumnTrace) -> set[str]:
 
 def test_every_card_that_the_chart_installs_down_to_the_source() -> None:
     catalog = shop()
-    cards = DashboardReader(catalog, TableDefinitions(TABLES)).read(INSTALLED)
+    cards = DashboardReader(catalog, TableDefinitions(TABLES), Metrics(METRICS)).read(INSTALLED)
     assert {card.name: columns(card.output) for card in cards} == {
         name: {column: gold for column, (gold, _) in expected.items()} for name, expected in CARDS.items()
     }
@@ -315,10 +316,26 @@ def test_a_folder_without_dashboards_or_definitions_is_a_mistake(tmp_path: Path)
         TableDefinitions(tmp_path / "missing")
 
 
+def test_a_metric_that_is_not_given_is_unknown_and_not_left_out(tmp_path: Path) -> None:
+    path = tmp_path / "share.yaml"
+    sql = "SELECT carrier, metric(on_time_share) AS s FROM gold_commerce.delivery_performance GROUP BY 1"
+    path.write_text(yaml.safe_dump({"name": "Shop", "cards": [{"name": "share", "sql": sql}]}))
+    (card,) = DashboardReader(shop()).read(path)
+    assert not card.output.is_complete
+    assert card.tables_unknown == "the metric `on_time_share` is not among the given metrics"
+    (tmp_path / "metrics").mkdir()
+    (tmp_path / "metrics/on_time_share.yaml").write_text("title: x\n")
+    (card,) = DashboardReader(shop(), metrics=Metrics(tmp_path / "metrics")).read(path)
+    assert card.tables_unknown == "the metric `on_time_share` has no formula"
+    with pytest.raises(LineageError, match="is not a folder with metrics"):
+        Metrics(tmp_path / "missing")
+
+
 # The commands.
 
 SHOP_ARGUMENTS = [
     *("--pipeline", str(PIPELINE), "--tables", str(TABLES), "--dashboards", str(INSTALLED)),
+    *("--metrics", str(METRICS)),
 ]
 
 
