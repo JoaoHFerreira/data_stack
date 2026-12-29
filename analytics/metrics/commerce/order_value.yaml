@@ -1,0 +1,9 @@
+# Not called average_order_value: that is a column of the table, and an average cannot be added up. Format: analytics/README.md.
+title: Average order value
+description: What a customer paid per order, before refunds. Empty when there are no orders.
+owner: data-team
+table: gold/commerce/daily_sales
+formula: sum(gross_amount - discount_amount) / nullif(sum(orders), 0)
+unit: amount
+split_by: [day, currency, channel, country]
+rule: docs/business-rules.md#daily_sales-one-row-per-day-currency-channel-and-country

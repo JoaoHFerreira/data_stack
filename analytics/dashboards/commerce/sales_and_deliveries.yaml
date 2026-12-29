@@ -13,7 +13,7 @@ cards:
     display: scalar
     position: {row: 0, col: 0, width: 6, height: 3}
     sql: |
-      SELECT sum(net_amount) AS net_sales
+      SELECT metric(net_sales) AS net_sales
       FROM gold_commerce.daily_sales
       WHERE currency = {{currency}}
     settings: &money
@@ -24,7 +24,7 @@ cards:
     display: scalar
     position: {row: 0, col: 6, width: 6, height: 3}
     sql: |
-      SELECT sum(orders) AS orders
+      SELECT metric(number_of_orders) AS orders
       FROM gold_commerce.daily_sales
       WHERE currency = {{currency}}
 
@@ -33,7 +33,7 @@ cards:
     display: scalar
     position: {row: 0, col: 12, width: 6, height: 3}
     sql: |
-      SELECT sum(gross_amount - discount_amount) / nullif(sum(orders), 0) AS average_order_value
+      SELECT metric(order_value) AS average_order_value
       FROM gold_commerce.daily_sales
       WHERE currency = {{currency}}
     settings:
@@ -54,7 +54,7 @@ cards:
     display: bar
     position: {row: 3, col: 0, width: 14, height: 7}
     sql: |
-      SELECT date_trunc('month', day) AS month, sum(net_amount) AS net_sales
+      SELECT date_trunc('month', day) AS month, metric(net_sales) AS net_sales
       FROM gold_commerce.daily_sales
       WHERE currency = {{currency}}
       GROUP BY 1
@@ -71,7 +71,7 @@ cards:
     display: row
     position: {row: 3, col: 14, width: 10, height: 7}
     sql: |
-      SELECT channel, sum(net_amount) AS net_sales
+      SELECT channel, metric(net_sales) AS net_sales
       FROM gold_commerce.daily_sales
       WHERE currency = {{currency}}
       GROUP BY 1

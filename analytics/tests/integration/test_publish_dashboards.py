@@ -65,6 +65,10 @@ GOLD = {
         sales(date(2026, 6, 2), "BRL", "web", 1, gross_amount=50, refund_amount=100),
         sales(date(2026, 6, 3), "BRL", "store", 1, gross_amount=60),
         sales(date(2026, 6, 3), "USD", "web", 1, gross_amount=7),
+        # Three orders for 11.00: an average that has no end.
+        sales(date(2026, 6, 4), "USD", "store", 2, gross_amount=5, discount_amount=1),
+        # Only a refund: nothing was ordered.
+        sales(date(2026, 6, 5), "EUR", "web", 0, gross_amount=0, refund_amount=30),
     ],
     "product_sales": [product(1, 100), product(2, 40), {**product(3, 5), "product_name": None, "sku": None}],
     "delivery_performance": [deliveries("ups", 3, 1), deliveries("loggi", 1, 3), deliveries("new", 0, 0)],
@@ -179,7 +183,12 @@ def test_the_dashboard_shows_the_numbers_of_the_chosen_currency(publish, metabas
     ]
     assert brl["On time per carrier, all currencies"] == [["ups", 0.75], ["loggi", 0.25], ["new", None]]
     usd = shown(metabase, result["dashboards"][DASHBOARD], "USD")
-    assert (usd["Net sales"], usd["Orders"], usd[ON_TIME]) == ([[7]], [[1]], [[0.5]])
+    assert (usd["Net sales"], usd["Orders"], usd[ON_TIME]) == ([[11]], [[3]], [[0.5]])
+    assert usd["Average order value"] == [[pytest.approx(11 / 3, abs=0.005)]]
+    assert [amount for _, amount in usd["Net sales per month"]] == [11]
+    assert usd["Net sales per channel"] == [["web", 7], ["store", 4]]
+    eur = shown(metabase, result["dashboards"][DASHBOARD], "EUR")
+    assert (eur["Net sales"], eur["Orders"], eur["Average order value"]) == ([[-30]], [[0]], [[None]])
 
 
 def test_running_it_again_keeps_the_same_dashboard(publish, metabase):

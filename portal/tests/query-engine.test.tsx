@@ -329,6 +329,19 @@ it('offers for a shared number only the splits of its file, and says which one i
   expect(splits()).not.toContain('Country');
 });
 
+it('does not call a column impossible that can be asked by its name', async () => {
+  const wrong = /adding them up would be wrong:[^.]*orders/;
+  const ask = { numbers: ['net'], splits: ['day', 'currency'], money: ['net'] };
+  await open(`table-${SALES}`, withSales({ ask }));
+  expect(text()).toMatch(wrong);
+  cleanup();
+  const orders = { ...SHARE, name: 'number_of_orders', title: 'Orders', unit: 'count' };
+  const shared = [{ name: orders.name, title: orders.title, unit: 'count', money: true, splits: ['day'] }];
+  await open(`table-${SALES}`, withSales({ numbers: [orders], ask: { ...ask, shared } }));
+  expect(screen.getByRole('checkbox', { name: 'Orders' })).toBeTruthy();
+  expect(text()).not.toMatch(wrong);
+});
+
 it('says why a shared number cannot be asked', async () => {
   const refused = [{ title: 'Share refunded', why: 'its file has a mistake: x' }];
   await open(`table-${SALES}`, withShare({ shared: undefined, refused }));

@@ -476,7 +476,7 @@ the numbers of a gold table (part of E1), the links to dashboards (E2) and the l
 | B. Find it and trust it | B1 catalog, B2 meaning, owner and columns per table, B3 lineage by column and rows behind a number, B4 checks of the last 14 days, B5 marks, B6 business terms | – |
 | C. Bring data in | C1 template, C2 shared rules, C3 and C4 only as a request for a new source, C7 a file (CSV) | C5 read only what changed, C6 a source column that changes |
 | D. Build something with it | D1 gold tables, D2 a new gold table without an engineer | D3 own copy to try, D4 load past days again, D5 notebooks |
-| E. Use it | E1 ask a gold table, and the SQL to copy, E2 the dashboards of a table, E4 data API | E3 shared metrics, E5 exports, E6 questions in plain language |
+| E. Use it | E1 ask a gold table, and the SQL to copy, E2 the dashboards of a table, E3 shared numbers, E4 data API | E5 exports, E6 questions in plain language |
 | F. Keep a mistake small | F4 checks on each request, F5 the owner decides (played by the visitor), F6 personal data marked and masked | F1 limits, F2 cost, F3 limit per query, F7 delete one person, F8 how long data is kept |
 | G. Keep it running | G3 who takes care of a problem, G4 the time a table is promised for, G7 what is late or broken | G1, G2, G5, G6, G8 are not screens of this portal |
 | H. Help people use it | H1 guides, H3 a front page | H2 demo, H4 a place to ask, H5 measure use |

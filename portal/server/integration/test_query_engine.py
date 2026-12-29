@@ -225,13 +225,17 @@ def definitions(kind):
     return {path.with_suffix("").as_posix(): yaml.safe_load(path.read_text()) for path in paths}
 
 
-def share(client, *groups):
-    """The share on time as the page asks for it, by its name."""
-    question = recipe(DELIVERIES, [], groups)
-    question["measures"] = [{"operation": "shared", "column": f"{DELIVERIES}.on_time_share"}]
+def shared(client, table, name, groups=(), filters=()):
+    """A shared number as the page asks for it, by its name."""
+    question = recipe(table, [], groups, filters)
+    question["measures"] = [{"operation": "shared", "column": f"{table}.{name}"}]
     answer = client.post("/api/query_engine/ask", json=question)
     assert answer.status_code == 200, answer.text
     return question, answer.json()["rows"]
+
+
+def share(client, *groups):
+    return shared(client, DELIVERIES, "on_time_share", groups)
 
 
 def test_the_share_on_time_is_empty_for_a_carrier_without_deliveries_and_shows_its_parts(client):
@@ -251,25 +255,77 @@ def test_the_share_on_time_is_empty_for_a_carrier_without_deliveries_and_shows_i
         assert origin["count"] == len(origin["rows"]) > 0
 
 
-def test_the_portal_and_the_published_card_give_the_same_share(in_trino, url):
-    """The card as the job of analytics/ sends it to Metabase, asked in the same Trino."""
+def published_cards():
+    """The SQL of each card as the job of analytics/ sends it to Metabase."""
     sys.path.insert(0, str(REPOSITORY / "analytics/jobs"))
     try:
         with_formulas = importlib.import_module("publish_dashboards").with_formulas
     finally:
         sys.path.pop(0)
     published = with_formulas(definitions("dashboards"), definitions("metrics"))
-    cards = {card["name"]: card["sql"] for dashboard in published.values() for card in dashboard["cards"]}
+    return {card["name"]: card["sql"] for dashboard in published.values() for card in dashboard["cards"]}
+
+
+@pytest.mark.parametrize(
+    ("card", "number"),
+    [
+        ("On time, all currencies", (DELIVERIES, "on_time_share", [])),
+        ("On time per carrier, all currencies", (DELIVERIES, "on_time_share", [("carrier", None)])),
+        ("Net sales", (SALES, "net_sales", [])),
+        ("Net sales per month", (SALES, "net_sales", [("day", "month")])),
+        ("Net sales per channel", (SALES, "net_sales", [("channel", None)])),
+        ("Orders", (SALES, "number_of_orders", [])),
+        ("Average order value", (SALES, "order_value", [])),
+    ],
+)
+def test_the_portal_and_the_published_card_give_the_same_number(in_trino, url, card, number):
     client = TestClient(in_trino, base_url="http://localhost")
-    for card, groups in (
-        ("On time, all currencies", []),
-        ("On time per carrier, all currencies", [("carrier", None)]),
-    ):
-        query = Query(url, cards[card].replace("gold_commerce.", "lake.gold_commerce."))
+    for currency in ("BRL", "USD") if number[0] == SALES else (None,):
+        sql = published_cards()[card].replace("{{currency}}", f"'{currency}'")
+        query = Query(url, sql.replace("FROM gold_commerce.", "FROM lake.gold_commerce."))
         while query.is_running:
             query.advance()
-        shown = sorted((list(row) for row in query.rows), key=str)
-        assert shown == sorted(share(client, *groups)[1], key=str), card
+        shown = json.loads(json.dumps([list(row) for row in query.rows], default=float))
+        filters = [("currency", "is", currency)] if currency else []
+        asked = shared(client, *number, filters)[1]
+        assert shown, card
+        assert sorted(map(_text, shown)) == sorted(map(_text, asked)), (card, currency)
+
+
+def _text(row):
+    """Trino gives a month of the card with its time or without."""
+    return str([value[:10] if isinstance(value, str) else value for value in row])
+
+
+def test_money_by_its_name_needs_one_currency_and_shows_its_parts(client):
+    for name in ("net_sales", "order_value"):
+        question = recipe(SALES, [], [("channel", None)])
+        question["measures"] = [{"operation": "shared", "column": f"{SALES}.{name}"}]
+        answer = client.post("/api/query_engine/ask", json=question)
+        assert (answer.status_code, "two currencies" in answer.json()["error"]) == (422, True)
+    groups = [("currency", None)]
+    question, rows = shared(client, SALES, "order_value", groups)
+    # 270 - 15 in May, 70 in June, and four orders. The refund of 50 is not in it.
+    assert rows == [["BRL", 81.25], ["USD", 9.5]]
+    assert shared(client, SALES, "net_sales", groups)[1] == [["BRL", 275.0], ["USD", 9.5]]
+    origin = client.post("/api/query_engine/explain", json={"recipe": question, "labels": ["BRL"]}).json()
+    (number,) = origin["numbers"]
+    assert number["agrees"] is True
+    assert {part["column"]: part["value"] for part in number["parts"]} == {
+        "gross_amount": 340.0,
+        "discount_amount": 15.0,
+        "orders": 4,
+    }
+
+
+def test_a_day_with_only_a_refund_has_no_average_and_every_part_agrees(client):
+    only = [("currency", "is", "BRL")]
+    question, rows = shared(client, SALES, "order_value", [("day", "day")], only)
+    assert dict(rows)["2026-06-20"] is None
+    assert dict(shared(client, SALES, "net_sales", [("day", "day")], only)[1])["2026-06-20"] == -50.0
+    for day, value in rows:
+        origin = client.post("/api/query_engine/explain", json={"recipe": question, "labels": [day]}).json()
+        assert [(item["value"], item["agrees"]) for item in origin["numbers"]] == [(value, True)], day
 
 
 def ways_to_split(table):

@@ -171,9 +171,15 @@ function Question({ table, ask, tables }: { table: Table; ask: Ask; tables: Tabl
       )}. Remove it.`) ||
     (recipe.measures.length === 0 && 'Choose at least one number.') ||
     (recipe.filters.some((filter) => !filter.value) && 'Give each filter a value, or remove it.');
+  // An average that cannot be added up may still be asked as a shared number.
+  const byName = new Set(ask.shared?.map(({ title }) => title));
   const others = table.columns.filter(
-    ({ name, type, key }) =>
-      type === 'number' && !key && !/(^|_)id$/.test(name) && !ask.numbers.includes(name),
+    ({ name, title, type, key }) =>
+      type === 'number' &&
+      !key &&
+      !/(^|_)id$/.test(name) &&
+      !ask.numbers.includes(name) &&
+      !byName.has(title),
   );
   return (
     <div className="split">
