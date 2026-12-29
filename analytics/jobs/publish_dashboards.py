@@ -73,7 +73,8 @@ def _reads_only(table: str, sql: str) -> bool:
     There is no SQL parser in the image of this job, so whatever is not plainly right is refused.
     """
     text = re.sub(r"'[^']*'", "''", sql)
-    if re.search(r"--|/\*", text) or len(re.findall(r"(?i)\bselect\b", text)) != 1:
+    # `TABLE x` reads a table without a SELECT.
+    if re.search(r"(?i)--|/\*|\btable\b", text) or len(re.findall(r"(?i)\bselect\b", text)) != 1:
         return False
     # What is in brackets reads no table, as there is no second SELECT: EXTRACT(year FROM day).
     while (shorter := re.sub(r"\([^()]*\)", " ", text)) != text:
@@ -83,7 +84,10 @@ def _reads_only(table: str, sql: str) -> bool:
 
 
 def metric_mistakes(sql: str, metrics: Mapping[str, Json]) -> list[str]:
-    """What is wrong with the metrics that a card names. Also asked by tools/check_metrics.py."""
+    """What is wrong with the metrics that a card names. Also asked by tools/check_metrics.py.
+
+    That tool alone looks at the splits and the currency of the card: it has an SQL parser.
+    """
     mistakes = []
     for name in dict.fromkeys(METRIC.findall(sql)):
         if name not in metrics:

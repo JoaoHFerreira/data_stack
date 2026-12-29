@@ -216,3 +216,129 @@ def test_a_metric_cannot_have_the_name_of_a_column(tmp_path):
     paths = folders(tmp_path, {"shop/late.yaml": METRIC})
     found = [str(item) for item in check(*paths)]
     assert found == ["shop/late.yaml: late is also a column of the table: give the number a name of its own"]
+
+
+def card_lines(tmp_path, sql):
+    """What is said about one card, with a share on `parcels` and an amount on `sales`."""
+    metrics, tables = folders(tmp_path, {"shop/share.yaml": METRIC, "shop/net.yaml": AMOUNT})[:2]
+    dashboards = tmp_path / "dashboards"
+    dashboards.mkdir()
+    (dashboards / "a.yaml").write_text(json.dumps({"cards": [{"name": "Card", "sql": sql}]}))
+    return [
+        str(item).removeprefix("dashboards/a.yaml: card Card: ")
+        for item in check_dashboards(dashboards, metrics, tables)
+    ]
+
+
+PARCELS, SHOP_SALES = "FROM gold_shop.parcels", "FROM gold_shop.sales"
+ONE, OTHER = "currency = {{currency}}", "currency = 'BRL'"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT metric(share) {PARCELS}",
+        f"SELECT carrier, metric(share) AS s {PARCELS} GROUP BY 1 ORDER BY 2 DESC",
+        f"SELECT carrier AS who, metric(share) AS s {PARCELS} GROUP BY carrier ORDER BY s, who LIMIT 3",
+        f"SELECT 1 - metric(share) AS late, 100 * (metric(share)) {PARCELS}",
+        f"SELECT metric(share) {PARCELS} GROUP BY 1 HAVING metric(share) > 0 ORDER BY -metric(share)",
+        f"SELECT date_trunc('month', month) AS m, metric(share) {PARCELS} GROUP BY 1 ORDER BY 1",
+        f"SELECT metric(net) {SHOP_SALES} WHERE {ONE}",
+        f"SELECT metric(net) {SHOP_SALES} WHERE ({OTHER}) AND (day > DATE '2026-01-01' OR day IS NULL)",
+        f"SELECT metric(net) {SHOP_SALES} WHERE day IS NOT NULL AND 'BRL' = currency",
+        f"SELECT day, currency, metric(net) {SHOP_SALES} GROUP BY 1, 2",
+        f"SELECT currency AS money, metric(net) {SHOP_SALES} GROUP BY currency",
+    ],
+)
+def test_a_card_that_splits_and_filters_as_the_metric_allows(tmp_path, sql):
+    assert card_lines(tmp_path, sql) == []
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"SELECT late, metric(share) {PARCELS} GROUP BY 1",
+        f"SELECT metric(share) {PARCELS} WHERE late > 0",
+        f"SELECT metric(share) {PARCELS} GROUP BY late",
+        f"SELECT metric(share) {PARCELS} GROUP BY carrier ORDER BY max(late)",
+        f"SELECT date_trunc('month', late), metric(share) {PARCELS} GROUP BY 1",
+        f"SELECT sum(late) AS late, metric(share) {PARCELS}",
+        f"SELECT metric(share) {PARCELS} HAVING sum(late) > 1",
+    ],
+)
+def test_a_column_that_is_not_in_split_by_is_refused_everywhere(tmp_path, sql):
+    assert card_lines(tmp_path, sql) == [
+        "Share on time can be split and filtered only by month, carrier, not by late"
+    ]
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "",
+        "WHERE currency IN ('BRL', 'USD')",
+        "WHERE currency <> 'BRL'",
+        "WHERE NOT currency = 'BRL'",
+        "WHERE currency = 'BRL' OR currency = 'USD'",
+        "WHERE currency = 'BRL' OR day IS NULL",
+        "WHERE currency = currency",
+        "WHERE currency > 'BRL'",
+        "WHERE upper(currency) = 'BRL'",
+        "GROUP BY currency",
+        "HAVING max(currency) = 'BRL'",
+    ],
+)
+def test_money_without_one_currency_is_refused(tmp_path, rest):
+    assert card_lines(tmp_path, f"SELECT metric(net) {SHOP_SALES} {rest}") == [
+        "Net sales is money: filter with currency = one value, or group by currency and show it"
+    ]
+
+
+def test_a_currency_that_is_shown_but_not_split_is_refused(tmp_path):
+    (line,) = card_lines(tmp_path, f"SELECT max(currency) AS currency, metric(net) {SHOP_SALES}")
+    assert line.startswith("Net sales is money")
+
+
+@pytest.mark.parametrize(
+    ("sql", "start"),
+    [
+        (f"SELECT currency, metric(net) {SHOP_SALES} GROUP BY ROLLUP (currency)", "GROUP BY can only name"),
+        (f"SELECT currency, metric(net) {SHOP_SALES} GROUP BY CUBE (currency)", "GROUP BY can only name"),
+        (
+            f"SELECT currency, metric(net) {SHOP_SALES} GROUP BY GROUPING SETS ((currency), ())",
+            "GROUP BY can only name",
+        ),
+        (f"SELECT *, metric(share) {PARCELS}", "* is not allowed"),
+        (f"SELECT metric(net) {SHOP_SALES} WHERE day IS NULL [[AND {ONE}]]", "its SQL cannot be followed"),
+        (f"SELECT metric(share) {PARCELS} WHERE EXISTS (TABLE gold_shop.parcels)", "metric share needs FROM"),
+    ],
+)
+def test_what_cannot_be_followed_is_refused(tmp_path, sql, start):
+    lines = card_lines(tmp_path, sql)
+    assert any(line.startswith(start) for line in lines), lines
+
+
+OVER = "OVER is not allowed beside a metric"
+INSIDE = "a metric cannot be inside a function"
+
+
+@pytest.mark.parametrize(
+    ("sql", "start"),
+    [
+        (f"SELECT currency, sum(metric(net)) OVER () {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT currency, sum(metric(net)) OVER (ORDER BY currency) {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT currency, metric(net) OVER (PARTITION BY day) {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT carrier, sum(metric(share)) OVER () {PARCELS} GROUP BY carrier", OVER),
+        (f"SELECT carrier, metric(share), rank() OVER (ORDER BY carrier) {PARCELS} GROUP BY 1", OVER),
+        (f"SELECT max(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT max(1 - metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT array_agg(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT my_total(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT metric(net) FILTER (WHERE day IS NULL) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        # Nothing to divide by would look like 0%.
+        (f"SELECT coalesce(metric(share), 0) {PARCELS}", INSIDE),
+    ],
+)
+def test_nothing_may_add_up_or_hide_a_metric(tmp_path, sql, start):
+    lines = card_lines(tmp_path, sql)
+    assert any(line.startswith(start) for line in lines), lines

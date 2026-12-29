@@ -83,6 +83,18 @@ def test_a_broken_file_is_named_and_the_page_and_the_other_numbers_stay(reposito
     assert [name for name, table in tables.items() if table.get("numbersUnread")] == [GOLD]
 
 
+def test_a_page_of_rules_that_cannot_be_read_is_named_too(repository):
+    write(repository, NUMBER)
+    page = repository / "docs/business-rules.md"
+    page.write_bytes(page.read_bytes() + b"\xff")
+    tables, problems = read(repository)
+    assert problems == [
+        "analytics/metrics/shop/orders.yaml: docs/business-rules.md cannot be read (UnicodeDecodeError)",
+        "docs/business-rules.md: cannot be read (UnicodeDecodeError)",
+    ]
+    assert tables[GOLD]["numbersUnread"]
+
+
 def test_this_repository_shows_the_share_on_time_at_its_table():
     tables, problems = read(REPOSITORY)
     assert problems == []

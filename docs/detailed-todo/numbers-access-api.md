@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; steps 1 to 4 of the semantic layer are built.** The owner asked to attach three
+**Status: decided on 29 December 2026; steps 1 to 4 of the semantic layer are built, and for step 5 the check of how a card splits a number.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 

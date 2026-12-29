@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+import publish_dashboards
 from lake import ANALYTICS, git_dashboards, git_definitions, git_metrics
 from publish_dashboards import METRIC, DefinitionError, check_dashboards, main, metric_mistakes, with_formulas
 
@@ -58,6 +59,15 @@ def test_lineage_finds_a_metric_with_the_same_pattern():
     assert re.findall(r'^_METRIC = re.compile\(r"(.+?)"\)', lineage, re.M) == [METRIC.pattern]
 
 
+def test_a_filter_is_always_one_value():
+    """tools/check_metrics.py counts `currency = {{currency}}` as one currency because of these settings."""
+    dashboard = git_dashboards()["commerce/sales_and_deliveries"]
+    choice = publish_dashboards._parameter(dashboard["filter"])
+    assert (choice["isMultiSelect"], choice["required"]) == (False, True)
+    card = publish_dashboards._card(dashboard["cards"][0], choice, database=1, collection=1)
+    assert card["dataset_query"]["native"]["template-tags"]["currency"]["required"] is True
+
+
 def test_no_metric_is_left_in_the_published_cards_of_git():
     published = with_formulas(git_dashboards(), git_metrics())
     check_dashboards(published)
@@ -92,6 +102,7 @@ def test_a_metric_from_its_own_table_is_right(sql):
         "gold_shop.t WHERE a IN (SELECT a FROM gold_shop.other)",
         "gold_shop.t UNION ALL SELECT 1 FROM gold_shop.t",
         "gold_shop.t -- , gold_shop.other",
+        "gold_shop.t WHERE EXISTS (TABLE gold_shop.t)",
         "gold_shop.other",
     ],
 )
