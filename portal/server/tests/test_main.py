@@ -23,12 +23,33 @@ def test_it_listens_on_this_computer_only(started, monkeypatch):
     assert started["host"] == "127.0.0.1"
 
 
-@pytest.mark.parametrize("setting", ["PORTAL_GIT", "PORTAL_GITHUB_REPOSITORY"])
-def test_a_portal_that_others_can_reach_sends_no_request(started, monkeypatch, setting):
-    monkeypatch.setenv("PORTAL_HOST", "0.0.0.0")
-    program.main()
-    assert started.pop("host") == "0.0.0.0"
-    monkeypatch.setenv(setting, {"PORTAL_GIT": "yes"}.get(setting, "shop/data"))
-    with pytest.raises(SystemExit, match=setting):
+SIGN_IN = {
+    "PORTAL_SIGN_IN_ISSUER": "https://login.example.com",
+    "PORTAL_SIGN_IN_CLIENT_ID": "portal",
+    "PORTAL_SIGN_IN_CLIENT_SECRET": "only-for-this-test",
+    "PORTAL_SIGN_IN_ADDRESS": "http://localhost:8100",
+}
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.5", "portal.example.com"])
+@pytest.mark.parametrize(
+    "settings", [{}, {"PORTAL_GIT": "yes"}, {"PORTAL_GITHUB_REPOSITORY": "shop/data"}, SIGN_IN]
+)
+def test_no_other_computer_reaches_the_portal(started, monkeypatch, host, settings):
+    for name, value in {**settings, "PORTAL_HOST": host}.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match="PORTAL_HOST"):
         program.main()
-    assert "host" not in started
+    assert started == {}
+    monkeypatch.setenv("PORTAL_HOST", "localhost")
+    program.main()
+    assert started["host"] == "localhost"
+
+
+def test_with_a_part_of_the_sign_in_it_does_not_start(started, monkeypatch):
+    for name, value in SIGN_IN.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("PORTAL_SIGN_IN_CLIENT_SECRET")
+    with pytest.raises(ValueError, match="PORTAL_SIGN_IN_CLIENT_SECRET"):
+        program.main()
+    assert started == {}

@@ -20,6 +20,7 @@ data" are always a sample. A sample says so on top of the page, and nobody recei
 | [Trino](#trino), or [DuckDB](#duckdb) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB` |
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
 | [Git on this computer](#requests-as-branches), or [GitHub](#requests-as-pull-requests-on-github) | requests become branches or pull requests, and which of them were merged | `PORTAL_GIT`, or `PORTAL_GITHUB_REPOSITORY` |
+| [OpenID Connect](#signing-in) | the name of the person who signed in; **no rights yet** | `PORTAL_SIGN_IN_ISSUER` and three more |
 
 The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
 ([connectors](../docs/detailed-todo/connectors.md), also how to add one). One tool of each kind, and any number of databases.
@@ -41,7 +42,8 @@ make -C portal run    # http://localhost:5173: only the page, with sample data; 
 make -C portal build  # one file, portal/dist/index.html: open it in a browser for the sample
 ```
 
-`serve` listens on this computer only, because there is no sign-in yet. Another port: `PORTAL_PORT=8200`.
+`serve` listens on this computer only, also with a [sign-in](#signing-in), because no role is checked yet. Another port:
+`PORTAL_PORT=8200`.
 
 ## Where the real data comes from
 
@@ -407,8 +409,8 @@ What it does and does not do:
 - **After the merge somebody switches the new pipeline on**, once: on the cluster a new pipeline is paused.
 - **Deleting the branch takes the request back.** The same table can be asked for again after that. A request counts as accepted when its files
   are on the main branch.
-- **Only from this computer.** There is no sign-in, so everybody who reaches the portal could make a branch: with `PORTAL_GIT` and
-  another `PORTAL_HOST` the server does not start, and it refuses what another web page sends.
+- **Only from this computer.** Everybody who reaches the portal can make a branch. So with a `PORTAL_HOST` that others reach
+  the server does not start, and it refuses what another web page sends.
 
 ### Requests as pull requests on GitHub
 
@@ -431,6 +433,32 @@ the first real request is [checkpoint 6](../docs/detailed-todo/portal-connection
   once more. These are the checks of GitHub Actions; without the right *Actions* they are not shown, and everything else works.
 - **The list has the newest 30 requests** among the last 100 pull requests of the repository. A pull request from a copy (fork) is never in it.
 - To take a request back, close its pull request. To ask for the same table again, delete the branch too.
+
+### Signing in
+
+With [OpenID Connect](https://openid.net/developers/how-connect-works/), the standard that Google, Microsoft, Keycloak and most
+others speak, a person signs in at the provider and the portal shows their name. **It protects nothing yet:** "I am a" stays a free
+choice, everybody sees the same, and the server still answers only on its own computer. The page says so too. Roles are the next
+[steps](../docs/detailed-todo/numbers-access-api.md#2-sign-in-and-roles).
+
+| Setting | |
+|---|---|
+| `PORTAL_SIGN_IN_ISSUER` | address of the provider, exactly as it names itself. It must start with `https://`, or be on this computer |
+| `PORTAL_SIGN_IN_CLIENT_ID` | how the provider knows the portal |
+| `PORTAL_SIGN_IN_CLIENT_SECRET` | its password there. Only in the environment, never in a file of this repository |
+| `PORTAL_SIGN_IN_ADDRESS` | the address of the portal in the browser, such as `http://localhost:8100` |
+
+Register `<PORTAL_SIGN_IN_ADDRESS>/api/sign_in/return` with the provider as the only address to return to. Without these settings there
+is no sign-in; with some of them, or an unknown name that starts with `PORTAL_SIGN_IN_`, the server does not start.
+
+- **What is kept:** the id and the name of the person, in the memory of the server, for at most eight hours. No e-mail address is asked
+  for, and the tokens of the provider are dropped at once. A restart signs everybody out.
+- **Signing out** ends the session of the portal, not the one at the provider: the next time a person may come in without a password.
+- **When the provider is away,** signing in fails with a sentence, and the rest of the portal works.
+- **Not solved:** browsers send the cookies of `localhost` to every port. Another program on the same computer sees the cookie of the
+  portal when somebody opens the path `/api/sign_in` there.
+
+It was tried with Keycloak only, which plays the company in the test. Keycloak is not part of the platform.
 
 ### What a request cannot do yet
 
@@ -472,7 +500,7 @@ the numbers of a gold table (part of E1), the links to dashboards (E2) and the l
 
 | Part of [self-service.md](../docs/detailed-todo/self-service.md) | Has a screen | Has no screen yet |
 |---|---|---|
-| A. People and access | A2 the three kinds of user (it changes the view, not the rights), A5 ask for access that ends by itself | A1 sign-in, A3 and A4 rights per domain, column and row, A6 audit, A7 HTTPS |
+| A. People and access | A1 sign-in, only the name, A2 the three kinds of user (it changes the view, not the rights), A5 ask for access that ends by itself | A3 and A4 rights per domain, column and row, A6 audit, A7 HTTPS |
 | B. Find it and trust it | B1 catalog, B2 meaning, owner and columns per table, B3 lineage by column and rows behind a number, B4 checks of the last 14 days, B5 marks, B6 business terms | – |
 | C. Bring data in | C1 template, C2 shared rules, C3 and C4 only as a request for a new source, C7 a file (CSV) | C5 read only what changed, C6 a source column that changes |
 | D. Build something with it | D1 gold tables, D2 a new gold table without an engineer | D3 own copy to try, D4 load past days again, D5 notebooks |
@@ -488,4 +516,4 @@ the numbers of a gold table (part of E1), the links to dashboards (E2) and the l
 
 ## Deployment requirements
 
-None yet: no image. The keys of a tool come from the environment. It must not be reachable by others before it has a sign-in.
+None yet: no image. The keys of a tool come from the environment. It must not be reachable by others before it checks the role of the person who asks.

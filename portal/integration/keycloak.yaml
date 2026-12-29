@@ -1,0 +1,36 @@
+# Keycloak of portal/integration/keycloak.sh: for one test, in memory, and never part of the platform.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: keycloak
+          image: portal-test-keycloak:26.8.2
+          imagePullPolicy: Never
+          args: [start-dev, --import-realm, --health-enabled=true]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 9000 }
+            periodSeconds: 3
+            failureThreshold: 60
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: people, mountPath: /opt/keycloak/data/import, readOnly: true }
+      volumes:
+        - name: people
+          secret: { secretName: people }

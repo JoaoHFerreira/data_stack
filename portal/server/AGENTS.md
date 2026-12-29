@@ -30,6 +30,8 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `connectors/__init__.py` | what each kind of tool must answer |
 | `connectors/<tool>.py` | one tool: `airflow`, `metabase`, `prometheus`, `trino`, `duckdb`, `postgres`, `mysql`. It says at its top which settings it reads |
 | `connectors/git.py` | the local copy of the repository as a code host: a proposal is a branch |
+| `connections/sign_in.py` | who is there: the sessions, the cookie and the four routes. It gives no rights |
+| `connectors/openid_connect.py` | the way to the provider and back, and which answers count |
 | `connectors/airflow_files.py` | a pipeline as the YAML of our Airflow. It asks no server and has no settings |
 | `connectors/object_store.py`, `names.py` | the files of the lake; what the databases have in common |
 
@@ -48,9 +50,9 @@ A connector imports nothing of this package except `connectors`: `tests/test_con
 |---|---|
 | `PORTAL_REPOSITORY` | the copy of the repository that the installed package is in |
 | `PORTAL_PAGE` | `portal/dist/index.html` in that copy |
-| `PORTAL_HOST` | `127.0.0.1`. There is no sign-in: another address shows the portal to whoever reaches it |
+| `PORTAL_HOST` | `127.0.0.1`. Also `localhost` and `::1`; with another one the server does not start, because no role is checked yet |
 | `PORTAL_PORT` | `8100` |
-| `PORTAL_GIT` | off. `yes`: requests become branches of `PORTAL_REPOSITORY`. Not together with a `PORTAL_HOST` that others reach |
+| `PORTAL_GIT` | off. `yes`: requests become branches of `PORTAL_REPOSITORY`. |
 | `PORTAL_NAMES` | `localhost,127.0.0.1`: a request with another host name is refused |
 
 ## Routes
@@ -63,6 +65,8 @@ A connector imports nothing of this package except `connectors`: `tests/test_con
 | `GET /api/lake/rows/<table id>` | a few rows (`connections/lake.py`) |
 | `POST /api/query_engine/ask`, `POST /api/query_engine/explain`, `GET /api/query_engine/values/<table>/<column>` | numbers of a gold table, the rows behind one, the values of a filter (`connections/query_engine.py`) |
 | `POST /api/code_host/preview`, `POST /api/code_host/propose` | the files of a request and what is wrong with them; the same, sent as a proposal (`connections/code_host.py`). 422: it cannot be built, with a sentence |
+| `GET /api/sign_in/start`, `GET /api/sign_in/return` | to the provider and back; both always end at `/`, and take no address from a link |
+| `GET /api/sign_in/me`, `POST /api/sign_in/end` | the name of the person and, once, why signing in failed; ends the session on the server |
 
 A route of a connection exists only when its tool is connected.
 

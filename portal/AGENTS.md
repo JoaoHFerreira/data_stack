@@ -38,7 +38,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 ```
 
 `make -C portal test-integration` first runs `integration/run.sh`: it starts the server on port 18100 (another one with
-`PORTAL_PORT`), and the tests of `integration/` render the page in Node with the catalog that this server gives.
+`PORTAL_PORT`), and the tests of `integration/` render the page in Node with the catalog that this server gives. The last part is
+`integration/keycloak.sh`: one person signs in at Keycloak on a kind cluster that is deleted afterwards. Where kind does not start,
+`server/integration/keycloak_sign_in.py` also works with a Keycloak in a container and the three variables of that script.
 
 ## Invariants — do not break
 
@@ -56,9 +58,14 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - **Never show a sample as real.** With a catalog, a page without a connection is inside `SampleWorld` and has the
   notice on top (`SAMPLE_PAGES` in `src/App.tsx`; `REAL_PAGES` are the forms that a code host makes real). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
-- The server only answers to its own name on this computer, until there is a sign-in. It changes one thing: with `PORTAL_GIT` it adds a
+- The server only answers to its own name on this computer, until it checks roles on every address. It changes one thing: with `PORTAL_GIT` it adds a
   branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
   another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
+- **Signing in gives no right** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`), and the page says so. Do not read
+  the person anywhere else before the check of the role is on every address. Authlib does the flow and checks the token;
+  the top of the connector lists what it leaves open. After an update of `authlib`, `joserfc` or `httpx2` run
+  `server/tests/test_sign_in.py`: each refusal is a test there, against a provider that lies (`tests/fake_provider.py`). Before
+  roles depend on it, look again for known weaknesses of these three.
 - With `PORTAL_GITHUB_REPOSITORY` it opens a pull request instead (`connectors/github.py`). `tests/fake_github.py` plays GitHub on a real Git
   repository: a new question to GitHub needs its answer there, with the fields and codes of GitHub's own documentation. The key goes to the
   API only: the files come from another address, which must not get it. What both code hosts share is in `connectors/branches.py`.

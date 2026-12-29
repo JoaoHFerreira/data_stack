@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 import yaml
@@ -384,13 +384,13 @@ def test_a_query_stops_in_trino_when_the_person_leaves(in_trino, url, monkeypatc
         time.sleep(0.02)
     (listening,) = server.servers[0].sockets
     address = f"http://localhost:{listening.getsockname()[1]}/api/query_engine/ask"
-    with pytest.raises(httpx.ReadTimeout):
-        httpx.post(address, json=recipe(SALES, ["orders"]), timeout=3, trust_env=False)
+    with pytest.raises(httpx2.ReadTimeout):
+        httpx2.post(address, json=recipe(SALES, ["orders"]), timeout=3, trust_env=False)
     end = time.monotonic() + 15
     states: list[dict] = []
     while not any(state.get("errorCode", {}).get("name") == "USER_CANCELED" for state in states):
         assert time.monotonic() < end, [state["state"] for state in states]
         time.sleep(0.5)
-        found = httpx.get(f"{url}/v1/query", headers={"X-Trino-User": "portal"}, trust_env=False).json()
+        found = httpx2.get(f"{url}/v1/query", headers={"X-Trino-User": "portal"}, trust_env=False).json()
         states = [state for state in found if state["query"].startswith("SELECT count(*) FROM UNNEST")]
     server.should_exit = True

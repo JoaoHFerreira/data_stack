@@ -55,6 +55,7 @@ test-integration: build  ## the files of this repository, then each connection a
 	uv sync --quiet --directory server
 	integration/run.sh
 	$(UV) pytest -q -p no:cacheprovider integration
+	integration/keycloak.sh  # last: its cluster needs the memory of the containers above
 
 image:
 	@echo "nothing to do: the portal is not deployed yet"

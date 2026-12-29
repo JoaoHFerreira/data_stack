@@ -322,7 +322,8 @@ export type Kind =
   | 'monitoring'
   | 'dataviz'
   | 'query_engine'
-  | 'code_host';
+  | 'code_host'
+  | 'sign_in';
 export interface Connection {
   kind: Kind;
   /** The name of the tool, such as Airflow. */

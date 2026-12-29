@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from textwrap import dedent
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
@@ -291,8 +291,8 @@ def address(app):
 
 
 def leave(address, seconds=0.5):
-    with pytest.raises(httpx.ReadTimeout):
-        httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, timeout=seconds, trust_env=False)
+    with pytest.raises(httpx2.ReadTimeout):
+        httpx2.post(f"{address}/api/query_engine/ask", json=QUESTION, timeout=seconds, trust_env=False)
 
 
 def test_the_query_stops_when_the_person_leaves(address, fake):
@@ -312,7 +312,7 @@ def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
         other.start()
     while len(fake.asked) < 3:
         time.sleep(0.02)
-    answer = httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
+    answer = httpx2.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
     assert (answer.status_code, len(fake.asked)) == (503, 3)
     assert "Many people" in answer.json()["error"]
     for other in others:
@@ -322,5 +322,5 @@ def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
         time.sleep(0.05)
     fake.pages["GROUP BY"] = [page(["varchar", "bigint"], ["BRL", 1])]
     monkeypatch.setattr(query_engine, "IN_LINE_SECONDS", 5)
-    answer = httpx.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
+    answer = httpx2.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
     assert answer.json()["rows"] == [["BRL", 1]], "the places are free again"
