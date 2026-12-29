@@ -10,6 +10,7 @@ export const LAYER_ORDER = ['source', 'bronze', 'silver', 'gold'] as const;
 
 const euro = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
+const share = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
@@ -18,7 +19,9 @@ const date = new Intl.DateTimeFormat('en-GB', {
 });
 
 export function show(value: Value | undefined, type: ColumnType, name = ''): string {
-  if (value === null || value === undefined) return '–';
+  // Nothing to divide by is not 0%.
+  if (value === null || value === undefined) return type === 'share' ? 'No value' : '–';
+  if (type === 'share') return share.format(Number(value));
   if (type === 'money') return euro.format(Number(value));
   if (type === 'date') return date.format(new Date(`${value}T00:00:00Z`));
   // An order number is a name, not an amount: no thousands separator.

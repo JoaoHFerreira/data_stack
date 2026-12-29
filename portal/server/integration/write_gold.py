@@ -33,7 +33,9 @@ def sales() -> Shop:
     shop.refund(4, "50.00", "2026-06-20T09:00")
     shop.shipment("2026-05-11T08:00", "2026-05-13T08:00", "2026-05-14")
     shop.shipment("2026-05-12T08:00", "2026-05-20T08:00", "2026-05-15")
+    # Nothing of this carrier has arrived: its share on time is empty, not 0.
     shop.shipment("2026-06-02T08:00", None, "2026-06-05")
+    shop.rows["shipments"][-1]["carrier"] = "new"
     return shop
 
 

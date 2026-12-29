@@ -40,6 +40,7 @@ def test_a_table_has_its_numbers_with_the_text_of_the_rule(repository):
     assert tables[GOLD]["numbers"] == [
         {
             "name": "orders",
+            "file": "analytics/metrics/shop/orders.yaml",
             "title": "Orders",
             "meaning": "How many orders there are.",
             "unit": "count",

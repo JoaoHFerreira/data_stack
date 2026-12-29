@@ -150,10 +150,10 @@ def test_money_is_always_split_by_currency_whatever_the_unit_says(tmp_path, unit
 
 
 def test_a_name_and_a_title_are_used_once(tmp_path):
-    files = {"a/on_time.yaml": METRIC, "b/on_time.yaml": METRIC}
+    files = {"a/share.yaml": METRIC, "b/share.yaml": METRIC}
     assert [str(item) for item in check(*folders(tmp_path, files))] == [
-        'b/on_time.yaml: the name "on_time" is also that of a/on_time.yaml',
-        'b/on_time.yaml: the title "Share on time" is also that of a/on_time.yaml',
+        'b/share.yaml: the name "share" is also that of a/share.yaml',
+        'b/share.yaml: the title "Share on time" is also that of a/share.yaml',
     ]
 
 
@@ -210,3 +210,9 @@ def test_a_card_with_a_wrong_metric_is_one_line(tmp_path, sql, line):
     found = [str(item) for item in check_dashboards(dashboards, metrics)]
     assert len(found) == 1, found
     assert found[0].startswith("dashboards/a.yaml: card Card: ") and line in found[0]
+
+
+def test_a_metric_cannot_have_the_name_of_a_column(tmp_path):
+    paths = folders(tmp_path, {"shop/late.yaml": METRIC})
+    found = [str(item) for item in check(*paths)]
+    assert found == ["shop/late.yaml: late is also a column of the table: give the number a name of its own"]

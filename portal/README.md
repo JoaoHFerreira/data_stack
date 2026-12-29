@@ -218,7 +218,7 @@ dashboards in Git are known, not what people make in Metabase itself. A card tha
 
 **Numbers with one meaning.** The page of a gold table lists its [shared numbers](../analytics/README.md#metrics-one-definition-for-each-number):
 what each one means, its unit, its owner, the columns to split it by, and the text of the rule behind it. They come from
-`analytics/metrics`, so this works without any tool. It shows no value yet. When a file there cannot be read, the page
+`analytics/metrics`, so this works without any tool. To get its value, choose it in "Ask this table". When a file there cannot be read, the page
 says that a number may be missing, and the home page names the file.
 
 **Text or not.** Some steps, such as "empty text becomes no value", change only text, and the job does not say which
@@ -295,6 +295,9 @@ A gold table has "Ask this table": choose numbers, splits and filters, and Trino
 
 - Only numbers that may be added up are offered. The server follows the SQL of the table back to its `sum` and `count`;
   an average is not one of them. Money needs a split by currency, or one currency.
+- A [shared number](../analytics/README.md#metrics-one-definition-for-each-number), such as the share on time, is chosen by its title. Its formula comes from
+  its file, and runs only when `analytics/tools/check_metrics.py` finds no mistake there; otherwise the page says why. It can be split and filtered only by the columns of
+  its `split_by`. **Explain** shows its parts, and says so when they do not give the number. Without anything to divide by it is "No value", not 0%.
 - The browser sends the choice, never SQL. The server makes the query from names that are in the catalog.
 - The rows behind a gold row are in the clean tables. Those with personal columns, such as the orders, are not in Trino
   ([decided](../docs/CHECKLIST.md#decisions)), so *Explain* stops at the gold table.

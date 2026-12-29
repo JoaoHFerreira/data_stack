@@ -240,6 +240,12 @@ def _metric_mistakes(content: Any, tables: Path, owners: set[str], headings: set
         yield from _money_mistakes(content, table["keys"], table["columns"], used)
 
 
+def _name_mistakes(name: str, content: Any, tables: Path) -> Found:
+    table = _read_table(tables, content.get("table")) if isinstance(content, dict) else None
+    if table and name in table["columns"]:
+        yield f"{name} is also a column of the table: give the number a name of its own"
+
+
 def _repeated(values: Iterable[tuple[str, str]], what: str) -> Iterator[Mistake]:
     """``values`` are (file, value): dashboards and people find a number by its name or its title."""
     first: dict[str, str] = {}
@@ -264,7 +270,10 @@ def check(metrics: Path, tables: Path, pipelines: Path, rules: Path) -> list[Mis
         except ValueError as error:
             mistakes.append(Mistake(file, None, str(error)))
             continue
-        found = _metric_mistakes(content, tables, owners, headings)
+        found = [
+            *_metric_mistakes(content, tables, owners, headings),
+            *_name_mistakes(path.stem, content, tables),
+        ]
         mistakes += [Mistake(file, None, message) for message in found]
         if isinstance(content, dict) and is_text(content.get("title")):
             titles.append((file, content["title"]))

@@ -245,3 +245,93 @@ it('says why combining tables is still a sample, and what works', async () => {
   expect(text()).toContain('Combining the real tables works when');
   expect(screen.getByRole('link', { name: 'Real sales' })).toBeTruthy();
 });
+
+const SHARE = {
+  name: 'refunded_share',
+  title: 'Share refunded',
+  meaning: 'How much of it went back.',
+  unit: 'share',
+  owner: 'data-team',
+  splitBy: ['day', 'currency'],
+  file: 'analytics/metrics/shop/refunded_share.yaml',
+  rule: { title: 'Refunds', text: [], file: 'docs/business-rules.md' },
+};
+const withShare = (more = {}) =>
+  withSales({
+    numbers: [SHARE],
+    ask: {
+      numbers: ['net', 'orders'],
+      splits: ['day', 'currency', 'country'],
+      money: ['net'],
+      shared: [
+        { name: SHARE.name, title: SHARE.title, unit: 'share', money: true, splits: ['day', 'currency'] },
+      ],
+      ...more,
+    },
+  });
+
+it('asks a shared number by its name, and an empty one is not 0%', async () => {
+  replies['api/query_engine/ask'] = {
+    body: {
+      rows: [
+        ['2026-06-01', 'BRL', 0.0525],
+        ['2026-05-01', 'BRL', null],
+      ],
+      more: false,
+      sql: '',
+    },
+  };
+  await open(`table-${SALES}`, withShare());
+  await user.click(screen.getByRole('checkbox', { name: 'Total net amount' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Share refunded' }));
+  await waitFor(() => expect(text()).toContain('5.3%'));
+  expect(lastAsked()?.body).toMatchObject({
+    measures: [{ operation: 'shared', column: `${SALES}.refunded_share` }],
+  });
+  expect(JSON.stringify(lastAsked()?.body)).not.toContain('nullif');
+  expect(within(screen.getByRole('table', { name: 'Result' })).getByText('No value')).toBeTruthy();
+  expect(text()).not.toMatch(/\b0%/);
+});
+
+it.each([
+  [true, 'Made of refund amount 25 and gross amount 100.'],
+  [false, 'These parts do not give this number, so do not rely on it.'],
+])('shows what a shared number is made of (agrees: %s)', async (agrees, expected) => {
+  replies['api/query_engine/ask'] = { body: { rows: [['2026-06-01', 'BRL', 0.25]], more: false, sql: '' } };
+  const parts = [
+    { sign: 1, column: 'refund', value: 25 },
+    { sign: 1, column: 'gross', value: 100 },
+  ];
+  replies['api/query_engine/explain'] = {
+    body: { ...ORIGIN, numbers: [{ column: SHARE.name, value: 0.25, parts, agrees }] },
+  };
+  await open(`table-${SALES}`, withShare());
+  await user.click(screen.getByRole('checkbox', { name: 'Total net amount' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Share refunded' }));
+  await user.click(await screen.findByRole('button', { name: 'Explain' }));
+  await waitFor(() => expect(text()).toContain(expected));
+  expect(text()).toContain('Share refunded: 25%');
+  expect(text().includes('do not rely on it')).toBe(!agrees);
+});
+
+it('offers for a shared number only the splits of its file, and says which one is in the way', async () => {
+  await open(`table-${SALES}`, withShare());
+  const splits = () =>
+    within(screen.getByLabelText('Add a split'))
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+  expect(splits()).toContain('Country');
+  await user.selectOptions(screen.getByLabelText('Add a split'), 'Country');
+  await user.click(screen.getByRole('checkbox', { name: 'Share refunded' }));
+  expect(text()).toContain('Share refunded cannot be split or filtered by country. Remove it.');
+  await user.click(screen.getByRole('button', { name: 'Remove Country' }));
+  expect(text()).not.toContain('cannot be split');
+  expect(splits()).not.toContain('Country');
+});
+
+it('says why a shared number cannot be asked', async () => {
+  const refused = [{ title: 'Share refunded', why: 'its file has a mistake: x' }];
+  await open(`table-${SALES}`, withShare({ shared: undefined, refused }));
+  expect(text()).toContain('Share refunded cannot be asked: its file has a mistake: x.');
+  expect(screen.queryByRole('checkbox', { name: 'Share refunded' })).toBeNull();
+});

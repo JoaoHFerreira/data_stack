@@ -2,6 +2,7 @@
 
 `airflow/check_pipelines.py` reads a pipeline and its jobs with the code of the processors, and
 `analytics/tools/check_tables.py` the description of a table. They run in a copy, as programs of their own.
+`analytics/tools/check_metrics.py` reads the shared numbers of the repository itself, before one is asked.
 """
 
 from __future__ import annotations
@@ -59,6 +60,17 @@ def _tables(copy: Path, paths: Sequence[str]) -> list[str]:
         return [CANNOT_CHECK]
     mistakes = [each for each in report["mistakes"] if each["file"] in chosen]
     return [_sentence(each["file"], each["column"], None, each["message"]) for each in mistakes]
+
+
+def metric_mistakes(root: Path) -> dict[str, list[str]] | None:
+    """What is wrong with each file of analytics/metrics, such as `shop/orders.yaml`. None: not known."""
+    report = _ask(root, ["analytics/tools/check_metrics.py", "--json"])
+    if report is None:
+        return None
+    found: dict[str, list[str]] = {}
+    for each in report["mistakes"]:
+        found.setdefault(each["file"], []).append(each["message"])
+    return found
 
 
 def _sentence(*parts: str | None) -> str:

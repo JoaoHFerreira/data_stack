@@ -1,7 +1,7 @@
 import type { SharedNumber, Table } from '../types';
 
 const UNITS: Record<string, string> = {
-  share: 'A share, from 0% to 100%',
+  share: 'A share, shown as a percentage',
   count: 'A count',
   amount: 'An amount of money',
 };
