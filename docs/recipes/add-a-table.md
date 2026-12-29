@@ -54,6 +54,6 @@ No test has a number of tables to raise: a failure names what is missing in the 
 they do not notice a wrong column name or type. The pull request does: `e2e / test` copies the table on a real cluster and compares its
 rows and columns.
 
-**Not in this recipe:** other columns for `orders` or `shipment_events`. Three integration tests build these two by hand:
-`analytics/tests/integration/test_check_columns.py`, `lineage/tests/integration/test_columns.py` and
+**Not in this recipe:** other columns for `orders` or `shipment_events`. Their bronze jobs name each column, and two
+integration tests build these tables by hand: `lineage/tests/integration/test_columns.py` and
 `portal/server/integration/test_run_records.py`.

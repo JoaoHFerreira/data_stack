@@ -67,6 +67,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-28 | Delegate: T10 of the self-service plan is wanted, one recipe at a time, first "add a table"; T12, T13 and T15 later (question 16). To take it back, revert #168 |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
 | 2026-12-29 | The unused personal columns also leave bronze and the live tables, with the values that are stored there (part of question 6). Bronze first; the live tables follow in a pull request of their own |
+| 2026-12-29 | Delegate: bronze names the columns of `orders` and `shipment_events` in `source.query`. Accepted price: a new column of these source tables is not copied and not reported. To take it back, revert #172 |
 | 2026-12-28 | Claude defines the business rules that were open, as long as the data is synthetic: the answers are what the tables do today ([business-rules.md](business-rules.md#defined-for-synthetic-data), question 10). Somebody who knows the business confirms them before real data arrives |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 

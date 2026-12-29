@@ -39,8 +39,8 @@
 # run_id makes a retried task replace its own file. How to query it: airflow/README.md,
 # "Quality results".
 #
-# Silver leaves out the personal columns that no gold table, rule or dashboard uses (`exclude`): the owner's decision of
-# 2026-12-28, docs/CHECKLIST.md. To bring one back: take it out of `exclude` and describe it in analytics/tables.
+# Personal columns that no gold table, rule or dashboard uses are not read from the source: the owner's decision of
+# 2026-12-29, docs/CHECKLIST.md. To bring one back: add it to the query of the bronze job and describe it in analytics/tables.
 #
 # Each run of a job keeps the job and its result line, which names the run and its columns, in
 # s3://<lake>/_runs/<layer>/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
@@ -280,10 +280,11 @@ tasks:
     upstream: [silver_products, silver_warehouses, silver_orders, silver_shipment_events]
 
   # ------------------------------------------------- bronze and silver: inputs of gold
-  # Only what a gold table reads (processors/README.md, "What is in each layer"). Two tables are read
-  # with a list of columns, so that personal data no gold table needs never reaches the lake: the
-  # notes of a refund; the recipient, address, tracking code and contents of a shipment. A column
-  # added to the source later stays out until somebody adds it here.
+  # Only what a gold table reads (processors/README.md, "What is in each layer"). Two of these are
+  # read with a list of columns too, as orders and shipment_events are above, so that personal data
+  # no gold table needs never reaches the lake: the notes of a refund; the recipient, address, tracking
+  # code and contents of a shipment. A column added to the source later stays out until somebody adds
+  # it here.
   - task_id: bronze_categories
     operator: kubernetes_pod
     image: "duckdb-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"
