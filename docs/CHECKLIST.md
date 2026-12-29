@@ -13,7 +13,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ not started · ⏸ parked
 | O9 | `main` is not protected | the owner: apply the rulesets, which are ready for one maintainer | 🟡 |
 | O17 | Data quality: of the CDC tables only the keys and one link are checked; source and lake are not compared, shared rules are repeated | the owner: the decisions in [data-quality.md](detailed-todo/data-quality.md#what-the-owner-decides) | 🟡 batch silver done; the keys of the live tables are [checked each night](../quality/README.md) |
 | O20 | Alerts reach nobody, and nobody notices when the cluster is gone | the owner: where alerts go; then an outside check | 🟡 proven on kind |
-| O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: whether a delete erases them, and how fast. Unused personal columns are gone | ⬜ |
+| O23 | Personal data is not masked, and stays in CDC tables after a customer is deleted | the owner: whether a delete erases them, and how fast. Unused personal columns are no longer copied; a lake that ran before 2026-12-29 still holds the old values in its live tables, change log and Kafka until somebody follows [the runbook](../cdc/docs/runbook.md#remove-a-column) | ⬜ |
 | O38 | Every night reads every table in full, and there is no safe way to load a past day again | a talk with the owner, then a design | ⬜ |
 | O40 | Private reporting of weaknesses and Dependabot security updates are off | the owner: two settings ([how](GAPS.md#o40-security-settings-of-the-repository)), in a second wave | 🟡 `SECURITY.md` is there |
 
@@ -67,6 +67,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-28 | Delegate: T10 of the self-service plan is wanted, one recipe at a time, first "add a table"; T12, T13 and T15 later (question 16). To take it back, revert #168 |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
 | 2026-12-29 | The unused personal columns also leave bronze and the live tables, with the values that are stored there (part of question 6). Bronze in #172. For the live tables the connectors leave them out, and [the runbook](../cdc/docs/runbook.md#remove-a-column) removes what is stored: the owner starts that on a lake that is in use |
+| 2026-12-29 | Delegate: the connectors leave out 24 unused personal columns; the stored values stay until the owner starts the runbook. To take it back, revert #173 and ask for a snapshot of the five tables |
 | 2026-12-29 | Delegate: bronze names the columns of `orders` and `shipment_events` in `source.query`. Accepted price: a new column of these source tables is not copied and not reported. To take it back, revert #172 |
 | 2026-12-28 | Claude defines the business rules that were open, as long as the data is synthetic: the answers are what the tables do today ([business-rules.md](business-rules.md#defined-for-synthetic-data), question 10). Somebody who knows the business confirms them before real data arrives |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |

@@ -48,7 +48,7 @@ Only the tables that had the column are built again. The others keep their topic
 
 1. Stop the applier, and wait until no pod of it runs.
 2. Deploy the connector with the new configuration, then stop it: `cdcctl apply <file>`, `cdcctl stop <name>`. With the chart:
-   `connectors.state: stopped`. PostgreSQL keeps its log for a stopped connector, so do not leave it here.
+   `connectors.state: stopped`, which is one setting for **both** connectors: all eight live tables pause. PostgreSQL keeps its log for a stopped connector, so do not leave it here.
 3. Delete the topic of each table (`kafka-topics.sh --delete --topic cdc.<domain>.<source>.<schema>.<table>`): its messages
    hold the values for up to seven days. Not the topics that start with `_`.
 4. Delete the folder of each table in silver, and in the change log if it has one (`target.path` and `changelog.path` of the
@@ -62,6 +62,7 @@ Only the tables that had the column are built again. The others keep their topic
 
 Backups, exports and queries that somebody saved are not part of this. `test_12_a_removed_column_leaves_no_stored_value`
 does steps 1 to 7 on both databases, and searches every file for the old values.
+**Not tried yet:** these steps on Kubernetes, and deleting old S3 versions. The test uses a local Kafka, Debezium and lake.
 
 ## Resnapshot a table (incremental, no locks)
 
