@@ -1,0 +1,9 @@
+# Not called orders: that is a column of the table. Format: analytics/README.md.
+title: Orders
+description: Orders that count as a sale, so not the cancelled or unpaid ones.
+owner: data-team
+table: gold/commerce/daily_sales
+formula: sum(orders)
+unit: count
+split_by: [day, currency, channel, country]
+rule: docs/business-rules.md#daily_sales-one-row-per-day-currency-channel-and-country

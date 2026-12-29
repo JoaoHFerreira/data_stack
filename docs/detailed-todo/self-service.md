@@ -60,7 +60,7 @@ an agent can fill in the same form a person does.
 ## Everything that is missing
 
 Size: **S** one pull request, **M** two to four, **L** more, or needs a design first.
-Status: 🔨 being built, 📝 designed or being evaluated, ❌ not started.
+Status: ✅ done, 🔨 being built, 📝 designed or being evaluated, ❌ not started.
 
 ### A. People and access
 
@@ -119,7 +119,7 @@ API that we connect ourselves is code to maintain for years.
 |---|---|---|---|---|
 | E1 | SQL on the lake | Trino on a laptop, for gold. Athena on AWS is proposed | L | 🔨 |
 | E2 | Metabase on gold | one dashboard on a laptop. On AWS it reads the source databases | S, after E1 | 🔨 |
-| E3 | Shared metrics (a semantic layer): "revenue" defined once | the first number is [defined and checked](../../analytics/README.md#metrics-one-definition-for-each-number); the dashboard uses it, the portal shows it and answers with it | M | 🔨 |
+| E3 | Shared metrics (a semantic layer): "revenue" defined once | the four numbers of the dashboard are [defined and checked](../../analytics/README.md#metrics-one-definition-for-each-number); the dashboard uses them, the portal shows them and answers with them | M | ✅ |
 | E4 | Data API for applications | nothing; [proposal](numbers-access-api.md#3-api-as-a-product) | L | 📝 |
 | E5 | Send data back to business tools, scheduled exports | nothing | M | ❌ |
 | E6 | Questions in plain language | chapter 6 of the roadmap | L | ❌ |

@@ -1,0 +1,9 @@
+# What was sold, after discounts and refunds. Format: analytics/README.md.
+title: Net sales
+description: Sales minus discounts and refunds. A refund counts on the day it was paid out.
+owner: data-team
+table: gold/commerce/daily_sales
+formula: sum(net_amount)
+unit: amount
+split_by: [day, currency, channel, country]
+rule: docs/business-rules.md#daily_sales-one-row-per-day-currency-channel-and-country

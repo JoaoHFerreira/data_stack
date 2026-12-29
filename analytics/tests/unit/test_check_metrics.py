@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from check_metrics import DASHBOARDS, METRICS, RULES, check, check_dashboards, main
 from check_tables import PIPELINES, TABLES, read_yaml
 from lake import git_dashboards
+from publish_dashboards import METRIC as METRIC_NAMES
 
 METRIC = """\
 title: Share on time
@@ -185,7 +187,8 @@ def test_a_folder_without_files_does_not_pass(tmp_path):
 def test_the_dashboards_take_the_number_by_its_name_and_hold_no_copy():
     assert check_dashboards(DASHBOARDS, METRICS) == []
     cards = [card["sql"] for dashboard in git_dashboards().values() for card in dashboard["cards"]]
-    assert sum("metric(on_time_share)" in sql for sql in cards) == 2
+    names = Counter(name for sql in cards for name in METRIC_NAMES.findall(sql))
+    assert names == {"on_time_share": 2, "net_sales": 3, "number_of_orders": 1, "order_value": 1}
     for path in METRICS.glob("*/*.yaml"):
         assert not [sql for sql in cards if read_yaml(path)[1]["formula"] in sql]
 

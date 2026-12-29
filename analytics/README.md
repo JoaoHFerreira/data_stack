@@ -103,7 +103,7 @@ widths: there the definition names the type that holds every value.
 ## Metrics: one definition for each number
 
 A metric is a number on top of a gold table that everybody should calculate in the same way. One file in
-[metrics/](metrics/) defines it. This is the first step of the [semantic layer](../docs/detailed-todo/numbers-access-api.md#1-semantic-layer):
+[metrics/](metrics/) defines it. This is the [semantic layer](../docs/detailed-todo/numbers-access-api.md#1-semantic-layer):
 **the files are checked, and [dashboards](#a-number-by-its-name) take a number by its name, and the [portal](../portal/README.md) shows what it means and answers with it.**
 
 ```yaml

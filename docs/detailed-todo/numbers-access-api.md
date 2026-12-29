@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; steps 1 to 4 of the semantic layer are built, and for step 5 the check of how a card splits a number.** The owner asked to attach three
+**Status: decided on 29 December 2026; the semantic layer is built, the other two are not started.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -38,10 +38,10 @@ with its meaning and its owner. Somebody who builds a dashboard takes a number b
 **Today.**
 
 - The meanings are in [business-rules.md](../business-rules.md), for people. No program reads them.
-- The cards of the [dashboard](../../analytics/dashboards/commerce/sales_and_deliveries.yaml) take the share on time by its name. The
-  other numbers still carry their own formula.
-- The portal's *Ask this table* only adds up. It refuses averages and shares, because the average of averages is wrong
-  ([questions.py](../../portal/server/src/portal_server/questions.py)). So the share on time cannot be asked there.
+- The [dashboard](../../analytics/dashboards/commerce/sales_and_deliveries.yaml) takes net sales, orders, average order value and
+  the share on time by their names. Only "Ten best-selling products" has its own sum: it ranks products, and is no shared number.
+- The portal's *Ask this table* answers with the same four, and otherwise only adds up. An average or a share without a
+  definition is refused, because the average of averages is wrong.
 
 **The idea.** One small file per number, next to the [table descriptions](../../analytics/README.md). It names the table, the
 formula, the columns by which the number may be split, the rule it follows and its owner. The format, with the first
@@ -55,7 +55,7 @@ number, is in [analytics/](../../analytics/README.md#metrics-one-definition-for-
 | 2 ✅ | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
 | 3 ✅ | The portal shows the numbers of a table, with meaning and owner | the page of the table, from the real files |
 | 4 ✅ | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
-| 5 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
+| 5 ✅ | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
 
 **Our own files, or a tool?** Step 1 built the share on time per carrier with both tools that the project already has. Both gave
 the right answer, also an empty one for a carrier without deliveries.

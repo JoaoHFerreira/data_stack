@@ -44,7 +44,7 @@ starts, and its decisions are then written here. What exists today is in
 - [x] SQL and a dashboard on gold, on a laptop
 - [ ] SQL engine on the lake on AWS ([proposal](detailed-todo/query-engine.md))
 - [x] Gold layer
-- [ ] Shared metric definitions, also called a semantic layer ([steps](detailed-todo/numbers-access-api.md#1-semantic-layer))
+- [x] Shared metric definitions, also called a semantic layer ([steps](detailed-todo/numbers-access-api.md#1-semantic-layer))
 - [ ] Metabase on the lake instead of the source databases
 
 ## Chapter 5: controlled access

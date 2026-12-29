@@ -169,6 +169,14 @@ def test_the_parts_must_give_the_number(sums, value, right):
     assert [(part["column"], part["value"]) for part in made_of["parts"]] == list(sums.items())
 
 
+def test_an_average_without_an_end_is_no_difference():
+    value = number("sum(gross - discount) / nullif(sum(orders), 0)", "gross", "discount", "orders")
+    sums = {"gross": Decimal("12.00"), "discount": Decimal("1.00"), "orders": 3}
+    # Trino keeps six decimals.
+    assert agrees(value, sums, Decimal("3.666667"))
+    assert not agrees(value, sums, Decimal("3.67"))
+
+
 def test_the_rounding_of_the_engine_is_no_difference():
     refunded = number("(sum(a) - sum(b)) / nullif(sum(a + b), 0)", "a", "b")
     assert agrees(refunded, {"a": Decimal("2.00"), "b": Decimal("1.00")}, Decimal("0.333333"))
