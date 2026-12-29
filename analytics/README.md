@@ -115,7 +115,7 @@ owner: data-team
 table: gold/commerce/delivery_performance     # one gold table, by the path of its definition
 formula: CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)
 unit: share                                   # share, count or amount
-split_by: [month, carrier]                    # the columns by which it may be split
+split_by: [month, carrier]                    # the columns by which it may be split; with money always currency
 rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-and-carrier
 ```
 
@@ -127,8 +127,16 @@ rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-an
 | `avg(...)`, or `sum()` of a `double` such as `days_to_deliver_avg` | an average of averages is wrong |
 | a column outside `sum()` | the result would depend on how the number is split |
 | a division of whole numbers without `CAST(... AS double)` | 3 / 4 is 0 in SQL |
+| a `CAST` to anything but `double`, a `nullif` with another value than 0, a table name before a column | each hides a wrong number, or reads another table |
 | a division without `nullif(..., 0)` | a month without deliveries would give an error in place of an empty number |
-| an `amount` without `currency` in the keys of the table and in `split_by` | two currencies are never added up |
+| money without `currency` in `split_by`, whatever `unit` says; an `amount` on a table without `currency` in its keys | two currencies are never added up |
+| a split by a measure (`double`, `decimal`, or a column of the formula) or by a column that starts with `_` | it gives one group per value |
+
+**For money, `currency` in `split_by` is a duty, not a choice:** every answer is for one currency, by a split or by a filter. There is
+no total over all currencies.
+
+Limits: a `decimal` column of a table with a currency is taken for money, and a `double` never is a total. Both are true for
+the gold tables of today. A whole number that is a measure but not in the formula, such as `shipments`, is accepted as a split.
 
 A metric never decides what a number means. That is in [business-rules.md](../docs/business-rules.md), and `rule` links to the
 heading there. A new metric, or another meaning of one, needs the owner.

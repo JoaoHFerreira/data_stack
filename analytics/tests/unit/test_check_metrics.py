@@ -40,7 +40,13 @@ def table(keys: str, **columns: str) -> str:
 
 FILES = {
     "tables/gold/shop/parcels.yaml": table(
-        "month, carrier", month="date", carrier="varchar", on_time="bigint", late="bigint", days_avg="double"
+        "month, carrier",
+        month="date",
+        carrier="varchar",
+        on_time="bigint",
+        late="bigint",
+        days_avg="double",
+        _made_at="timestamp",
     ),
     "tables/gold/shop/sales.yaml": table(
         "day, currency", day="date", currency="varchar", gross="decimal(12,2)", discount="decimal(12,2)"
@@ -107,6 +113,19 @@ FORMULA = "CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)"
         ("docs/business-rules.md#", "README.md#", "rule must be a link to the heading"),
         ("title: Share on time", "title: ''", "title must say in words"),
         ("unit: share", "unit: amount", "an amount needs a table with currency in its keys"),
+        (
+            "AS double",
+            "AS integer",
+            "CAST(SUM(on_time) AS INTEGER) is not allowed; only CAST(... AS double) is",
+        ),
+        ("AS double", "AS varchar", "CAST(SUM(on_time) AS VARCHAR) is not allowed"),
+        ("CAST(", "TRY_CAST(", "TRY_CAST(SUM(on_time) AS DOUBLE) is not allowed"),
+        (", 0)", ", 5)", "the second value of nullif() is always 0"),
+        ("sum(late)", "sum(x.late)", "x.late names a table"),
+        ("[month, carrier]", "[month, late]", "split_by: late is a measure or a technical column"),
+        ("[month, carrier]", "[month, days_avg]", "split_by: days_avg is a measure or a technical column"),
+        ("[month, carrier]", "[month, _made_at]", "split_by: _made_at is a measure or a technical column"),
+        ("owner: data-team", "owner: [data-team]", "owner \"['data-team']\" is not known"),
     ],
 )
 def test_each_mistake_is_one_line(tmp_path, old, new, line):
@@ -115,9 +134,16 @@ def test_each_mistake_is_one_line(tmp_path, old, new, line):
     assert line in found[0]
 
 
-def test_an_amount_is_always_split_by_currency(tmp_path):
-    found = messages(tmp_path, changed(AMOUNT, "[day, currency]", "[day]"))
-    assert found == ["an amount must have currency in split_by: two currencies are never added up"]
+SHARE_OF_MONEY = "sum(discount) / nullif(sum(gross), 0)"
+
+
+@pytest.mark.parametrize("unit", ["amount", "count", "share"])
+@pytest.mark.parametrize("formula", ["sum(gross - discount)", SHARE_OF_MONEY])
+def test_money_is_always_split_by_currency_whatever_the_unit_says(tmp_path, unit, formula):
+    text = AMOUNT.replace("sum(gross - discount)", formula).replace("unit: amount", f"unit: {unit}")
+    assert messages(tmp_path, text) == []
+    found = messages(tmp_path, changed(text, "[day, currency]", "[day]"))
+    assert found == ["money must have currency in split_by: two currencies are never added up"]
 
 
 def test_a_name_and_a_title_are_used_once(tmp_path):
