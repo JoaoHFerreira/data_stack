@@ -98,7 +98,7 @@ other rules are covered by [silver_conformance](../processors/silver_conformance
 | `trino` | orders and net sales per currency are those of the source rows | the user `portal` may not read gold |
 | `metabase` | the link is the dashboard that was published | the key does not see the collection *From Git* |
 | `source databases` | the source tables have the columns that they have in both databases | `catalog_reader` is not there, or misses `REFERENCES` |
-| `lineage` | no column ends in "we cannot tell" or in "if it is text", each gold table leads to its source tables, and `_record_hash` is answered from the record of this run | the policy misses `_runs/silver/`; an engine writes a record that does not fit its job, or files without the statistics of `_ingested_at` |
+| `lineage` | no column ends in "we cannot tell" or in "if it is text", each gold table leads to its source tables, and `_record_hash` of the products is answered from the record of this run | the policy misses `_runs/silver/`; an engine writes a record that does not fit its job, or files without the statistics of `_ingested_at` |
 | `rights` | the lake refuses to write, and to read `quarantine/` and `_runs/bronze/`; Airflow to start a run, Metabase to rename a dashboard, Trino to show other people's queries, and both databases to show a row | one right too many. A wrong password is not taken for a refusal |
 
 11. **Tables that somebody asks for.** Before Trino is installed, a second server of the portal gets four requests, as its

@@ -53,6 +53,7 @@ def source_id(dataset: Dataset) -> str:
 
 
 ORDERS, SALES = table_id("silver", "orders"), table_id("gold", "daily_sales")
+PRODUCTS = table_id("silver", "products")
 
 
 class Portal:
@@ -246,10 +247,10 @@ def lineage_problems(tables: Tables, names: Mapping[str, int], started: float) -
         wanted = {source_id(dataset) for dataset in DATASETS if dataset.name in table.sources}
         if (found := origins(tables, table_id("gold", table.name))) != wanted:
             yield f"{table.name}: made from {sorted(wanted)}, the portal says {sorted(found)}"
-    # No file names every column of this hash: only the record of the run does.
-    read = [column.get("fromRun") for column in tables[ORDERS]["columns"] if column["name"] == "_record_hash"]
+    # Bronze copies the products whole: only the record of the run names every column of this hash.
+    read = [c.get("fromRun") for c in tables[PRODUCTS]["columns"] if c["name"] == "_record_hash"]
     if not (read and read[0] and datetime.fromisoformat(read[0]).timestamp() >= started):
-        yield f"{ORDERS}._record_hash: not answered from the record of the last run"
+        yield f"{PRODUCTS}._record_hash: not answered from the record of the last run"
 
 
 def origins(tables: Tables, name: str) -> set[str]:

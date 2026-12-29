@@ -82,7 +82,7 @@ def right_answer():
             f"{table_id('silver', name)}.a" for name in gold.sources
         ]
     ended = (STARTED + timedelta(minutes=5)).isoformat()
-    tables[ORDERS]["columns"].append({"name": "_record_hash", "from": [], "fromRun": ended})
+    tables[PRODUCTS]["columns"].append({"name": "_record_hash", "from": [], "fromRun": ended})
     tables[ORDERS]["lastRun"] |= {"rejected": 1, "rowsOut": 39}
     tables[ORDERS]["checks"][0]["failed"] = 1
     tables[SALES]["dashboards"] = [{"name": "Sales and deliveries", "link": LINK}]
@@ -157,9 +157,9 @@ def change(path, value=None):
         (("tables", SALES, "columns", 0, "unknown"), "nobody knows", "lineage", "because nobody knows"),
         (("tables", PRODUCTS, "columns", 0, "how"), "if it is text: trim", "lineage", "a: if it is text"),
         (("tables", SALES, "columns", 0, "from"), [f"{ORDERS}.a"], "lineage", "daily_sales: made from"),
-        (("tables", ORDERS, "columns", 1, "fromRun"), None, "lineage", "not answered from the record"),
+        (("tables", PRODUCTS, "columns", 1, "fromRun"), None, "lineage", "not answered from the record"),
         (
-            ("tables", ORDERS, "columns", 1, "fromRun"),
+            ("tables", PRODUCTS, "columns", 1, "fromRun"),
             "2026-12-22T10:00:00+00:00",
             "lineage",
             "not answered from the record",
