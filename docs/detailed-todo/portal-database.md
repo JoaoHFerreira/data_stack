@@ -1,7 +1,7 @@
 # The portal's own tables
 
-**Status: a design, not built.** It is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
-The SQL below was run once on PostgreSQL 16, with the cases that it must refuse. The [owner decides](#what-the-owner-decides) three things first.
+**Status: a design, not built.** The sign-in itself [is built](../../portal/README.md#signing-in), and stores nothing. This page is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
+The SQL below was run once on PostgreSQL 16, with the cases that it must refuse. The [owner decides](#what-the-owner-decides) first.
 
 **In short.** Today the [portal](../../portal/README.md) has no database, and needs none: one person uses it, on one computer. When other
 people sign in, it must remember who they are, what they may do and who asked for what. Nothing else in the platform knows that.
@@ -16,7 +16,7 @@ One rule: **the portal stores only what nobody else knows.** A copy of something
 | The files of a request, and whether somebody merged them | Git, later GitHub | no, only how to find them |
 | Runs, alerts, rows, results of checks, dashboards | Airflow, Prometheus, the lake, Metabase | no |
 | Passwords, tokens and keys, also the one for GitHub | the environment of the server | **never** |
-| Who a person is | the sign-in of the company | a name and an address, to show them |
+| Who a person is | the sign-in of the company | the id that it gives, and a name to show |
 | What a person may do | nobody | yes |
 | Who asked for what, and with which choices | nobody: a branch is written by "Data portal" | yes |
 | Who may see a table, until when, and who agreed | nobody | yes |
@@ -50,11 +50,10 @@ CREATE SCHEMA portal;
 
 CREATE TABLE portal.person (
   person_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  subject     text NOT NULL UNIQUE,          -- the id that the sign-in gives; an address can change
-  name        text NOT NULL,
-  email       text NOT NULL,
+  subject     text NOT NULL UNIQUE,          -- the id that the sign-in gives; a name can change
+  name        text NOT NULL,                 -- read again at each sign-in
   first_seen  timestamptz NOT NULL DEFAULT now(),
-  left_at     timestamptz                    -- set: may not sign in. The row stays for the history
+  left_at     timestamptz                    -- set: may not come in. The row stays for the history
 );
 
 CREATE TABLE portal.role_grant (
@@ -110,7 +109,7 @@ CREATE TABLE portal.activity (
 CREATE INDEX ON portal.activity (at);
 CREATE INDEX ON portal.activity (table_path, at);
 
--- The server signs in as portal_app, which owns nothing.
+-- The server connects as portal_app, which owns nothing.
 CREATE ROLE portal_app LOGIN;
 GRANT USAGE ON SCHEMA portal TO portal_app;
 GRANT SELECT, INSERT, UPDATE ON portal.person, portal.table_access TO portal_app;
@@ -129,19 +128,109 @@ GRANT SELECT, INSERT ON portal.request, portal.activity TO portal_app;  -- histo
 - **PostgreSQL**, because Airflow and Metabase already keep their own data in it here. The portal gets a database of its own, never one in
   `commerce`: that one plays the company.
 
+## What is kept about a person
+
+Two versions. **The smaller one is enough for everything that is planned:**
+
+| | Id and name | Id, name and e-mail address |
+|---|---|---|
+| Show who asked, answered or gave a role | yes | yes |
+| Two people with the same name | their id tells them apart: each sees their own on the page, and an admin sees it next to the name | the address does |
+| Give a role to somebody who never signed in | no: they sign in once, see that they have no role, and ask | yes, but an address that is typed wrong, or that a new colleague gets later, gives the role to the wrong person |
+| Send a message | no, and the portal sends none | possible |
+| When it leaks | who works with data | the same, and where to reach them |
+
+**Recommended: id and name.** An address can be added later with one column, and people fill it by signing in again. The other way
+round, copies stay in the backups. An id is personal data as well, also without the name, so none is stored before the owner says yes.
+
+What else to know about it:
+
+- The name comes from the provider at each sign-in, and nobody types it here. A provider that gives no name: the page shows the id.
+- **A person who leaves** gets `left_at`. After a time that the owner chooses, the name becomes "Somebody who left" and the id a random
+  text. Their requests and answers stay, without saying whose they were. If they come back, they are a new person.
+
+## Roles
+
+| Role | May, in its domain |
+|---|---|
+| `reader` | see the tables, ask numbers, see rows without personal columns |
+| `builder` | the same, and preview, try and send a request |
+| `approver` | the same as a reader, and answer who may see a closed table (13c) |
+| `admin` | give and take roles, and say that somebody left. **Not** read data: that takes a role of its own, and everybody sees who gave it |
+
+Somebody without a role sees their name, their id and "You have no role yet", and nothing else.
+
+**The first admin.** Nobody can give the first role, so a setting does: `PORTAL_FIRST_ADMIN` with the id of one person, who reads it on
+the page after signing in. It works only while nobody is admin, so it is no back door when it is forgotten there. It is also the way
+back when the last admin has left the company. In the portal the last admin cannot take that role from themselves.
+
+**Losing access:**
+
+| What happens | From when | An open session |
+|---|---|---|
+| an admin takes a role away | the next request | stays, and can do less |
+| an admin sets `left_at` | the next request | ends |
+| the company closes the account at the provider | the next sign-in, so **after at most eight hours** | goes on until then. The portal keeps no token, so it cannot ask. To be faster, an admin sets `left_at` |
+
+This works because the role is read from the database **at each request** and is never kept in the session.
+
+## Every address and its role
+
+One table in the code says who may use an address. **An address that is not in it is closed**, for everybody.
+
+| Address | Needs |
+|---|---|
+| `GET /`, `GET /api/health` | nothing: the page has no real data in it |
+| `GET /api/sign_in/start`, `/return`, `/me`, `POST /api/sign_in/end` | nothing: they are about the one who asks |
+| `GET /api/catalog` | `reader` in one domain or more. The answer has only the tables of those domains |
+| `GET /api/lake/rows/<table>` | `reader` in the domain of the table |
+| `POST /api/query_engine/ask`, `/explain`, `GET /api/query_engine/values/<table>/<column>` | `reader` in the domain of the table |
+| `POST /api/query_engine/try`, `POST /api/code_host/preview`, `/propose` | `builder` in the domain of the new table, and `reader` in that of each table that it uses |
+| new: the people and their roles, to see and to change | `admin` |
+
+`builder` and `approver` count as `reader` in the same domain.
+
+How it is checked:
+
+1. **One place before every address** looks it up in the table. It refuses somebody who is not signed in (401), who has no such role in
+   any domain (403), and an address that is not listed (403).
+2. **The address itself checks the domain**, because the table it is about can be in the question.
+3. **A test compares the list with all addresses of the server, both ways**, with every tool connected: some addresses exist only then. A
+   new address without a line fails it, and so does a line without an address, and anything that the place of point 1 does not see.
+4. **A second test asks every address** as nobody, as somebody without a role, and with each role, in the right domain and in another one.
+
+The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens it to `/api`.
+
+**A page that hides a button protects nothing.** The page reads the roles only to show what somebody can do.
+
+## The database
+
+- **With a sign-in and a database** the roles count. Without both, the server stays what it is today: everything is open, and only on this
+  computer. Listening for others needs both, and step 3.
+- **The password** comes from the environment (`PORTAL_DATABASE_PASSWORD`), next to the address without a password. The portal is not
+  deployed yet. When it is, both come from a Kubernetes Secret that the [runtime contract](../../k8s/RUNTIME_CONTRACT.md) names. Two users:
+  one that owns the tables and changes them, and `portal_app` for the server.
+- **When it is away,** every address that needs a role answers 503 with a sentence: closed, never open. Signing in fails too. The page, its
+  health and all pipelines go on.
+- **The backup** is one file of the whole schema, made by `pg_dump`. It has names in it, so it needs the same care as the database, and old
+  ones are deleted.
+- **Reading it back** is a test, not a promise: it makes people and roles, backs up, restores into an empty database, and compares all
+  rows. Then the server starts on the copy, and the same person has the same role. When the portal is deployed, a job does this with the
+  newest file each week and reports it.
+
 ## Rules for the build
 
-1. **The database being away stops people from signing in and asking, and nothing else.** No pipeline ever depends on it.
-2. The server refuses to listen for others before it has a sign-in, and a check of the role on **every** route, not only a hidden button.
+1. **The database being away stops the portal, and nothing else.** No pipeline ever depends on it.
+2. The server refuses to listen for others before it has a sign-in, and a [check of the role](#every-address-and-its-role) on **every** address.
 3. Changes of the tables are numbered SQL files in Git, run once each by a Job before the new server starts.
-4. The password comes from a Kubernetes Secret, listed in the [runtime contract](../../k8s/RUNTIME_CONTRACT.md).
-5. A backup: this is the first data of the platform that cannot be made again from the sources and Git.
+4. The admin's own addresses check the role from their first day, in step 2: they do not wait for step 3.
+5. A [backup](#the-database) that is read back: this is the first data of the platform that cannot be made again from the sources and Git.
 
 ## In which order
 
 | Part | What | People see |
 |---|---|---|
-| 13a | the sign-in, `person`, `role_grant` | their name in place of "I am a"; only builders can send |
+| 13a | the sign-in ✅, `person`, `role_grant` | their name in place of "I am a"; only builders can send |
 | 13b | `request`, `activity` | who asked, on Requests and in the pull request |
 | 13c | `table_access` | ask for a table, get a yes or a no, and an end date |
 | 13d | `draft` | a form goes on where they left it |
@@ -152,6 +241,9 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 
 | Question | Recommended |
 |---|---|
+| May the portal keep who signed in? | yes, the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
+| When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left" |
+| What does somebody see who signs in and has no role? | nothing, until an admin gives one |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
 | How long is `activity` kept? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |
