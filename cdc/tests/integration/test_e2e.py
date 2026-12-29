@@ -637,11 +637,11 @@ def test_12_a_removed_column_leaves_no_stored_value(src):
     name = src.connector
     config = src.connect.request("GET", f"/connectors/{name}/config")
     config["column.exclude.list"] = ",".join(f"{full_name(src, 'customers')}.{c}" for c in ("email", "note"))
+    stop(src)  # so that no task of the old configuration sends the next change
     src.connect.request("PUT", f"/connectors/{name}/config", config)
-    wait_until(lambda: not cdcctl.unhealthy(src.connect.status(name)), timeout=120, what="the connector runs")
+    resume(src)
     assert_the_old_table_goes_on(src, document, folders[0])
-    cdcctl_run("stop", name)
-    wait_until(lambda: src._connector_state(name) == "STOPPED", timeout=60, what="the connector stops")
+    stop(src)
     # 3. The topic of the table, then its folders. The other table keeps both.
     reset_kafka(src.topic("customers"), "no-group")
     for folder in folders:
@@ -649,8 +649,7 @@ def test_12_a_removed_column_leaves_no_stored_value(src):
     # A change while everything is stopped arrives too.
     src.execute("UPDATE customers SET name = 'while it was stopped' WHERE id = 14")
     # 4. The connector starts, and reads the table again.
-    cdcctl_run("resume", name)
-    wait_until(lambda: not cdcctl.unhealthy(src.connect.status(name)), timeout=120, what="the connector runs")
+    resume(src)
     ask_for_a_snapshot(src, full_name(src, "customers"))
     src.columns = [column for column in src.columns if column not in ("email", "note")]
     # 5. The applier starts, with the same group.
@@ -684,6 +683,17 @@ def assert_the_old_table_goes_on(src, document, path):
 
     assert old is not None
     wait_until(arrived, what="changes without the column")
+
+
+def stop(src):
+    cdcctl_run("stop", src.connector)
+    wait_until(lambda: src._connector_state(src.connector) == "STOPPED", timeout=60, what="stopped connector")
+
+
+def resume(src):
+    cdcctl_run("resume", src.connector)
+    status = src.connect.status
+    wait_until(lambda: not cdcctl.unhealthy(status(src.connector)), timeout=120, what="running connector")
 
 
 def cdcctl_run(*arguments):
