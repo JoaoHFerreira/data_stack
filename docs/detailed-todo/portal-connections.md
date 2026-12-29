@@ -67,7 +67,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ✅ |
 | 6 | The first real request: a person asks for a table, a pull request opens, its checks pass, a person merges it | GitHub | close the pull request; delete the token | 5, and the owner: a token for this repository only | ⬜ |
 | | **Sign-in** | | | | |
-| 7 | Proposed in [four steps](numbers-access-api.md#2-sign-in-and-roles); they become checkpoints when the owner agrees ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
+| 7 | Proposed in [small steps](numbers-access-api.md#2-sign-in-and-roles); they become checkpoints when the owner agrees ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
 
 **What the rule on personal data means for 1 to 3.** `orders` has a personal column, so it stays closed as a
 whole. A table combined from it can be asked for as today, and is built by its pipeline, but shows no rows before that. This is more

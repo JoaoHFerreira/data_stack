@@ -14,10 +14,10 @@ already, under other names and without steps. This page gives each one a name, a
 
 ```mermaid
 flowchart LR
-  G[(gold tables)] --> N["1. semantic layer:<br/>what a number means"]
+  G[(gold tables)] --> N["semantic layer:<br/>what a number means"]
   N --> D[dashboards and portal]
-  R["2. sign-in and roles:<br/>who may see it"] --> D
-  N --> A["3. API as a product"]
+  R["sign-in and roles:<br/>who may see it"] --> D
+  N --> A["API as a product"]
   R --> A
 ```
 
