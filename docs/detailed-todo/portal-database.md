@@ -265,6 +265,9 @@ The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens i
 3. Changes of the tables are numbered SQL files in Git, run once each by a Job before the new server starts.
 4. The admin's own addresses check the role from their first day, in step 2: they do not wait for step 3.
 5. A [backup](#the-database) that is read back: this is the first data of the platform that cannot be made again from the sources and Git.
+6. **A restored backup also brings back access** that was taken away after it was made. So after restoring, the portal stays closed until
+   an admin has compared the roles, and the page shows the time of the backup.
+7. An ended role stays ended: a rule in the database refuses every change of such a row, with a test.
 
 ## In which order
 
@@ -285,6 +288,7 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 | When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
 | May the name of who asked be in the pull request? | no: this repository is public. The name only in the portal, and a number in the pull request |
 | What does somebody see who signs in and has no role? | nothing, until an admin gives one |
+| May everybody with a role see who has which role? | yes: only so an admin who gives themselves a role is seen. The smaller choice: only admins and approvers |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
 | How long is `activity` kept? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |

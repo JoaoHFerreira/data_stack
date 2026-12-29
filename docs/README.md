@@ -34,6 +34,7 @@ that every link in this index and in the others works.
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | What will the portal remember in a database of its own, and why only that? | [detailed-todo/portal-database.md](detailed-todo/portal-database.md) (a design, not built) |
 | How do a semantic layer, access by role and APIs as products fit in the plan? | [detailed-todo/numbers-access-api.md](detailed-todo/numbers-access-api.md) (the order is decided; the first step is built) |
+| How will an application get data, and how does a key end? | [detailed-todo/data-api.md](detailed-todo/data-api.md) (a design, not built) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 | How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 
