@@ -41,7 +41,6 @@ The last column is the number of the question in [QUESTIONS.md](QUESTIONS.md). T
 | [O17](#o17-tables-without-quality-checks) | Source and lake compared after each load | Medium | `sonnet` | 5, and the row above |
 | [O17](#o17-tables-without-quality-checks) | Shared rules, written once per domain | High | `opus` | 5 |
 | [O17](#o17-tables-without-quality-checks) | A limit for missing values, and masking, in three engines | Very high | `fable`, then `opus` | 5, 6 |
-| [O23](#o23-personal-data-is-kept-and-readable) | Unused personal columns are copied into the lake | High | `opus` | 6 |
 | [O23](#o23-personal-data-is-kept-and-readable) | A deleted customer stays in the lake | High | `opus` | 6 |
 
 ## Parked or blocked
@@ -176,15 +175,14 @@ check outside the cluster that expects a sign of life.
 
 ### O23: personal data is kept and readable
 
-- The CDC table `customers` only marks a deleted customer as deleted; the personal data stays.
-- Whoever erases a person must also delete the messages of the carriers about their parcels in *Shipment events (live)*: CDC does not do it when
-  the source deletes them through `ON DELETE CASCADE`.
-- The live tables and their change log hold personal columns that nothing uses. The nightly tables do not.
+- The CDC table `customers` only marks a deleted customer as deleted; the row stays, without name, e-mail or phone.
+- Whoever erases a person must also look at *Shipment events (live)*: CDC keeps the events of a parcel when the source deletes them
+  through `ON DELETE CASCADE`. They no longer hold text of the carrier.
 - Nothing is masked in silver.
 - The CDC change log and the layers `raw`, `bronze`, `silver` and `gold` have no expiry date.
 
-**Fix:** the owner chooses which columns to keep; the proposal per column is in
-[data-quality.md](detailed-todo/data-quality.md#personal-data).
+**Fix:** the owner says how fast a deleted person must be gone ([question 6](QUESTIONS.md)); then the steps of
+[data-quality.md](detailed-todo/data-quality.md#deleting-a-person).
 
 ### O38: every night reads every table in full
 

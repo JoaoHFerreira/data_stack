@@ -7,6 +7,7 @@ import json
 import uuid
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 from cdc_e2e.sources import SourceRows
@@ -15,12 +16,19 @@ Key = tuple[Any, ...]
 MAX_EXAMPLES = 5
 
 
-def silver_problem(source: SourceRows, silver: list[dict[str, Any]]) -> str | None:
-    """Why silver is not a copy of the source, or None when it is one."""
+def silver_problem(
+    source: SourceRows, silver: list[dict[str, Any]], left_out: frozenset[str] = frozenset()
+) -> str | None:
+    """Why silver is not a copy of the source without the columns ``left_out``, or None when it is one."""
     if not source.rows:
         return "the source has no rows, so nothing was tested"
     if not silver:
         return "silver has no rows"
+    if unknown := left_out - set(source.columns):
+        return f"the source has no columns {sorted(unknown)}, so leaving them out was not tested"
+    if arrived := left_out & set(silver[0]):
+        return f"silver has the columns {sorted(arrived)}, which should not leave the source"
+    source = replace(source, columns=tuple(name for name in source.columns if name not in left_out))
     missing_columns = set(source.columns) - set(silver[0])
     if missing_columns:
         return f"silver has no columns {sorted(missing_columns)}"

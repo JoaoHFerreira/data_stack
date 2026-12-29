@@ -37,6 +37,17 @@ def test_the_same_values_in_other_types_are_equal():
     assert silver_problem(source(source_row()), [silver_row()]) is None
 
 
+def test_a_column_that_stays_in_the_source_must_not_arrive():
+    left_out = frozenset({"tags"})
+    without = silver_row()
+    del without["tags"]
+    assert silver_problem(source(source_row()), [without], left_out) is None
+    assert silver_problem(source(source_row()), [silver_row()], left_out) == (
+        "silver has the columns ['tags'], which should not leave the source"
+    )
+    assert "no columns ['tag']" in silver_problem(source(source_row()), [without], frozenset({"tag"}))
+
+
 def test_a_time_in_another_zone_is_the_same_moment():
     zoned = dt.datetime(2026, 1, 1, 9, 0, 0, 5, tzinfo=dt.timezone(dt.timedelta(hours=-3)))
     assert silver_problem(source(source_row(at=zoned)), [silver_row()]) is None

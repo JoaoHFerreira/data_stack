@@ -37,6 +37,10 @@ make -C cdc test-unit        # includes connectors/tests/test_cdcctl.py
 
 ## Gotchas
 
+- `config.column.exclude.list` holds the personal columns that nothing uses (the owner, 2026-12-29). Taking one away needs the
+  owner. Write plain names, no patterns: lineage refuses a pattern. The same change belongs in `analytics/tables`, and
+  `make -C k8s sync-connectors` copies the file.
+
 - Connect keeps the offsets of deleted connectors. Reset them before re-creating a connector
   with the same name (the e2e `register()` does STOPPED → DELETE offsets → resume).
 - `reset-offsets` only works on a STOPPED connector (Connect ≥ 3.6 REST API).

@@ -296,6 +296,7 @@ class TopicSource:
     table: Dataset | None = None
     unknown: str | None = None
     missing_rows: tuple[str, ...] = ()  # why the topic may not hold every row of the table
+    left_out: tuple[str, ...] = ()  # columns of the table that the connector does not send
 
 
 @dataclass(frozen=True)

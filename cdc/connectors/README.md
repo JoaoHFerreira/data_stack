@@ -95,6 +95,9 @@ Exit codes: 0 ok, 1 failure, 2 usage / invalid instance.
 - **Re-creating a connector with the same name** resumes from the old offsets, which
   Connect keeps after delete. Reset them (create the connector STOPPED, `reset-offsets`,
   `resume`) when the old position is gone.
+- **Columns that stay in the source**: `config.column.exclude.list` in the instance file. Personal columns that nothing
+  uses never reach Kafka. A name with a mistake leaves out nothing and gives no error; `make -C analytics test-unit` finds it.
+  Values that are stored already: [runbook](../docs/runbook.md#remove-a-column).
 - **Topic partitions**: `TOPIC_PARTITIONS=1` by default. More partitions give more
   applier parallelism. Order stays per key, because Debezium partitions by key.
 

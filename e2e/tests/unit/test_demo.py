@@ -257,7 +257,7 @@ def test_the_change_is_followed_by_its_key_and_value(machine):
     machine.demo("start", "full")
     result = machine.demo("change-order")
     assert result.returncode == 0, result.stderr
-    assert "--table sales.orders --key order_id=7 --column notes" in machine.calls("uv")[-1]
+    assert "--table sales.orders --key order_id=7 --column coupon_code" in machine.calls("uv")[-1]
 
 
 def test_a_step_without_a_demo_says_how_to_start_one(machine):

@@ -134,7 +134,7 @@ pipeline would stop on purpose, because then something larger is wrong.
 make demo-change-order
 ```
 
-*Say:* "Some tables cannot wait for the night. Here somebody adds a note to an order. Nobody starts a job: the
+*Say:* "Some tables cannot wait for the night. Here somebody adds a coupon to an order. Nobody starts a job: the
 platform reads the change from the log of the database."
 *Look at:* the seconds between the commit in PostgreSQL and the lake.
 

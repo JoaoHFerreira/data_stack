@@ -31,6 +31,7 @@ _UNKNOWN_COLUMNS = (
     "the job names no columns, and the Delta table was not read (--read-lake); if it has this column,"
     " it is a copy of the source column with the same name"
 )
+_LEFT_OUT = "the connector does not send this column (column.exclude.list); a value in the table is older"
 # CDC_SPEC.md, "Change log": the columns that tell about the message, not about the row.
 _EVENT_COLUMNS = (
     *(("_topic", "string"), ("_partition", "int"), ("_offset", "bigint"), ("_kafka_timestamp", "timestamp")),
@@ -81,19 +82,26 @@ class CdcLineage:
         if table is None:
             gaps += [Gap("columns", unknown, name) for name in self._source_names]
         else:
-            copies = {name: (InputField(table, name, _COPIED),) for name in self._source_names}
+            sent = [name for name in self._source_names if name not in self._job.source.left_out]
+            gaps += [Gap("columns", _LEFT_OUT, name) for name in self._source_names if name not in sent]
+            copies = {name: (InputField(table, name, _COPIED),) for name in sent}
             output.columns = copies | output.columns
             output.row_inputs = tuple(InputField(table, name, _LATEST) for name in self._job.primary_key)
         if self._columns is None:
-            gaps.append(Gap("columns", _UNKNOWN_COLUMNS if table else unknown))
+            gaps.append(Gap("columns", self._unknown_columns() if table else unknown))
             output.other_column = lambda name: self._copy_of(table, name)
         output.gaps = tuple(gaps)
         return output
 
-    @staticmethod
-    def _copy_of(table: Dataset | None, name: str) -> tuple[InputField, ...] | None:
+    def _unknown_columns(self) -> str:
+        left_out = self._job.source.left_out
+        return _UNKNOWN_COLUMNS + (f". The connector leaves out {', '.join(left_out)}" if left_out else "")
+
+    def _copy_of(self, table: Dataset | None, name: str) -> tuple[InputField, ...] | None:
         if name in CDC_METADATA:
             return ()  # reserved: the source cannot have it
+        if name in self._job.source.left_out:
+            return None
         return None if table is None else (InputField(table, name, _COPIED),)
 
     def _change_log(self, dataset: Dataset) -> OutputLineage:
@@ -109,6 +117,10 @@ class CdcLineage:
                 Gap("columns", "it holds every column of the source table; not all are known", "value")
             )
         else:
-            columns["value"] = tuple(InputField(table, name, _IN_EVENT) for name in self._source_names)
+            columns["value"] = tuple(
+                InputField(table, name, _IN_EVENT)
+                for name in self._source_names
+                if name not in self._job.source.left_out
+            )
         schema = tuple(Column(name, kind) for name, kind in _EVENT_COLUMNS)
         return OutputLineage(dataset, columns, gaps=tuple(gaps), schema=schema)

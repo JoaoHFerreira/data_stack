@@ -26,6 +26,43 @@ service on 8083). Every command exits 0 on success, 1 on failure and 2 on bad us
    printed INSERT on the source.
 4. Add the table to the applier job and restart the applier.
 
+## Remove a column
+
+For a column that must not be in the platform, such as personal data that nothing uses. It takes two parts.
+
+**New values** stop with the configuration. Add the column to `config.column.exclude.list` in the instance file, as
+`<schema>.<table>.<column>` (MySQL: `<database>.<table>.<column>`), run `make -C k8s sync-connectors`, delete its
+definition in `analytics/tables`, and deploy. In a table that exists
+already the column stays: old rows keep their value, also when they change, and new rows have none.
+
+**Stored values** go only when the table is built again. This cannot be undone, so the owner of the data decides
+first. What is lost:
+
+| Lost for good | Why |
+|---|---|
+| the rows of a soft-delete table that the source deleted (`_deleted`) | the source does not have them any more |
+| the change log of the table | a snapshot has the state of now, not the changes |
+| the values themselves, in the lake | that is the goal; the source still has them |
+
+Only the tables that had the column are built again. The others keep their topic and their folder:
+
+1. Stop the applier, and wait until no pod of it runs.
+2. Deploy the connector with the new configuration, then stop it: `cdcctl apply <file>`, `cdcctl stop <name>`. With the chart:
+   `connectors.state: stopped`. PostgreSQL keeps its log for a stopped connector, so do not leave it here.
+3. Delete the topic of each table (`kafka-topics.sh --delete --topic cdc.<domain>.<source>.<schema>.<table>`): its messages
+   hold the values for up to seven days. Not the topics that start with `_`.
+4. Delete the folder of each table in silver, and in the change log if it has one (`target.path` and `changelog.path` of the
+   job). Look at the paths twice. A bucket with versions keeps the old files for up to 30 days more
+   ([terraform](../../terraform/README.md)); to be sooner, delete the old versions of these folders too.
+5. Start the connector (`cdcctl resume <name>`; chart: `running`) and wait for `cdcctl check`. Then ask for the rows, as below:
+   `cdcctl signal-sql <file> --tables <schema>.<table>[,…]`, and run the SQL on the source.
+6. Start the applier. The consumer group stays as it is: Kafka forgot its offsets together with the topic.
+7. Compare the number of rows with the source, and check that the column is gone:
+   `DeltaTable(path).schema()`.
+
+Backups, exports and queries that somebody saved are not part of this. `test_12_a_removed_column_leaves_no_stored_value`
+does steps 1 to 7 on both databases, and searches every file for the old values.
+
 ## Resnapshot a table (incremental, no locks)
 
 ```bash

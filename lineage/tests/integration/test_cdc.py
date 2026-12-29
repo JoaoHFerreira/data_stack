@@ -25,7 +25,7 @@ KAFKA_VALUES = ROOT / "k8s/charts/kafka/values.yaml"
 CUSTOMERS = "cdc.sales.commerce_pg.crm.customers"
 ORDERS = "cdc.sales.commerce_pg.sales.orders"
 SERVER = "postgres://commerce-postgres.sources.svc.cluster.local:5432"
-ROW = {"id": 1, "email": "a@x.com", "CountryCode": "BR", "visits": 3}
+ROW = {"id": 1, "locale": "pt-BR", "CountryCode": "BR", "visits": 3}
 COMMITS_AFTER_A_CHECKPOINT = 55  # delta.checkpointInterval is 50
 
 
@@ -114,7 +114,7 @@ def test_changing_one_source_column_changes_only_the_column_that_names_it(tmp_pa
     values = write_values(tmp_path / "before")
     output = output_of(apply(values, [change(CUSTOMERS, 0, ROW)]), "silver.sales.customers")
     (before,) = read_table(values)
-    for column, value in {"id": 2, "email": "b@x.com", "CountryCode": "PT", "visits": 4}.items():
+    for column, value in {"id": 2, "locale": "en-US", "CountryCode": "PT", "visits": 4}.items():
         folder = write_values(tmp_path / column)
         apply(folder, [change(CUSTOMERS, 0, {**ROW, column: value})])
         (after,) = read_table(folder)
@@ -157,9 +157,20 @@ def test_the_command_follows_a_cdc_column_to_the_source(
     values = write_values(tmp_path)
     apply(values, [change(CUSTOMERS, 0, ROW)])
     arguments = ["--cdc", str(values), "--connectors", str(KAFKA_VALUES), "--read-lake"]
-    assert main(["columns", "silver.sales.customers", "email", *arguments]) == 0
+    assert main(["columns", "silver.sales.customers", "locale", *arguments]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"file{tmp_path}/lake/silver/sales/customers  email",
-        f"  <- {SERVER}/commerce.crm.customers  email  [unchanged]",
+        f"file{tmp_path}/lake/silver/sales/customers  locale",
+        f"  <- {SERVER}/commerce.crm.customers  locale  [unchanged]",
         "rows: every input row stays",
     ]
+
+
+def test_an_old_value_of_a_column_that_is_no_longer_sent_has_no_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    values = write_values(tmp_path)
+    output = output_of(apply(values, [change(CUSTOMERS, 0, ROW | {"email": "a@x.com"})]), "sales.customers")
+    assert "email" in read_table(values)[0] and "email" not in output.columns
+    arguments = ["--cdc", str(values), "--connectors", str(KAFKA_VALUES), "--read-lake"]
+    assert main(["columns", "silver.sales.customers", "email", *arguments]) == 0
+    assert "unknown: the connector does not send this column" in capsys.readouterr().out

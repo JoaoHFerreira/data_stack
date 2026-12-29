@@ -41,25 +41,9 @@ columns:
   - name: coupon_code
     type: varchar
     description: Coupon used, if any
-  - name: shipping_address_id
-    type: bigint
-    description: Address it is sent to
-    personal: true
-  - name: billing_address_id
-    type: bigint
-    description: Address on the invoice
-    personal: true
-  - name: ship_to_city
-    type: varchar
-    description: City it is sent to
-    personal: true
   - name: ship_to_state
     type: varchar
     description: State it is sent to
-  - name: ship_to_postal_code
-    type: varchar
-    description: Postal code it is sent to
-    personal: true
   - name: ship_to_country
     type: varchar
     description: Country it is sent to
@@ -81,14 +65,6 @@ columns:
   - name: cancel_reason
     type: varchar
     description: Why it was cancelled
-  - name: notes
-    type: varchar
-    description: Free text on the order
-    personal: true
-  - name: metadata
-    type: varchar
-    description: "JSON: the device, the campaign or the marketplace the order came through"
-    personal: true
   - name: created_at
     type: timestamp
     description: When the row was created in the source

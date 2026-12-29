@@ -259,13 +259,13 @@ which go with their table.
 ## Tables written by CDC
 
 ```bash
-uv run stack-lineage columns silver.sales.customers email --read-lake \
+uv run stack-lineage columns silver.sales.customers segment --read-lake \
   --cdc ../k8s/charts/cdc-applier/values.yaml --connectors ../k8s/charts/kafka/values.yaml
 ```
 
 ```text
-s3://lake/silver/sales/customers  email
-  <- postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.crm.customers  email  [unchanged]
+s3://lake/silver/sales/customers  segment
+  <- postgres://commerce-postgres.sources.svc.cluster.local:5432/commerce.crm.customers  segment  [unchanged]
 rows: every input row stays
 ```
 

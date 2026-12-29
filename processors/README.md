@@ -41,7 +41,8 @@ never reads them.
 
 - The bronze jobs of `orders`, `refunds`, `shipments` and `shipment_events` list their columns. So the address, notes and
   metadata of an order, the notes of a refund, the recipient, address, tracking code and contents of a shipment, and the
-  place, text and raw message of a delivery event never reach the lake through them. CDC copies whole rows, these columns included.
+  place, text and raw message of a delivery event never reach the lake through them. The connectors of CDC leave out the
+  same columns, and those of customers and payments that nothing uses (`config.column.exclude.list` in [the instances](../cdc/connectors/instances)).
 - Gold: [daily_sales, product_sales and delivery_performance](../docs/business-rules.md), built by
   `duckdb-gold` into `gold/commerce/<table>`.
 - `delivery_performance` reads `shipments` and not `shipment_events`: an event that arrives twice

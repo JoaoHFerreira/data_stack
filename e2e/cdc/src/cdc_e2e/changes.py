@@ -65,7 +65,7 @@ CHANGES = (
         "postgres",
         "update",
         ("sales.orders",),
-        """UPDATE sales.orders SET notes = 'changed by cdc-e2e', shipping_total = shipping_total + 0.01,
+        """UPDATE sales.orders SET coupon_code = 'cdc-e2e', shipping_total = shipping_total + 0.01,
                                    grand_total = grand_total + 0.01
            WHERE order_id = (SELECT min(order_id) FROM sales.orders)""",
     ),
@@ -80,7 +80,7 @@ CHANGES = (
         "postgres",
         "update",
         ("sales.payments",),
-        """UPDATE sales.payments SET provider_reference = 'cdc-e2e'
+        """UPDATE sales.payments SET provider = 'cdc-e2e'
            WHERE payment_id = (SELECT min(payment_id) FROM sales.payments)""",
     ),
     # The order takes its items along (ON DELETE CASCADE); its payments have to go first.
@@ -166,7 +166,7 @@ CHANGES = (
         "mysql",
         "update",
         ("operations.shipment_events",),
-        "UPDATE shipment_events SET description = 'changed by cdc-e2e' ORDER BY event_id LIMIT 1",
+        "UPDATE shipment_events SET event_time = event_time + INTERVAL 1 SECOND ORDER BY event_id LIMIT 1",
     ),
     Change(
         "mysql",

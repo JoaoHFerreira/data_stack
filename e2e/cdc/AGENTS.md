@@ -64,4 +64,6 @@ charts' connector configuration and job files. That is how to develop it in the 
 - The steps of the demo that need CDC run here, not in a third cluster job: this cluster has CDC already.
 - `cdc-follow` measures from the commit in the database (`_cdc_source_ts`) to the write in silver
   (`_silver_processed_at`), so its own polling does not count.
+- `tables.py` reads the left-out columns from `cdc/connectors/instances`. The comparison fails when one arrives, and when a name
+  is not a column of the source: Debezium says nothing about such a mistake.
 - MySQL does not log cascaded deletes, so `changes.py` deletes shipment events before their shipment.

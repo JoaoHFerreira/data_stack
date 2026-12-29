@@ -83,13 +83,11 @@ class CdcScenario:
         self._sources["postgres"].execute(f"ALTER PUBLICATION {PUBLICATION} DROP TABLE {RELOADED_TABLE}")
         try:
             self._change(
-                "postgres", f"UPDATE {RELOADED_TABLE} SET notes = 'missed by CDC' WHERE order_id % 3 = 0"
+                "postgres", f"UPDATE {RELOADED_TABLE} SET coupon_code = 'missed' WHERE order_id % 3 = 0"
             )
         finally:
             self._sources["postgres"].execute(f"ALTER PUBLICATION {PUBLICATION} ADD TABLE {RELOADED_TABLE}")
-        self._change(
-            "postgres", f"UPDATE {MARKER_TABLE} SET provider_reference = 'marker' WHERE payment_id % 3 = 0"
-        )
+        self._change("postgres", f"UPDATE {MARKER_TABLE} SET provider = 'marker' WHERE payment_id % 3 = 0")
         self._wait_for_copies([marker])
         stale = self._problem(reloaded)
         if stale is None:
@@ -104,7 +102,7 @@ class CdcScenario:
         # Changes go on during a reload, and the rows it reads must not overwrite them.
         self._change(
             "postgres",
-            f"UPDATE {RELOADED_TABLE} SET notes = 'changed during the reload' "
+            f"UPDATE {RELOADED_TABLE} SET coupon_code = 'changed during the reload' "
             f"WHERE order_id = (SELECT max(order_id) FROM {RELOADED_TABLE})",
         )
         self._wait_for_copies([reloaded])
@@ -127,7 +125,7 @@ class CdcScenario:
 
     def _problem(self, table: CapturedTable) -> str | None:
         return silver_problem(
-            self._sources[table.connector].read(table.source), self._silver.live_rows(table)
+            self._sources[table.connector].read(table.source), self._silver.live_rows(table), table.left_out
         )
 
     def _wait_for_copies(self, tables: Iterable[CapturedTable]) -> None:
