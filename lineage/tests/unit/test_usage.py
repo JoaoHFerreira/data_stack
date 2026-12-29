@@ -248,8 +248,10 @@ def test_without_dashboards_it_says_that_no_card_was_looked_at(capsys: pytest.Ca
     assert lines[-2] == "cards of dashboards: give --dashboards to look at them"
 
 
-def test_one_reason_is_said_once_for_all_its_columns(capsys: pytest.CaptureFixture[str]) -> None:
-    arguments = ["--pipeline", str(PIPELINE), "--dashboards", str(INSTALLED)]
+def test_one_reason_is_said_once_for_all_its_columns(
+    capsys: pytest.CaptureFixture[str], whole_orders: Path
+) -> None:
+    arguments = ["--pipeline", str(whole_orders), "--dashboards", str(INSTALLED)]
     assert main(["uses", "silver.commerce.orders", "channel", *arguments]) == 0
     lines = capsys.readouterr().out.splitlines()
     start = lines.index("  Sales and deliveries/Average order value")

@@ -98,7 +98,7 @@ class JdbcClient:
         statement = self._connection.createStatement()
         try:
             result = statement.executeQuery(
-                f"SELECT MIN({quoted_column}), MAX({quoted_column}) FROM {relation} spark_bronze_bounds"
+                f"SELECT MIN({quoted_column}), MAX({quoted_column}) FROM {relation}"
             )
             result.next()
             jdbc_type = result.getMetaData().getColumnType(1)

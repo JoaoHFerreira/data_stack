@@ -147,9 +147,14 @@ def test_the_tables_of_the_shop(table: str) -> None:
     assert [column.name for column in output.schema or ()] == list(EXPECTED[table])
 
 
-def test_without_the_lake_a_star_leaves_a_doubt() -> None:
+def test_without_the_lake_the_columns_that_bronze_names_leave_no_doubt() -> None:
+    daily = gold("daily_sales", LineageCatalog(PipelineReader().read(PIPELINE)))
+    assert columns(daily) == DAILY_SALES
+
+
+def test_without_the_lake_a_star_leaves_a_doubt(whole_orders: Path) -> None:
     """``SELECT *, CASE ... AS kind``: a column ``kind`` of ``orders`` would win, and nothing excludes it."""
-    catalog = LineageCatalog(PipelineReader().read(PIPELINE))
+    catalog = LineageCatalog(PipelineReader().read(whole_orders))
     for table in ("product_sales", "delivery_performance"):
         assert columns(gold(table, catalog)) == EXPECTED[table]
         assert gold(table, catalog).is_complete

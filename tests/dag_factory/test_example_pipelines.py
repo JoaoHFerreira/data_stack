@@ -156,15 +156,25 @@ def test_personal_data_that_gold_does_not_need_stays_out_of_the_lake():
         assert [word for word in words if word in query] == [], task_id
 
 
-def test_silver_leaves_out_the_personal_columns_that_nothing_uses():
-    """Decided by the owner. Without `exclude` a column is copied, also when nobody describes it."""
+def test_the_personal_columns_that_nothing_uses_never_leave_the_source():
+    """Decided by the owner. A job with `table` copies every column, also one that nobody describes."""
     jobs = {task.task_id: job for task, job in job_specs(load_pipeline(COMMERCE / "lake_daily.yaml"))}
     unused = {
-        "silver_orders": {"shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code"},
-        "silver_shipment_events": {"location", "description"},
+        "bronze_orders": {
+            *("shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code"),
+            *("notes", "metadata"),
+        },
+        "bronze_shipment_events": {"location", "description", "carrier_payload"},
+        "bronze_shipments": {
+            *("recipient_name", "destination_city", "destination_postal_code", "tracking_code", "items"),
+        },
+        "bronze_refunds": {"notes"},
     }
     for task_id, columns in unused.items():
-        assert columns <= set(jobs[task_id]["transform"]["exclude"]), task_id
+        query = jobs[task_id]["source"]["query"]
+        selected = query.removeprefix("SELECT ").partition(" FROM ")[0].split(", ")
+        assert all(name.isidentifier() for name in selected), f"{task_id} lists its columns by name"
+        assert columns.isdisjoint(selected), task_id
     tables = DOMAINS_DIR.parents[2] / "analytics" / "tables" / "silver" / "commerce"
     personal = {
         f"{path.stem}.{column['name']}"

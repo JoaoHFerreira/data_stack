@@ -61,12 +61,12 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-28 | Delegate: dbt tests, without dbt models, check finished tables. First a trial on *Shipments (live)* and *Shipment events (live)* (part of question 5). To take it back, revert #134 |
 | 2026-12-28 | Delegate: the dbt checks run each night in `commerce__live_checks`, paused like the rest of CDC, with the account `silver-runner`, and store their counts in `quality/live` in the format of the silver jobs. An error in a key makes the run red; a message without a parcel stays a warning. The portal shows them in a pull request of its own; the other six live tables wait |
 | 2026-12-28 | Delegate: in the portal, a warning of the nightly checks on live tables is yellow, with its number and reason, and does not count as trouble. A `warn` rule of the nightly tables stays red as before. Without a result in 14 days the portal says that the check may be switched off. To take it back, revert #163 |
-| 2026-12-28 | Personal columns that no report uses are no longer copied to silver (part of question 6). Bronze is not decided |
+| 2026-12-28 | Personal columns that no report uses are no longer copied to silver (part of question 6). Bronze followed on 2026-12-29 |
 | 2026-12-28 | Delegate: six columns are left out of the nightly silver tables: shipping_address_id, billing_address_id, ship_to_city and ship_to_postal_code of orders, location and description of shipment_events. shipment_events then has no personal column and can be read with SQL. customer_id stays. To take it back, revert #164 |
 | 2026-12-28 | Delegate: the nightly checks look at the key of all eight live tables. Links between tables, allowed values and freshness wait. To take it back, revert #167 |
 | 2026-12-28 | Delegate: T10 of the self-service plan is wanted, one recipe at a time, first "add a table"; T12, T13 and T15 later (question 16). To take it back, revert #168 |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
-| 2026-12-28 | Personal columns that no report uses are no longer copied to silver (part of question 6). Bronze is not decided |
+| 2026-12-29 | The unused personal columns also leave bronze and the live tables, with the values that are stored there (part of question 6). Bronze first; the live tables follow in a pull request of their own |
 | 2026-12-28 | Claude defines the business rules that were open, as long as the data is synthetic: the answers are what the tables do today ([business-rules.md](business-rules.md#defined-for-synthetic-data), question 10). Somebody who knows the business confirms them before real data arrives |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 

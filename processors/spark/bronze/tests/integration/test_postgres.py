@@ -220,10 +220,15 @@ def test_empty_table(pg_tables: Database, cli, lake: Path):
     assert (result["rows"], result["files"]) == (0, [])  # Spark cannot write a partitioned empty file
 
 
-def test_parallel_read_with_computed_bounds(pg_tables: Database, cli, lake: Path):
-    target = lake / "parallel"
+@pytest.mark.parametrize(
+    "read",
+    [{"table": "sales.events"}, {"query": "SELECT id, created_at FROM sales.events;"}],
+    ids=["table", "query"],
+)
+def test_parallel_read_with_computed_bounds(pg_tables: Database, cli, lake: Path, read: dict[str, str]):
+    target = lake / f"parallel_{next(iter(read))}"
     job = {
-        "source": pg_tables.source(table="sales.events"),
+        "source": pg_tables.source(**read),
         "target": {"path": str(target)},
         "engine_options": {"spark": {"partition_column": "id", "num_partitions": 4}},
     }
