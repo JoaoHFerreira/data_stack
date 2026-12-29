@@ -21,12 +21,12 @@ flowchart LR
   R --> A
 ```
 
-1. **Semantic layer first.** It waits for nothing, and shows its use at once.
+1. **Semantic layer first.** It needs no other step, and shows its use at once.
 2. **Sign-in and roles second.** It is needed before anybody else uses the portal, and it is the larger work.
 3. **The API last.** Without 2 it cannot know who asks. Without 1 each application gets its own idea of a number.
 
-1 and 2 do not need each other, so they can change places. Only 3 has to come last. Each step below is one pull request
-that works by itself and can be taken back alone.
+1 and 2 do not need each other, so they can change places. Only 3 has to come last. Each step below is meant to be one
+pull request that works by itself and can be taken back alone.
 
 ## 1. Semantic layer
 
@@ -59,14 +59,17 @@ owner: data-team
 
 | Step | What | The proof, without an account |
 |---|---|---|
-| 1 | The format, a check of it, and the first number: the share on time | CI refuses a file with an unknown table or column, or without an owner or rule |
+| 1 | First a comparison on half a page: the share on time in a file of our own, in dbt's semantic layer and in Metabase's metrics. Then the format, a check of it, and this first number | CI refuses a file with an unknown table or column, or without an owner or rule |
 | 2 | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
-| 3 | The portal shows the numbers of a table, and *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
-| 4 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
+| 3 | The portal shows the numbers of a table, with meaning and owner | the page of the table, from the real files |
+| 4 | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
+| 5 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
 
-**Why our own files, and not a tool.** dbt and Cube have a semantic layer too. This is a judgment; none was tried here. We have
-few numbers on a few tables, and the portal and lineage already read files of this kind. The price: if there are ever many
-numbers over several tables, we would be writing a tool ourselves. Then compare again, before going on.
+**Our own files, or a tool?** dbt, which we use for tests, has a semantic layer, and Metabase, which shows our dashboard, has
+metrics. Our own files are the proposal, because we have few numbers on a few tables, and the portal and lineage already read
+files of this kind. That is a judgment: nothing was tried. So step 1 compares them before the format is fixed, because each
+further file makes a change dearer. If there are ever many numbers over several tables, compare again: we would be writing a
+tool ourselves.
 
 **Waits for the owner:** a yes to the order. A new number, or another meaning of one, is always the owner's.
 
@@ -81,9 +84,13 @@ designed: *reader*, *builder*, *approver* and *admin*, each for one domain or fo
 | Step | What | The proof, without an account |
 |---|---|---|
 | 1 | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
-| 2 | People and roles in the portal's database (13a), and a check on **every** address of the server | a test goes through all addresses, with each role and with nobody signed in |
-| 3 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |
-| 4 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; on the day after the end the table is closed |
+| 2 | The portal's first database, with people and roles (13a), its password and its backup | a role given to somebody is there after a restart; the backup is read back |
+| 3 | The check of the role on **every** address of the server | a test goes through all addresses, with each role and with nobody signed in |
+| 4 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |
+| 5 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; on the day after the end the table is closed |
+
+Saving a half-filled form (13d) comes later. **Until step 3 is built, the server answers only on its own computer**: after step 1 it
+knows who somebody is, but not what they may do.
 
 **The stand-in is not a choice of product.** The advice stays to use the [sign-in that the company has](self-service.md#what-the-owner-decides)
 and not to run our own. Keycloak, a free sign-in server, may play that company in the tests on kind, and nowhere else.
@@ -91,7 +98,9 @@ and not to run our own. Keycloak, a free sign-in server, may play that company i
 **What this does not do.** The roles are for the portal. Trino, Metabase and Airflow keep their own users, so a person with a
 password there still sees what that user sees (A1, A3 and A4 in [self-service.md](self-service.md#a-people-and-access)).
 
-**Waits for the owner:** [question 8](../QUESTIONS.md#needs-some-thought). Step 1 can be built and tried before the company's sign-in is known.
+**Waits for the owner:** [question 8](../QUESTIONS.md#needs-some-thought). Step 1 can be built and tried before the company's
+sign-in is known, but like everything here only after a yes to the order. Connecting the real sign-in stays with the owner: it needs an
+account there and a secret.
 
 ## 3. API as a product
 
@@ -104,9 +113,13 @@ access for one application, and get a key with an end date and a limit. The owne
 |---|---|---|
 | 1 | The design: the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
 | 2 | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
-| 3 | Keys: one per application, with an end and a limit | without a key, with an old one or above the limit there is no data |
-| 4 | The APIs in the portal: find, ask for access, see the use | a request from *Give data to an app* ends in an answer |
-| 5 | A second version next to the first, with a last day for the old one | an application on the old version goes on until that day |
+| 3 | Keys: one per application, with an end date | without a key, or with an old one, there is no data |
+| 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
+| 5 | The APIs in the portal: find one and ask for access | a request from *Give data to an app* ends in an answer |
+| 6 | The owner sees who uses an API, and how much | calls of two applications are counted apart |
+| 7 | A second version next to the first, with a last day for the old one | an application on the old version goes on until that day |
+
+**Until step 3 is built, the API answers only on its own computer**: before that it cannot know who asks.
 
 **One thing the design must solve.** The portal's database [never holds a key](portal-database.md#what-goes-in-and-what-does-not). To
 recognise the key of an application, something must remember it: at most a fingerprint from which nobody can get the key back.
