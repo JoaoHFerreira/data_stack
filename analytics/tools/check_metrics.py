@@ -68,6 +68,22 @@ PARTS = (
     exp.Literal,
 )
 TOTALS = (exp.Rollup, exp.Cube, exp.GroupingSets)  # they add up what they split
+# What may stand around a metric in a card: arithmetic, a name, an order or a comparison of the result.
+AROUND = (
+    exp.Alias,
+    exp.Paren,
+    exp.Add,
+    exp.Sub,
+    exp.Mul,
+    exp.Div,
+    exp.Neg,
+    exp.Literal,
+    exp.Order,
+    exp.Ordered,
+    exp.Having,
+    exp.And,
+    exp.Predicate,
+)
 WHOLE = ("integer", "bigint")
 MEASURES = ("double", "decimal")  # nobody splits a number by these types
 
@@ -316,7 +332,22 @@ def _card_mistakes(sql: str, metrics: Mapping[str, Any], tables: Path) -> Found:
             )
 
 
+def _is_metric(node: Any) -> bool:
+    return isinstance(node, exp.Anonymous) and node.name.lower() == "metric"
+
+
+def _around(node: Any, select: exp.Select) -> Iterator[Any]:
+    while node.parent is not None and node.parent is not select:
+        node = node.parent
+        yield node
+
+
 def _unclear(select: exp.Select) -> Found:
+    if select.find(exp.Window):
+        yield "OVER is not allowed beside a metric: it adds up results, also those of two currencies"
+    around = [node for metric in filter(_is_metric, select.walk()) for node in _around(metric, select)]
+    if not all(isinstance(node, AROUND) for node in around):
+        yield "a metric cannot be inside a function: only +, -, * and / may be used on it"
     if select.find(exp.Star):
         yield "* is not allowed beside a metric: name the columns"
     group = select.args.get("group")
@@ -343,8 +374,7 @@ def _columns_beside(select: exp.Select) -> list[str]:
     found = []
     for column in select.find_all(exp.Column):
         name = column.name.lower()
-        inside = isinstance(column.parent, exp.Anonymous) and column.parent.name.lower() == "metric"
-        if inside or (name in results and column.find_ancestor(exp.Order)):
+        if _is_metric(column.parent) or (name in results and column.find_ancestor(exp.Order)):
             continue
         found.append(name)
     return list(dict.fromkeys(found))

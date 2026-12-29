@@ -278,6 +278,7 @@ or comment, because a table read twice doubles a total. A name that does not exi
 
 - Every column beside the metric, also in a filter or an order, must be in its `split_by`.
 - A card with money filters with `currency = ` one value, joined only by `AND`, or groups by `currency` and shows it.
+- Only `+`, `-`, `*` and `/` may be used on a metric. A function around it, or `OVER`, can add up what the card has split.
 - What it cannot follow, such as `ROLLUP`, `*` or the optional `[[ ]]` of Metabase, is refused.
 
 This needs an SQL parser, which the publishing job does not have. So the job does not repeat it: CI refuses such a card before it is merged.

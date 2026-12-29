@@ -240,6 +240,8 @@ ONE, OTHER = "currency = {{currency}}", "currency = 'BRL'"
         f"SELECT metric(share) {PARCELS}",
         f"SELECT carrier, metric(share) AS s {PARCELS} GROUP BY 1 ORDER BY 2 DESC",
         f"SELECT carrier AS who, metric(share) AS s {PARCELS} GROUP BY carrier ORDER BY s, who LIMIT 3",
+        f"SELECT 1 - metric(share) AS late, 100 * (metric(share)) {PARCELS}",
+        f"SELECT metric(share) {PARCELS} GROUP BY 1 HAVING metric(share) > 0 ORDER BY -metric(share)",
         f"SELECT date_trunc('month', month) AS m, metric(share) {PARCELS} GROUP BY 1 ORDER BY 1",
         f"SELECT metric(net) {SHOP_SALES} WHERE {ONE}",
         f"SELECT metric(net) {SHOP_SALES} WHERE ({OTHER}) AND (day > DATE '2026-01-01' OR day IS NULL)",
@@ -312,5 +314,31 @@ def test_a_currency_that_is_shown_but_not_split_is_refused(tmp_path):
     ],
 )
 def test_what_cannot_be_followed_is_refused(tmp_path, sql, start):
+    lines = card_lines(tmp_path, sql)
+    assert any(line.startswith(start) for line in lines), lines
+
+
+OVER = "OVER is not allowed beside a metric"
+INSIDE = "a metric cannot be inside a function"
+
+
+@pytest.mark.parametrize(
+    ("sql", "start"),
+    [
+        (f"SELECT currency, sum(metric(net)) OVER () {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT currency, sum(metric(net)) OVER (ORDER BY currency) {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT currency, metric(net) OVER (PARTITION BY day) {SHOP_SALES} GROUP BY currency", OVER),
+        (f"SELECT carrier, sum(metric(share)) OVER () {PARCELS} GROUP BY carrier", OVER),
+        (f"SELECT carrier, metric(share), rank() OVER (ORDER BY carrier) {PARCELS} GROUP BY 1", OVER),
+        (f"SELECT max(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT max(1 - metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT array_agg(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT my_total(metric(net)) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        (f"SELECT metric(net) FILTER (WHERE day IS NULL) {SHOP_SALES} WHERE {ONE}", INSIDE),
+        # Nothing to divide by would look like 0%.
+        (f"SELECT coalesce(metric(share), 0) {PARCELS}", INSIDE),
+    ],
+)
+def test_nothing_may_add_up_or_hide_a_metric(tmp_path, sql, start):
     lines = card_lines(tmp_path, sql)
     assert any(line.startswith(start) for line in lines), lines
