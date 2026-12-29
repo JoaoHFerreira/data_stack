@@ -66,6 +66,8 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 | 2026-12-28 | Delegate: the nightly checks look at the key of all eight live tables. Links between tables, allowed values and freshness wait. To take it back, revert #167 |
 | 2026-12-28 | Delegate: T10 of the self-service plan is wanted, one recipe at a time, first "add a table"; T12, T13 and T15 later (question 16). To take it back, revert #168 |
 | 2026-12-28 | Delegate: updates of Dependabot are merged when all checks are green and the delegate has read them (question 29). The first was #100 |
+| 2026-12-28 | Personal columns that no report uses are no longer copied to silver (part of question 6). Bronze is not decided |
+| 2026-12-28 | Claude defines the business rules that were open, as long as the data is synthetic: the answers are what the tables do today ([business-rules.md](business-rules.md#defined-for-synthetic-data), question 10). Somebody who knows the business confirms them before real data arrives |
 | 2026-12-25 | The owner: publish [SECURITY.md](../SECURITY.md) now. The settings of GitHub (question 2) follow in a second wave |
 
 Accepted limits, not planned: Rust silver holds the data in memory; Spark copies each file
