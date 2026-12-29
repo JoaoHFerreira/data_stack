@@ -44,16 +44,16 @@ starts, and its decisions are then written here. What exists today is in
 - [x] SQL and a dashboard on gold, on a laptop
 - [ ] SQL engine on the lake on AWS ([proposal](detailed-todo/query-engine.md))
 - [x] Gold layer
-- [ ] Shared metric definitions
+- [ ] Shared metric definitions, also called a semantic layer ([proposal](detailed-todo/numbers-access-api.md#1-semantic-layer))
 - [ ] Metabase on the lake instead of the source databases
 
 ## Chapter 5: controlled access
 
-- [ ] Users, roles and access per table, column and row
+- [ ] Users, roles and access per table, column and row. In the portal first ([proposal](detailed-todo/numbers-access-api.md#2-sign-in-and-roles))
 - [ ] Personal data marked, removed at the source when unused, masked in silver and CDC
 - [ ] Tested procedure to delete a person
 - [ ] Audit trail
-- [ ] Data API
+- [ ] Data API, each one a product with an owner, a version and limits ([proposal](detailed-todo/numbers-access-api.md#3-api-as-a-product))
 - [ ] Cost limits
 
 ## Chapter 6: agents

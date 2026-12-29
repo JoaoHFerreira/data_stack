@@ -43,7 +43,7 @@ Status: ⬜ not started, 🔨 being built, ✅ connected and merged.
 | 14 | **Airflow, starting runs** | run a pipeline now, or load a past day again (D4) | 5 and 13: the platform must know who asked | M | ⬜ |
 | 15 | **CDC** (Debezium, Kafka, the applier) | Create, bring data in: "within minutes" instead of "every night" | 12. One request changes three things: the connector, the rights in the source database, and the applier's job | L | ⬜ |
 | 16 | **New sources**: another database, a CSV file | Create, bring data in: a source that we do not have yet (C3, C7) | 12 and 13. Bronze reads only PostgreSQL and MySQL; passwords need a safe place | L | ⬜ |
-| 17 | **Data API** | Create, give data to an app: an address that answers (E4) | 8 and 13. Nothing exists: the API itself is new, with keys and limits | L | ⬜ |
+| 17 | **Data API** | Create, give data to an app: an address that answers (E4) | 8 and 13. Nothing exists: the API itself is new, with keys and limits ([proposed steps](numbers-access-api.md#3-api-as-a-product)) | L | ⬜ |
 
 ## Checkpoints
 
@@ -67,7 +67,7 @@ column *Waits for* names, stay with the owner. Inside one, `scripts/checkpoint.s
 | 5 | Requests shows the real state: open, checks running or failed, merged, closed | the page, against the same stand-in | the same | 4 | ✅ |
 | 6 | The first real request: a person asks for a table, a pull request opens, its checks pass, a person merges it | GitHub | close the pull request; delete the token | 5, and the owner: a token for this repository only | ⬜ |
 | | **Sign-in** | | | | |
-| 7 | Divided into checkpoints when the way to sign in is known ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
+| 7 | Proposed in [four steps](numbers-access-api.md#2-sign-in-and-roles); they become checkpoints when the owner agrees ([the tables for it](portal-database.md)) | – | – | the owner: [question 8](../QUESTIONS.md#needs-some-thought) | ⬜ |
 
 **What the rule on personal data means for 1 to 3.** `orders` has a personal column, so it stays closed as a
 whole. A table combined from it can be asked for as today, and is built by its pipeline, but shows no rows before that. This is more
