@@ -14,7 +14,7 @@ import pyarrow as pa
 import pytest
 
 from stack_lineage.catalog import LineageCatalog
-from stack_lineage.dashboards import Card, DashboardReader, TableDefinitions
+from stack_lineage.dashboards import Card, DashboardReader, Metrics, TableDefinitions
 from stack_lineage.sources import PipelineReader
 from stack_lineage.usage import Usage, UsageFinder
 
@@ -37,7 +37,7 @@ def catalog() -> LineageCatalog:
 
 @pytest.fixture(scope="module")
 def cards(catalog: LineageCatalog) -> list[Card]:
-    return DashboardReader(catalog).read(INSTALLED)
+    return DashboardReader(catalog, metrics=Metrics(INSTALLED.with_name("metrics"))).read(INSTALLED)
 
 
 def gold_of(silver: Tables) -> dict[str, pa.Table] | None:

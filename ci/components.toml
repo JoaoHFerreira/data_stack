@@ -191,7 +191,7 @@ toolchains = ["helm"]
 services = []
 images = []
 # The charts `trino`, `metabase` and `airflow` hold links to these files.
-paths = ["analytics/tables/**", "analytics/dashboards/**", "analytics/jobs/**", "airflow/jobs/**"]
+paths = ["analytics/tables/**", "analytics/dashboards/**", "analytics/metrics/**", "analytics/jobs/**", "airflow/jobs/**"]
 # The kind smoke test runs the simulator image: seed job and workload.
 depends_on = ["oltp-simulator"]
 integration_timeout_minutes = 45
@@ -253,6 +253,7 @@ paths = [
   "processors/GOLD_JOB_SPEC.md",
   "airflow/dags/domains/**",
   "analytics/dashboards/**",
+  "analytics/metrics/**",
   "analytics/tables/**",
   "k8s/charts/metabase/files/**",
   # The image of the Trino that its integration tests start.
@@ -353,6 +354,7 @@ images = []
 paths = [
     "airflow/dags/domains/**",
     "analytics/dashboards/**",
+    "analytics/metrics/**",
     # The user with which it reads Airflow: the integration test runs this file.
     "airflow/jobs/**",
     "analytics/tables/**",

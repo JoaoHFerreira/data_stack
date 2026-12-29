@@ -54,4 +54,5 @@ tests:
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
       - matchRegex: {path: 'data["dashboards.json"]', pattern: '"commerce/sales_and_deliveries":\{"cards":\['}
+      - matchRegex: {path: 'data["metrics.json"]', pattern: '"commerce/on_time_share":\{.*"formula":"CAST\(sum\(on_time\)'}
       - matchRegex: {path: 'data["publish_dashboards.py"]', pattern: 'def publish'}

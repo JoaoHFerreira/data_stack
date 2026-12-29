@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from lake import git_dashboards, git_definitions
-from publish_dashboards import DefinitionError, check_dashboards, main
+from lake import git_dashboards, git_definitions, git_metrics
+from publish_dashboards import DefinitionError, check_dashboards, main, with_formulas
 
 DASHBOARD = {
     "name": "Sales",
@@ -40,6 +40,38 @@ def without(part, key):
 
 def test_the_dashboards_in_git_are_accepted():
     check_dashboards(git_dashboards())
+
+
+METRICS = {"shop/share": {"table": "gold/shop/t", "formula": "sum(a) / nullif(sum(b), 0)"}}
+
+
+def test_a_metric_is_replaced_by_its_formula_in_brackets():
+    dashboards = changed(sql="SELECT 1 - metric( share ) AS late FROM gold_shop.t")
+    sql = with_formulas(dashboards, METRICS)["shop/sales"]["cards"][0]["sql"]
+    assert sql == "SELECT 1 - (sum(a) / nullif(sum(b), 0)) AS late FROM gold_shop.t"
+    assert "metric" in dashboards["shop/sales"]["cards"][0]["sql"], "the input is left as it was"
+
+
+def test_no_metric_is_left_in_the_published_cards_of_git():
+    published = with_formulas(git_dashboards(), git_metrics())
+    check_dashboards(published)
+    assert "metric(" not in json.dumps(published)
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        ("SELECT metric(shar) FROM gold_shop.t", "Total: there is no metric shar"),
+        ("SELECT metric(share) FROM gold_shop.other", "Total: metric share is defined on gold_shop.t"),
+    ],
+)
+def test_a_wrong_metric_stops_the_publishing(sql, message, monkeypatch, capsys, tmp_path):
+    for name, content in (("dashboards", changed(sql=sql)), ("metrics", METRICS)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(content))
+    files = [str(tmp_path / f"{name}.json") for name in ("dashboards", "metrics")]
+    monkeypatch.setattr("sys.argv", ["publish_dashboards.py", *files])
+    assert main() == 2
+    assert message in json.loads(capsys.readouterr().out)["error"]
 
 
 def test_the_cards_in_git_read_only_defined_tables():
@@ -94,7 +126,9 @@ def test_missing_settings_end_with_2(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("TRINO_PORT", "8080")
     file = tmp_path / "dashboards.json"
     file.write_text(json.dumps(changed()))
-    monkeypatch.setattr("sys.argv", ["publish_dashboards.py", str(file)])
+    metrics = tmp_path / "metrics.json"
+    metrics.write_text("{}")
+    monkeypatch.setattr("sys.argv", ["publish_dashboards.py", str(file), str(metrics)])
     assert main() == 2
     missing = "not set: METABASE_URL, METABASE_ADMIN_EMAIL, METABASE_ADMIN_PASSWORD, TRINO_HOST"
     assert json.loads(capsys.readouterr().out) == {"status": "invalid", "error": missing}

@@ -13,6 +13,7 @@ from lake import ANALYTICS, CHARTS
         ("pipeline-runtime/files/tables", "tables"),
         ("pipeline-runtime/files/check_columns.py", "jobs/check_columns.py"),
         ("metabase/files/dashboards", "dashboards"),
+        ("metabase/files/metrics", "metrics"),
         ("metabase/files/publish_dashboards.py", "jobs/publish_dashboards.py"),
     ],
 )

@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 from stack_lineage import json_report
 from stack_lineage.catalog import LineageCatalog
 from stack_lineage.connectors import read_connectors
-from stack_lineage.dashboards import Card, DashboardReader, TableDefinitions
+from stack_lineage.dashboards import Card, DashboardReader, Metrics, TableDefinitions
 from stack_lineage.errors import LineageError
 from stack_lineage.follow import RowFollower
 from stack_lineage.lake import LakeDataset
@@ -146,7 +146,7 @@ def _answer_json(catalog: LineageCatalog, command: str, **content: Any) -> str:
 
 
 def _cards(options: argparse.Namespace, catalog: LineageCatalog) -> list[Card]:
-    reader = DashboardReader(catalog, ColumnSources(options).definitions)
+    reader = DashboardReader(catalog, ColumnSources(options).definitions, Metrics(options.metrics))
     return [card for path in options.dashboards for card in reader.read(path)]
 
 
@@ -335,6 +335,9 @@ def _parser() -> argparse.ArgumentParser:
             action="append",
             default=[],
             help="a dashboard file, or a folder with them",
+        )
+        command.add_argument(
+            "--metrics", type=Path, help="the folder with the metrics that cards name: analytics/metrics"
         )
 
     for command in (columns, rows, usage):

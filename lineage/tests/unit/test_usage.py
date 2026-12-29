@@ -15,7 +15,7 @@ from stack_lineage.sources import JobRun
 from stack_lineage.specs import parse_job
 from stack_lineage.usage import Usage, UsageFinder
 
-from .test_dashboards import INSTALLED, TABLES
+from .test_dashboards import INSTALLED, METRICS, TABLES
 from .test_gold import PIPELINE
 
 LAKE = "s3://lake"
@@ -209,7 +209,7 @@ def run(
     capsys: pytest.CaptureFixture[str], *arguments: str, dashboards: bool = True
 ) -> tuple[int, list[str], str]:
     options = ["--pipeline", str(PIPELINE), "--tables", str(TABLES)]
-    options += ["--dashboards", str(INSTALLED)] if dashboards else []
+    options += ["--dashboards", str(INSTALLED), "--metrics", str(METRICS)] if dashboards else []
     code = main(["uses", *arguments, *options])
     printed = capsys.readouterr()
     return code, printed.out.splitlines(), printed.err
@@ -251,7 +251,7 @@ def test_without_dashboards_it_says_that_no_card_was_looked_at(capsys: pytest.Ca
 def test_one_reason_is_said_once_for_all_its_columns(
     capsys: pytest.CaptureFixture[str], whole_orders: Path
 ) -> None:
-    arguments = ["--pipeline", str(whole_orders), "--dashboards", str(INSTALLED)]
+    arguments = ["--pipeline", str(whole_orders), "--dashboards", str(INSTALLED), "--metrics", str(METRICS)]
     assert main(["uses", "silver.commerce.orders", "channel", *arguments]) == 0
     lines = capsys.readouterr().out.splitlines()
     start = lines.index("  Sales and deliveries/Average order value")

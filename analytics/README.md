@@ -104,8 +104,7 @@ widths: there the definition names the type that holds every value.
 
 A metric is a number on top of a gold table that everybody should calculate in the same way. One file in
 [metrics/](metrics/) defines it. This is the first step of the [semantic layer](../docs/detailed-todo/numbers-access-api.md#1-semantic-layer):
-**the files exist and are checked; the dashboard and the portal do not read them yet.** Until the dashboard does, a unit test
-compares its formula with the file.
+**the files are checked, and [dashboards](#a-number-by-its-name) take a number by its name. The portal does not read them yet.**
 
 ```yaml
 # analytics/metrics/<domain>/<name>.yaml; the file name is the name of the metric
@@ -127,6 +126,7 @@ rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-an
 | `avg(...)`, or `sum()` of a `double` such as `days_to_deliver_avg` | an average of averages is wrong |
 | a column outside `sum()` | the result would depend on how the number is split |
 | a division of whole numbers without `CAST(... AS double)` | 3 / 4 is 0 in SQL |
+| a fixed number, except the 0 of `nullif`; a `sum()` inside a `sum()` | `sum(orders) + 1` adds one for each group |
 | a `CAST` to anything but `double`, a `nullif` with another value than 0, a table name before a column | each hides a wrong number, or reads another table |
 | a division without `nullif(..., 0)` | a month without deliveries would give an error in place of an empty number |
 | money without `currency` in `split_by`, whatever `unit` says; an `amount` on a table without `currency` in its keys | two currencies are never added up |
@@ -259,6 +259,22 @@ it again is safe:
 filtered by one currency, because amounts of two currencies cannot be added up. `settings` are Metabase's own
 `visualization_settings`.
 
+### A number by its name
+
+A card takes a [metric](#metrics-one-definition-for-each-number) by its name, and holds no copy of the formula:
+
+```sql
+SELECT carrier, metric(on_time_share) AS on_time_share
+FROM gold_commerce.delivery_performance
+GROUP BY 1
+```
+
+The job puts the formula in its place, in brackets, before it sends the card. So Metabase shows plain SQL, and a changed file
+reaches every card at the next deployment. The card reads the table of the metric and no other. A name that does not exist, or another table,
+is a line in `check-metrics` and stops the publishing before anything is changed.
+
+`metric(...)` is not a function of Trino: to try the SQL of a card by hand, copy it from Metabase.
+
 ### Which dashboards use a table
 
 A program answers this from the files, without Metabase. Metabase is only needed for the link.
@@ -308,7 +324,7 @@ each file.
 | Check | When | Catches |
 |---|---|---|
 | [`check-tables`](#check-the-files), the first step of `make -C analytics test-unit` | every pull request that touches a definition or a pipeline | a mistake in the form of a file: keys, types, owners, key columns, place |
-| `check-metrics`, also part of `make -C analytics test-unit` | every pull request that touches a metric, a definition or the business rules | a metric with a wrong name, owner, formula or rule, and a dashboard whose formula differs |
+| `check-metrics`, also part of `make -C analytics test-unit` | every pull request that touches a metric, a definition or the business rules | a metric with a wrong name, owner, formula or rule, a card that names a wrong one, and a card with a copy of a formula |
 | [test_table_definitions.py](../processors/duckdb/gold/tests/unit/test_table_definitions.py) runs the pipeline's jobs on a few rows and compares names, order, types and keys with the Parquet files they write | every pull request that touches a definition, a query or the gold processor | a changed query or definition, a measure that the business rules do not explain, a table without a definition |
 | the [portal](../portal/server/tests/test_repository.py) reads them together with the pipelines | every pull request that touches a definition or a pipeline | a silver or gold table without a definition, a definition without a table, other keys than the job, a column that sounds personal without the mark |
 | the [end-to-end test](../e2e/README.md#what-it-checks) compares the silver and gold files in the lake, asks Trino for every row of gold, and the dashboard for its totals | a pull request that affects the pipeline | a type that comes from the real source tables, or a gold table that Trino or Metabase cannot read |

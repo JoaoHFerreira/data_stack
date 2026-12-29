@@ -36,7 +36,7 @@ from typing import Any
 from fastapi import APIRouter
 from stack_lineage.catalog import ColumnTrace, LineageCatalog
 from stack_lineage.connectors import read_connectors
-from stack_lineage.dashboards import Card, DashboardReader
+from stack_lineage.dashboards import Card, DashboardReader, Metrics
 from stack_lineage.errors import LineageError
 from stack_lineage.model import Column, Dataset, InputField, OutputLineage, Transformation
 from stack_lineage.sources import JobRun, PipelineReader, read_cdc_jobs
@@ -51,6 +51,7 @@ from portal_server.pipelines import APPLIER
 
 Json = dict[str, Any]
 PIPELINES = "airflow/dags/domains"
+METRICS = "analytics/metrics"
 INSTALLED_CONNECTORS = "k8s/charts/kafka/values.yaml"
 NOT_COVERED = "the lineage tool does not follow this table"
 CHANGED = "the job was changed after its last run, {:%d %b %Y, %H:%M} UTC"
@@ -225,9 +226,11 @@ class _Answers:
         """And the files that cannot be read: their cards can use every column."""
         cards: list[Card] = []
         unread: list[Json] = []
+        folder = repository / METRICS
+        metrics = Metrics(folder if folder.is_dir() else None)
         for path in dashboard_files(repository):
             try:
-                cards += DashboardReader(self._catalog).read(path)
+                cards += DashboardReader(self._catalog, metrics=metrics).read(path)
             except LineageError:
                 unread.append({"name": path.relative_to(repository).as_posix(), "use": "unknown"})
         return cards, unread

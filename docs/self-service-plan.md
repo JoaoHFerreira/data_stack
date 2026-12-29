@@ -947,7 +947,7 @@ its change in the source. When it cannot prove something it says so, with the re
 cd lineage
 uv run stack-lineage columns gold.commerce.product_sales units --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
 uv run stack-lineage uses commerce.sales.orders channel --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml \
-  --tables ../analytics/tables --dashboards ../analytics/dashboards
+  --tables ../analytics/tables --dashboards ../analytics/dashboards --metrics ../analytics/metrics
 cd ..
 ```
 

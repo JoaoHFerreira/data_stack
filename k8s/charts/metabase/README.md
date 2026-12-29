@@ -26,7 +26,7 @@ kubectl -n bi get secret metabase-admin -o jsonpath='{.data.password}' | base64 
 ```
 
 A Job then creates the administrator, connects Metabase to Trino and publishes the dashboards of
-[analytics/dashboards](../../../analytics/README.md#dashboards), after every install and upgrade. With Terraform it is on
+[analytics/dashboards](../../../analytics/README.md#dashboards), with the formulas of `analytics/metrics`, after every install and upgrade. With Terraform it is on
 when `releases.trino` is.
 
 **The administrator.** Without this Job, the first person who opens Metabase creates the administrator. With it, Helm

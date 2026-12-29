@@ -187,7 +187,7 @@ and `ASOF` joins, and functions that the SQL parser does not know.
 
 ```bash
 uv run stack-lineage card "Average order value" \
-  --dashboards ../analytics/dashboards --tables ../analytics/tables \
+  --dashboards ../analytics/dashboards --metrics ../analytics/metrics --tables ../analytics/tables \
   --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
 ```
 
@@ -204,7 +204,10 @@ rows decided by:
 
 Without a name, `card` lists every card, one step back. `--dashboards` takes a file or a folder.
 
-A dashboard here is a [file in Git](../analytics/README.md#dashboards), which the metabase chart publishes as it is. So the
+A card can take a number by its name, `metric(on_time_share)`. `--metrics` gives the folder with the
+[formulas](../analytics/README.md#a-number-by-its-name); without it such a card is `unknown`, and says so.
+
+A dashboard here is a [file in Git](../analytics/README.md#dashboards), which the metabase chart publishes. So the
 tool reads the files, and needs no Metabase and no key. **It does not see what people make in Metabase itself.** Every
 card in the files is SQL, in the dialect of Trino, and is read by the same parser as gold. The names follow
 Trino's rules, which differ from DuckDB's: in `ORDER BY` an output name wins, and `GROUP BY` does not know it.
@@ -219,7 +222,7 @@ these, else of the job that writes it.
 
 ```bash
 uv run stack-lineage uses commerce.sales.orders channel \
-  --dashboards ../analytics/dashboards --tables ../analytics/tables \
+  --dashboards ../analytics/dashboards --metrics ../analytics/metrics --tables ../analytics/tables \
   --pipeline ../airflow/dags/domains/commerce/lake_daily.yaml
 ```
 
