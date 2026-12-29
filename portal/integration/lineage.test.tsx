@@ -64,10 +64,15 @@ it('follows a column of the shop to the live table too', async () => {
 });
 
 it('says on the page of a table what cannot be known', async () => {
-  await open('table-silver-commerce-orders');
+  // Bronze copies the products whole: nothing says which columns there are.
+  await open('table-silver-commerce-products');
   expect(text()).toContain(
     'We cannot tell, because it is made from every column, and not all of them are known',
   );
+  cleanup();
+  // Of the orders it names every column.
+  await open('table-silver-commerce-orders');
+  expect(text()).not.toContain('We cannot tell');
   expect(text()).toContain('a row that breaks the check range:grand_total is set aside');
 });
 
