@@ -78,7 +78,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
 18. The portal runs `tools/check_tables.py` alone, in a copy with few packages. So it must not import `check_metrics.py` or
     `sqlglot`; the other way round is fine.
 19. `metric(name)` in a card is found by one regular expression in `jobs/publish_dashboards.py`, and by the same one in
-    `lineage/src/stack_lineage/dashboards.py`: a test here compares the two. Everything that reads the SQL of a card for its columns needs
+    `lineage/src/stack_lineage/dashboards.py`: a test here compares the two. How a card may split a number is only in
+    `tools/check_metrics.py`, because the job has no SQL parser. Everything that reads the SQL of a card for its columns needs
     the metrics too. The names after `FROM` are readable without them.
 
 ## How to

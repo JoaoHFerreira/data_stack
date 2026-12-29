@@ -13,7 +13,7 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `catalog.py` | one entry per table: the job, plus its meaning from `analytics/tables` and `docs/business-rules.md` |
 | `pipelines.py` | reads the jobs from the DAG YAML (rendered with Jinja), the applier's values and the connectors |
 | `numbers.py` | the numbers of a table that are defined once, from `analytics/metrics`, with the text of their rule. No values |
-| `shared_numbers.py` | asks for one of those numbers: which may run, and whether its parts give the result. The formula runs only when `check_metrics.py`, asked through `checks.py`, finds no mistake in its file |
+| `shared_numbers.py` | asks for one of those numbers: which may run, and whether its parts give the result. The formula runs only when `check_metrics.py`, asked through `checks.py`, finds no mistake in its file. Known limit: the file is read just after the check, so one that changes in that moment gets through; that takes the right to change files on this computer |
 | `dashboards.py` | which dashboards read a table, from `analytics/dashboards` |
 | `gold_sql.py` | which numbers of a gold table may be added up, proved from its SQL |
 | `questions.py` | a choice of a person as SQL in the words of Trino, with only names that the catalog has |

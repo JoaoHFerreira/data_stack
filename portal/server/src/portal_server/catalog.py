@@ -51,11 +51,13 @@ def read_catalog(root: Path) -> Json:
     by_table, dashboard_problems = read_dashboards(root)
     problems += dashboard_problems
     problems += add_numbers(root, tables)
+    terms, rules_problems = _terms(root)
+    problems += rules_problems
     for table in tables.values():
         table["dashboards"] = by_table.get(table["id"], [])
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
-        "terms": _terms(root),
+        "terms": terms,
         "owners": sorted({job.owner for job in jobs.found if job.owner}),
         "domains": sorted(path.name for path in (root / "airflow/dags/domains").iterdir() if path.is_dir()),
         "problems": jobs.problems + problems,
@@ -194,12 +196,16 @@ def _shown_as(kind: str) -> str:
     return "number" if kind.startswith("decimal") else SHOWN_AS.get(kind, "text")
 
 
-def _terms(root: Path) -> list[Json]:
+def _terms(root: Path) -> tuple[list[Json], list[str]]:
     """The rules that the owner decided: a heading, and the first paragraph below it."""
     path = root / BUSINESS_RULES
     if not path.exists():
-        return []
-    chapters = re.split(r"^## ", path.read_text(), flags=re.M)
+        return [], []
+    try:
+        page = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return [], [f"{BUSINESS_RULES}: cannot be read ({type(error).__name__})"]
+    chapters = re.split(r"^## ", page, flags=re.M)
     decided = next((chapter for chapter in chapters if chapter.startswith(DECIDED)), "")
     terms = []
     for section in re.split(r"^### ", decided, flags=re.M)[1:]:
@@ -208,4 +214,4 @@ def _terms(root: Path) -> list[Json]:
         terms.append(
             {"term": re.sub(r"^\d+\. ", "", heading.strip()), "meaning": re.sub(r"[`*]", "", paragraph)}
         )
-    return terms
+    return terms, []

@@ -92,6 +92,7 @@ def test_a_metric_from_its_own_table_is_right(sql):
         "gold_shop.t WHERE a IN (SELECT a FROM gold_shop.other)",
         "gold_shop.t UNION ALL SELECT 1 FROM gold_shop.t",
         "gold_shop.t -- , gold_shop.other",
+        "gold_shop.t WHERE EXISTS (TABLE gold_shop.t)",
         "gold_shop.other",
     ],
 )

@@ -6,7 +6,8 @@
 One line per mistake, all of them at once, as check_tables.py does. It also looks at the cards of
 analytics/dashboards that name a metric. It needs no Docker and no network.
 It finds formulas that would give a wrong number without an error: an average added up, whole numbers
-that divide to 0, a division by nothing, two currencies in one total. Whether a formula means the right
+that divide to 0, a division by nothing, two currencies in one total, a card that splits a number by a
+column that its file does not name. Whether a formula means the right
 thing is for docs/business-rules.md and the owner.
 Exit codes: 0 no mistake, 1 mistakes, 2 there is nothing to check.
 """
@@ -39,7 +40,7 @@ from check_tables import (
     read_yaml,
     table_files,
 )
-from publish_dashboards import metric_mistakes
+from publish_dashboards import METRIC, metric_mistakes
 
 METRICS = REPOSITORY / "analytics/metrics"
 DASHBOARDS = REPOSITORY / "analytics/dashboards"
@@ -51,6 +52,7 @@ UNITS = (SHARE, COUNT, AMOUNT)
 CURRENCY = "currency"  # part of the key of every table with money: docs/business-rules.md
 PLACE = re.compile(r"[a-z][a-z0-9_]*/[a-z][a-z0-9_]*")
 DIALECT = "trino"  # as the dashboards
+VARIABLE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 # What a formula may consist of. Everything else, such as avg() or a second table, is refused.
 PARTS = (
     exp.Sum,
@@ -65,6 +67,7 @@ PARTS = (
     exp.Identifier,
     exp.Literal,
 )
+TOTALS = (exp.Rollup, exp.Cube, exp.GroupingSets)  # they add up what they split
 WHOLE = ("integer", "bigint")
 MEASURES = ("double", "decimal")  # nobody splits a number by these types
 
@@ -185,6 +188,10 @@ def _unit_mistakes(unit: Any) -> Found:
         yield f'unit "{unit}" is not known{meant(str(unit), UNITS)}; the units are {", ".join(UNITS)}'
 
 
+def _is_money(content: Mapping[Any, Any], columns: Columns, used: set[str]) -> bool:
+    return content.get("unit") == AMOUNT or any(columns.get(name, "").startswith("decimal") for name in used)
+
+
 def _money_mistakes(
     content: Mapping[Any, Any], keys: Sequence[str], columns: Columns, used: set[str]
 ) -> Found:
@@ -196,8 +203,11 @@ def _money_mistakes(
         if content.get("unit") == AMOUNT:
             yield f"an amount needs a table with {CURRENCY} in its keys: two currencies are never added up"
         return
-    money = content.get("unit") == AMOUNT or any(columns.get(name, "").startswith("decimal") for name in used)
-    if money and isinstance(content.get("split_by"), list) and CURRENCY not in content["split_by"]:
+    if (
+        _is_money(content, columns, used)
+        and isinstance(content.get("split_by"), list)
+        and CURRENCY not in content["split_by"]
+    ):
         yield f"money must have {CURRENCY} in split_by: two currencies are never added up"
 
 
@@ -280,7 +290,94 @@ def check(metrics: Path, tables: Path, pipelines: Path, rules: Path) -> list[Mis
     return [*mistakes, *_repeated(names, "name"), *_repeated(titles, "title")]
 
 
-def check_dashboards(dashboards: Path, metrics: Path) -> list[Mistake]:
+def _card_mistakes(sql: str, metrics: Mapping[str, Any], tables: Path) -> Found:
+    """How a card splits and filters the metrics that it names. What cannot be followed is refused."""
+    named = [metrics[name] for name in dict.fromkeys(METRIC.findall(sql)) if name in metrics]
+    # A metric with a mistake here has a line of its own.
+    named = [metric for metric in named if isinstance(metric.get("split_by"), list)]
+    if not named:
+        return
+    # Metabase puts one value there.
+    select = _parse(VARIABLE.sub(r"'\1'", sql))
+    if not isinstance(select, exp.Select):
+        yield "its SQL cannot be followed, so nobody can tell how it splits the metric"
+        return
+    yield from _unclear(select)
+    outside = _columns_beside(select)
+    one_currency = _has_one_currency(select) or _shows_each_currency(select)
+    for metric in named:
+        if wrong := [name for name in outside if name not in metric["split_by"]]:
+            allowed, refused = ", ".join(map(str, metric["split_by"])), ", ".join(wrong)
+            yield f"{metric.get('title')} can be split and filtered only by {allowed}, not by {refused}"
+        if not one_currency and _has_money(metric, tables):
+            yield (
+                f"{metric.get('title')} is money: filter with {CURRENCY} = one value, "
+                f"or group by {CURRENCY} and show it"
+            )
+
+
+def _unclear(select: exp.Select) -> Found:
+    if select.find(exp.Star):
+        yield "* is not allowed beside a metric: name the columns"
+    group = select.args.get("group")
+    if group and (
+        group.find(*TOTALS) or any(value for key, value in group.args.items() if key != "expressions")
+    ):
+        yield "GROUP BY can only name columns: ROLLUP, CUBE and the like add up what they split"
+
+
+def _has_money(metric: Mapping[str, Any], tables: Path) -> bool:
+    table = _read_table(tables, metric.get("table"))
+    if table is None or CURRENCY not in table["keys"]:
+        return False
+    return _is_money(metric, table["columns"], _used(metric.get("formula")))
+
+
+def _all_mistakes(sql: str, metrics: Mapping[str, Any], tables: Path) -> list[str]:
+    return [*metric_mistakes(sql, metrics), *_card_mistakes(sql, metrics, tables)]
+
+
+def _columns_beside(select: exp.Select) -> list[str]:
+    """The columns of the card outside metric(...). ORDER BY can also name a result, which was looked at."""
+    results = {item.alias.lower() for item in select.expressions if item.alias}
+    found = []
+    for column in select.find_all(exp.Column):
+        name = column.name.lower()
+        inside = isinstance(column.parent, exp.Anonymous) and column.parent.name.lower() == "metric"
+        if inside or (name in results and column.find_ancestor(exp.Order)):
+            continue
+        found.append(name)
+    return list(dict.fromkeys(found))
+
+
+def _is_currency(node: Any) -> bool:
+    return isinstance(node, exp.Column) and node.name.lower() == CURRENCY
+
+
+def _has_one_currency(select: exp.Select) -> bool:
+    """`currency = 'BRL'`, joined to the rest only by AND."""
+    where = select.args.get("where")
+    waiting = [where.this] if where else []
+    while waiting:
+        node = waiting.pop().unnest()
+        if isinstance(node, exp.And):
+            waiting += [node.this, node.expression]
+        elif isinstance(node, exp.EQ):
+            sides = (node.this.unnest(), node.expression.unnest())
+            if any(map(_is_currency, sides)) and any(isinstance(side, exp.Literal) for side in sides):
+                return True
+    return False
+
+
+def _shows_each_currency(select: exp.Select) -> bool:
+    shown = {str(place) for place, item in enumerate(select.expressions, 1) if _is_currency(item.unalias())}
+    group = select.args.get("group")
+    if not shown or not group:
+        return False
+    return any(_is_currency(item) or item.name in shown for item in group.expressions)
+
+
+def check_dashboards(dashboards: Path, metrics: Path, tables: Path = TABLES) -> list[Mistake]:
     """The cards that name a metric. The rest of a dashboard is checked by publish_dashboards.py."""
     known = {}
     for path in table_files(metrics):
@@ -291,7 +388,7 @@ def check_dashboards(dashboards: Path, metrics: Path) -> list[Mistake]:
         file = f"dashboards/{path.relative_to(dashboards).as_posix()}"
         try:
             cards = [(str(card["name"]), str(card["sql"])) for card in read_yaml(path)[1]["cards"]]
-            found = [(name, text) for name, sql in cards for text in metric_mistakes(sql, known)]
+            found = [(name, text) for name, sql in cards for text in _all_mistakes(sql, known, tables)]
         except (KeyError, TypeError, ValueError) as error:
             mistakes.append(Mistake(file, None, f"cannot be read: {type(error).__name__} {error}"))
             continue
@@ -313,7 +410,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"there are no metrics in {options.metrics}", file=sys.stderr)
         return 2
     mistakes = check(options.metrics, options.tables, options.pipelines, options.rules)
-    mistakes += check_dashboards(options.dashboards, options.metrics)
+    mistakes += check_dashboards(options.dashboards, options.metrics, options.tables)
     if options.json:
         print(json.dumps({"version": 1, "files": files, "mistakes": [asdict(item) for item in mistakes]}))
     else:

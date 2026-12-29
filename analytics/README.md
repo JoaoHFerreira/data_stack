@@ -274,6 +274,14 @@ The job puts the formula in its place, in brackets, before it sends the card. So
 reaches every card at the next deployment. The card is one plain `SELECT` from the table of the metric, named once: no second table, alias, subquery
 or comment, because a table read twice doubles a total. A name that does not exist, or another source, is a line in `check-metrics` and stops the publishing before anything is changed.
 
+`check-metrics` also looks at how the card splits the number:
+
+- Every column beside the metric, also in a filter or an order, must be in its `split_by`.
+- A card with money filters with `currency = ` one value, joined only by `AND`, or groups by `currency` and shows it.
+- What it cannot follow, such as `ROLLUP`, `*` or the optional `[[ ]]` of Metabase, is refused.
+
+This needs an SQL parser, which the publishing job does not have. So the job does not repeat it: CI refuses such a card before it is merged.
+
 `metric(...)` is not a function of Trino: to try the SQL of a card by hand, copy it from Metabase.
 
 ### Which dashboards use a table
