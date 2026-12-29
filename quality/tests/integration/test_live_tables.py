@@ -23,7 +23,7 @@ from conftest import ADMIN, PROJECT, READER, RUNNER, Lake
 PERSON = "Maria Exemplo"
 NEW, SETTLED = 1, 60  # minutes; a message counts after 15
 ORPHANS = "messages_have_a_parcel"
-CUSTOMER = {
+CUSTOMER = {  # no connector sends these columns; a table that was not built again still has them
     "first_name": PERSON,
     "last_name": PERSON,
     "email": f"{PERSON}@example.com",

@@ -25,6 +25,7 @@ _CLASSES = {
 # None changes which table a topic holds, or the name or the value of a column.
 _CAPTURE = (
     *("connector.class", "tasks.max", "topic.prefix", "table.include.list", "database.include.list"),
+    "column.exclude.list",
     *("plugin.name", "slot.name", "slot.drop.on.stop", "publication.name", "publication.autocreate.mode"),
     *("snapshot.mode", "snapshot.fetch.size", "snapshot.locking.mode", "incremental.snapshot.chunk.size"),
     *("signal.enabled.channels", "signal.data.collection", "include.schema.changes"),
@@ -49,6 +50,7 @@ _KNOWN_PREFIXES = ("schema.history.internal.", "topic.creation.")
 # The modes whose first run copies the rows that are already in the table, and then follows it.
 _WHOLE_TABLE = ("initial", "always", "when_needed")
 _PLACEHOLDER = re.compile(r"\{\{\s*([A-Z][A-Z0-9_]*)\s*\}\}")
+_COLUMN = re.compile(r"\w+\.\w+\.\w+")
 _OVERRIDE = "config."
 _MAX_REFERENCES = 10
 
@@ -83,7 +85,9 @@ class Connector:
         server = f"{self._text('database.hostname')}:{self._text('database.port', str(DEFAULT_PORTS[kind]))}"
         database = self._text("database.dbname") if kind == "postgres" else schema
         return TopicSource(
-            table_dataset(kind, server, database, schema, table), missing_rows=self._missing_rows()
+            table_dataset(kind, server, database, schema, table),
+            missing_rows=self._missing_rows(),
+            left_out=self._left_out(name),
         )
 
     def _refuse_what_is_not_known(self, kind: str) -> None:
@@ -103,6 +107,14 @@ class Connector:
         if not value or "${" in value or "{{" in value:
             raise UnresolvedError(f"connector {self.name} does not tell its {name}")
         return value
+
+    def _left_out(self, table: str) -> tuple[str, ...]:
+        """An entry may be a regular expression: only a column that is listed by its own name is certain."""
+        listed = dict(self.config).get("column.exclude.list", "").replace("\\.", ".").split(",")
+        names = [entry.strip() for entry in listed if entry.strip()]
+        if unclear := [name for name in names if not _COLUMN.fullmatch(name)]:
+            raise UnresolvedError(f"connector {self.name} leaves out {unclear[0]}, which is not one column")
+        return tuple(name.rpartition(".")[2] for name in names if name.rpartition(".")[0] == table)
 
     def _missing_rows(self) -> tuple[str, ...]:
         config = dict(self.config)

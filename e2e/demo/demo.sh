@@ -250,17 +250,17 @@ quality() {
 }
 
 change_order() {
-  local note order_id
+  local coupon order_id
   is_installed cdc-applier cdc || die "this step needs CDC: make demo-full"
   title "A change that arrives by itself (CDC)"
-  note="Demo: ring twice, please ($(date +%H:%M:%S))"
+  coupon="DEMO-$(date +%H%M%S)"
   kubectl -n cdc get configmap cdc-applier-jobs -o yaml >"$WORKDIR/applier-jobs.yaml"
   use_lake
-  order_id="$(commerce_sql change_order.sql -At -v note="$note")"
+  order_id="$(commerce_sql change_order.sql -At -v coupon="$coupon")"
   [[ -n "$order_id" ]] || die "there is no order to change"
-  echo "PostgreSQL: order $order_id has a new note, '$note'"
+  echo "PostgreSQL: order $order_id has the coupon '$coupon'"
   uv run --quiet --frozen --project "$ROOT/e2e/cdc" cdc-follow "$WORKDIR/applier-jobs.yaml" \
-    --table sales.orders --key "order_id=$order_id" --column notes --value "$note" || die "the change did not arrive"
+    --table sales.orders --key "order_id=$order_id" --column coupon_code --value "$coupon" || die "the change did not arrive"
   look "the seconds. Nobody started a job: Debezium read the change in the log of the database."
 }
 

@@ -12,30 +12,6 @@ columns:
     type: varchar
     description: The same customer, as a code that is unique everywhere
     personal: true
-  - name: email
-    type: varchar
-    description: E-mail address
-    personal: true
-  - name: first_name
-    type: varchar
-    description: First name
-    personal: true
-  - name: last_name
-    type: varchar
-    description: Last name
-    personal: true
-  - name: phone
-    type: varchar
-    description: Phone number
-    personal: true
-  - name: tax_id
-    type: varchar
-    description: Tax number of the person or the company
-    personal: true
-  - name: birth_date
-    type: date
-    description: Date of birth
-    personal: true
   - name: locale
     type: varchar
     description: Language and country the customer uses the shop in
@@ -54,14 +30,6 @@ columns:
   - name: loyalty_points
     type: integer
     description: Points the customer has saved
-    personal: true
-  - name: tags
-    type: array(varchar)
-    description: Labels the shop gave the customer
-    personal: true
-  - name: preferences
-    type: varchar
-    description: "JSON: language, currency, newsletter and how to reach the customer"
     personal: true
   - name: deleted_at
     type: timestamp

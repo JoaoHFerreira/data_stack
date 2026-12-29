@@ -85,19 +85,16 @@ who can give it.*
 
 ### Where it is now
 
-| Table | Columns | Copies in clear |
+| Table | Columns | Where |
 |---|---|---|
-| customers | email, first_name, last_name, phone, tax_id, birth_date | CDC table |
-| orders | ship_to_city, ship_to_postal_code, notes | CDC table and change log; not in bronze or silver |
-| payments | card_last4, provider_reference | CDC table |
-| shipments | recipient_name, destination_city, destination_postal_code, tracking_code | CDC table |
-| shipment_events | location (weak: a place, not an address) | CDC table; not in bronze or silver |
+| customers, orders, payments, shipments, shipment_events | the ones that [nothing uses](../../cdc/connectors/instances) | nowhere: neither the nightly jobs nor the connectors read them |
+| customers | customer_id, customer_uuid, locale, segment, marketing_opt_in, loyalty_points | CDC table; the row of a deleted customer stays |
 | addresses | recipient_name, street, street_number, complement, district, city, postal_code | not in the lake |
 | suppliers | contact_name, contact_email, phone, tax_id | not in the lake |
 | refunds | notes | not in the lake |
 
-The bronze jobs of orders, refunds, shipments and shipment events name their columns, without these. CDC rows also
-pass through Kafka, where they stay for seven days.
+A lake that ran before 2026-12-29 still has the old values in its live tables, their change log and Kafka, until somebody
+follows [the runbook](../../cdc/docs/runbook.md#remove-a-column).
 
 ### Ways to protect it
 
@@ -143,8 +140,9 @@ must be rebuilt from bronze.
 | city, location | keep |
 | provider_reference | keep only if finance matches payments with the provider; otherwise remove |
 
-The nightly bronze and silver tables of orders and shipment events do not hold the columns that nothing uses: city, postal code, address ids, `location`
-and `description` ([decided](../CHECKLIST.md#decisions)). For customers, addresses and the live tables, the table above is still a proposal.
+The owner went further on 2026-12-29: what nothing uses is removed, in the nightly and in the live tables, so also e-mail, tax_id,
+tracking_code, postal codes and city ([decided](../CHECKLIST.md#decisions)). For addresses and suppliers, which are not in the lake, the
+table above is still a proposal.
 
 ### Deleting a person
 
@@ -154,7 +152,7 @@ Find the person by `customer_id`; no hash is needed for that. Then:
 |---|---|
 | Batch bronze and silver | the next full load overwrites them; old S3 versions stay 30 days |
 | Quarantine | expires after 30 days |
-| CDC tables | `customers` uses soft delete: the row is marked, but **the personal values stay**. The other tables delete the row when the source does; old files go after about a week, old S3 versions after 30 more days |
+| CDC tables | `customers` uses soft delete: the row is marked and stays, without name, e-mail or phone, but with its `customer_id`. The other tables delete the row when the source does; old files go after about a week, old S3 versions after 30 more days |
 | CDC change log | keeps before and after values, with no expiry |
 | Kafka | gone after seven days |
 
@@ -283,7 +281,7 @@ One pull request each, most valuable first. Each is useful alone.
 |---|---|---|
 | 1 | Correct the `shipment_events` key (done) | repeated events are removed |
 | 2 | dbt tests as a component and an Airflow task: CDC tables first, then references and freshness. Start by proving Delta on S3 with a large table | first checks on CDC, and on links between tables |
-| 3 | Remove unused personal columns at the source, batch and CDC | less to protect, everywhere |
+| 3 | Remove unused personal columns at the source, batch and CDC (done) | less to protect, everywhere |
 | 4 | Shared rules file, expanded by the DAG factory. A test fails if a column marked personal reaches silver without a mask or an explicit "keep" | less repetition; new tables start with the right checks |
 | 5 | `max_ratio` and `passed`, in the spec, three engines and the suite | the missing-values limit |
 | 6 | `mask`, in the spec, three engines, the suite and the applier | personal data masked in silver |

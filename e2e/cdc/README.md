@@ -65,7 +65,8 @@ The tables are the ones of the deployed applier's job files, so a table added th
    applier, the connectors and the replication slot, and Grafana the CDC
    dashboard (the one of the pipelines is only installed together with Airflow).
 
-"Equal" means the same primary keys, each once, and the same value in every column of the source. Values are
+"Equal" means the same primary keys, each once, and the same value in every column of the source. A column
+of the connector's `column.exclude.list` must be in the source and not in silver. Values are
 compared after the type changes that the applier documents: UUID and JSON as text, times in UTC.
 
 On failure it prints, in the order the data flows: replication slots, publication and signals, the status of the

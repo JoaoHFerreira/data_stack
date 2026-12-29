@@ -80,7 +80,7 @@ it('shows what a live table means, that it holds personal data, and where each c
   await open('table-silver-sales-orders');
   expect(text()).toContain('For reports, use Orders. For the state of this minute, use Orders (live).');
   expect(text()).toContain('This table holds personal data.');
-  expect(text()).toContain('Company systems: Orders notes: unchanged');
+  expect(text()).toContain('Company systems: Orders coupon_code: unchanged');
   expect(text()).not.toContain('Not every column is listed');
   expect(text()).not.toContain('Nobody has written down yet');
 });

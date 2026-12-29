@@ -1,5 +1,5 @@
 # Files in silver/operations/shipments. Format: analytics/README.md.
-description: One row per parcel sent to a customer, as it is now, with the name and the place it goes to. For reports, use Shipments. For the state of this minute, use Shipments (live).
+description: One row per parcel sent to a customer, as it is now, without the name and the address it goes to. For reports, use Shipments. For the state of this minute, use Shipments (live).
 owner: data-team
 live: true
 keys: [shipment_id]
@@ -28,25 +28,9 @@ columns:
   - name: status
     type: varchar
     description: Where it is in the delivery
-  - name: tracking_code
-    type: varchar
-    description: Code to follow the parcel at the carrier
-    personal: true
-  - name: recipient_name
-    type: varchar
-    description: Who receives it
-    personal: true
-  - name: destination_city
-    type: varchar
-    description: City it goes to
-    personal: true
   - name: destination_state
     type: varchar
     description: State it goes to
-  - name: destination_postal_code
-    type: varchar
-    description: Postal code it goes to
-    personal: true
   - name: destination_country
     type: varchar
     description: Country it goes to
@@ -62,10 +46,6 @@ columns:
   - name: currency
     type: varchar
     description: Currency of the cost
-  - name: items
-    type: varchar
-    description: "JSON: the order lines in the parcel, with product code and quantity"
-    personal: true
   - name: signature_required
     type: integer
     description: 1 when somebody has to sign for it, else 0

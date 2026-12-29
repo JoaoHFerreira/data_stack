@@ -101,6 +101,7 @@ def test_without_the_delta_table_only_the_columns_that_the_job_names_are_known()
         ([connector(database__dbname=None)], TOPIC, "does not tell its database.dbname"),
         ([connector(transforms="route")], TOPIC, "transforms, which may change"),
         ([connector(column__mask__hash__v2="x")], TOPIC, "column.mask.hash.v2, which may change"),
+        ([connector(column__exclude__list="sales.*.note")], TOPIC, "sales.*.note, which is not one column"),
         ([connector(connector__class="io.debezium.connector.mysql.MySqlConnector")], TOPIC, "for postgres"),
     ],
 )
@@ -108,6 +109,27 @@ def test_a_table_that_is_not_proven_is_unknown(connectors: list[Connector], topi
     (output,) = lineage(cdc_job(topic), *connectors, columns=COLUMNS)
     assert set(output.columns) == {"_source", "_cdc_op"}
     assert {gap.column for gap in output.gaps if reason in gap.reason} == {"id", "Name"}
+
+
+def test_a_column_that_the_connector_leaves_out_does_not_come_from_the_source() -> None:
+    """In the table it can still be there, with values from before."""
+    leaves_out = connector(column__exclude__list=r"sales\.order_items\.Name, sales.orders.id")
+    (output, log) = lineage(cdc_job(changelog={"path": "s3://lake/b"}), leaves_out, columns=COLUMNS)
+    assert output.columns["id"] and "Name" not in output.columns
+    (gap,) = output.gaps
+    assert gap.column == "Name" and "does not send this column" in gap.reason
+    assert [found.column for found in log.columns["value"]] == ["id"]
+    (unread,) = lineage(cdc_job(), leaves_out)
+    assert unread.other_column is not None and unread.other_column("Name") is None
+
+
+def test_an_unused_personal_column_reaches_no_live_table(capsys: pytest.CaptureFixture[str]) -> None:
+    files = ("--cdc", str(APPLIER_VALUES), "--connectors", str(KAFKA_VALUES))
+    assert main(["uses", "commerce.crm.customers", "segment", *files]) == 0
+    assert "    value: segment" in capsys.readouterr().out
+    assert main(["uses", "commerce.crm.customers", "email", *files]) == 0
+    answer = capsys.readouterr().out
+    assert "    value: " not in answer and "The connector leaves out email, first_name" in answer
 
 
 def test_a_mysql_topic_names_its_database() -> None:

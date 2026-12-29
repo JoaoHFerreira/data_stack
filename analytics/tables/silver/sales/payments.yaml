@@ -34,17 +34,9 @@ columns:
   - name: provider
     type: varchar
     description: Company that handles the payment
-  - name: provider_reference
-    type: varchar
-    description: Number of the payment at that company
-    personal: true
   - name: card_brand
     type: varchar
     description: Brand of the card, if it was paid with one
-    personal: true
-  - name: card_last4
-    type: varchar
-    description: Last four digits of the card
     personal: true
   - name: authorized_at
     type: timestamp

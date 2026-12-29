@@ -43,6 +43,15 @@ def test_every_table_gets_an_insert_an_update_and_a_delete(tables):
     assert changed == {(table.connector, table.source, op) for table in tables for op in operations}
 
 
+def test_the_columns_that_the_connectors_leave_out_are_known(tables):
+    left_out = {table.source: table.left_out for table in tables if table.left_out}
+    assert {"email", "phone"} <= left_out["crm.customers"]
+    assert set(left_out) == {"crm.customers", "sales.orders", "sales.payments"} | {
+        "operations.shipments",
+        "operations.shipment_events",
+    }
+
+
 def test_both_delete_modes_are_covered(tables):
     assert {table.soft_delete for table in tables} == {True, False}
 

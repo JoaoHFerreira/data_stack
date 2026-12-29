@@ -80,6 +80,22 @@ def source_columns(topic: str) -> dict[str, str]:
     return {name: stored_as(kind.lower()) for name, kind in lines}
 
 
+def left_out() -> set[str]:
+    """`<schema>.<table>.<column>` of each column that a connector does not send."""
+    files = (ANALYTICS.parent / "cdc/connectors/instances").rglob("*.env")
+    text = "\n".join(file.read_text() for file in files)
+    lists = re.findall(r"^config\.column\.exclude\.list=(.+)$", text, flags=re.M)
+    return {name for line in lists for name in line.split(",")}
+
+
+LEFT_OUT = left_out()
+
+
+def sent_columns(topic: str) -> dict[str, str]:
+    table = ".".join(topic.split(".")[-2:])
+    return {name: kind for name, kind in source_columns(topic).items() if f"{table}.{name}" not in LEFT_OUT}
+
+
 def marked(table: dict[str, Any]) -> set[str]:
     return {column["name"] for column in table["columns"] if column.get("personal")}
 
@@ -103,7 +119,7 @@ def test_every_table_of_cdc_is_described_and_says_that_it_is_live():
 @pytest.mark.parametrize("name", sorted(WRITTEN))
 def test_the_columns_are_those_of_the_source_and_of_cdc(name):
     table = WRITTEN[name]
-    expected = source_columns(table["topic"]) | ADDED
+    expected = sent_columns(table["topic"]) | ADDED
     if table.get("delete_mode") == "soft":
         expected |= ADDED_BY_SOFT_DELETE
     assert len(expected) > len(ADDED), "the table of the simulator was not found"
@@ -150,11 +166,20 @@ def test_a_column_that_is_marked_in_the_nightly_copy_is_marked_here_too():
         assert marked(SILVER[copy]) <= marked(LIVE[name]), name
 
 
-def test_the_text_of_the_carrier_is_marked_and_not_in_the_nightly_copy():
-    """The simulator writes fixed sentences, so its data does not show that a carrier can name a person."""
-    text = {"location", "description"}
-    assert text <= marked(SILVER["operations/shipment_events"])
-    assert not text & {column["name"] for column in SILVER["commerce/shipment_events"]["columns"]}
+def test_the_personal_columns_that_nothing_uses_never_leave_the_source():
+    """Decided by the owner: docs/CHECKLIST.md. A name with a mistake would leave out nothing."""
+    unused = {
+        "sales.orders": "shipping_address_id billing_address_id ship_to_city ship_to_postal_code"
+        " notes metadata",
+        "sales.payments": "provider_reference card_last4",
+        "crm.customers": "email first_name last_name phone tax_id birth_date tags preferences",
+        "operations.shipments": "tracking_code recipient_name destination_city destination_postal_code items",
+        "operations.shipment_events": "location description carrier_payload",
+    }
+    assert {f"{table}.{name}" for table, names in unused.items() for name in names.split()} == LEFT_OUT
+    topics = {".".join(table["topic"].split(".")[-2:]): table["topic"] for table in WRITTEN.values()}
+    for table, names in unused.items():
+        assert set(names.split()) <= set(source_columns(topics[table])), table
 
 
 def test_two_tables_of_the_same_source_say_which_one_to_use():

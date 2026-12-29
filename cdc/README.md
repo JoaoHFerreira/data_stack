@@ -128,7 +128,7 @@ them). It creates `cdc_it_pg` / `cdc_it_my`, their slot, publication and connect
 drops all of them at the end. It covers, for both engines: snapshot + streaming in hard
 and soft mode, a crash between the table commit and the Kafka commit, a run from
 earliest, a new column, TOAST (Postgres), incremental snapshots, reading them again, a
-restored table, S3 + change log and the merge of its files, the
+restored table, a column that is removed with its stored values, S3 + change log and the merge of its files, the
 Docker image, maintenance and the continuous-mode latency (`CDC_IT_RESULTS=<file>` writes
 the samples). Its tables are its own. [e2e/cdc](../e2e/cdc/README.md) tests the simulator's tables, the
 connectors as the Helm charts deploy them, and all of it in a cluster.
@@ -163,8 +163,10 @@ the INSERT into the signal table.
 - Adding a nullable column is automatic: the next event adds it to the Delta table.
 - Postgres: Debezium picks up a column only after a row with it is changed. The rows
   already present get the column from the next incremental snapshot.
-- Drops, renames and incompatible type changes stop the applier (exit 1,
-  `SchemaChangeError`). Decide per table: add the new column under a new name, or
+- A column that the source or the connector no longer sends stays in the table: old rows keep their value, new rows have
+  none. To remove what is stored: [runbook](docs/runbook.md#remove-a-column).
+- A renamed column is a new one beside the old one.
+- An incompatible type change stops the applier (exit 1, `SchemaChangeError`). Decide per table: add the new column under a new name, or
   rebuild the table (move the old one away, then reset the group and replay, or run an
   incremental snapshot).
 - MySQL DDL is recorded in the schema-history topic. Never delete that topic, or the

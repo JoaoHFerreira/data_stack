@@ -188,4 +188,6 @@ too.
 - `query.py` refuses any clause it does not list, because the parser accepts far more than is handled.
 - The tests replace only the connection of duckdb-bronze (`tests/integration/duckdb_file_bronze.py`)
   and the Kafka consumer of cdc-applier (`brokerless_applier.py`).
+- A column in a connector's `column.exclude.list` has no source: a value of it in the table is older. Only plain names are
+  understood; a pattern makes the columns of the table unknown.
 - `connectors.py` renders an instance as `cdc/connectors/cdcctl.py` does; a test compares both.

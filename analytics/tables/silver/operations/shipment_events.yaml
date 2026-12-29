@@ -16,18 +16,6 @@ columns:
   - name: event_time
     type: timestamp
     description: When it happened
-  - name: location
-    type: varchar
-    description: Where the parcel was, as the carrier wrote it; the last one is the city of the customer
-    personal: true
-  - name: description
-    type: varchar
-    description: Text of the carrier, who can write a name or an address in it
-    personal: true
-  - name: carrier_payload
-    type: varchar
-    description: "JSON: the message as the carrier sent it"
-    personal: true
   - name: created_at
     type: timestamp
     description: When the row was created in the source

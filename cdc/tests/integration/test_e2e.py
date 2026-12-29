@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import signal
 import statistics
 import subprocess
@@ -28,6 +29,7 @@ from psycopg.rows import dict_row
 
 import cdcctl
 from conftest import (
+    CONNECT_URL,
     KAFKA,
     MY,
     PG,
@@ -35,6 +37,7 @@ from conftest import (
     norm,
     read_delta,
     record_result,
+    reset_kafka,
     run_applier,
     wait_settled,
     wait_until,
@@ -446,13 +449,13 @@ def test_05_unchanged_toast_values_are_kept(src):
     assert len(note) == 800 * 32
 
 
-def test_06_incremental_snapshot_signal(src):
+def ask_for_a_snapshot(src, table):
+    """Run the SQL of `cdcctl signal-sql` on the source."""
     vars_ = src.connector_vars()
     if src.kind == "pg":
         vars_["SIGNAL_DATA_COLLECTION"] = "public.debezium_signal"
     path = Path(f"/tmp/{src.name}-signal.env")
     path.write_text("".join(f"{k}={val}\n" for k, val in vars_.items()))
-    table = "public.customers" if src.kind == "pg" else f"{src.db}.customers"
     proc = subprocess.run(
         [
             sys.executable,
@@ -462,7 +465,7 @@ def test_06_incremental_snapshot_signal(src):
             "--tables",
             table,
             "--id",
-            f"it-{int(time.time())}",
+            f"it-{time.time_ns()}",
         ],
         capture_output=True,
         text=True,
@@ -470,6 +473,14 @@ def test_06_incremental_snapshot_signal(src):
     )
     path.unlink()
     src.execute(proc.stdout.strip().rstrip(";"))
+
+
+def full_name(src, table):
+    return f"{'public' if src.kind == 'pg' else src.db}.{table}"
+
+
+def test_06_incremental_snapshot_signal(src):
+    ask_for_a_snapshot(src, full_name(src, "customers"))
     src.execute("UPDATE customers SET name = 'during resnapshot' WHERE id = 9")
     time.sleep(5)
     wait_settled(topics(src), quiet=5)
@@ -606,3 +617,85 @@ def test_11_reading_a_snapshot_again_brings_no_old_value_back(src):
     code, result, stderr = run_applier(document, "--once")
     assert code == 0, stderr
     assert_equal(src, document)
+
+
+def test_12_a_removed_column_leaves_no_stored_value(src):
+    """docs/runbook.md, "Remove a column": the steps and their order."""
+    document = job(src, "remove", "soft", changelog=True)
+    apply_until_equal(src, document, soft=True)
+    folders = [document["tables"][0][part]["path"] for part in ("target", "changelog")]
+    secret = "address-to-erase@x.io"
+    src.execute(f"UPDATE customers SET email = '{secret}' WHERE id = 11")
+    src.execute("DELETE FROM customers WHERE id = 13")
+    wait_settled(topics(src))
+    apply_until_equal(src, document, soft=True)
+    assert any(row["email"] == secret for row in read_delta(folders[0]))
+    items = document["tables"][1]["target"]["path"]
+    items_before = DeltaTable(items).version()
+
+    # 1. No applier runs. 2. The connector gets the new configuration, and stops.
+    name = src.connector
+    config = src.connect.request("GET", f"/connectors/{name}/config")
+    config["column.exclude.list"] = ",".join(f"{full_name(src, 'customers')}.{c}" for c in ("email", "note"))
+    stop(src)  # so that no task of the old configuration sends the next change
+    src.connect.request("PUT", f"/connectors/{name}/config", config)
+    resume(src)
+    assert_the_old_table_goes_on(src, document, folders[0])
+    stop(src)
+    # 3. The topic of the table, then its folders. The other table keeps both.
+    reset_kafka(src.topic("customers"), "no-group")
+    for folder in folders:
+        shutil.rmtree(folder)
+    # A change while everything is stopped arrives too.
+    src.execute("UPDATE customers SET name = 'while it was stopped' WHERE id = 14")
+    # 4. The connector starts, and reads the table again.
+    resume(src)
+    ask_for_a_snapshot(src, full_name(src, "customers"))
+    src.columns = [column for column in src.columns if column not in ("email", "note")]
+    # 5. The applier starts, with the same group.
+    apply_until_equal(src, document, soft=True, timeout=150)
+
+    rows = read_delta(folders[0])
+    assert not {"email", "note"} & set(rows[0])
+    assert 13 not in {row["id"] for row in rows}, "the history of deleted rows is lost: the runbook says so"
+    for folder in folders:
+        stored = [file for file in Path(folder).rglob("*") if file.is_file()]
+        assert stored
+        for file in stored:
+            text = str(pq.read_table(file).to_pylist()) if file.suffix == ".parquet" else file.read_text()
+            assert "@x.io" not in text and "note 1" not in text, file
+    assert DeltaTable(items).version() >= items_before
+
+
+def assert_the_old_table_goes_on(src, document, path):
+    """Until somebody builds the table again: an old row keeps its value, a new row has none."""
+    old = next(row["email"] for row in read_delta(path) if row["id"] == 15)
+    src.execute(
+        "UPDATE customers SET name = 'without email' WHERE id = 15",
+        f"INSERT INTO customers ({', '.join(src.columns)}) VALUES {src.customer_values(60, 'without email')}",
+    )
+
+    def arrived():
+        code, _, stderr = run_applier(document, "--once")
+        assert code == 0, stderr
+        found = {row["id"]: row["email"] for row in read_delta(path) if row["name"] == "without email"}
+        return found == {15: old, 60: None}
+
+    assert old is not None
+    wait_until(arrived, what="changes without the column")
+
+
+def stop(src):
+    cdcctl_run("stop", src.connector)
+    wait_until(lambda: src._connector_state(src.connector) == "STOPPED", timeout=60, what="stopped connector")
+
+
+def resume(src):
+    cdcctl_run("resume", src.connector)
+    status = src.connect.status
+    wait_until(lambda: not cdcctl.unhealthy(status(src.connector)), timeout=120, what="running connector")
+
+
+def cdcctl_run(*arguments):
+    command = [sys.executable, str(Path(cdcctl.__file__)), *arguments]
+    subprocess.run(command, check=True, env={**os.environ, "CONNECT_URL": CONNECT_URL})
