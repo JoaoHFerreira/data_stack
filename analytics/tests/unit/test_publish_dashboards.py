@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from lake import git_dashboards, git_definitions, git_metrics
-from publish_dashboards import DefinitionError, check_dashboards, main, with_formulas
+from lake import ANALYTICS, git_dashboards, git_definitions, git_metrics
+from publish_dashboards import METRIC, DefinitionError, check_dashboards, main, metric_mistakes, with_formulas
 
 DASHBOARD = {
     "name": "Sales",
@@ -52,17 +52,59 @@ def test_a_metric_is_replaced_by_its_formula_in_brackets():
     assert "metric" in dashboards["shop/sales"]["cards"][0]["sql"], "the input is left as it was"
 
 
+def test_lineage_finds_a_metric_with_the_same_pattern():
+    """The job runs in a plain Python image, so the two cannot share the code."""
+    lineage = (ANALYTICS.parent / "lineage/src/stack_lineage/dashboards.py").read_text()
+    assert re.findall(r'^_METRIC = re.compile\(r"(.+?)"\)', lineage, re.M) == [METRIC.pattern]
+
+
 def test_no_metric_is_left_in_the_published_cards_of_git():
     published = with_formulas(git_dashboards(), git_metrics())
     check_dashboards(published)
     assert "metric(" not in json.dumps(published)
 
 
+KNOWN = {"share": {"table": "gold/shop/t", "formula": "sum(a)"}}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT metric(share) FROM gold_shop.t",
+        "SELECT town, metric(share) AS s\nFROM gold_shop.t\nWHERE town = {{town}}\nGROUP BY 1\nORDER BY 2\n",
+        "SELECT EXTRACT(year FROM day), 1 - metric(share) FROM gold_shop.t GROUP BY 1",
+        "select date_trunc('month', day), metric(share) from gold_shop.t where x = 'from (a, b' limit 3",
+    ],
+)
+def test_a_metric_from_its_own_table_is_right(sql):
+    assert metric_mistakes(sql, KNOWN) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "gold_shop.t, gold_shop.other",
+        "gold_shop.t\n  , gold_shop.other",
+        "gold_shop.t JOIN gold_shop.t b ON true",
+        "gold_shop.t CROSS JOIN gold_shop.other",
+        "gold_shop.t b",
+        "(gold_shop.t)",
+        "gold_shop.t WHERE a IN (SELECT a FROM gold_shop.other)",
+        "gold_shop.t UNION ALL SELECT 1 FROM gold_shop.t",
+        "gold_shop.t -- , gold_shop.other",
+        "gold_shop.other",
+    ],
+)
+def test_a_metric_with_any_other_source_is_refused(source):
+    (mistake,) = metric_mistakes(f"SELECT metric(share) FROM {source}", KNOWN)
+    assert mistake.startswith("metric share needs FROM gold_shop.t and nothing else")
+
+
 @pytest.mark.parametrize(
     ("sql", "message"),
     [
         ("SELECT metric(shar) FROM gold_shop.t", "Total: there is no metric shar"),
-        ("SELECT metric(share) FROM gold_shop.other", "Total: metric share is defined on gold_shop.t"),
+        ("SELECT metric(share) FROM gold_shop.other", "Total: metric share needs FROM gold_shop.t and"),
     ],
 )
 def test_a_wrong_metric_stops_the_publishing(sql, message, monkeypatch, capsys, tmp_path):

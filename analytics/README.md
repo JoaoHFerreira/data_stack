@@ -270,8 +270,8 @@ GROUP BY 1
 ```
 
 The job puts the formula in its place, in brackets, before it sends the card. So Metabase shows plain SQL, and a changed file
-reaches every card at the next deployment. The card reads the table of the metric and no other. A name that does not exist, or another table,
-is a line in `check-metrics` and stops the publishing before anything is changed.
+reaches every card at the next deployment. The card is one plain `SELECT` from the table of the metric, named once: no second table, alias, subquery
+or comment, because a table read twice doubles a total. A name that does not exist, or another source, is a line in `check-metrics` and stops the publishing before anything is changed.
 
 `metric(...)` is not a function of Trino: to try the SQL of a card by hand, copy it from Metabase.
 

@@ -194,11 +194,11 @@ def test_the_dashboards_take_the_number_by_its_name_and_hold_no_copy():
     ("sql", "line"),
     [
         ("SELECT metric(on_tim) FROM gold_shop.parcels", "there is no metric on_tim"),
-        ("SELECT metric(on_time) FROM gold_shop.sales", "is defined on gold_shop.parcels, so read only that"),
+        ("SELECT metric(on_time) FROM gold_shop.sales", "metric on_time needs FROM gold_shop.parcels and"),
         ("SELECT metric('on_time') FROM gold_shop.parcels", "a metric is written as metric(name)"),
         (
             "SELECT metric(on_time) FROM gold_shop.parcels JOIN gold_shop.sales ON true",
-            "metric on_time is defined on gold_shop.parcels, so read only that table",
+            "metric on_time needs FROM gold_shop.parcels and nothing else",
         ),
     ],
 )

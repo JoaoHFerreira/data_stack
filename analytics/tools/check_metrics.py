@@ -123,7 +123,7 @@ def _part_mistakes(formula: exp.Expression) -> Found:
             yield f"formula: {nullif.sql(DIALECT)} is not allowed; the second value of nullif() is always 0"
     numbers = [number.parent for number in formula.find_all(exp.Literal)]
     if not all(isinstance(place, (exp.Nullif, exp.DataTypeParam)) for place in numbers):
-        yield "formula: a fixed number is not allowed, except the 0 in nullif(): it would count once per group"
+        yield "formula: a fixed number is not allowed: it counts once per group. Only the 0 of nullif() is"
     if any(inner.find_ancestor(exp.Sum) for inner in formula.find_all(exp.Sum)):
         yield "formula: a sum() cannot be inside another sum()"
     for column in formula.find_all(exp.Column):

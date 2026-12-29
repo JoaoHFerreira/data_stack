@@ -67,17 +67,34 @@ def by_name(metrics: Mapping[str, Any]) -> dict[str, Json]:
     return {path.rsplit("/", 1)[-1]: metric for path, metric in metrics.items()}
 
 
+def _reads_only(table: str, sql: str) -> bool:
+    """Is this one SELECT from this one table, named once? A table read twice would double a total.
+
+    There is no SQL parser in the image of this job, so whatever is not plainly right is refused.
+    """
+    text = re.sub(r"'[^']*'", "''", sql)
+    if re.search(r"--|/\*", text) or len(re.findall(r"(?i)\bselect\b", text)) != 1:
+        return False
+    # What is in brackets reads no table, as there is no second SELECT: EXTRACT(year FROM day).
+    while (shorter := re.sub(r"\([^()]*\)", " ", text)) != text:
+        text = shorter
+    clauses = re.findall(r"(?is)\bfrom\b(.*?)(?=\b(?:where|group|having|order|limit)\b|$)", text)
+    return [clause.strip() for clause in clauses] == [table]
+
+
 def metric_mistakes(sql: str, metrics: Mapping[str, Json]) -> list[str]:
     """What is wrong with the metrics that a card names. Also asked by tools/check_metrics.py."""
     mistakes = []
-    read = {table.rstrip(",;)") for table in re.findall(r"(?i)\b(?:FROM|JOIN)\s+(\S+)", sql)}
     for name in dict.fromkeys(METRIC.findall(sql)):
         if name not in metrics:
             mistakes.append(f"there is no metric {name}")
             continue
         layer, domain, table = str(metrics[name]["table"]).split("/")
-        if read != {f"{layer}_{domain}.{table}"}:
-            mistakes.append(f"metric {name} is defined on {layer}_{domain}.{table}, so read only that table")
+        if not _reads_only(f"{layer}_{domain}.{table}", sql):
+            mistakes.append(
+                f"metric {name} needs FROM {layer}_{domain}.{table} and nothing else: "
+                "no other table, alias, subquery or comment"
+            )
     if re.search(r"(?i)\bmetric\s*\(", METRIC.sub("", sql)):
         mistakes.append("a metric is written as metric(name)")
     return mistakes
@@ -100,7 +117,9 @@ def _with_formula(card: Json, metrics: Mapping[str, Json]) -> Json:
     if mistakes := metric_mistakes(card["sql"], metrics):
         raise DefinitionError(f"{card['name']}: {mistakes[0]}")
     # In brackets, so that `1 - metric(x)` is right for every formula.
-    return {**card, "sql": METRIC.sub(lambda found: f"({metrics[found[1]]['formula']})", card["sql"])}
+    formulas = {name: f"({metric['formula']})" for name, metric in metrics.items()}
+    sql = METRIC.sub(lambda found: formulas[found[1]], card["sql"])
+    return {**card, "sql": sql}
 
 
 def check_dashboards(dashboards: Mapping[str, Any]) -> None:

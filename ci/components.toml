@@ -213,6 +213,7 @@ paths = [
   "k8s/charts/pipeline-runtime/files/**",
   "airflow/dags/domains/**",
   "docs/business-rules.md",
+  "lineage/src/stack_lineage/dashboards.py",
   "lineage/tests/integration/duckdb_file_bronze.py",
   "k8s/charts/cdc-applier/values.yaml",
   "oltp_simulator/src/oltp_simulator/schema/**",
