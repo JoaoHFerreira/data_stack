@@ -67,7 +67,7 @@ Status: 🔨 being built, 📝 designed or being evaluated, ❌ not started.
 | # | Missing | Today | Size | Status |
 |---|---|---|---|---|
 | A1 | One sign-in for Airflow, Metabase and what comes next | each tool has its own accounts; no chart configures single sign-on | M | ❌ |
-| A2 | Roles: who may see, build and approve | not defined anywhere | M | ❌ |
+| A2 | Roles: who may see, build and approve | four are [designed](portal-database.md#the-tables), with [steps](numbers-access-api.md#2-sign-in-and-roles) | M | 📝 |
 | A3 | Access per domain | the identities are per layer: `silver-runner` reads all of bronze, whichever team owns the pipeline | L | ❌ |
 | A4 | Access per column and row | nothing | L | ❌ |
 | A5 | Ask for access, approve it, let it expire | nothing | M | ❌ |
@@ -119,8 +119,8 @@ API that we connect ourselves is code to maintain for years.
 |---|---|---|---|---|
 | E1 | SQL on the lake | Trino on a laptop, for gold. Athena on AWS is proposed | L | 🔨 |
 | E2 | Metabase on gold | one dashboard on a laptop. On AWS it reads the source databases | S, after E1 | 🔨 |
-| E3 | Shared metrics: "revenue" defined once | nothing | M | ❌ |
-| E4 | Data API for applications | nothing | L | ❌ |
+| E3 | Shared metrics (a semantic layer): "revenue" defined once | nothing; [proposal](numbers-access-api.md#1-semantic-layer) | M | 📝 |
+| E4 | Data API for applications | nothing; [proposal](numbers-access-api.md#3-api-as-a-product) | L | 📝 |
 | E5 | Send data back to business tools, scheduled exports | nothing | M | ❌ |
 | E6 | Questions in plain language | chapter 6 of the roadmap | L | ❌ |
 
