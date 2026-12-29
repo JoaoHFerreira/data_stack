@@ -582,6 +582,11 @@ summary {
 .facts dd {
   font-weight: 600;
 }
+.number {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
 .scroll,
 pre {
   overflow-x: auto;

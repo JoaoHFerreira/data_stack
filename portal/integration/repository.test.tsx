@@ -68,6 +68,17 @@ it('opens every table with its real columns and rules', async () => {
   }
 });
 
+it('shows the numbers with one meaning at their table', async () => {
+  const tables = catalog.tables.filter(({ numbers }) => numbers);
+  expect(tables.map(({ id }) => id)).toContain('gold-commerce-delivery-performance');
+  for (const { id, numbers } of tables) {
+    const text = await open(`table-${id}`);
+    for (const { title, meaning, rule } of numbers ?? [])
+      for (const part of [title, meaning, rule.title]) expect(text, id).toContain(part);
+    cleanup();
+  }
+});
+
 it('draws all tables in the lineage, and lists them at home', async () => {
   for (const route of ['lineage', 'home']) {
     const text = await open(route);

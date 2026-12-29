@@ -94,6 +94,20 @@ export interface Filter {
   value: string;
 }
 
+/** A number of analytics/metrics: one definition for everybody who shows it. */
+export interface SharedNumber {
+  name: string;
+  title: string;
+  meaning: string;
+  /** share, count or amount. */
+  unit: string;
+  owner: string;
+  /** Names of columns of its table. */
+  splitBy: string[];
+  /** The heading that defines it, its paragraphs, and the file they are in. */
+  rule: { title: string; text: string[]; file: string };
+}
+
 export interface Table {
   id: string;
   name: string;
@@ -200,6 +214,10 @@ export interface Table {
   watch?: Watch;
   /** The dashboards of analytics/dashboards that read this table, from the files. */
   dashboards?: Dashboard[];
+  /** The numbers that are defined once, from analytics/metrics. */
+  numbers?: SharedNumber[];
+  /** A file with a number of this domain could not be read: one may be missing. */
+  numbersUnread?: boolean;
 }
 
 /** A dashboard that reads a table. `link`: its address in the dataviz tool; null: the tool does not have it; absent: not asked. */
