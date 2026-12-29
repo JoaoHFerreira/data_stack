@@ -7,12 +7,15 @@ For AI coding agents. Human docs: [README.md](README.md).
 ```
 analytics/
 ├── tables/<layer>/<domain>/<table>.yaml    # what a table and its columns mean, for gold and silver
+├── metrics/<domain>/<name>.yaml            # one number that people share: table, formula, splits, rule
 ├── dashboards/<domain>/<dashboard>.yaml    # a Metabase dashboard: filter, cards with SQL, place and look
 ├── jobs/
 │   ├── register_tables.py       # makes Trino equal to tables/; run by the chart trino
 │   ├── publish_dashboards.py    # makes Metabase equal to dashboards/; run by the chart metabase
 │   └── check_columns.py         # the columns nobody described; run by the DAG, from the chart pipeline-runtime
-├── tools/check_tables.py        # the mistakes in tables/; for people and CI, in no chart or image
+├── tools/                       # for people and CI, in no chart or image
+│   ├── check_tables.py          # the mistakes in tables/
+│   └── check_metrics.py         # the mistakes in metrics/
 └── tests/
     ├── lake.py                  # the definitions as the charts pass them to the jobs
     ├── unit/                    # also: the charts hold links to these files (test_chart_files.py)
@@ -23,7 +26,8 @@ analytics/
 
 ```bash
 make -C analytics check-tables              # mistakes in tables/, one line each; ARGS=--json
-make -C analytics lint test-unit            # check-tables, then the jobs without Trino and Metabase
+make -C analytics check-metrics             # the same for metrics/
+make -C analytics lint test-unit            # both checks, then the jobs without Trino and Metabase
 make -C analytics test-integration          # the jobs against both in Docker, with the image and settings of their charts
 cd analytics && uv run pytest tests/integration/test_check_columns.py   # only the column check: no Docker, seconds
 make -C processors/duckdb/gold test-unit    # the definitions against what the gold jobs write
@@ -69,9 +73,15 @@ make -C e2e test-unit                       # the comparison that the end-to-end
     order. It fails when a column that sounds personal is not marked. `NOT_PERSONAL` there has the exceptions, each with its
     reason: a new one needs the owner. The two tables of one source name each other, with the titles of the portal.
     A live table of MySQL that can keep rows after a cascaded delete says so; a second one makes a test fail, because only one was accepted.
+17. A metric reads one gold table and only adds up: `sum()`, and shares of sums. `tools/check_metrics.py` has the list of what a
+    formula may contain (`PARTS`); a wider list needs a reason why the number stays right for every split.
+18. The portal runs `tools/check_tables.py` alone, in a copy with few packages. So it must not import `check_metrics.py` or
+    `sqlglot`; the other way round is fine.
 
 ## How to
 
+- **Add a metric**: only with the owner's yes. The rule comes first, in docs/business-rules.md, then the file in `metrics/`. While
+  a card of a dashboard shows the same number, it needs the same formula (`tests/unit/test_check_metrics.py`).
 - **Add a live table**, or a column to a table that CDC copies: describe it in the same pull request as the change in the source
   or in the chart `cdc-applier`. The type is the one that `cdc/applier/src/cdc_applier/schema.py` writes, so an unsigned
   `BIGINT` of MySQL is `decimal(20,0)`, and a `TINYINT(1)` an integer.

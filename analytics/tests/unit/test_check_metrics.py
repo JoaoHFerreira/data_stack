@@ -1,0 +1,162 @@
+"""One bad metric per kind of mistake: each gives exactly one line."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from check_metrics import METRICS, RULES, check, main
+from check_tables import PIPELINES, TABLES, read_yaml
+from lake import git_dashboards
+
+METRIC = """\
+title: Share on time
+description: Of the parcels that arrived, the share that was on time.
+owner: data-team
+table: gold/shop/parcels
+formula: CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)
+unit: share
+split_by: [month, carrier]
+rule: docs/business-rules.md#parcels-one-row-per-month
+"""
+AMOUNT = """\
+title: Net sales
+description: Sales without discounts.
+owner: data-team
+table: gold/shop/sales
+formula: sum(gross - discount)
+unit: amount
+split_by: [day, currency]
+rule: docs/business-rules.md#3-days-are-utc
+"""
+
+
+def table(keys: str, **columns: str) -> str:
+    listed = "".join(f"  - name: {name}\n    type: {kind}\n" for name, kind in columns.items())
+    return f"keys: [{keys}]\ncolumns:\n{listed}"
+
+
+FILES = {
+    "tables/gold/shop/parcels.yaml": table(
+        "month, carrier", month="date", carrier="varchar", on_time="bigint", late="bigint", days_avg="double"
+    ),
+    "tables/gold/shop/sales.yaml": table(
+        "day, currency", day="date", currency="varchar", gross="decimal(12,2)", discount="decimal(12,2)"
+    ),
+    "tables/silver/shop/orders.yaml": table("order_id", order_id="bigint"),
+    "domains/shop/_defaults.yaml": "default_args:\n  owner: data-team\n",
+    "rules.md": "# Rules\n\n### 3. Days are UTC\n\n### `parcels`: one row per month\n",
+}
+
+
+def folders(tmp_path: Path, metrics: dict[str, str]) -> list[Path]:
+    for name, text in {**FILES, **{f"metrics/{name}": text for name, text in metrics.items()}}.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return [tmp_path / name for name in ("metrics", "tables", "domains", "rules.md")]
+
+
+def messages(tmp_path: Path, text: str) -> list[str]:
+    return [item.message for item in check(*folders(tmp_path, {"shop/number.yaml": text}))]
+
+
+def changed(text: str, old: str, new: str) -> str:
+    assert old in text
+    return text.replace(old, new, 1)
+
+
+@pytest.mark.parametrize("text", [METRIC, AMOUNT])
+def test_a_right_file_has_no_mistake(tmp_path, text):
+    assert messages(tmp_path, text) == []
+
+
+def test_the_metrics_of_the_repository_have_no_mistake():
+    assert [str(mistake) for mistake in check(METRICS, TABLES, PIPELINES, RULES)] == []
+
+
+FORMULA = "CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "line"),
+    [
+        ("sum(late)", "sum(lat)", "column lat does not exist, did you mean late?"),
+        ("sum(late)", "sum(days_avg)", "column days_avg is double. Only whole numbers and decimals"),
+        ("sum(late)", "late", "column late must be inside sum()"),
+        ("sum(late)", "avg(late)", "AVG(late) is not allowed"),
+        ("CAST(sum(on_time) AS double)", "sum(on_time)", "whole numbers divide to 0"),
+        ("nullif(sum(on_time) + sum(late), 0)", "(sum(on_time) + sum(late))", "divide by nullif(..., 0)"),
+        (FORMULA, "sum(CAST(on_time AS double) / nullif(late, 0))", "divide the sums"),
+        (FORMULA, "(SELECT sum(on_time) FROM other)", "is not allowed"),
+        (FORMULA, "CAST(1 AS double)", "must add something up with sum()"),
+        (FORMULA, "sum(on_time", "formula must be one calculation in SQL"),
+        (FORMULA, "sum(on_time); DROP TABLE x", "formula must be one calculation in SQL"),
+        ("owner: data-team", "owner: dta-team", 'owner "dta-team" is not known, did you mean data-team?'),
+        ("owner: data-team\n", "", "owner is missing"),
+        ("rule: ", "rul: ", 'unknown key "rul", did you mean rule?'),
+        ("gold/shop/parcels", "gold/shop/parcel", 'table "gold/shop/parcel" is not a described gold table'),
+        ("gold/shop/parcels", "silver/shop/orders", 'table "silver/shop/orders" is not a described gold'),
+        ("unit: share", "unit: shre", 'unit "shre" is not known, did you mean share?'),
+        ("[month, carrier]", "[month, carier]", "column carier does not exist, did you mean carrier?"),
+        ("[month, carrier]", "[month, month]", "split_by names month twice"),
+        ("[month, carrier]", "month", "split_by must be a list"),
+        ("#parcels-one", "#parcel-one", "there is no heading parcel-one-row-per-month, did you mean"),
+        ("docs/business-rules.md#", "README.md#", "rule must be a link to the heading"),
+        ("title: Share on time", "title: ''", "title must say in words"),
+        ("unit: share", "unit: amount", "an amount needs a table with currency in its keys"),
+    ],
+)
+def test_each_mistake_is_one_line(tmp_path, old, new, line):
+    found = messages(tmp_path, changed(METRIC, old, new))
+    assert len(found) == 1, found
+    assert line in found[0]
+
+
+def test_an_amount_is_always_split_by_currency(tmp_path):
+    found = messages(tmp_path, changed(AMOUNT, "[day, currency]", "[day]"))
+    assert found == ["an amount must have currency in split_by: two currencies are never added up"]
+
+
+def test_a_name_and_a_title_are_used_once(tmp_path):
+    files = {"a/on_time.yaml": METRIC, "b/on_time.yaml": METRIC}
+    assert [str(item) for item in check(*folders(tmp_path, files))] == [
+        'b/on_time.yaml: the name "on_time" is also that of a/on_time.yaml',
+        'b/on_time.yaml: the title "Share on time" is also that of a/on_time.yaml',
+    ]
+
+
+@pytest.mark.parametrize("name", ["on_time.yaml", "shop/on_time.yml", "shop/On_time.yaml"])
+def test_a_wrong_place_is_named(tmp_path, name):
+    found = check(*folders(tmp_path, {name: METRIC}))
+    assert [str(item) for item in found] == [f"{name}: a metric is <domain>/<name>.yaml, in lower case"]
+
+
+def test_the_command_in_words_and_in_json(tmp_path, capsys):
+    paths = folders(tmp_path, {"shop/number.yaml": changed(METRIC, "unit: share", "unit: x")})
+    options = [
+        text
+        for name, path in zip(("metrics", "tables", "pipelines", "rules"), paths, strict=True)
+        for text in (f"--{name}", str(path))
+    ]
+    assert main(options) == 1
+    assert capsys.readouterr().out.startswith('shop/number.yaml: unit "x" is not known')
+    assert main([*options, "--json"]) == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["version"], answer["files"], len(answer["mistakes"])) == (1, 1, 1)
+
+
+def test_a_folder_without_files_does_not_pass(tmp_path):
+    assert main(["--metrics", str(tmp_path)]) == 2
+
+
+def test_the_dashboards_use_the_formula_of_the_metric():
+    """Until a card can name a metric, its SQL holds a copy: the two must not drift apart."""
+    metrics = {path.stem: read_yaml(path)[1]["formula"] for path in METRICS.glob("*/*.yaml")}
+    cards = [card for dashboard in git_dashboards().values() for card in dashboard["cards"]]
+    for name, formula in metrics.items():
+        shown = [card for card in cards if f" AS {name}\n" in card["sql"]]
+        assert shown, f"no card shows {name}"
+        assert all(f"{formula} AS {name}\n" in card["sql"] for card in shown), name

@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: a proposal; nothing here is built, and the order is not decided.** The owner asked on 29 December 2026 to attach three
+**Status: decided on 29 December 2026; step 1 of the semantic layer is built.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -10,7 +10,9 @@ already, under other names and without steps. This page gives each one a name, a
 | **Access by role** | the portal knows who you are, and your role decides what you see and may do | [roadmap, chapter 5](../ROADMAP.md#chapter-5-controlled-access); [A1, A2 and A5](self-service.md#a-people-and-access); [step 13](portal-connections.md#last-needs-a-design-or-does-not-exist-yet), with its [tables](portal-database.md) |
 | **API as a product** | an application gets data from an address that has an owner, a description, a version and limits | [roadmap, chapter 5](../ROADMAP.md#chapter-5-controlled-access), "Data API"; [E4](self-service.md#e-use-it); [step 17](portal-connections.md#last-needs-a-design-or-does-not-exist-yet) |
 
-## The proposed order
+All three stand on the **gold tables**: they are the data products that people, dashboards and applications use.
+
+## The order
 
 ```mermaid
 flowchart LR
@@ -42,36 +44,32 @@ with its meaning and its owner. Somebody who builds a dashboard takes a number b
   ([questions.py](../../portal/server/src/portal_server/questions.py)). So the share on time cannot be asked there.
 
 **The idea.** One small file per number, next to the [table descriptions](../../analytics/README.md). It names the table, the
-formula, the columns by which the number may be split, the rule it follows and its owner. For example, not a decided format:
-
-```yaml
-name: on_time_share
-title: Share on time
-table: gold/commerce/delivery_performance
-# as docs/business-rules.md defines it, written as in the dashboard: whole numbers would divide to 0
-formula: CAST(sum(on_time) AS double) / nullif(sum(on_time) + sum(late), 0)
-split_by: [month, warehouse_code, carrier]
-rule: docs/business-rules.md#delivery_performance-one-row-per-month-warehouse-and-carrier
-owner: data-team
-```
+formula, the columns by which the number may be split, the rule it follows and its owner. The format, with the first
+number, is in [analytics/](../../analytics/README.md#metrics-one-definition-for-each-number).
 
 `business-rules.md` stays the place where the owner decides what a number means; the file is how a program reads it.
 
 | Step | What | The proof, without an account |
 |---|---|---|
-| 1 | First a comparison on half a page: the share on time in a file of our own, in dbt's semantic layer and in Metabase's metrics. Then the format, a check of it, and this first number | CI refuses a file with an unknown table or column, or without an owner or rule |
+| 1 ✅ | First a comparison on half a page: the share on time in a file of our own, in dbt's semantic layer and in Metabase's metrics. Then the format, a check of it, and this first number | CI refuses a file with an unknown table or column, or without an owner or rule |
 | 2 | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
 | 3 | The portal shows the numbers of a table, with meaning and owner | the page of the table, from the real files |
 | 4 | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
 | 5 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
 
-**Our own files, or a tool?** dbt, which we use for tests, has a semantic layer, and Metabase, which shows our dashboard, has
-metrics. Our own files are the proposal, because we have few numbers on a few tables, and the portal and lineage already read
-files of this kind. That is a judgment: nothing was tried. So step 1 compares them before the format is fixed, because each
-further file makes a change dearer. If there are ever many numbers over several tables, compare again: we would be writing a
-tool ourselves.
+**Our own files, or a tool?** Step 1 built the share on time per carrier with both tools that the project already has. Both gave
+the right answer, also an empty one for a carrier without deliveries.
 
-**Waits for the owner:** a yes to the order. A new number, or another meaning of one, is always the owner's.
+| Way | What we saw | The price |
+|---|---|---|
+| dbt with MetricFlow (dbt 1.12, dbt-metricflow 0.16) | right, with readable SQL; dbt also writes the definition in an open format for other tools | a dbt model for each gold table, because a source is refused, and a table of days. It refuses the name `month`, which is a column of ours. Packages of about 365 MB for whoever asks a number |
+| Metrics of Metabase (0.66) | right, and easy to use for whoever builds a question by clicking | the definition lives in Metabase's own database, not in Git. The portal and an API would depend on Metabase |
+| **Our own files: chosen** | one file that the portal, lineage and the dashboards can read | we write the check and the use of it ourselves |
+
+We have few numbers, each on one table. **Compare again when a number needs two tables, or when there are more than about
+twenty.** dbt is then the first candidate: a file of ours has the same parts as a metric there.
+
+**Waits for the owner:** nothing for these steps. A new number, or another meaning of one, is always the owner's.
 
 ## 2. Sign-in and roles
 
@@ -92,14 +90,14 @@ designed: *reader*, *builder*, *approver* and *admin*, each for one domain or fo
 Saving a half-filled form (13d) comes later. **Until step 3 is built, the server answers only on its own computer**: after step 1 it
 knows who somebody is, but not what they may do.
 
-**The stand-in is not a choice of product.** The advice stays to use the [sign-in that the company has](self-service.md#what-the-owner-decides)
+**The stand-in is not a choice of product** (the owner agreed on 29 December 2026). The advice stays to use the [sign-in that the company has](self-service.md#what-the-owner-decides)
 and not to run our own. Keycloak, a free sign-in server, may play that company in the tests on kind, and nowhere else.
 
 **What this does not do.** The roles are for the portal. Trino, Metabase and Airflow keep their own users, so a person with a
 password there still sees what that user sees (A1, A3 and A4 in [self-service.md](self-service.md#a-people-and-access)).
 
-**Waits for the owner:** [question 8](../QUESTIONS.md#needs-some-thought). Step 1 can be built and tried before the company's
-sign-in is known, but like everything here only after a yes to the order. Connecting the real sign-in stays with the owner: it needs an
+**Waits for the owner:** [question 8](../QUESTIONS.md#needs-some-thought). The steps are built and tried before the company's
+sign-in is known. Connecting the real sign-in stays with the owner: it needs an
 account there and a secret.
 
 ## 3. API as a product

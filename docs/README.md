@@ -33,7 +33,7 @@ that every link in this index and in the others works.
 | How can the portal work with *an* orchestrator or *a* dataviz tool, and not only with Airflow and Metabase? | [detailed-todo/connectors.md](detailed-todo/connectors.md) (steps 1 to 4 are built: kinds of tools, interfaces, schemas, steps) |
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | What will the portal remember in a database of its own, and why only that? | [detailed-todo/portal-database.md](detailed-todo/portal-database.md) (a design, not built) |
-| How do a semantic layer, access by role and APIs as products fit in the plan? | [detailed-todo/numbers-access-api.md](detailed-todo/numbers-access-api.md) (a proposal, not built) |
+| How do a semantic layer, access by role and APIs as products fit in the plan? | [detailed-todo/numbers-access-api.md](detailed-todo/numbers-access-api.md) (the order is decided; the first step is built) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 | How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 

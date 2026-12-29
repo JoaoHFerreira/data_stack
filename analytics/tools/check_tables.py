@@ -68,7 +68,7 @@ class Mistake:
 Found = Iterator[tuple[str | None, str]]  # (column, message) of one file
 
 
-def _read(path: Path) -> tuple[str, Any]:
+def read_yaml(path: Path) -> tuple[str, Any]:
     """The text and the content of a YAML file. Raises ValueError with one line."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -81,27 +81,27 @@ def _read(path: Path) -> tuple[str, Any]:
         raise ValueError(f"cannot be read: {' '.join(str(error).split())}") from None
 
 
-def _meant(wrong: str, known: Iterable[str]) -> str:
+def meant(wrong: str, known: Iterable[str]) -> str:
     close = get_close_matches(wrong, list(known), n=1)
     return f", did you mean {close[0]}?" if close else ""
 
 
-def _is_text(value: Any) -> bool:
+def is_text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _keys_of(content: dict[Any, Any], required: Sequence[str], optional: Sequence[str]) -> Iterator[str]:
+def keys_of(content: dict[Any, Any], required: Sequence[str], optional: Sequence[str]) -> Iterator[str]:
     """Unknown and missing keys. A misspelled key is one mistake, not also a missing one."""
     known = (*required, *optional)
-    meant = set()
+    misspelled = set()
     for key in content:
         if key in known:
             continue
         close = get_close_matches(str(key), [name for name in known if name not in content], n=1)
-        meant.update(close)
+        misspelled.update(close)
         yield f'unknown key "{key}"' + (f", did you mean {close[0]}?" if close else "")
     for key in required:
-        if key not in content and key not in meant:
+        if key not in content and key not in misspelled:
             yield f"{key} is missing"
 
 
@@ -122,13 +122,13 @@ def _type_mistake(kind: Any) -> str | None:
 
 def _column_mistakes(column: dict[Any, Any], layer: str) -> Iterator[str]:
     optional = () if layer == "gold" else (PERSONAL,)
-    yield from _keys_of(column, COLUMN_KEYS, optional)
+    yield from keys_of(column, COLUMN_KEYS, optional)
     name = column.get("name")
     if "name" in column and not (isinstance(name, str) and COLUMN.fullmatch(name)):
         yield f'the name "{name}" must be lower case letters, digits and _, and not start with a digit'
     if "type" in column and (mistake := _type_mistake(column["type"])):
         yield mistake
-    if "description" in column and not _is_text(column["description"]):
+    if "description" in column and not is_text(column["description"]):
         yield "description must say in words what the column means"
     if PERSONAL in optional and PERSONAL in column and not isinstance(column[PERSONAL], bool):
         yield f"{PERSONAL} must be true or false"
@@ -144,16 +144,16 @@ def _columns_mistakes(columns: Any, layer: str) -> Found:
             yield str(position), "must have name, type and description, each on its own line"
             continue
         name = column.get("name")
-        label = name if _is_text(name) else str(position)
+        label = name if is_text(name) else str(position)
         yield from ((str(label), message) for message in _column_mistakes(column, layer))
-        if _is_text(name):
+        if is_text(name):
             if name in seen:
                 yield str(label), "is there twice"
             seen.add(str(name))
 
 
 def _key_mistakes(keys: Any, columns: Any) -> Iterator[str]:
-    if not isinstance(keys, list) or not keys or not all(_is_text(key) for key in keys):
+    if not isinstance(keys, list) or not keys or not all(is_text(key) for key in keys):
         yield "keys must be a list of column names, such as [order_id]"
         return
     for key in sorted({key for key in keys if keys.count(key) > 1}):
@@ -162,11 +162,11 @@ def _key_mistakes(keys: Any, columns: Any) -> Iterator[str]:
         return
     names = [column.get("name") for column in columns if isinstance(column, dict)]
     # A column without a readable name has its own line, and may be the key.
-    if len(names) != len(columns) or not all(_is_text(name) for name in names):
+    if len(names) != len(columns) or not all(is_text(name) for name in names):
         return
     for key in dict.fromkeys(keys):
         if key not in names:
-            yield f"key column {key} does not exist{_meant(key, map(str, names))}"
+            yield f"key column {key} does not exist{meant(key, map(str, names))}"
 
 
 def _place_mistakes(path: str, text: str) -> Iterator[str]:
@@ -209,14 +209,14 @@ def _table_mistakes(path: str, text: str, content: Any, owners: set[str]) -> Fou
         return
     layer = path.split("/", maxsplit=1)[0]
     optional = () if layer == "gold" else (LIVE,)
-    yield from ((None, message) for message in _keys_of(content, TABLE_KEYS, optional))
+    yield from ((None, message) for message in keys_of(content, TABLE_KEYS, optional))
     if optional:
         yield from ((None, message) for message in _live_mistakes(content))
-    if "description" in content and not _is_text(content["description"]):
+    if "description" in content and not is_text(content["description"]):
         yield None, "description must say in words what a row of the table is"
     owner = content.get("owner")
     if "owner" in content and not (isinstance(owner, str) and owner in owners):
-        yield None, f'owner "{owner}" is not known{_meant(str(owner), owners)}'
+        yield None, f'owner "{owner}" is not known{meant(str(owner), owners)}'
     if "columns" in content:
         yield from _columns_mistakes(content["columns"], layer)
     if "keys" in content:
@@ -229,12 +229,12 @@ def read_owners(pipelines: Path) -> tuple[set[str], list[Mistake]]:
     mistakes = []
     for path in sorted(pipelines.glob("*/*.yaml")):
         try:
-            content = _read(path)[1]
+            content = read_yaml(path)[1]
         except ValueError as error:
             mistakes.append(Mistake(f"{path.parent.name}/{path.name} (pipeline)", None, str(error)))
             continue
         arguments = content.get("default_args") if isinstance(content, dict) else None
-        if isinstance(arguments, dict) and _is_text(arguments.get("owner")):
+        if isinstance(arguments, dict) and is_text(arguments.get("owner")):
             owners.add(arguments["owner"])
     return owners, mistakes
 
@@ -253,7 +253,7 @@ def _file_mistakes(tables: Path, file: Path, owners: set[str]) -> Found:
         yield None, "no program reads this file: its name must end in .yaml"
         return
     try:
-        text, content = _read(file)
+        text, content = read_yaml(file)
     except ValueError as error:
         yield None, str(error)
         return

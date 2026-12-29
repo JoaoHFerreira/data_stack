@@ -176,7 +176,7 @@ check outside the cluster that expects a sign of life.
 ### O23: personal data is kept and readable
 
 - The CDC table `customers` only marks a deleted customer as deleted; the row stays. In a new installation it has no name, e-mail or phone;
-  a lake that ran before 2026-12-29 still holds the old values in its live tables, change log and Kafka until somebody follows
+  a test lake that ran before 2026-12-29 still holds the old values in its live tables, change log and Kafka until somebody follows
   [the runbook](../cdc/docs/runbook.md#remove-a-column).
 - Whoever erases a person must also look at *Shipment events (live)*: CDC keeps the events of a parcel when the source deletes them
   through `ON DELETE CASCADE`. New ones hold no text of the carrier.
