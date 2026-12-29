@@ -216,6 +216,11 @@ show it, or a value that changes with it, and those where it only decides which 
 dashboards in Git are known, not what people make in Metabase itself. A card that cannot be followed is named under
 "We cannot tell whether these use it".
 
+**Numbers with one meaning.** The page of a gold table lists its [shared numbers](../analytics/README.md#metrics-one-definition-for-each-number):
+what each one means, its unit, its owner, the columns to split it by, and the text of the rule behind it. They come from
+`analytics/metrics`, so this works without any tool. It shows no value yet. When a file there cannot be read, the page
+says that a number may be missing, and the home page names the file.
+
 **Text or not.** Some steps, such as "empty text becomes no value", change only text, and the job does not say which
 columns are text. Without the [lake](#lake) the page then says "maybe changed: if it is text". With it, the types of the
 raw table decide, as long as the clean table was made from the load that the raw table holds now (the time of the load is

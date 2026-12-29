@@ -9,6 +9,7 @@ import { DashboardLinks } from '../ui/Dashboards';
 import { count, LAYERS, show, toCsv } from '../ui/format';
 import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
+import { SharedNumbers } from '../ui/Numbers';
 import { ComesFrom, MoreColumns, RowDeciders } from '../ui/Origin';
 import {
   Bars,
@@ -324,6 +325,8 @@ export function TablePage({ id }: { id: string }) {
           <small role="status">{message}</small>
         </section>
       )}
+
+      <SharedNumbers table={table} />
 
       {catalog && table.layer === 'gold' && <AskTable key={id} table={table} />}
 

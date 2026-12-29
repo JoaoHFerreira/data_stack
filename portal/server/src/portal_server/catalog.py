@@ -6,6 +6,8 @@ Three kinds of files of the repository are put together:
 - analytics/tables says what a table and its columns mean, who owns it, and what is personal;
 - docs/business-rules.md says what the words mean.
 
+numbers.py adds the numbers of analytics/metrics, and dashboards.py who shows a table.
+
 The names of the keys are those of `Table` in portal/src/types.ts.
 """
 
@@ -17,6 +19,7 @@ from typing import Any
 
 from portal_server.dashboards import read_dashboards
 from portal_server.live_checks import jobs_with_checks
+from portal_server.numbers import add_numbers
 from portal_server.pipelines import Dataset, Job, ReadError, SourceTable, read_yaml, source_system
 from portal_server.words import action_text, reason, rule_text, schedule_text, title_of
 
@@ -47,6 +50,7 @@ def read_catalog(root: Path) -> Json:
     problems += [f"{DEFINITIONS}/{path}.yaml: no pipeline writes this table" for path in definitions]
     by_table, dashboard_problems = read_dashboards(root)
     problems += dashboard_problems
+    problems += add_numbers(root, tables)
     for table in tables.values():
         table["dashboards"] = by_table.get(table["id"], [])
     return {
