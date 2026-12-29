@@ -1,5 +1,5 @@
 export type Layer = 'source' | 'bronze' | 'silver' | 'gold';
-export type ColumnType = 'text' | 'number' | 'money' | 'date';
+export type ColumnType = 'text' | 'number' | 'money' | 'date' | 'share';
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
 
@@ -78,7 +78,8 @@ export interface Recipe {
   groups: Group[];
   filters: Filter[];
 }
-export type Operation = 'count' | 'sum' | 'average';
+export type Operation = 'count' | 'sum' | 'average' | 'shared';
+/** `shared`: `column` ends in the name of a number of analytics/metrics, not of a column. */
 export interface Measure {
   operation: Operation;
   column?: Ref;
@@ -104,6 +105,8 @@ export interface SharedNumber {
   owner: string;
   /** Names of columns of its table. */
   splitBy: string[];
+  /** Its file in the repository. */
+  file: string;
   /** The heading that defines it, its paragraphs, and the file they are in. */
   rule: { title: string; text: string[]; file: string };
 }
@@ -233,6 +236,10 @@ export interface Ask {
   splits: string[];
   /** Numbers in a currency: never added up over two of them. */
   money: string[];
+  /** The numbers of analytics/metrics that may be asked, each with the only columns to split it by. */
+  shared?: { name: string; title: string; unit: string; money: boolean; splits: string[] }[];
+  /** Those that may not, and why. */
+  refused?: { title: string; why: string }[];
 }
 
 export interface Watch {

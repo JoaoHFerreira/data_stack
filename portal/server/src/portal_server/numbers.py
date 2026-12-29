@@ -1,7 +1,7 @@
 """The numbers of analytics/metrics, for the page of their table: what each one means, and who answers for it.
 
 `analytics/tools/check_metrics.py` checks the files. Here a file only has to be readable: one that is not is
-named, and the other numbers stay. No value is computed here.
+named, and the other numbers stay. Asking for the value of one is in shared_numbers.py.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def add_numbers(root: Path, tables: dict[str, Json]) -> list[str]:
         try:
             table, number = _number(root, read_yaml(path, name), name)
             _known(table, tables, name)
-            tables[table].setdefault("numbers", []).append({"name": path.stem, **number})
+            tables[table].setdefault("numbers", []).append({"name": path.stem, "file": name, **number})
         except ReadError as error:
             problems.append(str(error))
             for item in tables.values():
@@ -75,7 +75,11 @@ def _rule(root: Path, link: str, name: str) -> Json:
     # The link comes from a file: it must not lead out of the documents.
     if Path(file).parent != Path("docs") or not path.is_file():
         raise ReadError(f"{name}: rule is not a link to a heading of a file in docs/")
-    for section in re.split(r"^#{1,6} ", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
+    try:
+        page = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ReadError(f"{name}: {file} cannot be read ({type(error).__name__})") from None
+    for section in re.split(r"^#{1,6} ", page, flags=re.M)[1:]:
         heading, _, text = section.partition("\n")
         if _anchor(heading) == anchor:
             blocks = [" ".join(block.split()) for block in text.strip().split("\n\n")]

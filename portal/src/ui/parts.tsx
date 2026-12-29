@@ -132,7 +132,7 @@ interface DataTableProps {
 }
 export function DataTable({ columns, rows, limit = 8, caption, onExplain, selected }: DataTableProps) {
   const right = (column: Column) =>
-    column.type === 'number' || column.type === 'money' ? 'right' : undefined;
+    ['number', 'money', 'share'].includes(column.type) ? 'right' : undefined;
   return (
     <>
       <div className="scroll">

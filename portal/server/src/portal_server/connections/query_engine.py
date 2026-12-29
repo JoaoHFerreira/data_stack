@@ -12,6 +12,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -34,6 +35,7 @@ from portal_server.questions import (
     gold_table,
     values,
 )
+from portal_server.shared_numbers import SharedNumber, agrees, names, read_shared
 from portal_server.try_gold import MOST_TRIED, trial
 
 VISIT_SECONDS = 8.0
@@ -69,7 +71,15 @@ class QueryEngine:
         for schema, name, column in query.rows:
             there.setdefault((schema, name), set()).add(column)
         gold = [table for table in tables if table["layer"] == "gold"]
-        return Additions({table["id"]: _ask(gold_table(table), there) for table in gold})
+        return Additions({table["id"]: self._ask(table, there) for table in gold})
+
+    def _ask(self, table: Json, there: Mapping[tuple[str, str], set[str]]) -> Json:
+        gold = gold_table(table)
+        answer = _ask(gold, there)
+        if gold is not None and "ask" in answer:
+            gold, refused = with_shared(self._repository, gold, table)
+            answer["ask"] |= _shared(gold, refused)
+        return answer
 
     def routes(self) -> APIRouter:
         router = APIRouter()
@@ -123,12 +133,12 @@ class QueryEngine:
             await asyncio.sleep(0.1)
 
     async def _result(self, request: Request, recipe: Recipe) -> Json:
-        sql = Question(await self._table(recipe.base), recipe).result()
+        sql = Question(await self._table(recipe.base, recipe), recipe).result()
         rows, asked = await self._run(request, sql, MOST_RESULTS + 1)
         return {"rows": rows[:MOST_RESULTS], "more": len(rows) > MOST_RESULTS, "sql": asked}
 
     async def _behind(self, request: Request, recipe: Recipe, labels: Sequence[Label]) -> Json:
-        table = await self._table(recipe.base)
+        table = await self._table(recipe.base, recipe)
         question = Question(table, recipe)
         ((count, *found),), _ = await self._run(request, question.total(labels), 1)
         numbers = dict(zip(question.needed, found, strict=True))
@@ -136,7 +146,9 @@ class QueryEngine:
         return {
             "count": count,
             "numbers": [
-                {"column": name, "value": numbers[name], "parts": _checked(name, parts, numbers)}
+                _made_of(table.shared[name], numbers)
+                if name in table.shared
+                else {"column": name, "value": numbers[name], "parts": _checked(name, parts, numbers)}
                 for name, parts in question.numbers.items()
             ],
             "columns": table.columns,
@@ -163,10 +175,13 @@ class QueryEngine:
         found = [value for (value,) in rows]
         return {"values": found, "more": len(found) == MOST_VALUES}
 
-    async def _table(self, table_id: str) -> GoldTable:
-        found = next((gold_table(table) for table in await self._tables() if table["id"] == table_id), None)
-        if found is None:
+    async def _table(self, table_id: str, recipe: Recipe | None = None) -> GoldTable:
+        table = next((table for table in await self._tables() if table["id"] == table_id), None)
+        found = gold_table(table) if table else None
+        if table is None or found is None:
             raise QuestionError("This table cannot be asked.")
+        if recipe and any(measure.operation == "shared" for measure in recipe.measures):
+            found, _ = await asyncio.to_thread(with_shared, self._repository, found, table)
         return found
 
     async def _tables(self) -> Sequence[Json]:
@@ -202,6 +217,44 @@ def _ask(table: GoldTable | None, there: Mapping[tuple[str, str], set[str]]) -> 
         return {"noAsk": "Its SQL does not prove that a number may be added up."}
     return {
         "ask": {"numbers": list(table.totals), "splits": list(table.splits), "money": sorted(table.money)}
+    }
+
+
+def with_shared(root: Path, gold: GoldTable, table: Json) -> tuple[GoldTable, list[Json]]:
+    """The table with the shared numbers that may be asked of it, and why the others may not."""
+    found, refused = read_shared(root, table)
+    asked = []
+    for number in found:
+        if unproven := [name for name in number.columns if name not in gold.totals]:
+            why = f"the SQL of the table does not prove that {', '.join(unproven)} may be added up"
+            refused.append({"title": number.title, "why": why})
+        else:
+            asked.append(number)
+    return replace(gold, shared=names(asked)), refused
+
+
+def _shared(gold: GoldTable, refused: Sequence[Json]) -> Json:
+    shared = [
+        {
+            "name": number.name,
+            "title": number.title,
+            "unit": number.unit,
+            "money": gold.is_money(number.name),
+            "splits": gold.splits_of(number),
+        }
+        for number in gold.shared.values()
+    ]
+    return {**({"shared": shared} if shared else {}), **({"refused": refused} if refused else {})}
+
+
+def _made_of(number: SharedNumber, numbers: Mapping[str, Any]) -> Json:
+    """A shared number and the sums in its formula. `agrees`: they give the number that is shown."""
+    value = numbers[number.name]
+    return {
+        "column": number.name,
+        "value": value,
+        "parts": [{"sign": 1, "column": name, "value": numbers[name]} for name in number.columns],
+        "agrees": agrees(number, numbers, value),
     }
 
 

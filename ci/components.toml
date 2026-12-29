@@ -375,6 +375,8 @@ paths = [
     "analytics/tools/check_tables.py",
     # The integration test asks Trino, with the files of the chart, for gold tables that the processor wrote.
     "analytics/jobs/register_tables.py",
+    # The check of the shared numbers uses it, and a test compares its cards with the portal.
+    "analytics/jobs/publish_dashboards.py",
     "k8s/charts/trino/files/etc/**",
     "k8s/charts/trino/values.yaml",
     "processors/duckdb/gold/src/**",

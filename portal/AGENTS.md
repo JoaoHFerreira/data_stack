@@ -94,6 +94,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - The query engine (`connections/query_engine.py`): the page sends a `Recipe`, never SQL. `questions.py` makes the query from names that the
   catalog has and that may be asked. `gold_sql.py` proves from the SQL of a gold table which columns may be added up: do not
   offer a number that it does not prove, and do not write such a list by hand.
+- A shared number (`shared_numbers.py`): the page sends its name, and the formula comes from `analytics/metrics`. The rules for a formula are only in
+  `analytics/tools/check_metrics.py`; do not write one here. When it allows a new part, `_value` must be able to calculate it.
+  `integration/test_query_engine.py` compares the answer with the card of the dashboard, in the same Trino.
 - `POST /api/query_engine/try` (`try_gold.py`, page: `ui/FirstRows.tsx`) gives the first rows of a gold table that nobody asked for yet. It is the query of
   `build_gold.py` with other table names: change `gold_query.py`, never the text here. A table with a personal column is not read at all,
   not even its other columns (the owner decided it). DuckDB does not know which columns are personal, so this check is the only one there.

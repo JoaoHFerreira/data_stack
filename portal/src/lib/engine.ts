@@ -1,5 +1,5 @@
 import { SAMPLE_ROWS } from '../samples/rows';
-import type { Column, Filter, Group, Measure, Recipe, Ref, Row, Table, Value } from '../types';
+import type { Column, Filter, Group, Measure, Recipe, Ref, Row, SharedNumber, Table, Value } from '../types';
 import { applyRules, maskValue, slug } from './pipeline';
 
 export type Tables = ReadonlyMap<string, Table>;
@@ -84,8 +84,16 @@ function passes(value: Value, filter: Filter): boolean {
   return filter.is === 'at least' ? left >= right : left <= right;
 }
 
+/** The shared number that a measure names. */
+export const sharedOf = ({ operation, column }: Measure, tables: Tables): SharedNumber | undefined => {
+  if (operation !== 'shared') return undefined;
+  const [table, name] = splitRef(column ?? '');
+  return tables.get(table)?.numbers?.find((number) => number.name === name);
+};
+
 export function measureTitle({ operation, column }: Measure, recipe: Recipe, tables: Tables): string {
   if (operation === 'count') return `Number of ${tables.get(recipe.base)?.title.toLowerCase() ?? 'rows'}`;
+  if (operation === 'shared') return sharedOf({ operation, column }, tables)?.title ?? '';
   const title = columnOf(column ?? '', tables)?.title.toLowerCase() ?? '';
   return operation === 'sum' ? `Total ${title}` : `Average ${title}`;
 }
@@ -179,6 +187,11 @@ export function recipeColumns(recipe: Recipe, tables: Tables): Column[] {
     const source = measure.column ? columnOf(measure.column, tables) : undefined;
     const title = measureTitle(measure, recipe, tables);
     const id = base?.columns.find((column) => column.key);
+    const shared = sharedOf(measure, tables);
+    if (shared) {
+      const type = shared.unit === 'share' ? 'share' : 'number';
+      return { name: shared.name, title, type, meaning: shared.meaning, from: [] };
+    }
     return {
       name: measureName(measure, recipe, tables),
       title,
@@ -215,7 +228,7 @@ export function toSql(recipe: Recipe, tables: Tables): string {
     return `${column} AS ${groupName(group, tables)}`;
   });
   const numbers = recipe.measures.map((measure) => {
-    const call = { count: 'count', sum: 'sum', average: 'avg' }[measure.operation];
+    const call = { count: 'count', sum: 'sum', average: 'avg', shared: 'metric' }[measure.operation];
     return `${call}(${measure.column ? sql(measure.column) : '*'}) AS ${measureName(measure, recipe, tables)}`;
   });
   const joins = recipeInputs(recipe, tables)

@@ -6,8 +6,8 @@ a value becomes a text or a date. What is not allowed is a `QuestionError`, a se
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated, Any, Literal
 
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from portal_server.connectors import CATALOG
 from portal_server.gold_sql import Parts, read_totals
+from portal_server.shared_numbers import AMOUNT, SharedNumber
 
 Json = dict[str, Any]
 CURRENCY = "currency"
@@ -38,7 +39,8 @@ class _Choice(BaseModel):
 
 
 class Measure(_Choice):
-    operation: Literal["count", "sum", "average"]
+    operation: Literal["count", "sum", "average", "shared"]
+    """`shared`: `column` is the name of a number of analytics/metrics. The page never sends its formula."""
     column: Name = ""
 
 
@@ -75,6 +77,7 @@ class GoldTable:
     """Column -> "text" or "date"."""
     totals: dict[str, Parts]
     money: frozenset[str]
+    shared: Mapping[str, SharedNumber] = field(default_factory=dict)
 
     @property
     def schema(self) -> str:
@@ -85,6 +88,16 @@ class GoldTable:
     @property
     def name(self) -> str:
         return self.path.rsplit("/", 1)[-1]
+
+    def is_money(self, name: str) -> bool:
+        """The unit alone is no guard, because a person can get it wrong: the columns count too."""
+        number = self.shared.get(name)
+        if number is None:
+            return name in self.money
+        return number.unit == AMOUNT or bool(self.money.intersection(number.columns))
+
+    def splits_of(self, number: SharedNumber) -> list[str]:
+        return [name for name in number.split_by if name in self.splits]
 
     @property
     def sql(self) -> str:
@@ -120,7 +133,7 @@ class Question:
     def result(self) -> str:
         """One row for each combination of the splits, newest first; one more than is shown."""
         groups = [f"{group.sql} AS {quoted(group.name)}" for group in self._groups]
-        numbers = [f"sum({quoted(name)}) AS {quoted(name)}" for name in self._numbers]
+        numbers = [self._calculated(name) for name in self._numbers]
         order = [
             f"{number}{' DESC' if group.is_date else ''}" for number, group in enumerate(self._groups, 1)
         ]
@@ -134,7 +147,7 @@ class Question:
 
     def total(self, labels: Sequence[Label]) -> str:
         """For one row of the result: how many rows of the table, each number, and what it is made of."""
-        numbers = [f"sum({quoted(name)}) AS {quoted(name)}" for name in self.needed]
+        numbers = [self._calculated(name) for name in self.needed]
         return self._select(['count(*) AS "rows"', *numbers], self._behind(labels))
 
     def rows(self, labels: Sequence[Label]) -> str:
@@ -149,12 +162,21 @@ class Question:
     @property
     def needed(self) -> list[str]:
         """The numbers of the question and those they are made of."""
-        parts = [part for name in self._numbers for _, part in self._table.totals[name]]
+        parts = [part for name in self._numbers for _, part in self.numbers[name]]
         return list(dict.fromkeys([*self._numbers, *parts]))
 
     @property
     def numbers(self) -> dict[str, Parts]:
-        return {name: self._table.totals[name] for name in self._numbers}
+        shared = {name: number.columns for name, number in self._table.shared.items()}
+        return {
+            name: tuple((1, part) for part in shared[name]) if name in shared else self._table.totals[name]
+            for name in self._numbers
+        }
+
+    def _calculated(self, name: str) -> str:
+        shared = self._table.shared.get(name)
+        # As the publishing of a dashboard does it: in brackets.
+        return f"({shared.formula}) AS {quoted(name)}" if shared else f"sum({quoted(name)}) AS {quoted(name)}"
 
     def _select(
         self, columns: list[str], conditions: list[str], tail: Sequence[str] = (), limit: int | None = None
@@ -180,6 +202,11 @@ class Question:
         return name
 
     def _number(self, measure: Measure) -> str:
+        if measure.operation == "shared":
+            table, _, name = measure.column.partition(".")
+            if table != self._table.id or name not in self._table.shared:
+                raise QuestionError("This number cannot be asked of this table.")
+            return name
         name = self._column(measure.column)
         if measure.operation != "sum" or name not in self._table.totals:
             raise QuestionError("Only totals can be asked: an average of averages would be wrong.")
@@ -189,6 +216,10 @@ class Question:
         name = self._column(reference)
         if name not in self._table.splits:
             raise QuestionError("Split and filter by a name or a date.")
+        for number in (self._table.shared[each] for each in self._numbers if each in self._table.shared):
+            if name not in number.split_by:
+                allowed = ", ".join(self._table.splits_of(number))
+                raise QuestionError(f"{number.title} can be split and filtered only by {allowed}.")
         return name, self._table.splits[name] == "date"
 
     def _group(self, group: Group) -> _Group:
@@ -207,7 +238,7 @@ class Question:
         reference = f"{self._table.id}.{CURRENCY}"
         one = any(item.column == reference and item.is_ == "is" for item in recipe.filters)
         split = any(group.column == reference for group in recipe.groups)
-        if self._table.money.intersection(self._numbers) and not (one or split):
+        if any(map(self._table.is_money, self._numbers)) and not (one or split):
             raise QuestionError(
                 "Split by currency, or choose one: money in two currencies cannot be added up."
             )

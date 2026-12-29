@@ -9,6 +9,7 @@ by the job of analytics/. So what is tested here is the way of a real number, fr
 from __future__ import annotations
 
 import base64
+import importlib
 import io
 import json
 import os
@@ -42,6 +43,7 @@ START = (
     "exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino"
 )
 SALES, PRODUCTS = "gold-commerce-daily-sales", "gold-commerce-product-sales"
+DELIVERIES = "gold-commerce-delivery-performance"
 ENDLESS = (
     "SELECT count(*) FROM UNNEST(sequence(1, 10000)) AS a (x), UNNEST(sequence(1, 10000)) AS b (y), "
     "UNNEST(sequence(1, 10000)) AS c (z) WHERE x + y + z = 0"
@@ -216,6 +218,58 @@ def test_a_number_is_explained_with_the_rows_that_it_is_made_of(client):
     assert answer["count"] == len(rows)
     assert sum(row["net_amount"] for row in rows) == answer["numbers"][0]["value"] == 20.0
     assert "_gold_processed_at" not in answer["columns"]
+
+
+def definitions(kind):
+    paths = (REPOSITORY / "analytics" / kind).rglob("*.yaml")
+    return {path.with_suffix("").as_posix(): yaml.safe_load(path.read_text()) for path in paths}
+
+
+def share(client, *groups):
+    """The share on time as the page asks for it, by its name."""
+    question = recipe(DELIVERIES, [], groups)
+    question["measures"] = [{"operation": "shared", "column": f"{DELIVERIES}.on_time_share"}]
+    answer = client.post("/api/query_engine/ask", json=question)
+    assert answer.status_code == 200, answer.text
+    return question, answer.json()["rows"]
+
+
+def test_the_share_on_time_is_empty_for_a_carrier_without_deliveries_and_shows_its_parts(client):
+    assert share(client)[1] == [[0.5]]
+    question, rows = share(client, ("carrier", None))
+    assert rows == [["new", None], ["ups", 0.5]]
+    for (carrier, value), parts in zip(rows, ([0, 0], [1, 1]), strict=True):
+        origin = client.post(
+            "/api/query_engine/explain", json={"recipe": question, "labels": [carrier]}
+        ).json()
+        (number,) = origin["numbers"]
+        assert (number["column"], number["value"], number["agrees"]) == ("on_time_share", value, True)
+        assert [(part["column"], part["value"]) for part in number["parts"]] == [
+            ("on_time", parts[0]),
+            ("late", parts[1]),
+        ]
+        assert origin["count"] == len(origin["rows"]) > 0
+
+
+def test_the_portal_and_the_published_card_give_the_same_share(in_trino, url):
+    """The card as the job of analytics/ sends it to Metabase, asked in the same Trino."""
+    sys.path.insert(0, str(REPOSITORY / "analytics/jobs"))
+    try:
+        with_formulas = importlib.import_module("publish_dashboards").with_formulas
+    finally:
+        sys.path.pop(0)
+    published = with_formulas(definitions("dashboards"), definitions("metrics"))
+    cards = {card["name"]: card["sql"] for dashboard in published.values() for card in dashboard["cards"]}
+    client = TestClient(in_trino, base_url="http://localhost")
+    for card, groups in (
+        ("On time, all currencies", []),
+        ("On time per carrier, all currencies", [("carrier", None)]),
+    ):
+        query = Query(url, cards[card].replace("gold_commerce.", "lake.gold_commerce."))
+        while query.is_running:
+            query.advance()
+        shown = sorted((list(row) for row in query.rows), key=str)
+        assert shown == sorted(share(client, *groups)[1], key=str), card
 
 
 def ways_to_split(table):

@@ -25,6 +25,7 @@ const NUMBER = {
   unit: 'share',
   owner: 'sales-team',
   splitBy: ['carrier', 'gone'],
+  file: 'analytics/metrics/shop/on_time_share.yaml',
   rule: { title: 'Parcels', text: ['Late is not on time.'], file: 'docs/business-rules.md' },
 };
 
@@ -37,7 +38,7 @@ it('says what each number means, its unit, its owner, its columns and its rule',
   expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Share on time');
   for (const part of [
     'The share that arrived in time.',
-    'A share, from 0% to 100%',
+    'A share, shown as a percentage',
     'sales-team',
     'Who carries it, gone',
     'Late is not on time.',

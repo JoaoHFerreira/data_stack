@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; steps 1 to 3 of the semantic layer are built.** The owner asked to attach three
+**Status: decided on 29 December 2026; steps 1 to 4 of the semantic layer are built.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -54,7 +54,7 @@ number, is in [analytics/](../../analytics/README.md#metrics-one-definition-for-
 | 1 ✅ | First a comparison on half a page: the share on time in a file of our own, in dbt's semantic layer and in Metabase's metrics. Then the format, a check of it, and this first number | CI refuses a file with an unknown table or column, or without an owner or rule |
 | 2 ✅ | Dashboards take a number by its name; the two copies of the formula go | the published SQL gives the same results as before, on the Trino of the tests. [Lineage](../../lineage/README.md) of the dashboard still finds its columns |
 | 3 ✅ | The portal shows the numbers of a table, with meaning and owner | the page of the table, from the real files |
-| 4 | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
+| 4 ✅ | *Ask this table* can use them | the portal and the dashboard give the same share for the same carrier |
 | 5 | The other numbers of the dashboard: net sales, orders, average order value | the same comparison. An amount without its currency is refused |
 
 **Our own files, or a tool?** Step 1 built the share on time per carrier with both tools that the project already has. Both gave

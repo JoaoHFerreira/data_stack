@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { askServer } from '../connection';
-import { columnOf, recipeColumns, splitRef, type Tables } from '../lib/engine';
+import { columnOf, lowerFirst, recipeColumns, sharedOf, splitRef, type Tables } from '../lib/engine';
 import { resultRows, zip } from '../lib/recipe';
 import { usePortal } from '../state';
 import type { Ask, Column, Filter, Recipe, Ref, Table, Value } from '../types';
@@ -16,7 +16,9 @@ interface Origin {
     column: string;
     value: number | null;
     /** What it is made of. Empty: the table does not say, or the numbers do not fit. */
-    parts: { sign: 1 | -1; column: string; value: number }[];
+    parts: { sign: 1 | -1; column: string; value: number | null }[];
+    /** Only of a shared number: whether its parts give the number that is shown. */
+    agrees?: boolean;
   }[];
   columns: string[];
   rows: Value[][];
@@ -45,20 +47,40 @@ function Explain({
     <div className="explain">
       <h3>{title}</h3>
       {!origin && <Waiting answer={answer} />}
-      {origin?.numbers.map(({ column: name, value, parts }) => (
-        <p key={name}>
-          <strong>
-            {column(name)?.title}: {named(column(name), value)}
-          </strong>
-          {parts.length > 0 && ' = '}
-          {parts.map((part, index) => (
-            <span key={index}>
-              {index > 0 ? (part.sign > 0 ? ' + ' : ' − ') : part.sign < 0 && '− '}
-              {column(part.column)?.title} {named(column(part.column), part.value)}
-            </span>
-          ))}
-        </p>
-      ))}
+      {origin?.numbers.map(({ column: name, value, parts, agrees }) => {
+        const shared = recipeColumns(recipe, tables).find((item) => item.name === name);
+        return agrees === undefined ? (
+          <p key={name}>
+            <strong>
+              {column(name)?.title}: {named(column(name), value)}
+            </strong>
+            {parts.length > 0 && ' = '}
+            {parts.map((part, index) => (
+              <span key={index}>
+                {index > 0 ? (part.sign > 0 ? ' + ' : ' − ') : part.sign < 0 && '− '}
+                {column(part.column)?.title} {named(column(part.column), part.value)}
+              </span>
+            ))}
+          </p>
+        ) : (
+          <p key={name}>
+            <strong>
+              {shared?.title}: {named(shared, value)}
+            </strong>
+            . Made of{' '}
+            {parts
+              .map(
+                (part) =>
+                  `${lowerFirst(column(part.column)?.title ?? '')} ${named(column(part.column), part.value)}`,
+              )
+              .join(' and ')}
+            .
+            {!agrees && (
+              <span className="late"> These parts do not give this number, so do not rely on it.</span>
+            )}
+          </p>
+        );
+      })}
       {origin && (
         <>
           <p>
@@ -132,8 +154,21 @@ function Question({ table, ask, tables }: { table: Table; ask: Ask; tables: Tabl
     const column = table.columns.find((item) => item.name === name);
     return column ? [{ ref: `${table.id}.${name}`, label: column.title, column }] : [];
   };
-  const choices = ask.splits.flatMap(choice);
+  // A shared number can be split only by the columns that its file names.
+  const shared = recipe.measures.flatMap((measure) => {
+    const number = sharedOf(measure, tables);
+    return ask.shared?.filter(({ name }) => name === number?.name) ?? [];
+  });
+  const allowed = ask.splits.filter((name) => shared.every(({ splits }) => splits.includes(name)));
+  const choices = allowed.flatMap(choice);
+  const outside = [...recipe.groups, ...recipe.filters].find(
+    ({ column }) => !allowed.includes(splitRef(column)[1]),
+  );
   const problem =
+    (outside &&
+      `${shared.map(({ title }) => title).join(' and ')} cannot be split or filtered by ${lowerFirst(
+        columnOf(outside.column, tables)?.title ?? '',
+      )}. Remove it.`) ||
     (recipe.measures.length === 0 && 'Choose at least one number.') ||
     (recipe.filters.some((filter) => !filter.value) && 'Give each filter a value, or remove it.');
   const others = table.columns.filter(
@@ -147,8 +182,19 @@ function Question({ table, ask, tables }: { table: Table; ask: Ask; tables: Tabl
           recipe={recipe}
           tables={tables}
           onChange={change}
-          choices={ask.numbers.map((name) => ({ operation: 'sum', column: `${table.id}.${name}` }))}
+          choices={[
+            ...(ask.shared ?? []).map(({ name }) => ({
+              operation: 'shared' as const,
+              column: `${table.id}.${name}`,
+            })),
+            ...ask.numbers.map((name) => ({ operation: 'sum' as const, column: `${table.id}.${name}` })),
+          ]}
         />
+        {ask.refused?.map(({ title, why }) => (
+          <p key={title} className="quiet">
+            {title} cannot be asked: {why}.
+          </p>
+        ))}
         {others.length > 0 && (
           <p className="quiet">
             Not offered, because adding them up would be wrong:{' '}
@@ -202,7 +248,8 @@ function Numbers({ table, ask, tables, recipe, explained, onExplain, sqlOpen }: 
     .map((column) => named(column, row?.[column.name] ?? null))
     .join(' · ');
   // The length of a bar compares two amounts, and that says nothing about two currencies.
-  const money = ask.money.some((name) => recipe.measures[0]?.column === `${table.id}.${name}`);
+  const moneys = [...ask.money, ...(ask.shared ?? []).flatMap(({ name, money }) => (money ? [name] : []))];
+  const money = moneys.some((name) => recipe.measures[0]?.column === `${table.id}.${name}`);
   const currency = recipe.groups.findIndex(({ column }) => column === `${table.id}.currency`);
   const comparable = !money || currency < 0 || new Set(found.map((item) => item[currency])).size === 1;
   const first = columns[splits];
