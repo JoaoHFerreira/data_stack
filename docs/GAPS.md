@@ -179,7 +179,7 @@ check outside the cluster that expects a sign of life.
 - The CDC table `customers` only marks a deleted customer as deleted; the personal data stays.
 - Whoever erases a person must also delete the messages of the carriers about their parcels in *Shipment events (live)*: CDC does not do it when
   the source deletes them through `ON DELETE CASCADE`.
-- `bronze_orders`, `bronze_shipment_events` and the live tables hold personal columns that nothing uses. The nightly silver tables leave them out.
+- The live tables and their change log hold personal columns that nothing uses. The nightly tables do not.
 - Nothing is masked in silver.
 - The CDC change log and the layers `raw`, `bronze`, `silver` and `gold` have no expiry date.
 

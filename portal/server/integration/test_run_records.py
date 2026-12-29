@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -30,15 +31,29 @@ from test_lake import ADMIN, ROOT, filesystem, lake, settings  # noqa: F401
 PIPELINE = "airflow/dags/domains/commerce/lake_daily.yaml"
 TABLES = ("orders", "products")
 ADDRESS = ("shipping_address_id", "billing_address_id", "ship_to_city", "ship_to_postal_code")
-EXCLUDED = {"orders": ("metadata", "notes", *ADDRESS), "products": ()}
+NOT_COPIED = {"metadata", "notes", *ADDRESS}  # personal, and nothing uses them
+
+
+def read_job(task) -> dict:
+    runs = PipelineReader().read(ROOT / PIPELINE)
+    return next(run.job.raw for run in runs if run.label.endswith(f".{task}"))
+
+
+def bronze_columns(name) -> list[str]:
+    """The columns that the job copies; for a table that it copies whole, those of the definition."""
+    source = read_job(f"bronze_{name}")["source"]
+    if "query" in source:
+        columns = re.fullmatch(r"SELECT (.+?) FROM \S+", " ".join(source["query"].split()))[1]
+        return columns.split(", ")
+    tables = read_catalog(ROOT)["tables"]
+    table = next(table for table in tables if table["id"] == f"silver-commerce-{name}")
+    return [column["name"] for column in table["columns"] if not column["name"].startswith("_")]
 
 
 def write_bronze(address, name) -> None:
-    """One row with every column of the definition, and the ones that the job leaves out."""
-    tables = read_catalog(ROOT)["tables"]
-    table = next(table for table in tables if table["id"] == f"silver-commerce-{name}")
-    names = [column["name"] for column in table["columns"] if not column["name"].startswith("_")]
-    row = {column: "ABC-123456" for column in (*names, *EXCLUDED[name])}
+    """One row with every column that the bronze job writes."""
+    names = bronze_columns(name)
+    row = dict.fromkeys(names, "ABC-123456")
     numbers = {column: 1 for column in names if column.endswith("_id")}
     now = datetime.now(UTC)
     more = {"_ingested_at": now, "_source": "postgres://db:5432/commerce/sales.orders"}
@@ -52,9 +67,8 @@ def write_bronze(address, name) -> None:
 
 
 def run_silver(address, name) -> None:
-    runs = PipelineReader().read(ROOT / PIPELINE)
-    job = next(run.job.raw for run in runs if run.label.endswith(f".silver_{name}"))
-    text = json.dumps(job).replace("{{ ts_nodash }}", "20261222T021700").replace("{{ run_id }}", "scheduled")
+    text = json.dumps(read_job(f"silver_{name}"))
+    text = text.replace("{{ ts_nodash }}", "20261222T021700").replace("{{ run_id }}", "scheduled")
     env = {
         **{key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"},
         "AWS_ACCESS_KEY_ID": ADMIN[0],
@@ -101,15 +115,18 @@ def test_every_column_of_the_tables_in_the_lake_has_an_answer(commerce):
     without = [tool for tool in connections(settings(commerce), ROOT) if tool.kind != "lineage"]
     without += [tool for tool in connections({}, ROOT) if tool.kind == "lineage"]
     before = unknown_columns(add_connections(read_catalog(ROOT), without))
-    assert set(before) == {f"silver-commerce-{name}._record_hash" for name in TABLES}
+    # Bronze copies the products whole. Of the orders the job names every column, so nothing is unknown.
+    assert set(before) == {"silver-commerce-products._record_hash"}
 
     content = read(commerce)
     assert unknown_columns(content) == {}
     for name in TABLES:
-        found = record_hash(content, name)
-        assert datetime.now(UTC) - datetime.fromisoformat(found["fromRun"]) < timedelta(minutes=10)
-        assert f"bronze-commerce-{name}.updated_at" in found["from"]
-        assert not {f"bronze-commerce-{name}.{column}" for column in EXCLUDED[name]} & set(found["from"])
+        assert f"bronze-commerce-{name}.updated_at" in record_hash(content, name)["from"]
+    answered_at = datetime.fromisoformat(record_hash(content, "products")["fromRun"])
+    assert datetime.now(UTC) - answered_at < timedelta(minutes=10)
+    # The hash is made of every column, so this is the whole row that silver got.
+    hashed = {column.rpartition(".")[2] for column in record_hash(content, "orders")["from"]}
+    assert set(bronze_columns("orders")) <= hashed and not NOT_COPIED & hashed
     assert "bronze_reader" not in json.dumps(content) and "svc.cluster.local" not in json.dumps(content)
 
 
@@ -121,14 +138,16 @@ def test_a_job_that_was_changed_after_its_run(commerce, tmp_path):
         shutil.copy(ROOT / file, tmp_path / file)
     path = tmp_path / PIPELINE
     before = path.read_text()
-    after = before.replace('{"exclude": ["metadata", "notes", ', '{"exclude": ["metadata", ')
+    job = before.index("- task_id: silver_products")
+    after = before[:job] + before[job:].replace('"empty_to_null": true', '"empty_to_null": false', 1)
     assert after != before
     path.write_text(after)
     content = read(commerce, tmp_path)
-    changed = record_hash(content, "orders")
+    changed = record_hash(content, "products")
     assert changed["from"] == [] and "fromRun" not in changed
     assert "the job was changed after its last run" in changed["unknown"]
-    assert record_hash(content, "products")["fromRun"]
+    # The record of the orders still counts: without it nobody knows whether created_at is text.
+    assert steps(content, "orders")["created_at"] == "empty text becomes no value"
 
 
 def test_the_key_reads_the_records_of_clean_tables_only(commerce):

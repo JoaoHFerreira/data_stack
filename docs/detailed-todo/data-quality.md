@@ -88,15 +88,15 @@ who can give it.*
 | Table | Columns | Copies in clear |
 |---|---|---|
 | customers | email, first_name, last_name, phone, tax_id, birth_date | CDC table |
-| orders | ship_to_city, ship_to_postal_code, notes | bronze and CDC (all three), CDC change log; not in silver |
+| orders | ship_to_city, ship_to_postal_code, notes | CDC table and change log; not in bronze or silver |
 | payments | card_last4, provider_reference | CDC table |
 | shipments | recipient_name, destination_city, destination_postal_code, tracking_code | CDC table |
-| shipment_events | location (weak: a place, not an address) | bronze and CDC table; not in silver |
+| shipment_events | location (weak: a place, not an address) | CDC table; not in bronze or silver |
 | addresses | recipient_name, street, street_number, complement, district, city, postal_code | not in the lake |
 | suppliers | contact_name, contact_email, phone, tax_id | not in the lake |
 | refunds | notes | not in the lake |
 
-The gold branch adds refunds and shipments to bronze, personal columns included. CDC rows also
+The bronze jobs of orders, refunds, shipments and shipment events name their columns, without these. CDC rows also
 pass through Kafka, where they stay for seven days.
 
 ### Ways to protect it
@@ -143,7 +143,7 @@ must be rebuilt from bronze.
 | city, location | keep |
 | provider_reference | keep only if finance matches payments with the provider; otherwise remove |
 
-The nightly silver tables of orders and shipment events no longer hold the columns that nothing uses: city, postal code, address ids, `location`
+The nightly bronze and silver tables of orders and shipment events do not hold the columns that nothing uses: city, postal code, address ids, `location`
 and `description` ([decided](../CHECKLIST.md#decisions)). For customers, addresses and the live tables, the table above is still a proposal.
 
 ### Deleting a person

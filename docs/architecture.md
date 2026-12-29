@@ -7,7 +7,7 @@ in the [root README](../README.md#architecture); each part's own README has the 
 
 Data from two operational databases is copied into a lake and cleaned, in layers:
 
-- **bronze**: the source data as it was, plus where it came from and when.
+- **bronze**: the source data as it was, without personal columns that nothing uses, plus where it came from and when.
 - **silver**: typed, cleaned, deduplicated and checked data, still one table per source table.
 - **gold**: small tables of totals that answer a business question, such as sales per day.
 

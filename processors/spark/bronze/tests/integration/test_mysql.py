@@ -108,10 +108,15 @@ def test_tinyint1_as_int8(mysql_tables: Database, cli, lake: Path):
     assert sorted(read_dataset(target).column("c_tinyint1").to_pylist(), key=str) == [1, None]
 
 
-def test_parallel_read_on_datetime_to_s3(mysql_tables: Database, s3: S3, cli, tmp_path: Path):
-    prefix = "bronze/mysql/events"
+@pytest.mark.parametrize(
+    "read", [{"table": "events"}, {"query": "SELECT * FROM events"}], ids=["table", "query"]
+)
+def test_parallel_read_on_datetime_to_s3(
+    mysql_tables: Database, s3: S3, cli, tmp_path: Path, read: dict[str, str]
+):
+    prefix = f"bronze/mysql/events_{next(iter(read))}"
     job = {
-        "source": mysql_tables.source(table="events", fetch_size=50),
+        "source": mysql_tables.source(**read, fetch_size=50),
         "target": s3.target(prefix, partition_by=["country"]),
         "engine_options": {"spark": {"partition_column": "created_at", "num_partitions": 3}},
     }

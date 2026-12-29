@@ -147,6 +147,8 @@ Run one integration test: `SPARK_BRONZE_JARS=$PWD/.jars .venv/bin/python -m pyte
 
 - Spark JDBC cannot partition on `timestamp_ntz`, so date/timestamp bounds become range
   predicates (`reader.range_predicates`); numeric bounds use Spark's own partitioning.
+- `dialect.relation()` gives a query its own alias (`spark_bronze_query`). Never add a second one after it: until 2026-12-29
+  `partition_column` with `source.query` failed because of that. `test_parallel_read_with_computed_bounds` reads both ways.
 - `spark.driver.memory` / classpath only apply when the JVM starts: they are passed through
   the session builder before `getOrCreate()`, so never create a SparkSession earlier.
 - The jars go on `spark.driver.extraClassPath` (not `spark.jars`) so `DriverManager` in

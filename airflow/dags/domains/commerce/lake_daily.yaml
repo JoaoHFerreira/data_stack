@@ -39,8 +39,8 @@
 # run_id makes a retried task replace its own file. How to query it: airflow/README.md,
 # "Quality results".
 #
-# Silver leaves out the personal columns that no gold table, rule or dashboard uses (`exclude`): the owner's decision of
-# 2026-12-28, docs/CHECKLIST.md. To bring one back: take it out of `exclude` and describe it in analytics/tables.
+# Personal columns that no gold table, rule or dashboard uses are not read from the source: the owner's decision of
+# 2026-12-29, docs/CHECKLIST.md. To bring one back: add it to the query of the bronze job and describe it in analytics/tables.
 #
 # Each run of a job keeps the job and its result line, which names the run and its columns, in
 # s3://<lake>/_runs/<layer>/commerce/<table>/<DAG run, UTC> (run_log; Airflow Variable lake_bucket).
@@ -122,7 +122,8 @@ tasks:
         {"version": 1,
          "source": {"type": "postgres", "host": "commerce-postgres.sources.svc.cluster.local",
                     "port": 5432, "database": "commerce", "user": "bronze_reader",
-                    "password_env": "SOURCE_DB_PASSWORD", "table": "sales.orders"},
+                    "password_env": "SOURCE_DB_PASSWORD",
+                    "query": "SELECT order_id, order_number, customer_id, status, channel, currency, subtotal, discount_total, shipping_total, tax_total, grand_total, coupon_code, ship_to_state, ship_to_country, placed_at, paid_at, shipped_at, delivered_at, cancelled_at, cancel_reason, created_at, updated_at FROM sales.orders"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/orders",
                     "mode": "overwrite", "compression": "zstd"},
          "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/orders/{{ ts_nodash }}"},
@@ -144,7 +145,8 @@ tasks:
         {"version": 1,
          "source": {"type": "mysql", "host": "operations-mysql.sources.svc.cluster.local",
                     "port": 3306, "database": "operations", "user": "bronze_reader",
-                    "password_env": "SOURCE_DB_PASSWORD", "table": "shipment_events"},
+                    "password_env": "SOURCE_DB_PASSWORD",
+                    "query": "SELECT event_id, shipment_id, event_type, event_time, created_at, updated_at FROM shipment_events"},
          "target": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipment_events",
                     "mode": "overwrite", "compression": "zstd"},
          "run_log": {"path": "s3://{{ var.value.get('lake_bucket', 'lake') }}/_runs/bronze/commerce/shipment_events/{{ ts_nodash }}"}}
@@ -217,9 +219,7 @@ tasks:
       - >-
         {"version": 1,
          "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/orders"},
-         "transform": {"exclude": ["metadata", "notes", "shipping_address_id", "billing_address_id",
-                                   "ship_to_city", "ship_to_postal_code"],
-                       "trim": ["coupon_code"], "empty_to_null": true,
+         "transform": {"trim": ["coupon_code"], "empty_to_null": true,
                        "uppercase": ["currency", "ship_to_country"],
                        "cast": {"order_id": "bigint", "customer_id": "bigint",
                                 "grand_total": "decimal(12,2)", "placed_at": "timestamp"}},
@@ -258,7 +258,7 @@ tasks:
       - >-
         {"version": 1,
          "source": {"path": "{{ var.value.get('lake_bronze_uri', 's3://lake/bronze') }}/commerce/shipment_events"},
-         "transform": {"exclude": ["carrier_payload", "location", "description"], "empty_to_null": true,
+         "transform": {"empty_to_null": true,
                        "cast": {"event_id": "bigint", "shipment_id": "bigint", "event_time": "timestamp"}},
          "deduplicate": {"keys": ["shipment_id", "event_type", "event_time"],
                          "order_by": ["event_id"], "keep": "earliest"},
@@ -280,10 +280,11 @@ tasks:
     upstream: [silver_products, silver_warehouses, silver_orders, silver_shipment_events]
 
   # ------------------------------------------------- bronze and silver: inputs of gold
-  # Only what a gold table reads (processors/README.md, "What is in each layer"). Two tables are read
-  # with a list of columns, so that personal data no gold table needs never reaches the lake: the
-  # notes of a refund; the recipient, address, tracking code and contents of a shipment. A column
-  # added to the source later stays out until somebody adds it here.
+  # Only what a gold table reads (processors/README.md, "What is in each layer"). Two of these are
+  # read with a list of columns too, as orders and shipment_events are above, so that personal data
+  # no gold table needs never reaches the lake: the notes of a refund; the recipient, address, tracking
+  # code and contents of a shipment. A column added to the source later stays out until somebody adds
+  # it here.
   - task_id: bronze_categories
     operator: kubernetes_pod
     image: "duckdb-bronze:{{ var.value.get('data_stack_image_tag', 'dev') }}"

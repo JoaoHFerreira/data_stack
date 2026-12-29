@@ -48,8 +48,10 @@ def test_a_column_is_the_same_answer_as_text_and_as_data(capsys: pytest.CaptureF
         assert f"  {found['dataset']}  {found['column']}  [{found['how']['description']}]" in text
 
 
-def test_a_misspelled_column_stays_unknown_and_gets_a_name(capsys: pytest.CaptureFixture[str]) -> None:
-    arguments = ("columns", "silver.commerce.orders", "gran_total", *JOBS)
+def test_a_misspelled_column_stays_unknown_and_gets_a_name(
+    capsys: pytest.CaptureFixture[str], whole_orders: Path
+) -> None:
+    arguments = ("columns", "silver.commerce.orders", "gran_total", "--pipeline", str(whole_orders))
     code, text, _ = run(capsys, *arguments)
     assert code == 0
     assert text.splitlines()[:3] == [
@@ -63,8 +65,9 @@ def test_a_misspelled_column_stays_unknown_and_gets_a_name(capsys: pytest.Captur
     assert (answer["note"], answer["didYouMean"]) == (NOT_NAMED, ["grand_total"])
 
 
-def test_the_definition_of_a_table_says_more(capsys: pytest.CaptureFixture[str]) -> None:
-    arguments = ("columns", "silver.commerce.orders", "gran_total", *JOBS, "--tables", str(TABLES))
+def test_the_definition_of_a_table_says_more(capsys: pytest.CaptureFixture[str], whole_orders: Path) -> None:
+    jobs = ("--pipeline", str(whole_orders))
+    arguments = ("columns", "silver.commerce.orders", "gran_total", *jobs, "--tables", str(TABLES))
     answer = data(capsys, *arguments)
     assert answer["status"] == "unknown"
     assert answer["note"] == "gran_total is not in the definition of this table. Did you mean grand_total?"
@@ -76,8 +79,10 @@ def test_a_name_that_a_job_has_gets_no_note(capsys: pytest.CaptureFixture[str], 
     assert "note" not in data(capsys, "columns", "silver.commerce.orders", column, *JOBS)
 
 
-def test_a_name_that_is_near_nothing_gets_no_suggestion(capsys: pytest.CaptureFixture[str]) -> None:
-    answer = data(capsys, "columns", "silver.commerce.orders", "colour", *JOBS)
+def test_a_name_that_is_near_nothing_gets_no_suggestion(
+    capsys: pytest.CaptureFixture[str], whole_orders: Path
+) -> None:
+    answer = data(capsys, "columns", "silver.commerce.orders", "colour", "--pipeline", str(whole_orders))
     assert answer["note"] == "colour is not a column that this job names."
     assert answer["didYouMean"] == []
 

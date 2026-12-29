@@ -38,9 +38,11 @@ def test_a_column_the_job_names_is_followed_without_any_run(capsys: pytest.Captu
     assert lines[2] == f"     <- {SOURCE_TABLE}  grand_total  [unchanged]"
 
 
-def test_a_column_the_job_does_not_name_is_unknown(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_column_the_job_does_not_name_is_unknown(
+    capsys: pytest.CaptureFixture[str], whole_orders: Path
+) -> None:
     """``channel`` does exist in silver, but nothing in the job says so."""
-    _, out, _ = run(capsys, "columns", "silver.commerce.orders", "channel", "--pipeline", str(PIPELINE))
+    _, out, _ = run(capsys, "columns", "silver.commerce.orders", "channel", "--pipeline", str(whole_orders))
     assert out.splitlines()[1].startswith("  unknown: the job has no `select`")
 
 
