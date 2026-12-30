@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 import uvicorn
@@ -36,7 +37,7 @@ def prepared(settings: Mapping[str, str]) -> tuple[FastAPI, str, int]:
     tool = query_engine(settings)
     if tool is None:
         raise SystemExit("There is no query engine: set PORTAL_TRINO_URL, or PORTAL_DUCKDB=yes with the lake")
-    apis, mistakes = read_apis(Path(settings.get("DATA_API_REPOSITORY") or ROOT))
+    apis, mistakes = read_apis(Path(settings.get("DATA_API_REPOSITORY") or ROOT), datetime.now(UTC).date())
     if mistakes or not apis:
         raise SystemExit("\n".join(mistakes or ["there is no API in analytics/apis"]))
     return create_app(apis, tool), host, int(settings.get("DATA_API_PORT") or 8200)

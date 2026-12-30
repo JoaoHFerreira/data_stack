@@ -38,6 +38,8 @@ make -C api test-integration           # Docker
 6. One question at a time (`AT_THE_SAME_TIME`), because the pages of the portal ask as the same user.
 7. `check-apis` never passes when it could not compare: a commit that cannot be read, or a name whose unit or type is not known, is exit code 2.
    In CI the parent of the merge commit is `main`; `_component.yml` fetches two commits for it.
+8. **Time makes no mistake.** A file that nobody touched must stay right: one mistake stops the program, and with it every API. So a version that
+   has ended is compared with no table, number or owner, and the day on which `instead` ends counts only when somebody writes it.
 
 ## Gotchas
 

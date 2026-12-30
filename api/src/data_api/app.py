@@ -80,8 +80,7 @@ class Answers:
         if api is None or version is None:
             return _refused(404, "There is no such API or version.")
         if version.has_ended(_today()):
-            newest = f"/data/{name}/v{api.file.newest.version}"
-            return _refused(410, f"This version ended on {version.last_day}. The newest one is {newest}")
+            return _refused(410, self._ended(api, version))
         headers = _end(version)
         try:
             asked = Address(api, version, request.url.query).asked()
@@ -106,6 +105,18 @@ class Answers:
             },
             headers=headers,
         )
+
+    def _ended(self, api: Api, version: Version) -> str:
+        if not api.file.newest.has_ended(_today()):
+            return f"This version ended on {version.last_day}. The newest one is {self._newest(api)}"
+        after = f"Nothing replaces it. Its owner is {api.file.owner}."
+        if api.file.instead:
+            after = f"Use {self._newest(self._apis[api.file.instead])}"
+        return f"This API ended on {api.file.last_day}. {after}"
+
+    @staticmethod
+    def _newest(api: Api) -> str:
+        return f"/data/{api.name}/v{api.file.newest.version}"
 
     async def _written(self, request: Request, api: Api) -> str | None:
         if not api.tells_when:

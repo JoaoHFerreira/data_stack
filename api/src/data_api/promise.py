@@ -1,4 +1,5 @@
 """A version is a promise: what `main` has in it stays, with the same name and type, until its last day.
+After that day it stays as it was, so that its address never means something else.
 
 It compares the files of this copy with those of another commit. A commit that cannot be read is an error
 and never "no mistake": in CI only a part of the history is there.
@@ -38,25 +39,29 @@ class Form:
     """The unit of each number, and the type of each split."""
 
 
-Forms = dict[tuple[str, int], Form]
+@dataclass(frozen=True)
+class Released:
+    files: Mapping[str, ApiFile]
+    forms: Mapping[tuple[str, int], Form]
+    """Of the versions that have not ended. The tables of the others may be gone."""
 
 
-def of_commit(root: Path, commit: str) -> Forms:
+def of_commit(root: Path, commit: str, today: date) -> Released:
     there = set(_git(root, "ls-tree", "-r", "--name-only", commit, "--", "analytics/").splitlines())
 
     def read(path: str) -> str | None:
         return _git(root, "show", f"{commit}:{path}") if path in there else None
 
-    return _forms(sorted(there), read)
+    return _released(sorted(there), read, today)
 
 
-def of_files(root: Path) -> Forms:
+def of_files(root: Path, today: date) -> Released:
     def read(path: str) -> str | None:
         file = root / path
         return file.read_text(encoding="utf-8") if file.is_file() else None
 
     paths = [path for folder in (APIS, METRICS) for path in (root / folder).glob("*/*.yaml")]
-    return _forms([path.relative_to(root).as_posix() for path in paths], read)
+    return _released([path.relative_to(root).as_posix() for path in paths], read, today)
 
 
 def _git(root: Path, *command: str) -> str:
@@ -66,17 +71,20 @@ def _git(root: Path, *command: str) -> str:
     return done.stdout
 
 
-def _forms(paths: Sequence[str], read: Read) -> Forms:
-    forms: Forms = {}
+def _released(paths: Sequence[str], read: Read, today: date) -> Released:
+    files: dict[str, ApiFile] = {}
+    forms: dict[tuple[str, int], Form] = {}
     units = _units([path for path in paths if path.startswith(f"{METRICS.as_posix()}/")], read)
     for path in [path for path in paths if path.startswith(f"{APIS.as_posix()}/")]:
         file, _ = parse(_content(read(path)))
         if file is None:
             raise CompareError(f"{path} cannot be read")
         name = Path(path).relative_to(APIS).with_suffix("").as_posix()
-        kinds = _kinds(file, path, units, read)
-        forms |= {(name, each.version): Form(each, file.table, kinds) for each in file.versions}
-    return forms
+        files[name] = file
+        if alive := file.alive(today):
+            kinds = _kinds(file.table, alive, path, units, read)
+            forms |= {(name, each.version): Form(each, file.table, kinds) for each in alive}
+    return Released(files, forms)
 
 
 def _content(text: str | None) -> Any:
@@ -86,10 +94,12 @@ def _content(text: str | None) -> Any:
         return None
 
 
-def _kinds(file: ApiFile, path: str, units: Mapping[str, str], read: Read) -> dict[str, str]:
-    table = _content(read(f"analytics/tables/{file.table}.yaml")) or {}
+def _kinds(
+    gold: str, versions: Sequence[Version], path: str, units: Mapping[str, str], read: Read
+) -> dict[str, str]:
+    table = _content(read(f"analytics/tables/{gold}.yaml")) or {}
     known = {**{column["name"]: str(column["type"]) for column in table.get("columns", [])}, **units}
-    names = {name for version in file.versions for name in (*version.numbers, *version.split_by)}
+    names = {name for version in versions for name in (*version.numbers, *version.split_by)}
     if unknown := sorted(names - set(known)):
         raise CompareError(f"{path}: nothing says what {', '.join(unknown)} is")
     return {name: known[name] for name in names}
@@ -101,14 +111,43 @@ def _units(paths: Iterable[str], read: Read) -> dict[str, str]:
     return {name: str(content["unit"]) for name, content in numbers.items() if "unit" in content}
 
 
-def broken(before: Forms, now: Forms, today: date) -> Iterator[str]:
+def broken(before: Released, now: Released, today: date) -> Iterator[str]:
     """What an application that uses the APIs of `before` would lose."""
-    for (name, number), old in before.items():
-        if old.version.has_ended(today):
-            continue
-        new = now.get((name, number))
-        found = _changes(old, new, today) if new else ["is gone before its last day"]
-        yield from (f"{name} version {number}: {message}" for message in found)
+    for name, file in before.files.items():
+        new = now.files.get(name)
+        versions = {each.version: each for each in new.versions} if new else {}
+        for old in file.versions:
+            key = (name, old.version)
+            found = _version(old, versions.get(old.version), before.forms.get(key), now.forms.get(key), today)
+            yield from (f"{name} version {old.version}: {message}" for message in found)
+    for name, file in now.files.items():
+        yield from (f"{name}: {message}" for message in _instead(before.files.get(name), file, now, today))
+
+
+def _version(
+    old: Version, new: Version | None, was: Form | None, form: Form | None, today: date
+) -> Iterator[str]:
+    if new is None:
+        yield "is gone. Also after its last day it stays: its address must never mean something else"
+    elif was is None:
+        if new != old:
+            yield f"ended on {old.last_day}, so it stays as it was. Make a new version"
+    elif form is None:
+        # It would have ended already, so there is nothing more to compare.
+        yield from _end(old.last_day, new.last_day, today)
+    else:
+        yield from _changes(was, form, today)
+
+
+def _instead(old: ApiFile | None, new: ApiFile, now: Released, today: date) -> Iterator[str]:
+    """Only when somebody changes it: later the other API may end too, and that is no mistake of this file."""
+    if new.instead is None or new.last_day is None:
+        return
+    if old and (old.instead, old.last_day) == (new.instead, new.last_day):
+        return
+    target = now.files.get(new.instead)
+    if target and target.last_day and target.last_day <= max(new.last_day, today - timedelta(days=1)):
+        yield f"instead: {new.instead} ends on {target.last_day}, which is not later than this API"
 
 
 def _changes(old: Form, new: Form, today: date) -> Iterator[str]:

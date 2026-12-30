@@ -21,12 +21,13 @@ def main(arguments: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(prog="check-apis")
     parser.add_argument("--since", metavar="COMMIT", help="compare with it, such as origin/main")
     since = parser.parse_args(arguments).since
-    apis, mistakes = read_apis(root)
+    today = datetime.now(UTC).date()
+    apis, mistakes = read_apis(root, today)
     # A file with a mistake has no form that could be compared.
     compared = f", compared with {since}" if since and not mistakes else ""
     if compared:
         try:
-            mistakes = list(broken(of_commit(root, since), of_files(root), datetime.now(UTC).date()))
+            mistakes = list(broken(of_commit(root, since, today), of_files(root, today), today))
         except CompareError as error:
             print(f"check-apis: cannot compare with {since}: {error}", file=sys.stderr)
             return 2

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -209,3 +210,66 @@ def test_a_second_question_waits_and_the_pages_of_the_portal_keep_their_places(c
         go_on.set()
         assert first.result().status_code == 200
     assert second.status_code == 503
+
+
+@pytest.fixture
+def ending(apis, engine):
+    """`ending(instead)`: an API that ends on 30 September, one that ended before it, one that goes on."""
+    engine.rows = [[1]]
+
+    def make(instead=None):
+        sales = apis["commerce/sales"]
+        (first,) = sales.file.versions
+
+        def ends(day):
+            return first.model_copy(update={"old_since": date(2026, 6, 1), "last_day": day})
+
+        def api(name, *versions, **more):
+            return replace(
+                sales, name=name, file=sales.file.model_copy(update={"versions": versions, **more})
+            )
+
+        found = [
+            api("commerce/sales", ends(date(2026, 9, 30)), instead=instead),
+            replace(api("commerce/older", ends(date(2026, 9, 1)), instead="commerce/orders"), gold=None),
+            api("commerce/orders", first.model_copy(update={"version": 3})),
+        ]
+        app = create_app({each.name: each for each in found}, engine)
+        return TestClient(app, base_url="http://localhost")
+
+    return make
+
+
+@pytest.mark.parametrize(
+    ("instead", "after"),
+    [
+        (None, "Nothing replaces it. Its owner is data-team."),
+        ("commerce/orders", "Use /data/commerce/orders/v3"),
+        ("commerce/older", "Use /data/commerce/older/v1"),
+    ],
+)
+def test_an_api_ends_at_midnight_in_utc_and_says_what_comes_next(ending, engine, monkeypatch, instead, after):
+    client, question = ending(instead), f"{SALES}?numbers=number_of_orders"
+
+    def at(moment):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                # Without a time zone: a computer that is far ahead.
+                return moment.astimezone(tz or timezone(timedelta(hours=14)))
+
+        monkeypatch.setattr(app_module, "datetime", Clock)
+
+    at(datetime(2026, 9, 30, 23, 59, 59, tzinfo=UTC))
+    answer = client.get(question)
+    assert (answer.status_code, answer.json()["rows"]) == (200, [{"number_of_orders": 1}])
+    assert answer.headers["sunset"] == "Thu, 01 Oct 2026 00:00:00 GMT"
+    asked = len(engine.asked)
+    at(datetime(2026, 10, 1, tzinfo=UTC))
+    answer = client.get(question)
+    assert (answer.status_code, answer.json()) == (410, {"error": f"This API ended on 2026-09-30. {after}"})
+    # One that ended before the start has no table to ask.
+    older = client.get("/data/commerce/older/v1")
+    assert (older.status_code, len(engine.asked)) == (410, asked)
+    assert older.json() == {"error": "This API ended on 2026-09-01. Use /data/commerce/orders/v3"}
+    assert client.get("/data/commerce/orders/v3?numbers=number_of_orders").status_code == 200

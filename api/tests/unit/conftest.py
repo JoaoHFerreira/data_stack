@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,7 @@ def engine():
 
 @pytest.fixture(scope="session")
 def apis():
-    found, mistakes = read_apis(REPOSITORY)
+    found, mistakes = read_apis(REPOSITORY, date(2027, 1, 4))
     assert mistakes == []
     return found
 
