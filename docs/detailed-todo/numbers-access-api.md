@@ -110,7 +110,7 @@ access for one application, and get a key with an end date and a limit. The owne
 
 | Step | What | The proof, without an account |
 |---|---|---|
-| 1 | The design: the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
+| 1 | [The design](data-api.md): the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
 | 2 | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
 | 3 | Keys: one per application, with an end date | without a key, or with an old one, there is no data |
 | 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
@@ -121,7 +121,7 @@ access for one application, and get a key with an end date and a limit. The owne
 **Until step 3 is built, the API answers only on its own computer**: before that it cannot know who asks.
 
 **One thing the design must solve.** The portal's database [never holds a key](portal-database.md#what-goes-in-and-what-does-not). To
-recognise the key of an application, something must remember it: at most a fingerprint from which nobody can get the key back.
+recognise the key of an application, something must remember it: [only a fingerprint](data-api.md#keys), from which nobody can get the key back.
 
 **Waits for the owner:** who may read which data through an API. It can show more than today, so personal columns stay out until the owner
 says otherwise.
