@@ -66,7 +66,7 @@ export function Home() {
 
       {catalog && catalog.problems.length > 0 && (
         <details className="notice warn">
-          <summary>Not every file of the platform can be read, so a table can be missing</summary>
+          <summary>Not every file of the platform can be read, so something can be missing</summary>
           <ul>
             {catalog.problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -79,7 +79,9 @@ export function Home() {
         {ORDER[role].map((task) => (
           <a key={task} href={`#${task}`}>
             <strong>{TASKS[task][0]}</strong>
-            <span>{TASKS[task][1]}</span>
+            <span>
+              {catalog && task === 'create-api' ? 'A sample: nobody can ask for one yet' : TASKS[task][1]}
+            </span>
           </a>
         ))}
       </nav>
@@ -107,11 +109,11 @@ export function Home() {
           <div className="api">
             <h3>Used by apps</h3>
             <p>API: other programs read it</p>
-            {!has('code_host') && <p>Not connected yet</p>}
+            {catalog && apis.length === 0 && <p>No API yet</p>}
             <ul>
               {apis.map((api) => (
                 <li key={api.id}>
-                  <a href={`#lineage-${api.id}`}>{api.audience}</a>
+                  <a href={catalog ? `#${api.id}` : `#lineage-${api.id}`}>{api.audience}</a>
                   {api.requested && ' (being built)'}
                 </li>
               ))}

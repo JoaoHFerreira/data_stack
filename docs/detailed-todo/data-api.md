@@ -213,7 +213,7 @@ One pull request for each. The numbers are those of the [steps](numbers-access-a
 |---|---|---|
 | 3a ✅ | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
 | 3b ✅ | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
-| 3c | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
+| 3c ✅ | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
 | | **From here on it waits for the owner:** questions 47 to 51, and a second person | |
 | 3d | the table of the keys, and its two users | the API's user can read no name and write nothing; the backup is read back |
 | 3e | ask for a key, say yes or no, make it, take it away | nobody says yes to themselves; the secret is in one answer, and in no log and no row |

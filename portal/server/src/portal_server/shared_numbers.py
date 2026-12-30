@@ -17,10 +17,9 @@ from sqlglot import exp
 
 from portal_server import checks
 from portal_server.connections import Json
-from portal_server.numbers import METRICS
+from portal_server.numbers import DIALECT, METRICS, columns_in
 from portal_server.pipelines import ReadError, read_yaml
 
-DIALECT = "trino"
 AMOUNT = "amount"
 NOT_CHECKED = "it cannot be checked now. The log of the portal says why"
 # The engine rounds a division of decimals.
@@ -60,14 +59,13 @@ def _shared(root: Path, number: Json) -> SharedNumber:
     formula = read_yaml(root / number["file"], number["file"])["formula"]
     if not isinstance(formula, str):
         raise ReadError(f"{number['file']}: formula is not a text")
-    used = [column.name for column in sqlglot.parse_one(formula, read=DIALECT).find_all(exp.Column)]
     return SharedNumber(
         number["name"],
         number["title"],
         number["unit"],
         formula,
         tuple(number["splitBy"]),
-        tuple(dict.fromkeys(used)),
+        columns_in(formula),
     )
 
 

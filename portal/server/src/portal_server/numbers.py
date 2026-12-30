@@ -10,10 +10,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from portal_server.connections import Json
 from portal_server.pipelines import Dataset, ReadError, read_yaml
 
 METRICS = Path("analytics/metrics")
+DIALECT = "trino"
 WORDS = ("title", "description", "owner", "table", "unit", "rule")
 
 
@@ -36,6 +40,12 @@ def add_numbers(root: Path, tables: dict[str, Json]) -> list[str]:
                 if (item.get("path") or "").startswith(f"gold/{path.parent.name}/"):
                     item["numbersUnread"] = True
     return problems
+
+
+def columns_in(formula: str) -> tuple[str, ...]:
+    """The columns that a formula adds up."""
+    used = [column.name for column in sqlglot.parse_one(formula, read=DIALECT).find_all(exp.Column)]
+    return tuple(dict.fromkeys(used))
 
 
 def _known(table: str, tables: dict[str, Json], name: str) -> None:

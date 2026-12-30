@@ -195,7 +195,7 @@ def test_summary_mentions_every_component(root):
         ("portal/server/src/portal_server/bring_in.py", {"data-api", "portal", "e2e"}),
         ("portal/server/src/portal_server/line.py", {"data-api", "portal", "e2e"}),
         ("portal/server/src/portal_server/words.py", {"data-api", "portal"}),
-        ("analytics/apis/commerce/sales.yaml", {"analytics", "data-api", "e2e"}),
+        ("analytics/apis/commerce/sales.yaml", {"analytics", "data-api", "e2e", "portal"}),
     ],
 )
 def test_batch_cdc_and_observability_run_their_own_end_to_end_test(file, expected):

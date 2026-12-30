@@ -383,6 +383,9 @@ footer button.link {
   font-weight: 600;
   white-space: nowrap;
 }
+.tag.api {
+  color: var(--bg);
+}
 .health {
   display: inline-flex;
   align-items: center;
@@ -657,6 +660,10 @@ tr.chosen {
 }
 .stack .lock {
   margin-left: 6px;
+}
+p + .tabs,
+.stack + p {
+  margin-top: 14px;
 }
 .explain {
   margin: 8px 0 24px;

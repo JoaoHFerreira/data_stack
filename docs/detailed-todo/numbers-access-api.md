@@ -106,8 +106,8 @@ account there and a secret.
 **What a person can do afterwards.** Find an API in the portal like a table: what it gives, who owns it, how fresh it is. Ask for
 access for one application, and get a key with an end date and a limit. The owner sees who uses it, before changing it.
 
-**Today.** [api/](../../api/README.md) answers one API, only on its own computer. The page *Give data to an app* collects the choices and
-shows an example call, but is not connected to it.
+**Today.** [api/](../../api/README.md) answers one API, only on its own computer. The portal shows it, with an example that works. The page
+*Give data to an app* is a sample: nobody can ask for a key yet.
 
 | Step | What | The proof, without an account |
 |---|---|---|
@@ -115,7 +115,7 @@ shows an example call, but is not connected to it.
 | 2 ✅ | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
 | 3 | Keys: one per application, with an end date. [First three things that need no key](data-api.md#in-which-order) | without a key, or with an old one, there is no data |
 | 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
-| 5 | The APIs in the portal: find one and ask for access | a request from *Give data to an app* ends in an answer |
+| 5 | The APIs in the portal: [find one](../../portal/README.md) ✅, and ask for access | a request from *Give data to an app* ends in an answer |
 | 6 | The owner sees who uses an API, and how much | calls of two applications are counted apart |
 | 7 | A second version next to the first, with a last day for the old one | an application on the old version goes on until that day |
 

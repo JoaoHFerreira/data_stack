@@ -79,6 +79,19 @@ it('shows the numbers with one meaning at their table', async () => {
   }
 });
 
+it('opens every API, with the meaning of each number', async () => {
+  const apis = catalog.apis ?? [];
+  expect(apis.map(({ name }) => name)).toContain('commerce/sales');
+  for (const { id, meaning, owner, columnsUnknown, versions } of apis) {
+    const text = await open(id);
+    expect(columnsUnknown, id).toBeUndefined();
+    const numbers = versions.filter(({ ended }) => !ended).flatMap((version) => version.numbers);
+    for (const part of [meaning, owner, ...numbers.map((number) => number.meaning ?? 'no meaning')])
+      expect(text, id).toContain(part);
+    cleanup();
+  }
+});
+
 it('draws all tables in the lineage, and lists them at home', async () => {
   for (const route of ['lineage', 'home']) {
     const text = await open(route);

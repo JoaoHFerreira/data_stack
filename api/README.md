@@ -109,9 +109,11 @@ another API: one that exists, and at that moment goes on for longer. An announce
 For example because it gives a wrong number. Write in its file why, and start the program again:
 
 ```yaml
-stopped: The refunds of June are missing. The data team repairs it.
+stopped: "The refunds of June are missing. The data team repairs it."
 ```
 
+- **Keep the quotes,** because a colon in the sentence breaks the file without them. Run `make -C api check-apis` before you start the program: a
+  mistake in one file keeps every API from starting.
 - Every question to this API gets 503: "This API is stopped for now. Its owner is data-team. Why: The refunds of
   June are missing. ..." The other APIs go on. A version that has ended keeps saying 410.
 - **The sentence is public:** never the name of a person or a customer.

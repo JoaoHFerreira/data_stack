@@ -127,10 +127,10 @@ it('says that something is hidden, where "nothing" would be wrong', async () => 
   catalog = [200, CATALOG];
   await open('table-silver-shop-orders');
   expect(text()).toContain('It is also made from something that you may not see.');
-  expect(text()).toContain('No table that you may see');
+  expect(text()).toContain('Nothing that you may see');
   cleanup();
   await open('table-silver-shop-towns');
-  expect(text()).toContain('No other table');
+  expect(text()).toContain('Nothing else');
   expect(text()).not.toContain('that you may not see');
   cleanup();
   await open('table-source-shop-orders');

@@ -7,10 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
+from urllib.parse import parse_qsl, urlencode
 
 import pytest
+from conftest import REPOSITORY
 from fastapi.testclient import TestClient
 from portal_server import line
+from portal_server.catalog import read_catalog
 from portal_server.connectors import AwayError
 
 from data_api import app as app_module
@@ -295,3 +298,16 @@ def test_an_api_ends_at_midnight_in_utc_and_says_what_comes_next(ending, engine,
     assert (older.status_code, len(engine.asked)) == (410, asked)
     assert older.json() == {"error": "This API ended on 2026-09-01. Use /data/commerce/orders/v3"}
     assert client.get("/data/commerce/orders/v3?numbers=number_of_orders").status_code == 200
+
+
+def test_the_example_on_the_page_of_the_portal_works(client, engine):
+    """portal_server/apis.py writes it, and does not know the rules of this program."""
+    engine.rows = []
+    shown = read_catalog(REPOSITORY)["apis"]
+    assert shown
+    for api in shown:
+        # As it is written, and as the libraries of the example send it: with %3A and %2C.
+        place, _, question = api["example"].partition("?")
+        for address in (api["example"], f"{place}?{urlencode(parse_qsl(question))}"):
+            answer = client.get(address)
+            assert (answer.status_code, answer.json()["rows"]) == (200, []), address

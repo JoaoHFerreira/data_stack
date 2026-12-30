@@ -6,7 +6,7 @@ Three kinds of files of the repository are put together:
 - analytics/tables says what a table and its columns mean, who owns it, and what is personal;
 - docs/business-rules.md says what the words mean.
 
-numbers.py adds the numbers of analytics/metrics, and dashboards.py who shows a table.
+numbers.py adds the numbers of analytics/metrics, dashboards.py who shows a table, and apis.py the APIs.
 
 The names of the keys are those of `Table` in portal/src/types.ts.
 """
@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from portal_server.apis import read_apis
 from portal_server.dashboards import read_dashboards
 from portal_server.live_checks import jobs_with_checks
 from portal_server.numbers import add_numbers
@@ -51,12 +52,15 @@ def read_catalog(root: Path) -> Json:
     by_table, dashboard_problems = read_dashboards(root)
     problems += dashboard_problems
     problems += add_numbers(root, tables)
+    apis, api_problems = read_apis(root, tables)
+    problems += api_problems
     terms, rules_problems = _terms(root)
     problems += rules_problems
     for table in tables.values():
         table["dashboards"] = by_table.get(table["id"], [])
     return {
         "tables": sorted(tables.values(), key=lambda table: (LAYERS.index(table["layer"]), table["id"])),
+        "apis": apis,
         "terms": terms,
         "owners": sorted({job.owner for job in jobs.found if job.owner}),
         "domains": sorted(path.name for path in (root / "airflow/dags/domains").iterdir() if path.is_dir()),
