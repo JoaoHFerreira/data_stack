@@ -167,7 +167,7 @@ The API looks the key up **at each question** and keeps none in its memory. So:
 
 ### Stopping one API at once
 
-For example because it gives a wrong number. Today that means stopping the program, and with it every API. Better is one line in its file:
+For example because it gives a wrong number. One line in [its file](../../api/README.md#stop-an-api-at-once) stops it, and the others go on:
 
 ```yaml
 stopped: The refunds of June are missing. The data team repairs it.
@@ -192,7 +192,7 @@ so when the API is opened. DuckDB on a computer has no users; there only the fil
 ### What is kept about people
 
 More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. **For how long:**
-as long as the key works, and one year after it ended, was refused or was never made. Then the row is deleted. When somebody leaves,
+as long as the key works, and one year after it ended, was refused or was never made. Then the [Job for old rows](portal-database.md#what-the-owner-decides) deletes the row; the server itself may delete nothing. When somebody leaves,
 [question 48](../QUESTIONS.md#quick-yes-or-no) decides when their name goes. The questions of an
 application are counted per key, not per person. [Question 49](../QUESTIONS.md#quick-yes-or-no) does not cover it: that one is about tables and
 requests. So it is a question of its own, [number 50](../QUESTIONS.md#quick-yes-or-no).
@@ -212,7 +212,7 @@ One pull request for each. The numbers are those of the [steps](numbers-access-a
 | Step | What | The proof |
 |---|---|---|
 | 3a ✅ | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
-| 3b | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
+| 3b ✅ | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
 | 3c | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
 | | **From here on it waits for the owner:** questions 47 to 51, and a second person | |
 | 3d | the table of the keys, and its two users | the API's user can read no name and write nothing; the backup is read back |

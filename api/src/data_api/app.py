@@ -79,8 +79,8 @@ class Answers:
         version = api.version(number) if api else None
         if api is None or version is None:
             return _refused(404, "There is no such API or version.")
-        if version.has_ended(_today()):
-            return _refused(410, self._ended(api, version))
+        if closed := self._closed(api, version):
+            return closed
         headers = _end(version)
         try:
             asked = Address(api, version, request.url.query).asked()
@@ -105,6 +105,15 @@ class Answers:
             },
             headers=headers,
         )
+
+    def _closed(self, api: Api, version: Version) -> Response | None:
+        """The end counts more than a stop: after it there is nothing to wait for."""
+        if version.has_ended(_today()):
+            return _refused(410, self._ended(api, version))
+        if api.file.stopped:
+            why = f"This API is stopped for now. Its owner is {api.file.owner}. Why: {api.file.stopped}"
+            return _refused(503, why, _end(version))
+        return None
 
     def _ended(self, api: Api, version: Version) -> str:
         if not api.file.newest.has_ended(_today()):

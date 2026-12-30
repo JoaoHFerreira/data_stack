@@ -41,6 +41,9 @@ make -C api test-integration           # Docker
 8. **Time makes no mistake.** A file that nobody touched must stay right: one mistake stops the program, and with it every API. So a version that
    has ended is compared with no table, number or owner, and the day on which `instead` ends counts only when somebody writes it.
 
+9. An API with `stopped` answers 503 before anything reads the question or asks the engine. Its file is checked like any other. No check
+   can see whether the sentence names a person: whoever reviews it must look.
+
 ## Gotchas
 
 - The lake and the containers of the integration test are the portal's: `gold_lake.py`, `write_gold.py` and `containers.py` in
