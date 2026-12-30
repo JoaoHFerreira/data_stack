@@ -2,8 +2,16 @@
 
 A rule asks something of each row, for example "the price is never negative", and says what happens when the answer is no.
 
-**First:** a new or a stricter rule is fine. **Making one weaker, or taking one away, is a decision of the owner**: ask before you do it.
-That is also so when a rule stops the night and the quickest repair is to change it to `warn`.
+**First, who decides?**
+
+| The change | Who |
+|---|---|
+| a new rule with `warn` or `fail`; a rule on a live table; `quarantine` or `drop` on a table that no gold table reads ([which](../../processors/README.md#what-is-in-each-layer)) | nobody has to be asked |
+| **`quarantine` or `drop` on a table that gold reads** | **the owner, before it is built.** Which rows count is part of what a number means, so the rule also gets its line in [business-rules.md](../business-rules.md) |
+| making a rule weaker, or taking one away | **the owner** |
+
+That is also so when a rule stops the night. Repair the data or the query first; if that does not work, tell the owner the same day. Until
+then people see old numbers, and not wrong ones.
 
 ## Where does it belong?
 
@@ -24,7 +32,8 @@ A rule about several nightly tables has no place yet. A gold table can hold one,
 | `fail` | nothing is written, and yesterday's table stays | **the gold tables that need it are not made** |
 
 **`quarantine` and `drop` change the numbers in gold**: an order that is kept apart is not in the sales. So start with `warn`, look at the
-number for some days ([how](../../airflow/README.md#quality-results)), and then make it stricter. In gold there are only `fail` and `warn`.
+number for some days ([how](../../airflow/README.md#quality-results)), and then make it stricter: the number also shows the owner how many
+rows it is about. In gold there are only `fail` and `warn`.
 
 ## Change these files
 
@@ -33,8 +42,9 @@ number for some days ([how](../../airflow/README.md#quality-results)), and then 
 | 1 | the task or the file of the first table | always. Types and keys: [Rules](../../processors/SILVER_JOB_SPEC.md#rules). Copy one that is there |
 | 2 | the same task | the first `quarantine` of a table: also `quarantine` and `max_rejected_ratio`, as `silver_refunds` has them |
 | 3 | `e2e/src/pipeline_e2e/datasets.py` | `quarantine` or `drop`: `kept_in_silver`, the rows that **stay**, in SQL on the source |
-| 4 | `quality/tests/integration/test_live_tables.py` | a live table: the column in the invented rows (`Tables.rows`, `parcel` or `receive`), the name of the rule among the stored ones (`CHECKS` is their number), and a case that breaks it on purpose, written beside CDC as `write_beside_the_applier` does |
-| 5 | `portal/server/tests/test_repository.py` | a live table: the same name in `test_the_checks_on_live_tables_have_the_names_that_quality_stores` |
+| 4 | [business-rules.md](../business-rules.md) | `quarantine` or `drop` on a table that gold reads: which rows are not in gold, as the refund without a date has it |
+| 5 | `quality/tests/integration/test_live_tables.py` | a live table: the column in the invented rows (`Tables.rows`, `parcel` or `receive`), the name of the rule among the stored ones (`CHECKS` is their number), and a case that breaks it on purpose, written beside CDC as `write_beside_the_applier` does |
+| 6 | `portal/server/tests/test_repository.py` | a live table: the same name in `test_the_checks_on_live_tables_have_the_names_that_quality_stores` |
 
 - **An empty value passes** every rule except `not_null`. Add that one when a value must be there.
 - `unique` alone does not find an empty key, so a key has both.
