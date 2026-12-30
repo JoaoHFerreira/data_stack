@@ -107,7 +107,7 @@ account there and a secret.
 access for one application, and get a key with an end date and a limit. The owner sees who uses it, before changing it.
 
 **Today.** [api/](../../api/README.md) answers one API, only on its own computer. The portal shows it, with an example that works. The page
-*Give data to an app* is a sample: nobody can ask for a key yet.
+*Give data to an app* proposes a new API as a file on a branch. Nobody can ask for a key yet.
 
 | Step | What | The proof, without an account |
 |---|---|---|

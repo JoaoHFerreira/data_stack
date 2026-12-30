@@ -25,6 +25,7 @@ from portal_server.connectors import (
     trino,
 )
 from portal_server.connectors.airflow_files import AirflowFiles
+from portal_server.give_data import plan as give_data
 
 Settings = Mapping[str, str]
 # mypy proves here that each tool answers what its kind must answer. The databases are in oltp.DATABASES.
@@ -39,7 +40,7 @@ CODE_HOSTS: tuple[Callable[[Settings, Path], connectors.CodeHost | None], ...] =
 SIGN_INS: tuple[Callable[[Settings], connectors.SignIn | None], ...] = (openid_connect.connect,)
 # The files of this repository are for Airflow, also when nobody connected a running one.
 WRITER: connectors.WritesPipelines = AirflowFiles()
-PLANS: Mapping[str, Planner] = {"bring-in": bring_in, "build-gold": build_gold}
+PLANS: Mapping[str, Planner] = {"bring-in": bring_in, "build-gold": build_gold, "give-data": give_data}
 
 
 def connections(settings: Settings, repository: Path) -> list[Connection]:

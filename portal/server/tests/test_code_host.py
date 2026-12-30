@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from portal_server.app import create_app
 from portal_server.connections import AwayError
 from portal_server.connections.code_host import CodeHost
+from portal_server.connections.known import PLANS
 from portal_server.connectors import FileChange, git
 from portal_server.requests import CANNOT_MASK, Plan, RequestError
 
@@ -90,13 +91,14 @@ def committed(tmp_path_factory):
 def portal(committed):
     """`portal(files)`: a portal whose plan is these files."""
 
-    def make(files=GOOD, databases=Databases, plan=None):
+    def make(files=GOOD, databases=Databases, plan=None, give=False):
         def planned(asked, platform):
             changes = tuple(FileChange(path=path, content=content) for path, content in files.items())
             return Plan(title=f"Bring in {asked.name}", body="Why", files=changes)
 
         host = git.LocalGit(committed)
-        found = CodeHost(host, None, {"bring-in": plan or planned}, databases and databases())
+        plans = PLANS if give else {"bring-in": plan or planned}
+        found = CodeHost(host, None, plans, databases and databases())
         app = create_app(committed, committed / "page", ["localhost"], [found])
         return TestClient(app, base_url="http://localhost")
 
@@ -194,6 +196,35 @@ def test_a_plan_that_refuses_says_why(portal):
     ):
         answer = client.post("/api/code_host/preview", json={**ASKED, **change})
         assert (answer.status_code, error in answer.json()["error"]) == (422, True)
+
+
+def test_an_api_is_checked_as_in_ci_and_sent(portal, committed):
+    asked = {
+        "version": 1,
+        "kind": "give-data",
+        "domain": "commerce",
+        "name": "orders_per_day",
+        "title": "Orders",
+        "meaning": "Orders of each day",
+        "owner": "data-team",
+        "purpose": "To try",
+        "table": "gold-commerce-daily-sales",
+        "numbers": ["net_sales"],
+        "splitBy": ["day", "currency"],
+    }
+    client = portal(give=True)
+    assert client.post("/api/code_host/preview", json=asked).json()["problems"] == []
+    wrong = {**asked, "splitBy": ["day"]}
+    (problem,) = client.post("/api/code_host/preview", json=wrong).json()["problems"]
+    assert "money must have currency" in problem
+    refused = client.post("/api/code_host/propose", json=wrong)
+    assert (refused.status_code, problem in refused.json()["error"]) == (422, True)
+    assert branches(committed) == []
+    fine = {**asked, "splitBy": ["day", "currency", "channel", "country"]}
+    assert client.post("/api/code_host/preview", json=fine).json()["warnings"]
+    sent = client.post("/api/code_host/propose", json=asked)
+    assert (sent.status_code, sent.json()["where"]) == (200, "portal/give-data-commerce-orders-per-day")
+    assert sent.json()["files"] == ["analytics/apis/commerce/orders_per_day.yaml"]
 
 
 def test_a_database_that_is_away_only_matters_when_it_could_have_the_table(portal):

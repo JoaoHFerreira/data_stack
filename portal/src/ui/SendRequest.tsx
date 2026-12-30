@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { askServer } from '../connection';
 import { go, usePortal } from '../state';
-import type { BringIn, BuildGold, Preview, Proposal } from '../types';
+import type { BringIn, BuildGold, GiveData, Preview, Proposal } from '../types';
 import { useAnswer, Waiting } from './Answer';
 import { count } from './format';
 import { Code } from './parts';
 
 /** The files of a request, checked by the server, and the way to send them. `ready`: the person is at the last step. */
-export function useSending(request: BringIn | BuildGold | undefined, ready: boolean, onSent: () => void) {
+export function useSending(
+  request: BringIn | BuildGold | GiveData | undefined,
+  ready: boolean,
+  onSent: () => void,
+) {
   const { proposed } = usePortal();
   const preview = useAnswer<Preview>(ready && request ? 'api/code_host/preview' : null, request);
   const [sending, setSending] = useState(false);
@@ -45,12 +49,12 @@ const Files = ({ files }: Pick<Preview, 'files'>) => (
 );
 
 /** The last step: what will be made, what is wrong with it, and what happens after sending. */
-export function SendRequest({ state }: { state: Sending }) {
+export function SendRequest({ state, after }: { state: Sending; after?: string }) {
   const { tool } = usePortal();
   const { preview, sending, refused } = state;
   if (!preview.value)
     return <Waiting answer={preview} text="The files are made and checked. One moment..." />;
-  const { files, problems } = preview.value;
+  const { files, problems, warnings = [] } = preview.value;
   return (
     <>
       <Files files={files} />
@@ -65,13 +69,18 @@ export function SendRequest({ state }: { state: Sending }) {
         </div>
       ) : (
         <>
+          {warnings.map((warning) => (
+            <p key={warning} className="notice warn">
+              {warning}
+            </p>
+          ))}
           <h3>What happens when you send it</h3>
           <ul className="summary">
             <li>The files go on a new branch in {tool('code_host')}. Nothing changes on the main branch.</li>
             <li>The portal tells nobody. Ask somebody of the data team to look at the branch.</li>
             <li>
-              That person reviews the files, merges them, and switches the new pipeline on once. The table
-              appears under Data after the merge, and has rows after its first run.
+              {after ??
+                'That person reviews the files, merges them, and switches the new pipeline on once. The table appears under Data after the merge, and has rows after its first run.'}
             </li>
           </ul>
         </>

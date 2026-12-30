@@ -397,11 +397,24 @@ export interface BuildGold extends AskedTable {
   kind: 'build-gold';
   recipe: Recipe;
 }
+/** A new API: shared numbers of a gold table, for applications. */
+export interface GiveData extends AskedTable {
+  kind: 'give-data';
+  /** The id of the table. */
+  table: string;
+  title: string;
+  numbers: string[];
+  splitBy: string[];
+  /** Only for the person who reviews it. */
+  purpose: string;
+}
 /** The answer of `POST api/code_host/preview`: what would be proposed, and what is wrong with it. */
 export interface Preview {
   title: string;
   files: { path: string; content: string }[];
   problems: string[];
+  /** What to know before it is sent. It can be sent all the same. */
+  warnings?: string[];
 }
 /** The answer of `POST api/code_host/propose`. */
 export interface Proposal {

@@ -662,6 +662,7 @@ tr.chosen {
   margin-left: 6px;
 }
 p + .tabs,
+.summary + p,
 .stack + p {
   margin-top: 14px;
 }

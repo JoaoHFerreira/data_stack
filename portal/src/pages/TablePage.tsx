@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { canGive } from '../lib/apis';
 import { columnOf, rowsOf, run, splitRef, type Tables, toSql, visibleRows } from '../lib/engine';
 import { type Health, health, traceTable, troubleBefore } from '../lib/lineage';
 import { canCombine } from '../lib/request';
@@ -210,7 +211,7 @@ export function TablePage({ id }: { id: string }) {
             Combine into a new table
           </a>
         )}
-        {usable && !catalog && table.layer !== 'bronze' && (
+        {(catalog ? has('code_host') && canGive(table) : usable && table.layer !== 'bronze') && (
           <a className="button" href={`#create-api-${id}`}>
             Give it to an app
           </a>

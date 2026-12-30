@@ -66,7 +66,7 @@ class _Part:
         self._used_by_hidden = {table_id for table in hidden for table_id in table["inputs"]}
         # A dashboard is shown when somebody may see every table that it reads.
         self._dashboards = {item["name"] for table in hidden for item in table.get("dashboards", [])}
-        self._apis = [api for api in catalog.get("apis", []) if self._reads_api(api)]
+        self._apis = [api for api in catalog.get("apis", []) if _reads_api(rights, api)]
         seen = {api["name"] for api in self._apis}
         self._names = _names(hidden, [api for api in catalog.get("apis", []) if api["name"] not in seen])
 
@@ -159,10 +159,6 @@ class _Part:
         return self._is_mine(card["name"])
 
     # -------------------------------------------------------------- an API
-    def _reads_api(self, api: Json) -> bool:
-        """Whoever may see its table. That can be gone when the API has ended, so its domain decides."""
-        return self._rights.reads(domain_of(api) or "")
-
     def _api(self, api: Json) -> Json:
         news = {key: api[key] for key in API if key in api}
         if "instead" in api:
@@ -213,11 +209,20 @@ def _pipeline(pipeline: Json, steps: Collection[str]) -> Json:
     return shown
 
 
-def without_hidden_names(texts: Sequence[str], tables: Sequence[Json], rights: Rights) -> list[str]:
-    """Sentences about a request: a checker reads all files, and can name any table."""
+def without_hidden_names(texts: Sequence[str], catalog: Json, rights: Rights) -> list[str]:
+    """Sentences about a request: a checker reads all files, and can name any table or API."""
+    tables = catalog["tables"]
     seen = {table["id"] for table in rights.tables(tables)}
-    names = _names([table for table in tables if domain_of(table) and table["id"] not in seen])
+    names = _names(
+        [table for table in tables if domain_of(table) and table["id"] not in seen],
+        [api for api in catalog.get("apis", []) if not _reads_api(rights, api)],
+    )
     return [_without(names, text) for text in texts]
+
+
+def _reads_api(rights: Rights, api: Json) -> bool:
+    """Whoever may see its table. That can be gone when the API has ended, so its domain decides."""
+    return rights.reads(domain_of(api) or "")
 
 
 def _without(names: re.Pattern[str], value: Any) -> Any:

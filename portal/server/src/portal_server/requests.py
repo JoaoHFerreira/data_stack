@@ -1,8 +1,8 @@
 """What a person asks for, as data: no orchestrator, no engine and no code host has a name here.
 
-The pages send it (`BringIn` and `BuildGold` in portal/src/types.ts). What cannot be built is refused
-here, with a sentence for the person. `bring_in.py` and `build_gold.py` make a `Plan` of it, and the
-connection `code_host` checks the files and proposes them.
+The pages send it (`BringIn`, `BuildGold` and `GiveData` in portal/src/types.ts). What cannot be built is
+refused here, with a sentence for the person. `bring_in.py`, `build_gold.py` and `give_data.py` make a `Plan`
+of it, and the connection `code_host` checks the files and proposes them.
 """
 
 from __future__ import annotations
@@ -107,6 +107,19 @@ class BuildGold(_Table):
     recipe: Recipe
 
 
+class GiveData(_Table):
+    """Let applications ask a gold table for its shared numbers: a new file of analytics/apis."""
+
+    kind: Literal["give-data"]
+    table: str
+    """The id of the table in the catalog, such as `gold-commerce-daily-sales`."""
+    title: Annotated[str, Field(min_length=1, max_length=100)]
+    numbers: tuple[str, ...] = Field(min_length=1, max_length=20)
+    split_by: tuple[str, ...] = Field(alias="splitBy", min_length=1, max_length=10)
+    purpose: Text
+    """What it is for. Only the reviewer needs it, so it is not in the file."""
+
+
 @dataclass(frozen=True)
 class Platform:
     """What a plan is made from. Nothing in it is changed."""
@@ -139,6 +152,8 @@ class Plan:
     title: str
     body: str
     files: tuple[FileChange, ...]
+    warnings: tuple[str, ...] = ()
+    """What the person should know before it is sent. It can be sent all the same."""
 
 
 def plain_name(name: str) -> str:

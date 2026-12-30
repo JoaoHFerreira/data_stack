@@ -1,6 +1,7 @@
 """What a file of analytics/apis may say. The portal shows it, and the program of api/ answers from it.
 
-Whether it is right for its table, and what a version promises, is checked in api/ (files.py, promise.py).
+Whether it is right for its table is checked in api_checks.py, and what a version promises in api/
+(promise.py).
 """
 
 from __future__ import annotations

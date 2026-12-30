@@ -1,6 +1,7 @@
 """Reads the files of analytics/apis, one per API, and says what is wrong with them.
 
-`make -C api check-apis` and the program of api/ use it, and the portal before it proposes a new one (give_data.py).
+`make -C api check-apis` and the program of api/ use it, and the portal before it proposes a new one
+(give_data.py).
 A mistake is a line for a person. The program does not start when there is one. So a file that nobody touched
 must not become a mistake: of a version that has ended nothing is compared with the tables, which may be gone.
 """

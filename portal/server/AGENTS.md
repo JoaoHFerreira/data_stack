@@ -23,6 +23,9 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `requests.py` | what a person asks for, as data; what every plan needs to know (`Platform`) and gives back (`Plan`) |
 | `bring_in.py`, `silver_types.py` | the plan of "Bring data in": the raw and the clean job, and the description |
 | `build_gold.py`, `clean_tables.py`, `gold_query.py` | the plan of "Combine tables": which tables may be joined, the SQL, the gold job, the description |
+| `give_data.py` | the plan of "Give data to an app": one file of an API. The domain comes from the table; the words of a person go through the YAML writer or `as_written` |
+| `api_files.py`, `api_checks.py` | what a file of `analytics/apis` may say, and what is wrong with it. `api/` uses the same two. `api_checks.py` is no part of `checks.py`: that one would import itself |
+| `apis.py` | the APIs for the pages, with an example that works |
 | `checks.py` | runs `airflow/check_pipelines.py` and `analytics/tools/check_tables.py` on a copy with the new files |
 | `connections/code_host.py` | preview and propose: request → plan → checks → proposal |
 | `connections/<kind>.py` | joins the answers of a kind of tool to our tables: `orchestrator`, `oltp`, `dataviz`, `monitoring`, `query_engine`, `lake` |

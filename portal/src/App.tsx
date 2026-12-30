@@ -10,6 +10,7 @@ import { Help } from './pages/Help';
 import { Home } from './pages/Home';
 import { Lineage } from './pages/Lineage';
 import { isBuilder, People } from './pages/People';
+import { RequestApi } from './pages/RequestApi';
 import { RequestGold } from './pages/RequestGold';
 import { RealRequests, Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
@@ -41,6 +42,7 @@ const REAL_PAGES: Record<string, (rest: string) => ReactNode> = {
   create: () => <Create />,
   'create-pipeline': (rest) => <BringIn start={rest} />,
   'create-gold': (rest) => <RequestGold start={rest} />,
+  'create-api': (rest) => <RequestApi start={rest} />,
   requests: () => <RealRequests />,
 };
 /** A file cannot be sent for real, so its page stays with the sample. */
