@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from portal_server.api_checks import WRITTEN, Api, Version
 from portal_server.app import AddHeaders
 from portal_server.connectors import AwayError, QueryEngine
 from portal_server.line import LeftError, Line
@@ -23,7 +24,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from data_api import values
 from data_api.asked import Address, Asked, AskedError
-from data_api.files import WRITTEN, Api, Version
 
 HOSTS = ["localhost", "127.0.0.1"]
 AT_THE_SAME_TIME = 1

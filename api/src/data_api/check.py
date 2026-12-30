@@ -11,7 +11,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from data_api.files import read_apis
+from portal_server.api_checks import read_apis
+
 from data_api.promise import CompareError, broken, of_commit, of_files
 
 ROOT = Path(__file__).resolve().parents[3]

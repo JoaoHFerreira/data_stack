@@ -1,6 +1,6 @@
-"""The files of analytics/apis: one per API. The check of CI and the program use this same reading.
-What a file may say is in the package of the portal (api_files.py), because its pages show the APIs too.
+"""Reads the files of analytics/apis, one per API, and says what is wrong with them.
 
+`make -C api check-apis` and the program of api/ use it, and the portal before it proposes a new one (give_data.py).
 A mistake is a line for a person. The program does not start when there is one. So a file that nobody touched
 must not become a mistake: of a version that has ended nothing is compared with the tables, which may be gone.
 """
@@ -8,7 +8,7 @@ must not become a mistake: of a version that has ended nothing is compared with 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -69,6 +69,14 @@ def read_apis(root: Path, today: date) -> tuple[dict[str, Api], list[str]]:
             mistakes.append(f"{name}.yaml: instead: {file.instead} {why}")
             apis.pop(name, None)
     return apis, mistakes
+
+
+def mistakes_in(root: Path, paths: Sequence[str], today: date) -> list[str]:
+    """Only about these files, such as `analytics/apis/shop/orders.yaml`."""
+    chosen = [path.removeprefix(f"{APIS.as_posix()}/") for path in paths if path.startswith(APIS.as_posix())]
+    if not chosen:
+        return []
+    return [each for each in read_apis(root, today)[1] if each.partition(": ")[0] in chosen]
 
 
 def _wrong_way(name: str, files: Mapping[str, ApiFile]) -> str | None:

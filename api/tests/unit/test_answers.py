@@ -13,12 +13,12 @@ import pytest
 from conftest import REPOSITORY
 from fastapi.testclient import TestClient
 from portal_server import line
+from portal_server.api_files import Version
 from portal_server.catalog import read_catalog
 from portal_server.connectors import AwayError
 
 from data_api import app as app_module
 from data_api.app import create_app
-from data_api.files import Version
 
 SALES = "/data/commerce/sales/v1"
 NUMBERS = ["net_sales", "number_of_orders", "order_value"]

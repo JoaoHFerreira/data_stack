@@ -11,10 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from portal_server.api_checks import read_apis
 
 from data_api.__main__ import prepared
 from data_api.check import main
-from data_api.files import read_apis
 from data_api.promise import CompareError, broken, of_commit, of_files
 
 SALES = "analytics/apis/commerce/sales.yaml"

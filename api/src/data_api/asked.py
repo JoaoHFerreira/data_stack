@@ -9,9 +9,8 @@ from datetime import date
 from typing import Any
 from urllib.parse import parse_qsl
 
+from portal_server.api_checks import WORDS, Api, Version
 from portal_server.questions import Recipe
-
-from data_api.files import WORDS, Api, Version
 
 LONGEST = 200
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")

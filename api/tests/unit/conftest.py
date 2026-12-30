@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from portal_server.api_checks import read_apis
 
 from data_api.app import create_app
-from data_api.files import read_apis
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 FOLDERS = (

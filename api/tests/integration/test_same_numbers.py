@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 import pytest
 from fastapi.testclient import TestClient
 from gold_lake import KEYS, REPOSITORY, published_cards
+from portal_server.api_checks import read_apis
 from portal_server.app import create_app as create_portal
 from portal_server.catalog import read_catalog
 from portal_server.connections.query_engine import QueryEngine
@@ -16,7 +17,6 @@ from portal_server.connectors.trino import Query
 
 from data_api.__main__ import USER
 from data_api.app import create_app as create_api
-from data_api.files import read_apis
 
 TABLE = "gold-commerce-daily-sales"
 NUMBERS = {"net_sales": "amount", "number_of_orders": "count", "order_value": "amount"}
