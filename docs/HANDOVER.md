@@ -72,7 +72,7 @@ The lock files of `api/` and `portal/server/` change together.
 
 ## Not finished
 
-- **The next task, already started in the old conversation** because the owner said "Start" on 30 December. Look at its pull request or branch first, and do not
+- **The next task, already started in the old conversation** before the move. Look at its pull request or branch first, and do not
   begin it again. Chosen by the delegate: *Give data to an app* in the portal writes a file of an API on a new branch, as *Combine tables* does for
   a table. It starts with half a page of design for the delegate, who asks for this:
   - only a builder of the domain may send it, and only for a gold table that they may see;
@@ -82,6 +82,7 @@ The lock files of `api/` and `portal/server/` change together.
 - **Only the owner signs in to a portal with a database** until the questions 47 and 48 are answered.
 - **Opening the portal or an API to other computers** was not asked yet. No answer to 47 to 51 allows it.
 - **Keys of an API, and steps 4 and 5 of the sign-in,** wait for the questions 47 to 51.
+- **Two lines of `CLAUDE.md` that only the owner changes:** the table of folders has no `api/`, and `quality/` checks eight live tables, not two.
 - **For the first weekly report of the project:** the owner's yes to the questions 45 and 46, and to this move, reached the delegate through the old conversation: name
   them, so that the owner can confirm them. The network of the cloud machine refuses arrow.apache.org and www.metabase.com, so
   release notes cannot be read there. The delegate's decisions since 28 December are in the checklist.

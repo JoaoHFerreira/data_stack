@@ -31,7 +31,7 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 
 | Date | Decision |
 |---|---|
-| 2026-12-30 | Delegate: the next task is that *Give data to an app* writes a file of an API on a new branch, for a person to review. It was to start in the project in Claude; the owner said "Start" on the same day, so it starts before the move. To take it back, choose another |
+| 2026-12-30 | Delegate: the next task is that *Give data to an app* writes a file of an API on a new branch, for a person to review. It starts before the move into the project in Claude, after the owner said "Start". To take it back, choose another |
 | 2026-12-30 | Delegate: whoever may see a table sees its APIs in the portal, and for everybody else they are nowhere in the answer. To take it back, revert #200 |
 | 2026-12-30 | Delegate: no key of an API is built until the questions 47 to 51 are answered and a second person uses the platform. The [design](detailed-todo/data-api.md#keys) is written |
 | 2026-12-30 | Delegate: the API asks Trino as a user of its own, `data-api`, which reads only gold. The name is no setting, or a setting could give more rights. To take it back, revert #198 |
