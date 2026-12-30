@@ -38,7 +38,7 @@ erDiagram
 |---|---|---|
 | `person` | somebody who signed in once | all others (A1) |
 | `role_grant` | one role of one person, in one domain or in all | who may ask and approve (A2, F5) |
-| `request` | one request that was sent | "asked by" on Requests and in the pull request (F4) |
+| `request` | one request that was sent | "asked by" on Requests, and its number in the pull request (F4) |
 | `table_access` | one question to see a table, with the answer | access that ends by itself (A5) |
 | `draft` | one form that a person has not sent | going on later, on another computer |
 | `activity` | one thing that somebody did | who read what (A6), which tables nobody uses (H5) |
@@ -62,8 +62,12 @@ CREATE TABLE portal.role_grant (
   domain      text NOT NULL DEFAULT '*',     -- a folder of analytics/tables; '*' is every domain
   granted_by  bigint REFERENCES portal.person,  -- empty: the first admin, from the settings
   granted_at  timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (person_id, role, domain)
+  taken_by    bigint REFERENCES portal.person,
+  taken_at    timestamptz,                   -- set: does not count any more. The row stays for the history
+  grant_id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  CHECK (num_nulls(taken_by, taken_at) IN (0, 2))
 );
+CREATE UNIQUE INDEX one_open_grant ON portal.role_grant (person_id, role, domain) WHERE taken_at IS NULL;
 
 CREATE TABLE portal.request (
   request_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -113,7 +117,8 @@ CREATE INDEX ON portal.activity (table_path, at);
 CREATE ROLE portal_app LOGIN;
 GRANT USAGE ON SCHEMA portal TO portal_app;
 GRANT SELECT, INSERT, UPDATE ON portal.person, portal.table_access TO portal_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON portal.role_grant, portal.draft TO portal_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON portal.draft TO portal_app;
+GRANT SELECT, INSERT, UPDATE (taken_by, taken_at) ON portal.role_grant TO portal_app;  -- taken away, never deleted
 GRANT SELECT, INSERT ON portal.request, portal.activity TO portal_app;  -- history: added to, never changed
 ```
 
@@ -156,20 +161,28 @@ What else to know about it:
 | `reader` | see the tables, ask numbers, see rows without personal columns |
 | `builder` | the same, and preview, try and send a request |
 | `approver` | the same as a reader, and answer who may see a closed table (13c) |
-| `admin` | give and take roles, and say that somebody left. **Not** read data: that takes a role of its own, and everybody sees who gave it |
+| `admin` | give and take roles, and say that somebody left. **Not** read data: that takes a role of its own |
 
 Somebody without a role sees their name, their id and "You have no role yet", and nothing else.
 
+**An admin can give themselves a role.** With one maintainer nobody can forbid that, so it stays visible: everybody who has a role sees the
+list of all roles, with who gave and took each one and when, also those that ended. A role is never deleted, only ended.
+
 **The first admin.** Nobody can give the first role, so a setting does: `PORTAL_FIRST_ADMIN` with the id of one person, who reads it on
-the page after signing in. It works only while nobody is admin, so it is no back door when it is forgotten there. It is also the way
-back when the last admin has left the company. In the portal the last admin cannot take that role from themselves.
+the page after signing in. The rules:
+
+- It works only while nobody is admin, so it is no back door when it is forgotten there. Somebody with `left_at` does not count as admin.
+- It never works for a person who has left.
+- The last admin cannot take that role from themselves, and cannot set their own `left_at`.
+- **The way back**, when the last admin is gone and nobody could say so in the portal: whoever holds the password of the owner of the
+  tables sets `left_at` on that person with one line of SQL. Then the setting works again. The build writes it down as a runbook.
 
 **Losing access:**
 
 | What happens | From when | An open session |
 |---|---|---|
 | an admin takes a role away | the next request | stays, and can do less |
-| an admin sets `left_at` | the next request | ends |
+| an admin sets `left_at`, which also ends all roles of that person | the next request | ends |
 | the company closes the account at the provider | the next sign-in, so **after at most eight hours** | goes on until then. The portal keeps no token, so it cannot ask. To be faster, an admin sets `left_at` |
 
 This works because the role is read from the database **at each request** and is never kept in the session.
@@ -182,11 +195,12 @@ One table in the code says who may use an address. **An address that is not in i
 |---|---|
 | `GET /`, `GET /api/health` | nothing: the page has no real data in it |
 | `GET /api/sign_in/start`, `/return`, `/me`, `POST /api/sign_in/end` | nothing: they are about the one who asks |
-| `GET /api/catalog` | `reader` in one domain or more. The answer has only the tables of those domains |
+| `GET /api/catalog` | `reader` in one domain or more. The answer has only [their part](#what-the-catalog-shows) |
 | `GET /api/lake/rows/<table>` | `reader` in the domain of the table |
 | `POST /api/query_engine/ask`, `/explain`, `GET /api/query_engine/values/<table>/<column>` | `reader` in the domain of the table |
 | `POST /api/query_engine/try`, `POST /api/code_host/preview`, `/propose` | `builder` in the domain of the new table, and `reader` in that of each table that it uses |
-| new: the people and their roles, to see and to change | `admin` |
+| new: the list of roles, to see | any role |
+| new: give and take a role, say that somebody left, and see people without a role | `admin` |
 
 `builder` and `approver` count as `reader` in the same domain.
 
@@ -199,21 +213,47 @@ How it is checked:
    new address without a line fails it, and so does a line without an address, and anything that the place of point 1 does not see.
 4. **A second test asks every address** as nobody, as somebody without a role, and with each role, in the right domain and in another one.
 
+### What the catalog shows
+
+The catalog is more than tables: every tool adds to it. Somebody who may read one domain gets:
+
+| Part | They get |
+|---|---|
+| tables, and the domains to choose from | those of their domains, and the source tables that these are made from |
+| inside a table: made from, used by, the columns that decide its rows, dashboards | a name of another domain is left out, and the page says "and others that you may not see", without a number |
+| source databases, and their tables that nobody brought in | nothing. Only a `builder` gets them, because the names can already say much |
+| pipelines | those that make a table that they see |
+| alerts | those that name only tables that they see. The rest, and what cannot be told, only with a role in all domains |
+| requests | those that change only files of their domains. In step 13b also their own |
+| files that could not be read | those of their domains |
+| terms, owners, connected tools, version | all: they name no table |
+
+**A part that is not in this list is left out**, also a new key inside a table: the server builds the answer from what is listed, and does
+not remove things from the whole. Today there is only the domain `commerce`, so the test invents a second one that uses the same tables,
+and looks for its names in the whole answer.
+
 The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens it to `/api`.
 
 **A page that hides a button protects nothing.** The page reads the roles only to show what somebody can do.
 
 ## The database
 
-- **With a sign-in and a database** the roles count. Without both, the server stays what it is today: everything is open, and only on this
-  computer. Listening for others needs both, and step 3.
+- **When the roles count:**
+
+  | Sign-in | Database | The server |
+  |---|---|---|
+  | no | no | as today: everything is open, only on this computer |
+  | yes | no | as today: a name and no rights, only on this computer |
+  | no | yes | **does not start**: roles for nobody are a mistake in the settings |
+  | yes | yes | the roles count. After step 2 only for the admin's addresses, so the page says "Roles are not checked everywhere yet" and the server stays on this computer. After step 3 everywhere, and it may listen for others |
 - **The password** comes from the environment (`PORTAL_DATABASE_PASSWORD`), next to the address without a password. The portal is not
   deployed yet. When it is, both come from a Kubernetes Secret that the [runtime contract](../../k8s/RUNTIME_CONTRACT.md) names. Two users:
   one that owns the tables and changes them, and `portal_app` for the server.
 - **When it is away,** every address that needs a role answers 503 with a sentence: closed, never open. Signing in fails too. The page, its
   health and all pipelines go on.
-- **The backup** is one file of the whole schema, made by `pg_dump`. It has names in it, so it needs the same care as the database, and old
-  ones are deleted.
+- **The backup** is one file of the whole schema, made by `pg_dump`. It has names in it, so it needs the same care as the database. Each
+  is deleted after 30 days, so a name can live that much longer in a backup. Somebody whose name was taken out must not come back
+  with an old backup: after restoring one, the same Job takes the names out again.
 - **Reading it back** is a test, not a promise: it makes people and roles, backs up, restores into an empty database, and compares all
   rows. Then the server starts on the copy, and the same person has the same role. When the portal is deployed, a job does this with the
   newest file each week and reports it.
@@ -231,7 +271,7 @@ The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens i
 | Part | What | People see |
 |---|---|---|
 | 13a | the sign-in ✅, `person`, `role_grant` | their name in place of "I am a"; only builders can send |
-| 13b | `request`, `activity` | who asked, on Requests and in the pull request |
+| 13b | `request`, `activity` | who asked, on Requests. The pull request has only the number of the request |
 | 13c | `table_access` | ask for a table, get a yes or a no, and an end date |
 | 13d | `draft` | a form goes on where they left it |
 
@@ -242,7 +282,8 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 | Question | Recommended |
 |---|---|
 | May the portal keep who signed in? | yes, the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
-| When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left" |
+| When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
+| May the name of who asked be in the pull request? | no: this repository is public. The name only in the portal, and a number in the pull request |
 | What does somebody see who signs in and has no role? | nothing, until an admin gives one |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
