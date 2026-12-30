@@ -266,7 +266,7 @@ The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens i
 4. The admin's own addresses check the role from their first day, in step 2: they do not wait for step 3.
 5. A [backup](#the-database) that is read back: this is the first data of the platform that cannot be made again from the sources and Git.
 6. **A restored backup also brings back access** that was taken away after it was made. So after restoring, the portal stays closed until
-   an admin has compared the roles, and the page shows the time of the backup.
+   an admin has compared the roles and the keys of applications, and the page shows the time of the backup.
 7. An ended role stays ended: a rule in the database refuses every change of such a row, with a test.
 
 ## In which order

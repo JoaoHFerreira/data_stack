@@ -26,6 +26,7 @@ this page.
 | 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
 | 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | the real numbers for memory and time in that page | |
 | 45 | May the portal keep the id and the name of people who sign in, in a database of its own? | yes, without the e-mail address: [nothing that is planned needs it](detailed-todo/portal-database.md#what-is-kept-about-a-person) | sign-in with roles, [step 2](detailed-todo/numbers-access-api.md#2-sign-in-and-roles) | |
+| 46 | Have you read [the design of an API as a product](detailed-todo/data-api.md), and may its step 2 be built: one API, only on this computer, without keys? | yes | the first [API](detailed-todo/numbers-access-api.md#3-api-as-a-product) for applications | |
 
 ## Needs some thought
 

@@ -307,7 +307,7 @@ def test_every_change_was_named(sql: str) -> None:
     assert complete, "the query never ran, or not even its columns are known"
 
 
-@pytest.mark.parametrize("name", ["daily_sales", "product_sales", "delivery_performance"])
+@pytest.mark.parametrize("name", sorted(path.stem for path in GOLD.glob("*.sql")))
 def test_the_gold_queries_of_the_shop(name: str) -> None:
     """Both ways: what changes was named, and what was named can change the column."""
     sql = (GOLD / f"{name}.sql").read_text()

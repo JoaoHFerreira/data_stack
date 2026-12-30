@@ -38,7 +38,7 @@ airflow/
         └── commerce/              # examples on the OLTP simulator (k8s/RUNTIME_CONTRACT.md names)
             ├── _defaults.yaml     # start_date, tags, max_active_runs: 1, default_args
             ├── lake_daily.yaml    # bronze (duckdb/spark/rust) -> silver (same engines) -> gold, --job-json; check_columns
-            ├── gold/              # the query of each gold table, included in its job: daily_sales.sql, product_sales.sql, delivery_performance.sql
+            ├── gold/              # the query of each gold table, included in its job
             ├── cdc_apply.yaml     # cdc-applier --once (paused; ConfigMap cdc-applier-jobs, ns cdc)
             ├── cdc_maintenance.yaml  # cdc-applier --maintenance nightly (paused)
             └── live_checks.yaml   # quality-checks nightly, after the maintenance (paused)
@@ -163,7 +163,7 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   then `make -C airflow test-unit`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a table to `lake_daily`**: [the recipe](../docs/recipes/add-a-table.md). The tests compare the pipeline with `analytics/tables`, so
-  they have no number of tables to raise.
+  they have no number of tables to raise. **A gold table**: [its recipe](../docs/recipes/add-a-gold-table.md).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
   least `start_date`, `tags` and `default_args.owner`.
 - **The user of the portal** (`jobs/portal_reader.py`): the chart holds a link to it and runs it as a Job

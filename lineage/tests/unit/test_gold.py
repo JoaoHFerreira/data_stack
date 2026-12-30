@@ -196,14 +196,13 @@ def test_the_command_prints_values_and_deciders_apart(capsys: pytest.CaptureFixt
 
 def test_events_of_gold_follow_the_schemas() -> None:
     catalog = LineageCatalog(PipelineReader().read(PIPELINE), read_silver)
-    events = [
-        json.loads(json.dumps(job_event(found.lineage, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))))
-        for found in catalog.resolved
-        if found.lineage.layer == "gold"
-    ]
-    assert len(events) == len(EXPECTED)
-    for event in events:
-        validate(event)
+    found = [found.lineage for found in catalog.resolved if found.lineage.layer == "gold"]
+    names = {output.dataset.name.rsplit("/", 1)[1] for lineage in found for output in lineage.outputs}
+    assert names == set(EXPECTED), "each gold table has its expected columns and rows above"
+    moment = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    for lineage in found:
+        event = json.dumps(job_event(lineage, moment))
+        validate(json.loads(event))
 
 
 # DuckDB's own rules.

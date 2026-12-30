@@ -43,13 +43,9 @@ make smoke            # the image starts and answers
 
 ## How to
 
-- **Change or add a gold table**: the query is in
-  [airflow/dags/domains/](../../../airflow/dags/domains/)`<domain>/gold/<table>.sql`, the job in the
-  pipeline's YAML. What a measure means is in [docs/business-rules.md](../../../docs/business-rules.md):
-  change it there first, with the owner. Then `tests/unit/test_commerce_tables.py`: a rule is a
-  check there, and each check also runs on SQL with the mistake it is there to catch. Then the
-  definition in [analytics/tables/](../../../analytics/README.md): `test_table_definitions.py` runs the
-  pipeline's job and says which column differs. Last, the independent calculation in `e2e/src/pipeline_e2e/gold_check.py`.
+- **Add a gold table**: [the recipe](../../../docs/recipes/add-a-gold-table.md). **Change one**: the same files. What a measure means
+  comes first, in [docs/business-rules.md](../../../docs/business-rules.md), with the owner. A rule is a check in
+  `tests/unit/test_commerce_tables.py`, and each check also runs on SQL with the mistake it is there to catch.
 - **Add a key to the job**: the spec first, then `spec.py` and its tests.
 
 ## Decisions and gotchas

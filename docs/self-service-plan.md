@@ -50,7 +50,7 @@ Effort: **S** one pull request, **M** two to four, **L** more, or a design first
 | [T6](#t6-an-owner-you-can-reach) | An owner you can reach | user | S | `sonnet` | – | |
 | [T12](#t12-guides-that-work-on-the-real-tables) | Guides that work on the real tables | user | S | `sonnet` | – | later (delegate) |
 | | **Medium** | | | | | |
-| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | yes, one at a time (delegate); [add a table](recipes/add-a-table.md) is done |
+| [T10](#t10-one-recipe-per-common-job) | One recipe per common job | both | M | `sonnet` | – | yes, one at a time (delegate); [add a table](recipes/add-a-table.md) and [add a gold table](recipes/add-a-gold-table.md) are done |
 | | **Large** | | | | | |
 | [T13](#t13-a-schema-for-each-kind-of-file) | A schema for each kind of file | both | M | `opus` | – | later (delegate) |
 | [T14](#t14-a-catalog-that-an-assistant-can-ask) | A catalog that an assistant can ask | LLM | M | `opus` | – | |
@@ -155,10 +155,10 @@ name. *No*: remove the guides that do not work.
 
 *Build, and work with an LLM*
 
-**Today.** [Add a table](recipes/add-a-table.md) has its recipe, and no test counts the tables any more. For the other jobs, the rules
+**Today.** [Add a table](recipes/add-a-table.md) and [add a gold table](recipes/add-a-gold-table.md) have their recipes, and no test counts the tables any more. For the other jobs, the rules
 send an assistant to about nine documents, as long as a short book, and nothing lists the files that must change.
 
-**After.** One page per job, short enough for one screen: *add a table* (done), *add a gold table*, *add a quality
+**After.** One page per job, short enough for one screen: *add a table* and *add a gold table* (done), *add a quality
 rule*, *change what a column means*. Each names the files, one example to copy, and the command that proves it. Claude
 finds the same pages as skills.
 
@@ -182,7 +182,7 @@ links, not repeated.
 **Decide.** *Yes* (recommended): each later request becomes faster and cheaper. *Later*: assistants keep reading
 the long documents. *No*: every session starts from zero.
 
-**How to start it.** "Do task T10 of docs/self-service-plan.md. Next recipe: add a gold table."
+**How to start it.** "Do task T10 of docs/self-service-plan.md. Next recipe: add a quality rule."
 
 ---
 

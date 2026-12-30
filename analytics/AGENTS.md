@@ -95,8 +95,8 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   (`portal/server/src/portal_server/connections/oltp.py`; an integration test there says so).
 - **Add a silver table**: [the recipe](../docs/recipes/add-a-table.md). **Change one**: with the job, in the same pull request; the
   end-to-end test in CI compares the columns with the real files.
-- **Add or change a gold table**: with the query, in the same pull request; the steps are in
-  [the gold processor's AGENTS.md](../processors/duckdb/gold/AGENTS.md#how-to). The test says which column differs.
+- **Add a gold table**: [the recipe](../docs/recipes/add-a-gold-table.md). **Change one**: with the query, in the same pull request. The
+  test says which column differs.
 - **Change a dashboard**: edit the YAML. For the look, change the card in a local Metabase, read its
   `visualization_settings` through `GET /api/card/<id>`, and copy them. A dashboard is 24 wide. Then look at it in a
   browser: the tests check numbers, not the look. The keys of a card are those that `_card` and `_placed` in

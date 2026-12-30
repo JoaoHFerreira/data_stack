@@ -9,10 +9,10 @@ import duckdb
 import pyarrow.dataset as ds
 
 from pipeline_e2e.datasets import DATASETS
+from pipeline_e2e.gold_check import GOLD_TABLES
 from pipeline_e2e.lake_check import Lake
 
 LINE_WIDTH = 200
-GOLD_TABLES = ("daily_sales", "product_sales", "delivery_performance")
 
 # The sums over channel and country keep the rules of docs/business-rules.md: money is only added
 # up within a currency, and the average is calculated again from the sums.
@@ -66,7 +66,7 @@ QUALITY_QUERIES = {
 
 def show_gold() -> None:
     lake = Lake(os.environ)
-    tables = {name: lake.dataset(f"gold/commerce/{name}") for name in GOLD_TABLES}
+    tables = {name: lake.dataset(f"gold/commerce/{name}") for name in (table.name for table in GOLD_TABLES)}
     _show(tables, GOLD_QUERIES)
 
 

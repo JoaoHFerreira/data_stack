@@ -57,7 +57,7 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
 ## How to
 
 - **A gold table is added or a measure changes**: the unit tests fail when a table, its keys or its
-  inputs differ from the job; add the calculation to `GOLD_TABLES`.
+  inputs differ from the job; add the calculation to `GOLD_TABLES` ([the recipe](../docs/recipes/add-a-gold-table.md)).
 
 - **The pipeline gets a table**: [the recipe](../docs/recipes/add-a-table.md).
 - **The pipeline changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.

@@ -166,7 +166,7 @@ def changed(**values):
     [
         (lambda name, rows: rows[1:], {table.name for table in GOLD_TABLES}, "is missing"),
         (lambda name, rows: [*rows, rows[0]], {table.name for table in GOLD_TABLES}, "repeated keys"),
-        (changed(currency="EUR"), {"daily_sales", "product_sales"}, "is unexpected"),
+        (changed(currency="EUR"), {t.name for t in GOLD_TABLES if "currency" in t.keys}, "is unexpected"),
         (changed(net_amount=Decimal("0.01")), {"daily_sales"}, "net_amount: expected"),
         (changed(units=0), {"product_sales"}, "units: expected"),
         (changed(late=None), {"delivery_performance"}, "late: expected"),
