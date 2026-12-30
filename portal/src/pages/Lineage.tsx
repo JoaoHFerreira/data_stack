@@ -17,16 +17,16 @@ export function Lineage({ id }: { id: string }) {
   const table = tables.get(id);
   const api = apis.find((item) => item.id === id);
   const selected = table || api ? id : null;
+  const real = catalog !== null;
   // A column belongs to one table: choosing another table forgets it.
   const column = choice.id === id && choice.column ? choice.column : null;
   const columns =
     table?.columns.map(({ name, title }) => ({ name, title })) ??
-    api?.fields.map((name) => ({ name, title: name }));
+    (real ? undefined : api?.fields.map((name) => ({ name, title: name })));
   const trace = selected && column ? traceColumn(`${selected}.${column}`, tables, apis) : null;
   const origins = trace
     ? [...trace.before].map(splitRef).filter(([from]) => tables.get(from)?.layer === 'source')
     : [];
-  const real = catalog !== null;
   const ref = selected && column ? `${selected}.${column}` : null;
   // Tables that may be part of the way, without us knowing: the picture does not dim them.
   const maybe = new Set(
@@ -98,9 +98,10 @@ export function Lineage({ id }: { id: string }) {
           </Tick>
         )}
         {table && <a href={`#table-${id}`}>Open {table.title}</a>}
+        {real && api && <a href={`#${id}`}>Open {api.title}</a>}
       </div>
       {!has('lineage') && <NoTool kind="lineage">following one column.</NoTool>}
-      {trace && ref && real && <ColumnAnswer column={ref} tables={tables} />}
+      {trace && ref && real && <ColumnAnswer column={ref} tables={tables} apis={catalog.apis ?? []} />}
       {trace && !real && (
         <p className="notice" role="status">
           {origins.length > 0

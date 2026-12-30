@@ -11,7 +11,7 @@ src/data_api/
 ├── app.py        # GET /data/<domain>/<name>/v<version>; each refusal; the order of the checks
 ├── asked.py      # the address -> a `Recipe` of the portal; everything that the file does not name is refused
 ├── values.py     # money as text, whole counts, times in UTC
-├── files.py      # reads and checks analytics/apis
+├── files.py      # reads and checks analytics/apis; what a file may say is in portal_server/api_files.py
 ├── promise.py    # what an application would lose, against another commit
 └── check.py      # the command check-apis: files.py, then promise.py
 tests/unit/       # an engine that remembers the SQL, and a copy of the files that a test can break

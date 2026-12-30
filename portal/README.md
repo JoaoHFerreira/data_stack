@@ -219,6 +219,11 @@ show it, or a value that changes with it, and those where it only decides which 
 dashboards in Git are known, not what people make in Metabase itself. A card that cannot be followed is named under
 "We cannot tell whether these use it".
 
+**APIs for programs.** Each file of [analytics/apis](../api/README.md#an-api-is-one-file) has a page: what it gives, its owner, its versions, whether it is
+stopped or ends, and an example to copy. Home, the search and the page of its table lead to it, and lineage names the APIs that need a
+column. Somebody sees an API when they may see its table. The portal does not ask the API whether it runs. *Give data to an app* stays a sample
+until there are [keys](../docs/detailed-todo/data-api.md#keys).
+
 **Numbers with one meaning.** The page of a gold table lists its [shared numbers](../analytics/README.md#metrics-one-definition-for-each-number):
 what each one means, its unit, its owner, the columns to split it by, and the text of the rule behind it. They come from
 `analytics/metrics`, so this works without any tool. To get its value, choose it in "Ask this table". When a file there cannot be read, the page

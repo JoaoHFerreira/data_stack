@@ -284,6 +284,17 @@ def test_no_name_of_a_hidden_table_is_anywhere_in_the_answer(everything, domain)
     assert seen["domains"] == [name for name in everything["domains"] if name == domain]
 
 
+def test_nothing_of_a_hidden_api_is_anywhere_in_the_answer(everything):
+    (api,) = [one for one in everything["apis"] if one["name"] == "commerce/sales"]
+    stopped = {**everything, "apis": [{**api, "stopped": "A sentence that others must not read."}]}
+    words = [api[key] for key in ("id", "name", "file", "meaning", "example")] + ["must not read"]
+    for roles in (["reader sales"], ["builder sales", "approver operations"], ["admin *"], []):
+        text = json.dumps(visible(stopped, rights(*roles)))
+        assert [word for word in words if word in text] == [], roles
+    text = json.dumps(visible(stopped, rights("reader commerce")))
+    assert [word for word in words if word not in text] == []
+
+
 def test_with_a_role_in_every_domain_every_table_is_there(everything):
     seen = visible(everything, rights("reader *"))
     before = {table["id"]: table for table in everything["tables"]}
@@ -308,12 +319,14 @@ def test_every_key_of_a_table_is_either_shown_or_left_out_on_purpose():
     of_the_sample = {"readyBy", "restricted", "requested", "rules", "recipe", "uploaded"}
     assert keys_of("Table") == set(part.TABLE) | made | of_the_sample
     assert keys_of("Column") == set(part.COLUMN) | {"from", "cards"}
+    assert keys_of("PublishedApi") == set(part.API) | {"instead", "insteadHidden"}
     assert keys_of("Catalog") == {
         *part.FOR_EVERYBODY,
         "databases",
         "sourceTables",
         "connections",
         "tables",
+        "apis",
     } | {*("domains", "problems", "pipelines", "monitoring", "proposals")}
 
 
@@ -378,6 +391,21 @@ SMALL = {
             dashboards=[{"name": "Theirs"}],
         ),
     ],
+    "apis": [
+        {
+            "id": "api-mine-seen",
+            "name": "mine/seen",
+            "path": "gold/mine/alone",
+            "instead": "other/new",
+            "meaning": "The same as mine/old.",
+            "later": "a key that nobody thought of",
+        },
+        {"id": "api-mine-old", "name": "mine/old", "path": "gold/mine/gone", "instead": "mine/seen"},
+        # In the folder of one domain, and on a table of another: the table decides.
+        {"id": "api-mine-alone", "name": "mine/alone", "path": "silver/other/hidden"},
+        {"id": "api-mine-told", "name": "mine/told", "path": "gold/mine/alone", "stopped": "See mine/alone."},
+        {"id": "api-other-new", "name": "other/new", "path": "silver/other/hidden"},
+    ],
     "pipelines": [
         {"id": "both", "failed": ["make_hidden", "make_seen"], "retrying": ["make_hidden"]},
         {"id": "theirs"},
@@ -400,6 +428,29 @@ SMALL = {
         {"id": "3", "files": []},
     ],
 }
+
+
+def test_an_api_is_there_for_whoever_may_see_its_table():
+    seen = visible(SMALL, rights("reader mine"))
+    text = "this is about something that you may not see"
+    assert seen["apis"] == [
+        {
+            "id": "api-mine-seen",
+            "name": "mine/seen",
+            "path": "gold/mine/alone",
+            "insteadHidden": True,
+            "meaning": "The same as mine/old.",
+        },
+        {"id": "api-mine-old", "name": "mine/old", "path": "gold/mine/gone", "instead": "mine/seen"},
+        {"id": "api-mine-told", "name": "mine/told", "path": "gold/mine/alone", "stopped": text},
+    ]
+    assert "gold/mine/alone" in [one["path"] for one in seen["tables"]], "the table has the name of an API"
+    assert [one["name"] for one in visible(SMALL, rights("reader other"))["apis"]] == [
+        "mine/alone",
+        "other/new",
+    ]
+    assert len(visible(SMALL, rights("reader *"))["apis"]) == len(SMALL["apis"])
+    assert visible(SMALL, rights("admin *"))["apis"] == []
 
 
 def test_every_part_says_that_something_is_missing_and_not_what():

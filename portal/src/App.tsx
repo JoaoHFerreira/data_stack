@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { ApiPage } from './pages/ApiPage';
 import { BringIn } from './pages/BringIn';
 import { Create, RequestTable } from './pages/Create';
 import { CreateApi } from './pages/CreateApi';
@@ -28,6 +29,7 @@ const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
   ['create', () => <Create />],
   ['table', (rest) => <TablePage key={rest} id={rest} />],
   ['data', () => <Data />],
+  ['api', (rest) => <ApiPage key={rest} id={rest} />],
   ['help', () => <Help />],
   ['people', () => <Home />],
   ['home', () => <Home />],
@@ -58,7 +60,7 @@ interface AppProps {
 }
 export function App({ onSignedOut }: AppProps) {
   const route = useRoute();
-  const { role, setRole, catalog, tables, has, away } = usePortal();
+  const { role, setRole, catalog, tables, apis, has, away } = usePortal();
   const { requests, tables: sampleTables, apis: sampleApis } = useSample();
   const { me, problem, again, signOut } = useMe(catalog !== null && has('sign_in'), onSignedOut);
   const keeps = catalog !== null && has('people');
@@ -68,11 +70,13 @@ export function App({ onSignedOut }: AppProps) {
     'home',
     () => <Home />,
   ];
-  const place = name === 'table' ? 'data' : name.split('-')[0];
+  const place = name === 'table' || name === 'api' ? 'data' : name.split('-')[0];
   const rest = route.slice(name.length + 1);
   // A page of the sample links to tables of the sample, and they open as such.
   const isSampleItem =
-    !tables.has(rest) && (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
+    !tables.has(rest) &&
+    !apis.some((api) => api.id === rest) &&
+    (sampleTables.has(rest) || sampleApis.some((api) => api.id === rest));
   const hasSources = has('oltp') || away('oltp') !== undefined;
   const receives = catalog !== null && has('code_host') && rest !== FILE;
   const real = receives && (name !== 'create-pipeline' || hasSources) ? REAL_PAGES[name] : undefined;
@@ -88,11 +92,13 @@ export function App({ onSignedOut }: AppProps) {
       ? `Requests cannot be sent now. ${awayHost}`
       : has('code_host') && rest === FILE
         ? 'A file cannot be sent for real yet.'
-        : 'This page is not connected yet.';
+        : name === 'create-api'
+          ? 'Nobody can ask for an API or a key here yet.'
+          : 'This page is not connected yet.';
   useEffect(() => {
     scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
-  }, [name === 'table' ? route : name]);
+  }, [name === 'table' || name === 'api' ? route : name]);
   return (
     <>
       <header className="top">

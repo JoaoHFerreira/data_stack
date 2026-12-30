@@ -1,6 +1,7 @@
+import { answers } from '../lib/apis';
 import { splitRef, type Tables } from '../lib/engine';
 import { cardsOf, chainBefore, columnsIn, mayUse, type Step, traceColumn, whyUnknown } from '../lib/lineage';
-import type { CardUse, Ref, Table } from '../types';
+import type { CardUse, PublishedApi, Ref, Table } from '../types';
 import { LAYERS, showTime } from './format';
 
 const Link = ({ table }: { table: Table }) => (
@@ -119,8 +120,29 @@ function Cards({ children, cards }: { children: string; cards: CardUse[] }) {
   );
 }
 
+const Programs = ({ before, apis }: { before: string; apis: PublishedApi[] }) =>
+  apis.length === 0 ? null : (
+    <>
+      {before}
+      {apis.map((api, index) => (
+        <span key={api.id}>
+          {index > 0 && ', '}
+          <a href={`#${api.id}`}>{api.title}</a>
+        </span>
+      ))}
+    </>
+  );
+
 /** The whole way of one real column, back to the source system, and what uses it. */
-export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }) {
+export function ColumnAnswer({
+  column,
+  tables,
+  apis,
+}: {
+  column: Ref;
+  tables: Tables;
+  apis: PublishedApi[];
+}) {
   const { after } = traceColumn(column, tables, []);
   const changes = [...new Set([...after].map((ref) => splitRef(ref)[0]))];
   const decides = [...tables.values()].filter((table) =>
@@ -129,7 +151,17 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
   const unsure = mayUse(column, tables);
   const cards = cardsOf(column, tables);
   const hidden = [splitRef(column)[0], ...changes].some((id) => tables.get(id)?.alsoUsedBy);
-  const uses = changes.length + decides.length + cards.shows.length + cards.decides.length;
+  const programs = apis.filter(answers).map((api) => {
+    const refs = [column, ...after].filter((ref) => splitRef(ref)[0] === api.table);
+    return {
+      api,
+      sure: refs.some((ref) => api.columns.includes(splitRef(ref)[1])),
+      touched: refs.length > 0,
+    };
+  });
+  const asked = programs.filter(({ sure }) => sure);
+  const perhaps = programs.filter(({ api, sure, touched }) => !sure && touched && api.columnsUnknown);
+  const uses = asked.length + changes.length + decides.length + cards.shows.length + cards.decides.length;
   return (
     <div className="notice" role="status">
       <ul>
@@ -157,12 +189,34 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
           {table.dashboards?.length
             ? `, and so in the dashboards ${table.dashboards.map((dashboard) => dashboard.name).join(', ')}`
             : ''}
+          <Programs
+            before={table.dashboards?.length ? ', and in the APIs ' : ', and so in the APIs '}
+            apis={apis.filter((api) => answers(api) && api.table === table.id)}
+          />
           .
         </p>
       ))}
       <Cards cards={cards.shows}>Dashboards show it, or a value that changes with it:</Cards>
       <Cards cards={cards.decides}>In these dashboards it only decides which rows or values count:</Cards>
       <Cards cards={cards.unknown}>We cannot tell whether these use it:</Cards>
+      {asked.length > 0 && (
+        <p>
+          <Programs
+            before="Programs get it, or a number that changes with it, from the APIs "
+            apis={asked.map(({ api }) => api)}
+          />
+          .
+        </p>
+      )}
+      {perhaps.length > 0 && (
+        <p>
+          <Programs
+            before="We cannot tell whether these APIs use it: "
+            apis={perhaps.map(({ api }) => api)}
+          />
+          .
+        </p>
+      )}
       {unsure.length > 0 && (
         <p>
           We cannot tell whether {uses > 0 ? 'anything else' : 'anything'} uses it, because not all of these
@@ -177,7 +231,9 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
         </p>
       )}
       {hidden && <p>Something that you may not see may use it too.</p>}
-      {!hidden && unsure.length + uses + cards.unknown.length === 0 && <p>Nothing uses it after this.</p>}
+      {!hidden && unsure.length + uses + perhaps.length + cards.unknown.length === 0 && (
+        <p>Nothing uses it after this.</p>
+      )}
     </div>
   );
 }

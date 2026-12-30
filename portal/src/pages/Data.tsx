@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { searchTables } from '../lib/search';
+import { searchApis, searchTables } from '../lib/search';
 import { usePortal } from '../state';
 import type { Layer, Role } from '../types';
+import { ApiList } from '../ui/Apis';
 import { count, LAYERS } from '../ui/format';
 import { Empty, HealthMark, LayerTag } from '../ui/parts';
 
@@ -23,7 +24,7 @@ function firstWords(): string {
 }
 
 export function Data() {
-  const { tables, role, canRead, terms, has } = usePortal();
+  const { tables, role, canRead, terms, has, catalog } = usePortal();
   const subjects = [...new Set([...tables.values()].map((table) => table.domain))].sort();
   const [text, setText] = useState(firstWords);
   const [layers, setLayers] = useState(START[role]);
@@ -33,6 +34,9 @@ export function Data() {
   );
   const shown = matches.filter((table) => layers.includes(table.layer));
   const elsewhere = matches.length - shown.length;
+  const apis = searchApis(catalog?.apis ?? [], text, tables).filter(
+    (api) => !domain || tables.get(api.table)?.domain === domain,
+  );
   const toggle = (layer: Layer) =>
     setLayers((now) => (now.includes(layer) ? now.filter((item) => item !== layer) : [...now, layer]));
   return (
@@ -108,6 +112,7 @@ export function Data() {
           Nothing found{text && ` for “${text}”`}. <a href="#create-table">Ask for this data</a>
         </Empty>
       )}
+      <ApiList title="APIs for programs" apis={apis} />
     </div>
   );
 }

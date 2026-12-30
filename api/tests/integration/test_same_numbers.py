@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from gold_lake import KEYS, REPOSITORY, published_cards
 from portal_server.app import create_app as create_portal
+from portal_server.catalog import read_catalog
 from portal_server.connections.query_engine import QueryEngine
 from portal_server.connectors import duckdb, trino
 from portal_server.connectors.trino import Query
@@ -150,6 +151,13 @@ def test_the_card_of_the_dashboard_gives_the_same(api, url, card, number, curren
     ((shown,),) = query.rows
     (row,) = ask(api, f"numbers={number}&currency={currency}")["rows"]
     assert row[number] == as_text(shown, NUMBERS[number])
+
+
+def test_the_example_on_the_page_of_the_portal_gives_rows(api):
+    for shown in read_catalog(REPOSITORY)["apis"]:
+        answer = api.get(shown["example"])
+        assert answer.status_code == 200, answer.text
+        assert answer.json()["rows"], shown["name"]
 
 
 def test_a_name_with_a_quote_is_a_value(api):

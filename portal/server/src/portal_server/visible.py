@@ -24,6 +24,11 @@ COLUMN = (
     *("name", "title", "type", "stored", "meaning", "key", "personal", "soundsPersonal", "masked", "missing"),
     *("how", "fromRun", "unknown", "generated", "seenByLineage"),
 )
+API = (
+    *("id", "name", "file", "title", "meaning", "owner", "table", "path", "versions", "stopped", "example"),
+    *("columns", "columnsUnknown"),
+)
+"""The rest of an API: `instead` can name another one."""
 FOR_EVERYBODY = ("version", "terms", "owners")
 """They name no table."""
 NOT_SHOWN = "this is about something that you may not see"
@@ -61,7 +66,9 @@ class _Part:
         self._used_by_hidden = {table_id for table in hidden for table_id in table["inputs"]}
         # A dashboard is shown when somebody may see every table that it reads.
         self._dashboards = {item["name"] for table in hidden for item in table.get("dashboards", [])}
-        self._names = _names(hidden)
+        self._apis = [api for api in catalog.get("apis", []) if self._reads_api(api)]
+        seen = {api["name"] for api in self._apis}
+        self._names = _names(hidden, [api for api in catalog.get("apis", []) if api["name"] not in seen])
 
     def content(self) -> Json:
         parts: Mapping[str, Callable[[], Any]] = {
@@ -69,6 +76,7 @@ class _Part:
             "tables": lambda: [self._table(table) for table in self._shown],
             "domains": lambda: [name for name in self._catalog["domains"] if self._rights.reads(name)],
             "problems": self._problems,
+            "apis": lambda: [self._api(api) for api in self._apis],
             "pipelines": self._pipelines,
             "monitoring": self._monitoring,
             "proposals": self._proposals,
@@ -150,6 +158,18 @@ class _Part:
         # A dashboard that nobody can read: only its file is known.
         return self._is_mine(card["name"])
 
+    # -------------------------------------------------------------- an API
+    def _reads_api(self, api: Json) -> bool:
+        """Whoever may see its table. That can be gone when the API has ended, so its domain decides."""
+        return self._rights.reads(domain_of(api) or "")
+
+    def _api(self, api: Json) -> Json:
+        news = {key: api[key] for key in API if key in api}
+        if "instead" in api:
+            seen = any(other["name"] == api["instead"] for other in self._apis)
+            news |= {"instead": api["instead"]} if seen else {"insteadHidden": True}
+        return news
+
     # -------------------------------------------------------------- the rest of the page
     def _is_mine(self, text: str) -> bool:
         """Whether every file that it names is in a domain of this person, and at least one is."""
@@ -209,13 +229,17 @@ def _without(names: re.Pattern[str], value: Any) -> Any:
     return NOT_SHOWN if isinstance(value, str) and names.search(value) else value
 
 
-def _names(tables: Sequence[Json]) -> re.Pattern[str]:
-    """Every way to write one of these tables: its id, its place in the lake, and its name in SQL."""
+def _names(tables: Sequence[Json], apis: Sequence[Json] = ()) -> re.Pattern[str]:
+    """Every way to write one of these: its id, its place, and the name of a table in SQL."""
     names = []
+    for api in apis:
+        name = re.escape(api["name"])
+        # Not every place with this name: `gold/shop/sales` is a table, and `shop/sales` an API.
+        names += [re.escape(api["id"]), rf"(?:apis/|data/|(?<!/)){name}"]
     for table in tables:
-        names.append(table["id"])
+        names.append(re.escape(table["id"]))
         if path := table.get("path"):
             layer, domain, name = path.split("/")
-            names += [path, f"{layer}_{domain}.{name}"]
-    written = "|".join(re.escape(name) for name in names) or r"(?!)"
+            names += [re.escape(path), re.escape(f"{layer}_{domain}.{name}")]
+    written = "|".join(names) or r"(?!)"
     return re.compile(rf"(?<![\w-])(?:{written})(?![\w-])")

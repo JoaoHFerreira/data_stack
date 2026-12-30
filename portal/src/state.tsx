@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { readCatalog } from './connection';
+import { answers } from './lib/apis';
 import type { Tables } from './lib/engine';
 import { APIS, REQUESTS, TABLES, TERMS } from './samples/catalog';
 import {
@@ -211,7 +212,11 @@ export function PortalProvider({ children, catalog: first }: { children: ReactNo
             tables: new Map(
               [...catalog.tables, ...(catalog.sourceTables ?? [])].map((table) => [table.id, table]),
             ),
-            apis: [],
+            // The ones that still answer: an API that has ended uses no column.
+            apis: (catalog.apis ?? []).filter(answers).map((api) => ({
+              ...{ id: api.id, name: api.name, title: api.title, table: api.table, fields: api.columns },
+              ...{ filters: [], audience: api.title, perMinute: 0 },
+            })),
             requests: [],
             canRead: () => true,
           }

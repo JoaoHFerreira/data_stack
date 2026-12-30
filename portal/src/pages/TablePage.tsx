@@ -4,6 +4,7 @@ import { type Health, health, traceTable, troubleBefore } from '../lib/lineage';
 import { canCombine } from '../lib/request';
 import { usePortal } from '../state';
 import type { Table } from '../types';
+import { ApiList } from '../ui/Apis';
 import { AskTable } from '../ui/AskTable';
 import { DashboardLinks } from '../ui/Dashboards';
 import { count, LAYERS, show, toCsv } from '../ui/format';
@@ -272,11 +273,13 @@ export function TablePage({ id }: { id: string }) {
           <dt>Used by</dt>
           <dd>
             {users.length
-              ? users.map(({ title }) => title).join(', ')
+              ? users
+                  .map((user) => ('layer' in user || !catalog ? user.title : `${user.title} (API)`))
+                  .join(', ')
               : catalog
                 ? table.alsoUsedBy
-                  ? 'No table that you may see'
-                  : 'No other table'
+                  ? 'Nothing that you may see'
+                  : 'Nothing else'
                 : 'Nobody yet'}
           </dd>
         </div>
@@ -334,6 +337,7 @@ export function TablePage({ id }: { id: string }) {
       {catalog && table.layer === 'gold' && <AskTable key={id} table={table} />}
 
       <DashboardLinks table={table} />
+      <ApiList title="APIs that use it" apis={(catalog?.apis ?? []).filter((api) => api.table === id)} />
 
       <section>
         <h2>Columns</h2>

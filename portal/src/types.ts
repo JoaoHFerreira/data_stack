@@ -363,6 +363,8 @@ export interface Catalog {
   monitoring?: Monitoring;
   /** From the orchestrator. */
   pipelines?: Pipeline[];
+  /** From analytics/apis, by title. */
+  apis?: PublishedApi[];
   /** The teams and the domains that a new table can have. */
   owners: string[];
   domains: string[];
@@ -414,6 +416,41 @@ export interface Proposal {
   /** What the automatic checks say to one that waits. Nothing: they did not start, or nobody can see them. */
   checks?: 'running' | 'passed' | 'failed' | null;
   link?: string | null;
+}
+
+/** One API that is real: a file of analytics/apis. `DataApi` is one of the sample, or its box in the graph. */
+export interface PublishedApi {
+  id: string;
+  /** Its place, such as `commerce/sales`. */
+  name: string;
+  file: string;
+  title: string;
+  meaning: string;
+  owner: string;
+  /** The id of its table, which may be gone when the API has ended. */
+  table: string;
+  path: string;
+  /** The newest first. */
+  versions: ApiVersion[];
+  /** The columns of the table that it needs, and whether there may be more. */
+  columns: string[];
+  columnsUnknown?: boolean;
+  /** Why it gives no data for now. */
+  stopped?: string;
+  /** The name of the API to use when this one ends. */
+  instead?: string;
+  insteadHidden?: boolean;
+  /** An address that works, without the computer. */
+  example?: string;
+}
+export interface ApiVersion {
+  version: number;
+  numbers: { name: string; title: string; meaning?: string; unit?: string }[];
+  splitBy: string[];
+  /** Both together: when it ends. */
+  oldSince?: string;
+  lastDay?: string;
+  ended: boolean;
 }
 
 export interface DataApi {

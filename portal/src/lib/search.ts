@@ -1,6 +1,7 @@
 /** Which tables a search finds, and in which order. The words are in portal/search-words.txt. */
 import list from '../../search-words.txt?raw';
-import type { Table, Term } from '../types';
+import type { PublishedApi, Table, Term } from '../types';
+import type { Tables } from './engine';
 
 export interface Entry {
   line: number;
@@ -164,4 +165,22 @@ export function searchTables(tables: Table[], text: string, terms: Term[]): Tabl
         : (b.points[rule] ?? 0) - (a.points[rule] ?? 0);
     })
     .map(({ table }) => table);
+}
+
+/** The same search on APIs: the numbers of an API are what the columns are of a table. */
+export function searchApis(apis: PublishedApi[], text: string, tables: Tables): PublishedApi[] {
+  const byId = new Map(apis.map((api) => [api.id, api]));
+  const looks = apis.map((api): Table => {
+    const numbers = api.versions.filter((version) => !version.ended).flatMap((version) => version.numbers);
+    return {
+      ...{ id: api.id, name: api.name, title: api.title, meaning: api.meaning, owner: api.owner },
+      ...{ domain: tables.get(api.table)?.domain ?? '', layer: 'gold', refresh: 'Every day', age: null },
+      ...{ checks: [], inputs: [] },
+      columns: numbers.map((number) => ({
+        ...{ name: number.name, title: number.title, meaning: number.meaning ?? '' },
+        ...{ type: 'number', from: [] },
+      })),
+    };
+  });
+  return searchTables(looks, text, []).flatMap((look) => byId.get(look.id) ?? []);
 }

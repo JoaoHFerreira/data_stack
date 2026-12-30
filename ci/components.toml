@@ -355,6 +355,7 @@ images = []
 # Its tests read these files: a change must not leave the portal without a table.
 paths = [
     "airflow/dags/domains/**",
+    "analytics/apis/**",
     "analytics/dashboards/**",
     "analytics/metrics/**",
     # The user with which it reads Airflow: the integration test runs this file.
