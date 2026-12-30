@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
@@ -40,7 +41,7 @@ def tool(request):
 
 @pytest.fixture(scope="module")
 def api(tool):
-    apis, mistakes = read_apis(REPOSITORY)
+    apis, mistakes = read_apis(REPOSITORY, datetime.now(UTC).date())
     assert mistakes == []
     return TestClient(create_api(apis, tool), base_url="http://localhost")
 

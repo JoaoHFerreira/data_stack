@@ -1,6 +1,7 @@
 """The files of analytics/apis: one per API. The check of CI and the program use this same reading.
 
-A mistake is a line for a person. The program does not start when there is one.
+A mistake is a line for a person. The program does not start when there is one. So a file that nobody touched
+must not become a mistake: of a version that has ended nothing is compared with the tables, which may be gone.
 """
 
 from __future__ import annotations
@@ -58,11 +59,21 @@ class ApiFile(_Part):
     description: Text
     owner: Text
     table: Text
+    instead: Text | None = None
+    """What to use when the whole API ends: the name of another one."""
     versions: Annotated[tuple[Version, ...], Field(min_length=1)]
 
     @property
     def newest(self) -> Version:
         return max(self.versions, key=lambda each: each.version)
+
+    @property
+    def last_day(self) -> date | None:
+        """Of the API as a whole. No version goes on after the newest one."""
+        return self.newest.last_day
+
+    def alive(self, today: date) -> tuple[Version, ...]:
+        return tuple(each for each in self.versions if not each.has_ended(today))
 
 
 @dataclass(frozen=True)
@@ -70,9 +81,16 @@ class Api:
     name: str
     """`commerce/sales`"""
     file: ApiFile
-    table: GoldTable
-    tells_when: bool
+    gold: GoldTable | None = None
+    """None when every version has ended."""
+    tells_when: bool = False
     """The table has the time at which it was written."""
+
+    @property
+    def table(self) -> GoldTable:
+        if self.gold is None:
+            raise ValueError(f"{self.name} has ended")
+        return self.gold
 
     def version(self, number: str) -> Version | None:
         """As text: "01" would be a second address for the same version."""
@@ -93,57 +111,94 @@ def _sentence(place: tuple[int | str, ...], message: str) -> str:
     return f"{where}: {message}" if where else message
 
 
-def read_apis(root: Path) -> tuple[dict[str, Api], list[str]]:
+def read_apis(root: Path, today: date) -> tuple[dict[str, Api], list[str]]:
     """Every API by its name, and what is wrong with the files."""
     apis: dict[str, Api] = {}
+    files: dict[str, ApiFile] = {}
     mistakes: list[str] = []
     paths = sorted(path for path in (root / APIS).rglob("*") if path.is_file())
     tables = read_catalog(root)["tables"] if paths else []
     for path in paths:
         name = path.relative_to(root / APIS).as_posix()
-        api, found = _read(root, path, name, tables)
+        file, found = _file(path, name)
+        if file:
+            files[name.removesuffix(".yaml")] = file
+            api, found = _read(root, name.removesuffix(".yaml"), file, tables, today)
+            if api:
+                apis[api.name] = api
         mistakes += [f"{name}: {message}" for message in found]
-        if api and not found:
-            apis[api.name] = api
+    for name, file in files.items():
+        if why := _wrong_way(name, files):
+            mistakes.append(f"{name}.yaml: instead: {file.instead} {why}")
+            apis.pop(name, None)
     return apis, mistakes
 
 
-def _read(root: Path, path: Path, name: str, tables: list[Json]) -> tuple[Api | None, list[str]]:
+def _wrong_way(name: str, files: Mapping[str, ApiFile]) -> str | None:
+    """Also an API that has ended is a way: its own answer names the next. So time makes no mistake here."""
+    first = files[name].instead
+    if first is None:
+        return None
+    if first == name:
+        return "is this API itself"
+    if first not in files:
+        return "is not an API"
+    seen, target = {name}, files[first].instead
+    while target and target in files and target not in seen:
+        seen.add(target)
+        target = files[target].instead
+    # Another circle on the way is named in the files that are in it.
+    return "leads back to this API" if target == name else None
+
+
+def _file(path: Path, name: str) -> tuple[ApiFile | None, list[str]]:
     if path.suffix != ".yaml" or not PLACE.fullmatch(name.removesuffix(".yaml")):
         return None, ["an API is <domain>/<name>.yaml, in lower case"]
     try:
         content = read_yaml(path, name)
     except ReadError as error:
         return None, [str(error).removeprefix(f"{name}: ")]
-    file, mistakes = parse(content)
-    if file is None:
-        return None, mistakes
+    return parse(content)
+
+
+def _read(
+    root: Path, name: str, file: ApiFile, tables: list[Json], today: date
+) -> tuple[Api | None, list[str]]:
+    mistakes = [*_versions(file)]
+    if not file.alive(today):
+        return None if mistakes else Api(name, file), mistakes
     table = next((each for each in tables if each.get("path") == file.table), None)
     gold = gold_table(table) if table else None
     if table is None or gold is None:
-        return None, [f"table {file.table} is not a described gold table, such as gold/commerce/daily_sales"]
+        why_not = f"table {file.table} is not a described gold table, such as gold/commerce/daily_sales"
+        return None, [*mistakes, why_not]
     gold, refused = with_shared(root, gold, table)
     why = {each["title"]: each["why"] for each in refused}
     known = {number["name"]: why.get(number["title"], "") for number in table.get("numbers", [])}
     tells = any(column["name"] == WRITTEN for column in table["columns"])
-    api = Api(name.removesuffix(".yaml"), file, gold, tells)
     owners = {each["owner"] for each in tables if each["owner"]}
-    return api, [*_file_mistakes(file, owners), *_table_mistakes(file, gold, known)]
-
-
-def _file_mistakes(file: ApiFile, owners: set[str]) -> Iterator[str]:
     if file.owner not in owners:
-        yield f"owner {file.owner} is not known; the owners are {', '.join(sorted(owners))}"
+        mistakes.append(f"owner {file.owner} is not known; the owners are {', '.join(sorted(owners))}")
+    mistakes += _table_mistakes(file.alive(today), gold, known)
+    return None if mistakes else Api(name, file, gold, tells), mistakes
+
+
+def _versions(file: ApiFile) -> Iterator[str]:
     numbers = [each.version for each in file.versions]
     if len(set(numbers)) != len(numbers):
         yield "a version is there twice"
+    end = file.last_day
+    if file.instead and not end:
+        yield "instead is only for an API that ends: its newest version has no last_day"
     for version in file.versions:
-        if version == file.newest and version.last_day:
-            yield f"version {version.version} is the newest one: only an older one gets a last_day"
+        if end and (version.last_day is None or version.last_day > end):
+            yield f"version {version.version} goes on after the newest one, which ends on {end}"
 
 
-def _table_mistakes(file: ApiFile, table: GoldTable, known: Mapping[str, str]) -> Iterator[str]:
-    for version in file.versions:
+def _table_mistakes(
+    versions: tuple[Version, ...], table: GoldTable, known: Mapping[str, str]
+) -> Iterator[str]:
+    for version in versions:
         for message in (*_twice(version), *_numbers(version, table, known), *_splits(version, table)):
             yield f"version {version.version}: {message}"
 

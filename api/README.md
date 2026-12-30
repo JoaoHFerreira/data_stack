@@ -52,7 +52,7 @@ The files are read once, at the start. After a change, start it again. A mistake
 | 403 | a web page asked. Only programs may |
 | 404 | there is no such API or version |
 | 405 | only `GET` is there |
-| 410 | this version has ended; `error` has the address of the newest one |
+| 410 | this version has ended; or the whole API; `error` says what comes next |
 | 503 | the query engine is away or busy. Try again later |
 
 ## An API is one file
@@ -64,11 +64,12 @@ title: Sales
 description: What was sold, for each day, currency and channel.
 owner: data-team
 table: gold/commerce/daily_sales                         # one gold table
+# instead: commerce/orders                               # only when the whole API ends: another API
 versions:
   - version: 1
     numbers: [net_sales, number_of_orders, order_value]  # shared numbers of that table (analytics/metrics)
     split_by: [day, currency, channel]                   # each one allowed for all these numbers
-    # old_since: 2027-07-01                              # both only for an older version:
+    # old_since: 2027-07-01                              # both together: when this version ends
     # last_day: 2027-09-30                               # answers have the headers Deprecation and Sunset
 ```
 
@@ -79,14 +80,29 @@ one row is one order.** Whoever reviews a file must look for that.
 
 What is in a version stays there, with the same name and type. `check-apis` compares the files with `main` and refuses:
 
-- a number, a split or a version that is gone, before the last day of the version;
+- a number or a split that is gone, before the last day of the version;
+- a version or a file that is gone, **also after its last day**: its address must never mean something else;
+- a version that has ended and changes or comes back. Make a new one;
 - another table, another unit of a number, or another type of a split;
 - a `last_day` less than 90 days away, or one that comes earlier than it was.
 
 Adding a number or a split is fine. Everything else is a new version beside the old one. When it cannot read `main`, it stops with an
 error: `git fetch origin main` helps, or `SINCE=<commit>`.
 
-An API as a whole cannot end yet, because its newest version has no last day.
+### The end of an API
+
+Give the newest version `old_since` and `last_day` too, at least 90 days away. No older version may go on longer. `instead` can name
+another API: one that exists, and at that moment goes on for longer. An announced end can be taken back until the last day (UTC).
+
+| | Answer |
+|---|---|
+| until the last day | the numbers, with the headers `Deprecation` and `Sunset` |
+| after it | 410: "This API ended on 2027-09-30. Use /data/commerce/orders/v1", or that nothing replaces it, and who the owner is |
+
+- **The file stays for good.** Its table and numbers may go then: nothing looks for them any more. The title, description, owner and
+  `instead` may still change.
+- **To begin again,** add a new version and take `instead` out. The old versions keep saying 410, and name the new one.
+- **To stop an API at once,** for example because it gives a wrong number, stop the program. That stops every API: there is no other way yet.
 
 ## Tests
 

@@ -14,11 +14,12 @@ title: Sales
 description: What was sold, for each day and channel.
 owner: data-team
 table: gold/commerce/daily_sales       # one gold table
+# instead: commerce/orders             # only when the whole API ends
 versions:
   - version: 1
     numbers: [net_sales, number_of_orders, order_value]   # only shared numbers of that table
     split_by: [day, currency, channel]                    # each one allowed for all these numbers
-    # old_since: 2027-07-01            # both only when a newer version is there
+    # old_since: 2027-07-01            # both together: when it ends
     # last_day: 2027-09-30
 ```
 
@@ -61,7 +62,7 @@ Authorization: Bearer <key>
 | 401 | no key, an unknown one, or one that has ended. **The same words for all three** |
 | 403 | the key is for another API |
 | 404 | there is no such API or version, for somebody with a right key |
-| 410 | this version has ended; the answer names the newer one |
+| 410 | this version, or the whole API, has ended; the answer names what comes next |
 | 429 | too many questions; `Retry-After` says when to try again |
 | 503 | the query engine or the database of the keys is away. Never data without a check |
 
@@ -80,12 +81,14 @@ web pages of other addresses: a key in a page would be public.
 | a number gets another meaning | a new number with a new name, so the old one keeps its meaning |
 | a business rule changes, and with it the gold table | no version can hide that: the table has only the new values. The owner of each key is told before |
 
-- A check in CI compares the file with `main`: something that disappears from a version, or a version that disappears before its last
-  day, stops the pull request.
+- A check in CI compares the file with `main`: something that disappears from a version stops the pull request, and so
+  does a version that disappears, also after its last day.
 - Two versions run next to each other. The old one gets `old_since` and a `last_day`, **at least 90 days** away. Until then each of its answers says
   so in the headers `Deprecation` and `Sunset`. After it: 410, and not another version without a word.
 - The owner of the API sees which applications still use the old version, and who answers for them.
-- An API as a whole cannot end yet: its newest version has no last day. Nobody uses one today.
+- [An API as a whole ends](../../api/README.md#the-end-of-an-api) in the same way, when its newest version does. Its file stays for good, so an address never
+  means something else later.
+- **Still open, for the design of the keys:** stop one API at once, and tell its applications.
 
 ## Keys
 
