@@ -31,6 +31,13 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 
 | Date | Decision |
 |---|---|
+| 2026-12-30 | Delegate: the next task is that *Give data to an app* writes a file of an API on a new branch, for a person to review. It starts in the project in Claude. To take it back, choose another |
+| 2026-12-30 | Delegate: whoever may see a table sees its APIs in the portal, and for everybody else they are nowhere in the answer. To take it back, revert #200 |
+| 2026-12-30 | Delegate: no key of an API is built until the questions 47 to 51 are answered and a second person uses the platform. The [design](detailed-todo/data-api.md#keys) is written |
+| 2026-12-30 | Delegate: the API asks Trino as a user of its own, `data-api`, which reads only gold. The name is no setting, or a setting could give more rights. To take it back, revert #198 |
+| 2026-12-30 | Delegate: one line in its file stops one API at once, for repairs only: an API that will not come back gets a last day. To take it back, revert #199 |
+| 2026-12-30 | Delegate: Metabase is updated later, in one pull request, after a trial with an old database and a backup. `pyarrow` 27 comes in one pull request for all components, after its release notes were read |
+| 2026-12-30 | The work goes on in a project in Claude ("Let's create in Claude for it"); [how it moves](HANDOVER.md) |
 | 2026-12-30 | The portal may keep the id and the name of people who sign in, in a database of its own, without the e-mail address ("2yes", question 45) |
 | 2026-12-30 | The first API may be built, only on this computer and without keys ([design](detailed-todo/data-api.md)): the owner said "1yes" (question 46) |
 | 2026-12-30 | Delegate: the tables for people and roles are made before the server uses them. An ended role cannot change, and the server's user can delete nothing. To take it back, revert its pull request: no real person is stored |

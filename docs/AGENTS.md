@@ -17,6 +17,7 @@ Index of every document of the repository: [README.md](README.md).
 | [component-contract.md](component-contract.md) | the `make` targets every component has | when a target is added or its meaning changes |
 | [code-style.md](code-style.md) | the Python and Rust rules that `make lint` enforces | with the lint configuration |
 | `recipes/`: [a table](recipes/add-a-table.md), [a gold table](recipes/add-a-gold-table.md), [a quality rule](recipes/add-a-quality-rule.md) | **shows** how to do one common job, on one screen: the files to change, an example to copy, the commands that prove it. Rules stay where they are, behind links | a job needs another file or command. Follow the page yourself, in a copy, before you change it |
+| [HANDOVER.md](HANDOVER.md) | **moves** the work into a project in Claude; the only page with notes about one session | temporary: the project removes it |
 | [README.md](README.md) | the index: which document answers which question | when a document is added, moved or removed |
 
 Status is written once, in CHECKLIST.md. GAPS.md and ROADMAP.md point to it and do not repeat
