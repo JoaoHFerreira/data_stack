@@ -10,7 +10,7 @@ import { count, LAYERS, show, toCsv } from '../ui/format';
 import { LakeFacts, LakeRows, loadedText } from '../ui/Lake';
 import { NoTool } from '../ui/NoTool';
 import { SharedNumbers } from '../ui/Numbers';
-import { ComesFrom, MoreColumns, RowDeciders } from '../ui/Origin';
+import { ComesFrom, Hidden, MoreColumns, RowDeciders } from '../ui/Origin';
 import {
   Bars,
   Code,
@@ -231,6 +231,7 @@ export function TablePage({ id }: { id: string }) {
           .
         </p>
       )}
+      <Hidden table={table} />
       <TableAlerts table={table} />
       {!allowed && usable && <AskAccess table={table} />}
       {catalog && table.columns.some((column) => column.personal) && (
@@ -273,7 +274,9 @@ export function TablePage({ id }: { id: string }) {
             {users.length
               ? users.map(({ title }) => title).join(', ')
               : catalog
-                ? 'No other table'
+                ? table.alsoUsedBy
+                  ? 'No table that you may see'
+                  : 'No other table'
                 : 'Nobody yet'}
           </dd>
         </div>

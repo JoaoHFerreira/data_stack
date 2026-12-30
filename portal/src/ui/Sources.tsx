@@ -36,7 +36,10 @@ export function SourceColumnsNote({ table }: { table: Table }) {
       </p>
     );
   }
-  const away = catalog.databases?.find(({ system }) => system === table.system)?.away;
+  if (!catalog.databases) {
+    return <p className="notice">Only a builder sees the full list of columns of a company system.</p>;
+  }
+  const away = catalog.databases.find(({ system }) => system === table.system)?.away;
   return away ? (
     <p className="notice warn">Cannot be read now. {away} Missing here: the full list of columns.</p>
   ) : (

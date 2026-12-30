@@ -134,6 +134,9 @@ export interface Table {
   badDays?: number[];
   columns: Column[];
   inputs: string[];
+  /** It is made from a table, or used by one or by a dashboard, that this person may not see. */
+  alsoFrom?: boolean;
+  alsoUsedBy?: boolean;
   rules?: Rule[];
   recipe?: Recipe;
   /** Rows of a file somebody uploaded. */
@@ -271,6 +274,8 @@ export interface Monitoring {
   alerts: Alert[];
   /** What cannot be told now, so that no alert about it means nothing. */
   unknown: string[];
+  /** This person sees only the alerts about their tables: there can be others. */
+  onlyYours?: boolean;
   /** Where a person sees more. */
   dashboards?: { title: string; link: string };
 }

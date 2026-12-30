@@ -120,8 +120,8 @@ approval → aws-prod. Details: [ci/README.md](../ci/README.md).
 - **Nobody is notified yet.** The optional [observability chart](../k8s/charts/observability/README.md) has alerts
   and dashboards, tested on kind in CI ([e2e/observability](../e2e/observability/README.md)), but no address to
   send them to.
-- **The data portal takes no requests.** Its forms show sample data, and a sign-in there shows only a name: no
-  role is checked, so it listens on this computer only ([what comes next](detailed-todo/portal-connections.md)).
+- **The data portal takes no requests.** Its forms show sample data. With a
+  sign-in and a database roles decide who sees which table; it listens on this computer only ([what comes next](detailed-todo/portal-connections.md)).
 - **No AWS deployment has been made.** The Terraform code is tested with mocks and on kind.
 
 What comes next is in [ROADMAP.md](ROADMAP.md); open points of what exists are in

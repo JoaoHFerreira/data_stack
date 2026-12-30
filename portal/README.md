@@ -21,7 +21,7 @@ data" are always a sample. A sample says so on top of the page, and nobody recei
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
 | [Git on this computer](#requests-as-branches), or [GitHub](#requests-as-pull-requests-on-github) | requests become branches or pull requests, and which of them were merged | `PORTAL_GIT`, or `PORTAL_GITHUB_REPOSITORY` |
 | [OpenID Connect](#signing-in) | the name of the person who signed in | `PORTAL_SIGN_IN_ISSUER` and three more |
-| [A database of the portal](#people-and-roles) | who has which role. **It does not decide yet who sees which table** | `PORTAL_DATABASE` and two more |
+| [A database of the portal](#people-and-roles) | who may see which tables, and who may send a request | `PORTAL_DATABASE` and two more |
 
 The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
 ([connectors](../docs/detailed-todo/connectors.md), also how to add one). One tool of each kind, and any number of databases.
@@ -43,7 +43,7 @@ make -C portal run    # http://localhost:5173: only the page, with sample data; 
 make -C portal build  # one file, portal/dist/index.html: open it in a browser for the sample
 ```
 
-`serve` listens on this computer only, also with a [sign-in](#signing-in), because no role is checked yet. Another port:
+`serve` listens on this computer only, also with [roles](#people-and-roles): opening it to others is a decision of the owner. Another port:
 `PORTAL_PORT=8200`.
 
 ## Where the real data comes from
@@ -438,9 +438,9 @@ the first real request is [checkpoint 6](../docs/detailed-todo/portal-connection
 ### Signing in
 
 With [OpenID Connect](https://openid.net/developers/how-connect-works/), the standard that Google, Microsoft, Keycloak and most
-others speak, a person signs in at the provider and the portal shows their name. **It protects no table yet:** "I am a" stays a free
-choice, everybody sees the same, and the server still answers only on its own computer. The page says so too. With a database there are
-[roles](#people-and-roles); checking them everywhere is the next [step](../docs/detailed-todo/numbers-access-api.md#2-sign-in-and-roles).
+others speak, a person signs in at the provider and the portal shows their name. **Alone it protects no table:** "I am a" stays a free
+choice, everybody sees the same, and the page says so. Only with a database are there [roles](#people-and-roles), and then nobody sees a
+table without one. In both cases the server answers only on its own computer.
 
 | Setting | |
 |---|---|
@@ -465,8 +465,7 @@ It was tried with Keycloak only, which plays the company in the test. Keycloak i
 
 With a database of its own, the portal remembers who signed in and which role they have. A click on the own name opens the page: the own id
 and roles for everybody, and for an admin also who has which role, who waits for one, and the buttons to give a role, take it away and say that
-somebody left. **Roles are not checked everywhere yet:** they decide who may change roles, and everybody still sees the same tables. So the server
-still answers only on its own computer.
+somebody left. The server still answers only on its own computer.
 
 **Until the owner has decided how long a name stays and who sees the list of roles
 ([questions 47 and 48](../docs/QUESTIONS.md#quick-yes-or-no)), nobody except the owner signs in to a portal with a database.**
@@ -477,12 +476,24 @@ still answers only on its own computer.
 | `PORTAL_DATABASE_PASSWORD` | the password of `portal_app`. The one of `portal_owner` is not for the server |
 | `PORTAL_FIRST_ADMIN` | the id of one person, who reads it on that page. They become admin when they sign in while nobody is admin; later the setting does nothing |
 
-It needs the sign-in too: without it, or with half of the settings, the server does not start.
+It needs the sign-in too: without it, or with half of the settings, the server does not start. Without a database everything is open, as before.
+
+| Role, in one domain or in all | May |
+|---|---|
+| nobody signed in, or no role | see no table. The page asks them to sign in, or shows their id for the admin |
+| `reader`, `approver` | see the tables of the domain, their rows and their numbers |
+| `builder` | the same, see the source databases, try a new table, and send requests for the domain |
+| `admin`, always in all domains | give and take roles. **No table:** for that they need another role, which stays in the list |
+
+- **The domain** is the folder of the table in the lake: `sales` for `silver/sales/orders`.
+- **What somebody may not see is said, without a name:** "It is also made from something that you may not see". Its SQL is then left out.
+  Asking for the rows of a hidden table gives the same answer as for one that does not exist.
+- **Not hidden:** the name of the pipeline and the file that make a visible table, and all words of the list of terms.
 
 - **What is kept:** the id and the name, also after a restart. No e-mail address. The page says so before somebody signs in.
 - **A role that is taken away** does not count at the next request. Somebody who left is out at once, and cannot sign in again.
 - **A role is ended, never deleted**, so an admin who gives themselves a role stays visible. The last admin cannot end their own.
-- **When the database is away**, signing in and this page fail with a sentence, and the rest of the portal works. When its tables are older or
+- **When the database is away**, signing in fails with a sentence, and so does everything else that needs a role: closed, never open. When its tables are older or
   newer than the portal, the server does not start.
 
 ### What a request cannot do yet

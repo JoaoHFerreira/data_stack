@@ -14,16 +14,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field, TypeAdapter, ValidationError
 
 from portal_server import checks, connectors
+from portal_server.access import NotAllowedError, Rights, rights_of
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connections.oltp import Oltp
 from portal_server.connectors import Change, ProposalError
 from portal_server.requests import BringIn, BuildGold, Plan, Platform, RequestError
+from portal_server.visible import without_hidden_names
 
 Asked = BringIn | BuildGold
 Planner = Callable[[Any, Platform], Plan]
@@ -61,23 +63,23 @@ class CodeHost:
         router = APIRouter()
 
         @router.post("/preview")
-        def preview(body: Annotated[Any, Body()]) -> Response:
-            return _answer(lambda: self._preview(body))
+        def preview(request: Request, body: Annotated[Any, Body()]) -> Response:
+            return _answer(lambda: self._preview(body, rights_of(request)))
 
         @router.post("/propose")
-        def propose(body: Annotated[Any, Body()]) -> Response:
-            return _answer(lambda: self._propose(body))
+        def propose(request: Request, body: Annotated[Any, Body()]) -> Response:
+            return _answer(lambda: self._propose(body, rights_of(request)))
 
         return router
 
-    def _preview(self, body: Any) -> Json:
-        made = self._make(_read(body))
+    def _preview(self, body: Any, rights: Rights) -> Json:
+        made = self._make(_read(body), rights)
         files = [file.model_dump() for file in made.plan.files]
         return {"title": made.plan.title, "files": files, "problems": made.problems}
 
-    def _propose(self, body: Any) -> Json:
+    def _propose(self, body: Any, rights: Rights) -> Json:
         asked = _read(body)
-        made = self._make(asked)
+        made = self._make(asked, rights)
         if made.problems:
             raise RequestError(NOT_RIGHT + " ".join(made.problems))
         name = f"{asked.kind}-{asked.domain}-{asked.name}".replace("_", "-")
@@ -86,21 +88,25 @@ class CodeHost:
         )
         return self.tool.propose(change).model_dump()
 
-    def _make(self, asked: Asked) -> _Made:
+    def _make(self, asked: Asked, rights: Rights) -> _Made:
+        if not rights.builds(asked.domain):
+            raise NotAllowedError(f"You are not a builder in the domain {asked.domain}.")
         with self._busy, tempfile.TemporaryDirectory(prefix="portal-request-") as folder:
             copy = Path(folder)
             base = self.tool.base(copy)
             catalog = read_catalog(copy)
             platform = Platform(
                 root=copy,
-                tables=catalog["tables"],
+                # A builder may see every table of the company systems, also those that are already here.
+                tables=catalog["tables"] if isinstance(asked, BringIn) else rights.tables(catalog["tables"]),
                 owners=catalog["owners"],
-                domains=catalog["domains"],
+                domains=[name for name in catalog["domains"] if rights.reads(name)],
                 source_tables=lambda: self._source_tables(asked),
                 writer=self._writer,
             )
             plan = self._plans[asked.kind](asked, platform)
-            return _Made(plan, checks.problems(copy, plan.files, catalog["problems"]), base)
+            problems = checks.problems(copy, plan.files, catalog["problems"])
+            return _Made(plan, without_hidden_names(problems, catalog["tables"], rights), base)
 
     def _source_tables(self, asked: Asked) -> Sequence[Json]:
         if self._databases is None:

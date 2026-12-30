@@ -66,9 +66,7 @@ export function Home() {
 
       {catalog && catalog.problems.length > 0 && (
         <details className="notice warn">
-          <summary>
-            {count(catalog.problems.length, 'file')} of the platform cannot be read, so a table can be missing
-          </summary>
+          <summary>Not every file of the platform can be read, so a table can be missing</summary>
           <ul>
             {catalog.problems.map((problem) => (
               <li key={problem}>{problem}</li>

@@ -17,9 +17,10 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.dataset as ds
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from portal_server.access import rights_of
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connectors.object_store import LAKE_ERRORS, Store, away
@@ -98,9 +99,9 @@ class Lake:
         router = APIRouter()
 
         @router.get("/rows/{table_id}")
-        def rows(table_id: str) -> JSONResponse:
+        def rows(request: Request, table_id: str) -> JSONResponse:
             try:
-                tables = read_catalog(self.repository)["tables"]
+                tables = rights_of(request).tables(read_catalog(self.repository)["tables"])
                 table = next((table for table in tables if table["id"] == table_id), None)
                 if table is None:
                     return JSONResponse({"error": "This table does not exist."}, status_code=404)

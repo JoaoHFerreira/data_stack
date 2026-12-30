@@ -5,7 +5,7 @@ import { go, usePortal } from '../state';
 import { LAYER_ORDER, LAYERS } from '../ui/format';
 import { Graph } from '../ui/Graph';
 import { NoTool } from '../ui/NoTool';
-import { ColumnAnswer, MoreColumns, RowDeciders } from '../ui/Origin';
+import { ColumnAnswer, Hidden, MoreColumns, RowDeciders } from '../ui/Origin';
 import { Tick } from '../ui/parts';
 
 export function Lineage({ id }: { id: string }) {
@@ -116,6 +116,7 @@ export function Lineage({ id }: { id: string }) {
             : 'Nothing uses it after this.'}
         </p>
       )}
+      {table && <Hidden table={table} />}
       {table && real && has('lineage') && <MoreColumns table={table} />}
       {table && real && has('lineage') && <RowDeciders table={table} tables={tables} />}
       <Graph

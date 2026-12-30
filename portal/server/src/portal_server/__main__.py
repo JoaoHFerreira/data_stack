@@ -3,7 +3,7 @@
 PORTAL_REPOSITORY  the copy of the repository to read (default: the one this file is in)
 PORTAL_PAGE        the built page (default: portal/dist/index.html in it)
 PORTAL_HOST        address to listen on: 127.0.0.1 (default), localhost or ::1. Another one is refused, also
-                   with a sign-in: roles are not checked everywhere yet
+                   with roles: opening the portal to others is a decision of the owner
 PORTAL_PORT        default 8100
 PORTAL_NAMES       names under which it may be asked, with commas (default localhost,127.0.0.1)
 

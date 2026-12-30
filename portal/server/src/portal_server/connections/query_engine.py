@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
 from portal_server import connectors, requests
+from portal_server.access import rights_of
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connectors import NOT_THERE
@@ -110,12 +111,12 @@ class QueryEngine:
             return Response(status_code=LEFT)
 
     async def _result(self, request: Request, recipe: Recipe) -> Json:
-        sql = Question(await self._table(recipe.base, recipe), recipe).result()
+        sql = Question(await self._table(request, recipe.base, recipe), recipe).result()
         rows, asked = await self._line.rows(request, sql, MOST_RESULTS + 1)
         return {"rows": rows[:MOST_RESULTS], "more": len(rows) > MOST_RESULTS, "sql": asked}
 
     async def _behind(self, request: Request, recipe: Recipe, labels: Sequence[Label]) -> Json:
-        table = await self._table(recipe.base, recipe)
+        table = await self._table(request, recipe.base, recipe)
         question = Question(table, recipe)
         ((count, *found),), _ = await self._line.rows(request, question.total(labels), 1)
         numbers = dict(zip(question.needed, found, strict=True))
@@ -134,7 +135,7 @@ class QueryEngine:
         }
 
     async def _first_rows(self, request: Request, recipe: requests.Recipe) -> Json:
-        tried = trial(recipe, await self._tables())
+        tried = trial(recipe, await self._tables(request))
         rows, asked = await self._line.rows(request, tried.sql, MOST_TRIED + 1)
         return {
             "columns": [
@@ -147,13 +148,13 @@ class QueryEngine:
         }
 
     async def _values(self, request: Request, table_id: str, column: str) -> Json:
-        sql = values(await self._table(table_id), column)
+        sql = values(await self._table(request, table_id), column)
         rows, _ = await self._line.rows(request, sql, MOST_VALUES)
         found = [value for (value,) in rows]
         return {"values": found, "more": len(found) == MOST_VALUES}
 
-    async def _table(self, table_id: str, recipe: Recipe | None = None) -> GoldTable:
-        table = next((table for table in await self._tables() if table["id"] == table_id), None)
+    async def _table(self, request: Request, table_id: str, recipe: Recipe | None = None) -> GoldTable:
+        table = next((table for table in await self._tables(request) if table["id"] == table_id), None)
         found = gold_table(table) if table else None
         if table is None or found is None:
             raise QuestionError("This table cannot be asked.")
@@ -161,10 +162,10 @@ class QueryEngine:
             found, _ = await asyncio.to_thread(with_shared, self._repository, found, table)
         return found
 
-    async def _tables(self) -> Sequence[Json]:
+    async def _tables(self, request: Request) -> Sequence[Json]:
         # Read again for each question: a column that was marked personal a moment ago is not shown any more.
         tables: Sequence[Json] = (await asyncio.to_thread(read_catalog, self._repository))["tables"]
-        return tables
+        return rights_of(request).tables(tables)
 
 
 def _ask(table: GoldTable | None, there: Mapping[tuple[str, str], set[str]]) -> Json:

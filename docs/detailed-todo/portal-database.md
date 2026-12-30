@@ -166,7 +166,7 @@ This works because the role is read from the database **at each request** and is
 
 ## Every address and its role
 
-One table in the code says who may use an address. **An address that is not in it is closed**, for everybody.
+One table in the code ([access.py](../../portal/server/src/portal_server/access.py)) says who may use an address. **An address that is not in it is closed**, for everybody.
 
 | Address | Needs |
 |---|---|
@@ -176,8 +176,8 @@ One table in the code says who may use an address. **An address that is not in i
 | `GET /api/lake/rows/<table>` | `reader` in the domain of the table |
 | `POST /api/query_engine/ask`, `/explain`, `GET /api/query_engine/values/<table>/<column>` | `reader` in the domain of the table |
 | `POST /api/query_engine/try`, `POST /api/code_host/preview`, `/propose` | `builder` in the domain of the new table, and `reader` in that of each table that it uses |
-| new: the list of roles, to see | any role |
-| new: give and take a role, say that somebody left, and see people without a role | `admin` |
+| `GET /api/people/roles` | `admin`; any role when the owner says yes to [question 47](../QUESTIONS.md#quick-yes-or-no) |
+| `POST /api/people/give`, `/take`, `/left`, `GET /api/people/without_role` | `admin` |
 
 `builder` and `approver` count as `reader` in the same domain.
 
@@ -206,8 +206,8 @@ The catalog is more than tables: every tool adds to it. Somebody who may read on
 | terms, owners, connected tools, version | all: they name no table |
 
 **A part that is not in this list is left out**, also a new key inside a table: the server builds the answer from what is listed, and does
-not remove things from the whole. Today there is only the domain `commerce`, so the test invents a second one that uses the same tables,
-and looks for its names in the whole answer.
+not remove things from the whole. The tests look for the names of hidden tables in the whole answer, with the
+real tables and with invented ones that have every kind of link.
 
 **A page that hides a button protects nothing.** The page reads the roles only to show what somebody can do.
 
@@ -220,7 +220,7 @@ and looks for its names in the whole answer.
   | no | no | as today: everything is open, only on this computer |
   | yes | no | as today: a name and no rights, only on this computer |
   | no | yes | **does not start**: roles for nobody are a mistake in the settings |
-  | yes | yes | the roles count. After step 2 only for the admin's addresses, so the page says "Roles are not checked everywhere yet" and the server stays on this computer. After step 3 everywhere, and it may listen for others |
+  | yes | yes | the roles count, on every address. The server stays on this computer until the owner allows others |
 - **The password** comes from the environment (`PORTAL_DATABASE_PASSWORD`), next to the address without a password. The portal is not
   deployed yet. When it is, both come from a Kubernetes Secret that the [runtime contract](../../k8s/RUNTIME_CONTRACT.md) names. Two users:
   one that owns the tables and changes them, and `portal_app` for the server.

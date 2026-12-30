@@ -77,19 +77,19 @@ twenty.** dbt is then the first candidate: a file of ours has the same parts as 
 allows. Somebody without access asks for a table and gets a yes or a no, with an end date.
 
 **Today.** A person can [sign in](../../portal/README.md#signing-in), and an admin can give them a [role](../../portal/README.md#people-and-roles).
-Roles do not decide yet who sees which table, so the portal listens only to its own computer. The four are
+Roles decide who sees which table. The portal still listens only to its own computer, until the owner opens it. The four roles are
 *reader*, *builder* and *approver*, each for one domain or for all, and *admin*, always for all ([the tables](portal-database.md#the-tables)).
 
 | Step | What | The proof, without an account |
 |---|---|---|
 | 1 ✅ | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
 | 2 ✅ | The portal's first database, with people and roles (13a), its password and its [backup](../../portal/database/README.md), and [the page](../../portal/README.md#people-and-roles) where an admin gives and takes them | a role given to somebody is there after a restart; the backup is read back |
-| 3 | The check of the role on **every** address of the server: [the list](portal-database.md#every-address-and-its-role) | a test goes through all addresses, with each role and with nobody signed in |
+| 3 ✅ | The check of the role on **every** address of the server: [the list](portal-database.md#every-address-and-its-role) | a test goes through all addresses, with each role and with nobody signed in |
 | 4 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |
 | 5 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; on the day after the end the table is closed |
 
-Saving a half-filled form (13d) comes later. **Until step 3 is built, the server answers only on its own computer**: after step 1 it
-knows who somebody is, but not what they may do.
+Saving a half-filled form (13d) comes later. **The server answers only on its own computer** until the owner has
+answered [questions 47 and 48](../QUESTIONS.md#quick-yes-or-no) and allows others.
 
 **The stand-in is not a choice of product** (the owner agreed on 29 December 2026). The advice stays to use the [sign-in that the company has](self-service.md#what-the-owner-decides)
 and not to run our own. Keycloak, a free sign-in server, may play that company in the tests on kind, and nowhere else.
@@ -119,7 +119,7 @@ shows an example call, but is not connected to it.
 | 6 | The owner sees who uses an API, and how much | calls of two applications are counted apart |
 | 7 | A second version next to the first, with a last day for the old one | an application on the old version goes on until that day |
 
-**Until step 3 is built, the API answers only on its own computer**: before that it cannot know who asks.
+**The API answers only on its own computer** until applications have keys: before that it cannot know who asks.
 
 **One thing the design must solve.** The portal's database [never holds a key](portal-database.md#what-goes-in-and-what-does-not). To
 recognise the key of an application, something must remember it: [only a fingerprint](data-api.md#keys), from which nobody can get the key back.

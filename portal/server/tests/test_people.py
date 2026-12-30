@@ -33,8 +33,7 @@ def test_the_portal_starts_when_the_database_is_away(repository, caplog):
     app = create_app(repository, repository / "portal/dist/index.html", ["localhost"], found)
     browser = TestClient(app, base_url=HOME)
     assert "does not answer" in caplog.text and "another-secret" not in caplog.text
-    kinds = [one["kind"] for one in browser.get("/api/catalog").json()["connections"]]
-    assert {"sign_in", "people"} <= set(kinds)
+    assert browser.get("/api/health").status_code == 200
     assert browser.get("/api/sign_in/me").json() == {"person": None}
     assert browser.get("/api/people/roles").status_code == 401
 

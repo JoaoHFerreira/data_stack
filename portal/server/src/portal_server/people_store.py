@@ -35,7 +35,7 @@ WAIT = 3
 AT_ONCE = 4
 CHANGES_PEOPLE = 7_016_117
 """The lock. Any number, but not the one of database.py."""
-AWAY = "The database of the people does not answer, so nobody can sign in or change a role now."
+AWAY = "The database of the people does not answer, so the portal cannot see who may do what."
 TOO_LATE = f"{AWAY} If you changed something, look at the list before you do it again."
 NOT_THE_SAME = (
     "The tables of the people are older or newer than this portal. Run portal-database, or the newest portal."
@@ -151,10 +151,6 @@ class PeopleStore:
         with self._open() as database:
             _must_be_admin(database, asker)
             return database.execute(WITHOUT_ROLE).fetchall()
-
-    def must_be_admin(self, asker: Known) -> None:
-        with self._open() as database:
-            _must_be_admin(database, asker)
 
     def give(self, asker: Known, number: int, role: str, domain: str) -> None:
         with self._change(asker) as database:
