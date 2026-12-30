@@ -163,7 +163,8 @@ docker compose -f airflow/docker-compose.yml config -q  # compose syntax
   then `make -C airflow test-unit`
   (`test_every_pipeline_in_the_repository_is_valid` loads it).
 - **Add a table to `lake_daily`**: [the recipe](../docs/recipes/add-a-table.md). The tests compare the pipeline with `analytics/tables`, so
-  they have no number of tables to raise. **A gold table**: [its recipe](../docs/recipes/add-a-gold-table.md).
+  they have no number of tables to raise. **A gold table**: [its recipe](../docs/recipes/add-a-gold-table.md). **A quality rule**:
+  [its recipe](../docs/recipes/add-a-quality-rule.md).
 - **Add a domain**: a new folder under `dags/domains/` with a `_defaults.yaml` holding at
   least `start_date`, `tags` and `default_args.owner`.
 - **The user of the portal** (`jobs/portal_reader.py`): the chart holds a link to it and runs it as a Job

@@ -60,7 +60,8 @@ make -C e2e test-integration  # kind; not possible in the sandbox, where kind do
   inputs differ from the job; add the calculation to `GOLD_TABLES` ([the recipe](../docs/recipes/add-a-gold-table.md)).
 
 - **The pipeline gets a table**: [the recipe](../docs/recipes/add-a-table.md).
-- **The pipeline changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`.
+- **The pipeline changes a `drop` or `quarantine` rule**: the unit tests fail; update `DATASETS`
+  ([the recipe](../docs/recipes/add-a-quality-rule.md)).
   A `filters` entry or a `where` in a silver job also needs a new `kept_in_silver` condition.
 - **A silver job deduplicates by something else than the primary key**: put its keys in `same_when_equal`.
   The check expects the row with the lowest key, so the job needs `order_by` the key and `keep: earliest`.

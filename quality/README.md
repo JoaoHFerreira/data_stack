@@ -66,6 +66,8 @@ SQL
 
 ## Add a check
 
+Which rule belongs here, and which in a pipeline: [the recipe](../docs/recipes/add-a-quality-rule.md).
+
 1. Table not in [tables/](tables/) yet? Add it with its key, checked with `not_null` and `unique`. It needs a
    [description](../analytics/README.md) first.
 2. A rule about one column: dbt has [ready tests](https://docs.getdbt.com/docs/build/data-tests), such as `accepted_values`.
