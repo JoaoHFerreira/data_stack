@@ -72,7 +72,7 @@ the batch tables, so it does not need CDC.
 
 ## Find and trust the data
 
-Four parts read what the pipelines leave behind. None of them moves data:
+Five parts read what the pipelines leave behind. None of them moves data:
 
 - **Table descriptions**, [analytics/tables](../analytics/README.md): what each batch silver and gold table and its columns
   mean, who owns it and which columns are personal. Trino, Metabase and the portal read these files.
@@ -80,6 +80,8 @@ Four parts read what the pipelines leave behind. None of them moves data:
   which tables and dashboards use a column.
 - **The data portal**, [portal/](../portal/README.md): pages where people find a table with its meaning, checks, last run and
   lineage. It only reads, and runs on a laptop.
+- **Numbers for applications**, [api/](../api/README.md): a program that answers with the numbers of the portal and the dashboard, one
+  file per API. It has no keys yet, so it runs only on a laptop and for nobody else.
 - **Checks on finished tables**, [quality/](../quality/README.md): dbt tests that count wrong rows. Each night on the eight live
   tables; the results are stored, and the portal shows them.
 

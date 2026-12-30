@@ -1,0 +1,39 @@
+"""check-apis [--since COMMIT]: the mistakes in analytics/apis, one line each.
+
+With --since it also says what an application would lose that uses the APIs of that commit.
+Exit codes: 0 no mistake, 1 mistakes, 2 it cannot be checked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from data_api.files import read_apis
+from data_api.promise import CompareError, broken, of_commit, of_files
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def main(arguments: list[str] | None = None, root: Path = ROOT) -> int:
+    parser = argparse.ArgumentParser(prog="check-apis")
+    parser.add_argument("--since", metavar="COMMIT", help="compare with it, such as origin/main")
+    since = parser.parse_args(arguments).since
+    apis, mistakes = read_apis(root)
+    if since and not mistakes:
+        try:
+            mistakes = list(broken(of_commit(root, since), of_files(root), datetime.now(UTC).date()))
+        except CompareError as error:
+            print(f"check-apis: cannot compare with {since}: {error}", file=sys.stderr)
+            return 2
+    if not apis and not mistakes:
+        print("check-apis: there is no API in analytics/apis", file=sys.stderr)
+        return 2
+    print(*mistakes, f"check-apis: {len(mistakes)} mistake(s) in {len(apis)} API(s)", sep="\n")
+    return 1 if mistakes else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

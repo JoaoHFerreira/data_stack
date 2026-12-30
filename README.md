@@ -171,6 +171,7 @@ kubectl -n airflow port-forward svc/airflow-webserver 8080:8080   # DAG commerce
 │                             the alerts in e2e/observability; the demo in e2e/demo
 ├── quality/                  checks on finished tables, with dbt; the results are stored for the portal
 ├── lineage/                  where a column or a row comes from, and what uses it (command line tool)
+├── api/                      numbers of the gold tables for applications; only on its own computer, no keys yet
 ├── portal/                   self-service data portal: the real tables, and forms with sample data
 ├── ci/, .github/             CI/CD registry (components.toml), scripts, workflows
 ├── metabase/                 Metabase compose for local BI
@@ -209,6 +210,7 @@ Questions that wait for the owner: [docs/QUESTIONS.md](docs/QUESTIONS.md). Propo
 | End-to-end tests | [batch](e2e/README.md) · [CDC](e2e/cdc/README.md) · [alerts](e2e/observability/README.md) | [batch](e2e/AGENTS.md) · [CDC](e2e/cdc/AGENTS.md) · [alerts](e2e/observability/AGENTS.md) |
 | Checks on finished tables | [quality/README.md](quality/README.md) | [AGENTS.md](quality/AGENTS.md) |
 | Lineage | [lineage/README.md](lineage/README.md) | [AGENTS.md](lineage/AGENTS.md) |
+| Numbers for applications | [api/README.md](api/README.md) | [AGENTS.md](api/AGENTS.md) |
 | Data portal | [portal/README.md](portal/README.md) | [AGENTS.md](portal/AGENTS.md) |
 | CI/CD | [ci/README.md](ci/README.md), [.github/README.md](.github/README.md) | [ci/AGENTS.md](ci/AGENTS.md) · [.github/AGENTS.md](.github/AGENTS.md) |
 | Terraform environments | [terraform/envs/README.md](terraform/envs/README.md) | [AGENTS.md](terraform/envs/AGENTS.md) |

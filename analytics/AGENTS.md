@@ -8,6 +8,7 @@ For AI coding agents. Human docs: [README.md](README.md).
 analytics/
 ├── tables/<layer>/<domain>/<table>.yaml    # what a table and its columns mean, for gold and silver
 ├── metrics/<domain>/<name>.yaml            # one number that people share: table, formula, splits, rule
+├── apis/<domain>/<name>.yaml               # what an application may ask; format, check and program: ../api
 ├── dashboards/<domain>/<dashboard>.yaml    # a Metabase dashboard: filter, cards with SQL, place and look
 ├── jobs/
 │   ├── register_tables.py       # makes Trino equal to tables/; run by the chart trino

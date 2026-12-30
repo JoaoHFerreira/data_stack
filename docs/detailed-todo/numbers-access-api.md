@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; the semantic layer is built, and step 1 of the sign-in.** The owner asked to attach three
+**Status: decided on 29 December 2026; the semantic layer, step 1 of the sign-in and the first API are built.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -106,12 +106,13 @@ account there and a secret.
 **What a person can do afterwards.** Find an API in the portal like a table: what it gives, who owns it, how fresh it is. Ask for
 access for one application, and get a key with an end date and a limit. The owner sees who uses it, before changing it.
 
-**Today.** The page *Give data to an app* collects the choices and shows an example call. Nothing answers at that address.
+**Today.** [api/](../../api/README.md) answers one API, only on its own computer. The page *Give data to an app* collects the choices and
+shows an example call, but is not connected to it.
 
 | Step | What | The proof, without an account |
 |---|---|---|
-| 1 | [The design](data-api.md): the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
-| 2 | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
+| 1 ✅ | [The design](data-api.md): the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
+| 2 ✅ | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
 | 3 | Keys: one per application, with an end date | without a key, or with an old one, there is no data |
 | 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
 | 5 | The APIs in the portal: find one and ask for access | a request from *Give data to an app* ends in an answer |

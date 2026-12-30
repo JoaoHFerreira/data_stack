@@ -15,6 +15,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from conftest import answered, away
+from portal_server import line
 from portal_server.app import create_app
 from portal_server.connections import query_engine
 from portal_server.connections.known import connections
@@ -270,7 +271,7 @@ def test_trino_that_is_away_says_so_and_the_tables_stay(client, fake):
 
 
 def test_trino_that_never_ends_is_given_up_and_cancelled(client, fake, monkeypatch):
-    monkeypatch.setattr(query_engine, "QUESTION_SECONDS", 0.2)
+    monkeypatch.setattr(line, "QUESTION_SECONDS", 0.2)
     monkeypatch.setattr(query_engine, "VISIT_SECONDS", 0.2)
     fake.pages = {"": [None]}
     assert "takes too long" in client.post("/api/query_engine/ask", json=QUESTION).json()["error"]
@@ -305,7 +306,7 @@ def test_the_query_stops_when_the_person_leaves(address, fake):
 
 
 def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
-    monkeypatch.setattr(query_engine, "IN_LINE_SECONDS", 0.3)
+    monkeypatch.setattr(line, "IN_LINE_SECONDS", 0.3)
     fake.pages["GROUP BY"] = [None]
     others = [threading.Thread(target=leave, args=(address, 2)) for _ in range(3)]
     for other in others:
@@ -321,6 +322,6 @@ def test_a_fourth_question_waits_in_line(address, fake, monkeypatch):
     while len(fake.cancelled) < 3 and time.monotonic() < end:
         time.sleep(0.05)
     fake.pages["GROUP BY"] = [page(["varchar", "bigint"], ["BRL", 1])]
-    monkeypatch.setattr(query_engine, "IN_LINE_SECONDS", 5)
+    monkeypatch.setattr(line, "IN_LINE_SECONDS", 5)
     answer = httpx2.post(f"{address}/api/query_engine/ask", json=QUESTION, trust_env=False)
     assert answer.json()["rows"] == [["BRL", 1]], "the places are free again"

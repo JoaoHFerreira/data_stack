@@ -12,10 +12,11 @@ import yaml
 from fastapi.testclient import TestClient
 from pyarrow.fs import LocalFileSystem, S3FileSystem, copy_files
 
+from gold_lake import KEYS, REPOSITORY, run, start_trino
 from portal_server.connectors import duckdb, trino
 from portal_server.try_gold import MOST_TRIED
 from test_build_gold import build, catalog, request, silver  # noqa: F401 - fixtures
-from test_query_engine import KEYS, REPOSITORY, app_with, minio, run, start_trino  # noqa: F401 - fixtures
+from test_query_engine import app_with
 
 ITEMS = ("order-items", [("count", None), ("sum", "order-items.quantity")])
 SHIPMENTS = [("sum", "shipments.shipping_cost"), ("average", "shipments.weight_kg"), ("count", None)]

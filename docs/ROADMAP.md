@@ -53,7 +53,7 @@ starts, and its decisions are then written here. What exists today is in
 - [ ] Personal data marked, removed at the source when unused, masked in silver and CDC
 - [ ] Tested procedure to delete a person
 - [ ] Audit trail
-- [ ] Data API, each one a product with an owner, a version and limits ([steps](detailed-todo/numbers-access-api.md#3-api-as-a-product))
+- [ ] Data API, each one a product with an owner, a version and limits: [the first one](../api/README.md) answers on its own computer ([steps](detailed-todo/numbers-access-api.md#3-api-as-a-product))
 - [ ] Cost limits
 
 ## Chapter 6: agents
