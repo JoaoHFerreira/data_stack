@@ -14,6 +14,7 @@ import { TablePage } from './pages/TablePage';
 import { forgetEverything, SampleWorld, usePortal, useRoute, useSample } from './state';
 import type { Role } from './types';
 import { CombineNotice } from './ui/CombineNotice';
+import { SignInMeaning, useMe, Who } from './ui/SignIn';
 
 /** Longest name first: `create-gold-silver-orders` is the gold page, started with a table. */
 const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
@@ -53,6 +54,7 @@ export function App() {
   const route = useRoute();
   const { role, setRole, catalog, tables, has, away } = usePortal();
   const { requests, tables: sampleTables, apis: sampleApis } = useSample();
+  const { me, problem, signOut } = useMe(catalog !== null && has('sign_in'));
   const main = useRef<HTMLElement>(null);
   const [name, page] = PAGES.find(([start]) => route === start || route.startsWith(`${start}-`)) ?? [
     'home',
@@ -110,8 +112,14 @@ export function App() {
             <option value="scientist">Data scientist</option>
           </select>
         </label>
+        <Who me={me} signOut={signOut} />
       </header>
       <main ref={main} tabIndex={-1}>
+        {problem && (
+          <p className="notice" role="alert">
+            {problem}
+          </p>
+        )}
         {sample ? (
           <>
             <p className="sample" role="note">
@@ -125,6 +133,7 @@ export function App() {
         )}
       </main>
       <footer>
+        <SignInMeaning me={me} />
         {catalog
           ? `The tables come from the files of the platform${catalog.version ? ` (version ${catalog.version})` : ''}. What is not connected yet says so. `
           : 'Preview with sample data. Requests stay in this browser and nobody receives them. '}

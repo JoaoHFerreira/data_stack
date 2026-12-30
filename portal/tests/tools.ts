@@ -11,6 +11,7 @@ const TITLES: Record<Kind, string> = {
   dataviz: 'Metabase',
   query_engine: 'Trino',
   code_host: 'GitHub',
+  sign_in: 'OpenID Connect',
 };
 
 /** `connections` of a catalog: the files and the kinds that answered, and why the others did not. */

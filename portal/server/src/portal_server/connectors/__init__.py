@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
+from starlette.requests import Request
 
 
 class AwayError(Exception):
@@ -329,3 +330,27 @@ class CodeHost(Tool, Protocol):
 
 class ProposalError(Exception):
     """The change cannot be proposed. The message is for a person."""
+
+
+# ------------------------------------------------------------------ sign-in
+class Person(_Record):
+    """Nothing else is known about somebody, and no e-mail address."""
+
+    id: str
+    """The same on each visit, and only the provider knows whose it is."""
+    name: str
+    """Empty: the provider gives none."""
+
+
+class SignIn(Tool, Protocol):
+    """Somebody proves elsewhere who they are. `request.session` belongs to one browser, on this server."""
+
+    async def start(self, request: Request, back: str) -> str:
+        """The address where the person signs in. From there the browser comes to `back`."""
+
+    async def finish(self, request: Request) -> Person:
+        """Checks what the browser brings back. `SignInError`: it proves nothing."""
+
+
+class SignInError(Exception):
+    """Nobody is signed in. The message is for a person, and has no words of the provider."""

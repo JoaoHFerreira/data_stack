@@ -298,6 +298,23 @@ legend {
   width: auto;
   color: var(--ink);
 }
+main > .notice {
+  margin: 16px max(3vw, 16px) 0;
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+}
+.who span {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .page {
   max-width: 1240px;
   margin: 0 auto;

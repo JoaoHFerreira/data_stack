@@ -1,6 +1,6 @@
 # One meaning per number, access by role, and data for applications
 
-**Status: decided on 29 December 2026; the semantic layer is built, the other two are not started.** The owner asked to attach three
+**Status: decided on 29 December 2026; the semantic layer is built, and step 1 of the sign-in.** The owner asked to attach three
 concepts to the plan: a semantic layer, access by role in the portal (RBAC), and APIs as products. All three were in the plan
 already, under other names and without steps. This page gives each one a name, a place and steps.
 
@@ -76,12 +76,13 @@ twenty.** dbt is then the first candidate: a file of ours has the same parts as 
 **What a person can do afterwards.** Sign in with the account of the company, see their name, and see only what their role
 allows. Somebody without access asks for a table and gets a yes or a no, with an end date.
 
-**Today.** The portal has no sign-in and listens only to its own computer. "I am a" is a choice that anybody can change. Four roles are
+**Today.** A person can [sign in](../../portal/README.md#signing-in), and the portal shows their name. It gives no rights: "I am a" is a choice
+that anybody can change, and the portal listens only to its own computer. Four roles are
 designed: *reader*, *builder*, *approver* and *admin*, each for one domain or for all ([the tables](portal-database.md#the-tables)).
 
 | Step | What | The proof, without an account |
 |---|---|---|
-| 1 | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
+| 1 ✅ | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
 | 2 | The portal's first database, with people and roles (13a), its password and its backup | a role given to somebody is there after a restart; the backup is read back |
 | 3 | The check of the role on **every** address of the server | a test goes through all addresses, with each role and with nobody signed in |
 | 4 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |

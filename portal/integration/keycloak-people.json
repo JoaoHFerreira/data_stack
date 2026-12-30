@@ -1,0 +1,25 @@
+{
+  "realm": "shop",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "portal",
+      "secret": "$KEYCLOAK_CLIENT_SECRET",
+      "redirectUris": ["http://localhost:8100/api/sign_in/return"],
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    }
+  ],
+  "users": [
+    {
+      "username": "ana",
+      "enabled": true,
+      "firstName": "Ana",
+      "lastName": "Example",
+      "email": "ana@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "$KEYCLOAK_PASSWORD" }]
+    }
+  ]
+}

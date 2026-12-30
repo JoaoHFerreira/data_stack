@@ -184,7 +184,7 @@ def test_summary_mentions_every_component(root):
         ("e2e/cdc/scripts/kind-cdc-e2e.sh", {"e2e-cdc"}),
         ("e2e/cdc/scripts/install-cdc.sh", {"e2e-cdc", "e2e-observability"}),
         ("e2e/observability/values-observability.yaml", {"e2e-observability"}),
-        ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc", "e2e-observability"}),
+        ("e2e/scripts/kind-lib.sh", {"e2e", "e2e-cdc", "e2e-observability", "portal"}),
         (
             "cdc/applier/src/cdc_applier/sink.py",
             {"cdc", "e2e-cdc", "e2e-observability", "lineage", "quality"},

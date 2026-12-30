@@ -6,6 +6,7 @@ What only one tool does is in the test of that tool. The real tools are asked in
 from __future__ import annotations
 
 import ast
+import asyncio
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,17 @@ import pytest
 
 from portal_server import connectors
 from portal_server.connections import LIMIT, known, oltp
-from portal_server.connectors import AwayError, airflow, duckdb, git, github, metabase, prometheus, trino
+from portal_server.connectors import (
+    AwayError,
+    airflow,
+    duckdb,
+    git,
+    github,
+    metabase,
+    openid_connect,
+    prometheus,
+    trino,
+)
 from portal_server.pipelines import SYSTEMS
 
 SOURCE = Path(connectors.__file__).parent
@@ -53,6 +64,11 @@ LAKE = {
     "PORTAL_LAKE_ACCESS_KEY": "reader",
     "PORTAL_LAKE_SECRET_KEY": SECRET,
 }
+SIGN_IN = {
+    "PORTAL_SIGN_IN_ISSUER": "http://{}",
+    "PORTAL_SIGN_IN_CLIENT_ID": "portal",
+    "PORTAL_SIGN_IN_CLIENT_SECRET": SECRET,
+}
 TOOLS = {
     "airflow": (airflow.connect, AIRFLOW, lambda tool: tool.pipelines({"shop__daily"})),
     "github": (lambda settings: github.connect(settings, SOURCE), GITHUB, lambda tool: tool.proposals()),
@@ -60,11 +76,12 @@ TOOLS = {
     "prometheus": (prometheus.connect, {"PORTAL_PROMETHEUS_URL": "http://{}"}, lambda tool: tool.look()),
     "trino": (trino.connect, {"PORTAL_TRINO_URL": "http://{}"}, engine),
     "duckdb": (duckdb.connect, {"PORTAL_DUCKDB": "yes", **LAKE}, engine),
+    "openid_connect": (openid_connect.connect, SIGN_IN, lambda tool: asyncio.run(tool.start(None, "/"))),
     "postgres": names_of("postgres"),
     "mysql": names_of("mysql"),
 }
 """How to connect, the settings with {} for the address, and one question of the kind."""
-WITH_PASSWORD_OVER_HTTP = ("airflow", "github", "metabase")
+WITH_PASSWORD_OVER_HTTP = ("airflow", "github", "metabase", "openid_connect")
 
 
 def tool_at(name, address):
@@ -103,7 +120,7 @@ def website():
 def test_every_tool_that_the_portal_knows_is_tested_here():
     modules = {path.stem for path in SOURCE.glob("*.py")} - NO_TOOL
     assert modules == set(TOOLS)
-    listed = [*known.ORCHESTRATORS, *known.DATAVIZ, *known.MONITORING, *known.QUERY_ENGINES]
+    listed = [*known.ORCHESTRATORS, *known.DATAVIZ, *known.MONITORING, *known.QUERY_ENGINES, *known.SIGN_INS]
     listed += oltp.DATABASES.values()
     listed += [connect for connect in known.CODE_HOSTS if connect is not git.connect]
     assert {make.__module__.rpartition(".")[2] for make in listed} == modules
@@ -146,7 +163,7 @@ def test_a_password_goes_to_one_address_only(name, website):
 @pytest.mark.parametrize("name", TOOLS)
 def test_it_has_a_name_for_a_person(name):
     tool, _ = tool_at(name, "127.0.0.1:9")
-    assert tool.title.lower().startswith(name)
+    assert tool.title.lower().replace(" ", "_").startswith(name)
 
 
 def test_a_database_has_the_name_that_the_pipelines_give_it():
