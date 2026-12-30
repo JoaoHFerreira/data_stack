@@ -108,14 +108,19 @@ export function PlatformAlerts() {
     );
   }
   const live = [...tables.values()].filter((table) => table.watch && table.madeBy?.kind === 'change_stream');
-  const { alerts, unknown } = monitoring;
+  const { alerts, unknown, onlyYours } = monitoring;
   return (
     <section>
       <h2>Alarms of the platform</h2>
       {alerts.length === 0 && (
-        <p>{unknown.length ? 'No alarm fires, but not everything can be seen.' : 'No alarm fires.'}</p>
+        <p>
+          {unknown.length || onlyYours
+            ? 'No alarm fires, but not everything can be seen.'
+            : 'No alarm fires.'}
+        </p>
       )}
       <AlertList alerts={alerts} />
+      {onlyYours && <p className="quiet">You see only the alarms about tables that you may see.</p>}
       {unknown.length > 0 && (
         <div className="notice warn">
           <strong>Unknown: {tool('monitoring')} cannot tell</strong>

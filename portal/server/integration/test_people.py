@@ -22,6 +22,7 @@ from portal_server.people_store import CHANGES_PEOPLE, LEFT, NotAdminError, Peop
 HOME = "http://localhost:8100/"
 START, ME, END = (f"/api/sign_in/{name}" for name in ("start", "me", "end"))
 ROLES, WITHOUT = "/api/people/roles", "/api/people/without_role"
+CATALOG = "/api/catalog"
 GIVE, TAKE, GONE = (f"/api/people/{name}" for name in ("give", "take", "left"))
 ADDRESSES = [
     ("GET", ROLES, None),
@@ -202,6 +203,18 @@ def test_a_role_that_was_taken_away_does_not_count_at_the_next_request(portal, c
     assert other.get(ROLES).status_code == 200
 
 
+def test_a_role_opens_the_tables_of_its_domain_until_it_is_taken_away(portal, come_in):
+    admin, other = come_in(portal, "first"), come_in(portal, "other")
+    assert TestClient(portal, base_url=HOME).get(CATALOG).status_code == 401
+    assert admin.get(CATALOG).status_code == other.get(CATALOG).status_code == 403
+    give(admin, 2, "reader", "shop")
+    assert other.get(CATALOG).json()["domains"] == ["shop"]
+    assert admin.get(CATALOG).status_code == 403, "to give a role is not to have one"
+    grant = next(role["grant"] for role in grants(admin) if role["number"] == 2)
+    assert send(admin, TAKE, grant=grant) == (200, {"done": True})
+    assert other.get(CATALOG).status_code == 403
+
+
 def test_two_admins_with_the_same_name_can_be_told_apart(portal, come_in):
     first, second = come_in(portal, "first", "Bo Example"), come_in(portal, "second", "Bo Example")
     come_in(portal, "ana")
@@ -372,7 +385,9 @@ def test_a_number_that_belongs_to_somebody_else_after_a_restore_is_no_session(po
     assert admin.get(ROLES).status_code == 401
 
 
-def test_a_database_that_is_silent_closes_only_what_is_about_people(server, open_portal, come_in, provider):
+def test_a_database_that_is_silent_closes_everything_that_needs_a_role(
+    server, open_portal, come_in, provider
+):
     """Paused, it still takes connections and never answers: worse than being gone."""
     app = open_portal()
     admin = come_in(app, "first")
@@ -383,11 +398,11 @@ def test_a_database_that_is_silent_closes_only_what_is_about_people(server, open
             each.start()
         start = time.monotonic()
         assert admin.get("/api/health").json() == {"status": "ok"}
-        assert admin.get("/api/catalog").status_code == 200
         assert time.monotonic() - start < 2, "nobody waits for it"
         for each in asked:
             each.join()
         assert admin.get(ROLES).status_code == admin.get(ME).status_code == 503
+        assert admin.get(CATALOG).status_code == 503
         other = come_in(open_portal(), "other")
         answer = other.get(ME).json()
         assert answer["person"] is None and "does not answer" in answer["problem"]

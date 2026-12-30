@@ -1,12 +1,12 @@
-"""Who has which role: the addresses of an admin. Only here is a role checked, and nowhere else yet.
+"""Who has which role: the addresses of an admin. access.py checks the role before each of them.
 
     PORTAL_DATABASE           address without a password, such as postgresql://localhost:5432/portal. On
                               another computer it needs sslmode=verify-full
     PORTAL_DATABASE_PASSWORD  the password of portal_app. The one of portal_owner is not for the server
     PORTAL_FIRST_ADMIN        the id of one person. They are admin after signing in, as long as nobody is
 
-Without them the portal keeps nobody, and has none of these addresses. The database being away closes them and
-the sign-in (503), and nothing else.
+Without them the portal keeps nobody, has none of these addresses, and checks no role. The database being away
+closes everything that needs a role (503), and no pipeline.
 
 What is refused, in this order: nobody signed in or somebody who left (401), the database away (503), not an
 admin (403), a question that makes no sense (422).
@@ -24,6 +24,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from portal_server import access
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.database import ChangeError, read_address, read_changes
 from portal_server.people_store import (
@@ -67,14 +68,6 @@ class Left(_Asked):
     person: Number
 
 
-class SignedIn(Protocol):
-    """What the sign-in knows about a request."""
-
-    def who(self, request: Request) -> Known | None: ...
-
-    def forget(self, request: Request) -> None: ...
-
-
 def connect(settings: Mapping[str, str]) -> PeopleStore | None:
     """Stops the start when the settings or the tables are not right, and not when the database is away."""
     address, password = settings.get(DATABASE), settings.get(PASSWORD)
@@ -90,7 +83,7 @@ def connect(settings: Mapping[str, str]) -> PeopleStore | None:
     except (ChangeError, OutdatedError) as error:
         raise ValueError(str(error)) from None
     except AwayError as error:
-        log.warning("%s The rest of the portal works.", error)
+        log.warning("%s The portal starts, and is closed until then.", error)
     return store
 
 
@@ -98,8 +91,9 @@ class People:
     kind = "people"
     title = "People and roles"
 
-    def __init__(self, store: PeopleStore, sign_in: SignedIn, repository: Path) -> None:
+    def __init__(self, store: PeopleStore, sign_in: access.SignedIn, repository: Path) -> None:
         self._store, self._sign_in = store, sign_in
+        self.gate = access.People(store, sign_in)
         self._tables = repository / "analytics/tables"
 
     def read(self, tables: Sequence[Json]) -> Additions:
@@ -120,8 +114,6 @@ class People:
                 asker = self._sign_in.who(request)
                 if asker is None:
                     return _error("Sign in first.", 401)
-                # Before the question is read. A change looks again, together with what it does.
-                await self._store.ask(self._store.must_be_admin, asker)
                 return JSONResponse(jsonable_encoder(await work(asker, await request.body())))
             except LeftError:
                 self._sign_in.forget(request)

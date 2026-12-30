@@ -90,11 +90,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('says what is kept before somebody signs in, and that roles protect little yet', async () => {
+it('says what is kept before somebody signs in, and what roles do', async () => {
   me = null;
   await open('help');
   expect(text()).toContain('The portal keeps your id and your name.');
-  expect(text()).toContain('Roles are not checked everywhere yet');
+  expect(text()).toContain('Your roles decide which tables you see');
   cleanup();
   await open();
   expect(text()).toContain('Sign in to see your roles.');

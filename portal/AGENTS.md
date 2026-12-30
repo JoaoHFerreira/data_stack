@@ -59,20 +59,24 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - **Never show a sample as real.** With a catalog, a page without a connection is inside `SampleWorld` and has the
   notice on top (`SAMPLE_PAGES` in `src/App.tsx`; `REAL_PAGES` are the forms that a code host makes real). Something unknown is said to be unknown: `has('lake')` and the
   others guard it. No tick without a result. When the server fails, the page shows the error.
-- The server only answers to its own name on this computer, until it checks roles on every address. It changes one thing: with `PORTAL_GIT` it adds a
+- The server only answers to its own name on this computer, until the owner opens it to others. It changes one thing: with `PORTAL_GIT` it adds a
   branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
   another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
 - **The tables** (`database/`, `portal_server/database.py`): a file that has run is never edited; a change is the next number. The user of the server
   deletes nothing, writes only the columns that these files grant, and cannot change an ended role. A new table needs its rights in the
   same file, and a line in `server/integration/test_database.py`. Tests invent every person.
-- **Roles count only at `/api/people`** (`connections/people.py`, `people_store.py`, `src/pages/People.tsx`), and the page says so. The other addresses do not read
-  the person before the check of the role is on every one of them. A role is read from the database at each request, never kept in the session. Every
+- **Every address has a line in `ACCESS`** (`access.py`), or it is closed. The gate there checks the role; an address about a table also asks
+  `rights_of(request).tables(...)` or `.builds(domain)`, because only it knows the table. `tests/test_access.py` compares the list with the server
+  and asks every address with every role.
+- **`visible.py` builds the catalog from lists of keys.** A new key in `types.ts` fails a test until it is in one: ask first whether it can name
+  another table. Something left out must be said on the page (`alsoFrom`, `alsoUsedBy`, `onlyYours`), or "nothing" would be wrong.
+- **People and roles** (`connections/people.py`, `people_store.py`, `src/pages/People.tsx`): a role is read from the database at each request, never kept in the session. Every
   change is in `PeopleStore._change`: one after the other, and it looks again whether the one who asks is an admin. A new address there goes
-  through `_for_admin` and into `ADDRESSES` of `server/integration/test_people.py`. The log has numbers of people, never a name or an id.
+  through `_for_admin`, into `ACCESS` and into `ADDRESSES` of `server/integration/test_people.py`. The log has numbers of people, never a name or an id.
 - **Signing in** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`): Authlib does the flow and checks the token;
   the top of the connector lists what it leaves open. After an update of `authlib`, `joserfc` or `httpx2` run
-  `server/tests/test_sign_in.py`: each refusal is a test there, against a provider that lies (`tests/fake_provider.py`). Before
-  roles depend on it, look again for known weaknesses of these three.
+  `server/tests/test_sign_in.py`: each refusal is a test there, against a provider that lies (`tests/fake_provider.py`). Roles
+  depend on them: look for known weaknesses of these three at each update.
 - With `PORTAL_GITHUB_REPOSITORY` it opens a pull request instead (`connectors/github.py`). `tests/fake_github.py` plays GitHub on a real Git
   repository: a new question to GitHub needs its answer there, with the fields and codes of GitHub's own documentation. The key goes to the
   API only: the files come from another address, which must not get it. What both code hosts share is in `connectors/branches.py`.

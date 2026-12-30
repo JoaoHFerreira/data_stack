@@ -8,7 +8,7 @@ import { Data } from './pages/Data';
 import { Help } from './pages/Help';
 import { Home } from './pages/Home';
 import { Lineage } from './pages/Lineage';
-import { People } from './pages/People';
+import { isBuilder, People } from './pages/People';
 import { RequestGold } from './pages/RequestGold';
 import { RealRequests, Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
@@ -52,12 +52,17 @@ const MENU = [
   ['help', 'Help'],
 ] as const;
 
-export function App() {
+interface AppProps {
+  /** The tables of the one who left are still on the page. */
+  onSignedOut?: () => void;
+}
+export function App({ onSignedOut }: AppProps) {
   const route = useRoute();
   const { role, setRole, catalog, tables, has, away } = usePortal();
   const { requests, tables: sampleTables, apis: sampleApis } = useSample();
-  const { me, problem, again, signOut } = useMe(catalog !== null && has('sign_in'));
+  const { me, problem, again, signOut } = useMe(catalog !== null && has('sign_in'), onSignedOut);
   const keeps = catalog !== null && has('people');
+  const cannotSend = keeps && me?.person && !isBuilder(me.person);
   const main = useRef<HTMLElement>(null);
   const [name, page] = PAGES.find(([start]) => route === start || route.startsWith(`${start}-`)) ?? [
     'home',
@@ -134,7 +139,14 @@ export function App() {
             <SampleWorld>{page(rest)}</SampleWorld>
           </>
         ) : (
-          (real ?? page)(rest)
+          <>
+            {real && cannotSend && name.startsWith('create') && (
+              <p className="notice">
+                Only somebody with the role builder can send a request. <a href="#people">See your roles</a>
+              </p>
+            )}
+            {(real ?? page)(rest)}
+          </>
         )}
       </main>
       <footer>

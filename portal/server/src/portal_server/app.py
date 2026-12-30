@@ -14,9 +14,12 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from portal_server.access import Gate, NotAllowedError, rights_of
 from portal_server.catalog import Json, read_catalog
 from portal_server.connections import Connection, add_connections
+from portal_server.connections.people import People
 from portal_server.pipelines import ReadError
+from portal_server.visible import visible
 
 log = logging.getLogger("portal_server")
 
@@ -75,7 +78,9 @@ def _from_here(headers: Headers) -> bool:
 
 def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[Connection] = ()) -> FastAPI:
     app = FastAPI(title="Data portal", docs_url=None, redoc_url=None, openapi_url=None)
-    # Without a sign-in only this computer may ask: another web site must not reach it under its own name.
+    # The last one added is asked first. Without roles only this computer may ask: another web site must not
+    # reach it under its own name.
+    app.add_middleware(Gate, people=next((one.gate for one in found if isinstance(one, People)), None))
     app.add_middleware(OnlyThisPage)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.add_middleware(AddHeaders)
@@ -84,6 +89,10 @@ def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[C
     async def not_readable(_: Request, error: ReadError) -> JSONResponse:
         log.error("%s", error)
         return JSONResponse({"error": str(error)}, status_code=503)
+
+    @app.exception_handler(NotAllowedError)
+    async def not_allowed(_: Request, error: NotAllowedError) -> JSONResponse:
+        return JSONResponse({"error": str(error)}, status_code=403)
 
     @app.get("/")
     def index() -> HTMLResponse:
@@ -99,12 +108,13 @@ def create_app(repository: Path, page: Path, hosts: list[str], found: Sequence[C
         return {"status": "ok"}
 
     @app.get("/api/catalog")
-    def catalog() -> Json:
+    def catalog(request: Request) -> Json:
         # Read again for each visit: it takes a moment, and a changed file shows at once.
         content = read_catalog(repository)
         for problem in content["problems"]:
             log.warning("%s", problem)
-        return {"version": _version(repository), **add_connections(content, found)}
+        everything = {"version": _version(repository), **add_connections(content, found)}
+        return visible(everything, rights_of(request))
 
     for connection in found:
         if router := connection.routes():

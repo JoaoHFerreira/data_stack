@@ -184,7 +184,7 @@ describe('with the real catalog', () => {
 
   it('says that a file could not be read', async () => {
     await open('home', { ...CATALOG, problems: ['daily.yaml: broken'] });
-    expect(text()).toContain('1 file of the platform cannot be read');
+    expect(text()).toContain('Not every file of the platform can be read');
     expect(text()).toContain('daily.yaml: broken');
   });
 });

@@ -84,7 +84,7 @@ def _own_address(address: str, names: Sequence[str]) -> str:
     ):
         raise ValueError(f"{ADDRESS} must look like http://localhost:8100")
     if parts.hostname not in THIS_COMPUTER:
-        raise ValueError(f"{ADDRESS} must be this computer: roles are not checked everywhere yet")
+        raise ValueError(f"{ADDRESS} must be this computer: the portal is not open to others yet")
     if parts.hostname not in names:
         raise ValueError(f"the name in {ADDRESS} must be in PORTAL_NAMES")
     host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname

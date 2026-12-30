@@ -2,7 +2,6 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { askServer } from '../connection';
 import type { Person } from '../types';
 import { SelectField } from '../ui/parts';
-import { NOT_YET } from '../ui/SignIn';
 
 /** One role of one person. `taken_at`: it has ended, and stays in the list. */
 interface Grant {
@@ -44,13 +43,19 @@ const inDomain = (domain: string) => (domain === '*' ? 'all domains' : domain);
 const day = (time: string) => time.slice(0, 10);
 const isAdmin = ({ roles }: Person) => roles?.some(({ role }) => role === 'admin') ?? false;
 
+/** Whether somebody can send a request. */
+export const isBuilder = ({ roles }: Person) => roles?.some(({ role }) => role === 'builder') ?? false;
+
 /** Who may do what. The page only shows it: the server checks each question itself. */
 export function People({ person, changed }: { person: Person | null; changed: () => void }) {
   return (
     <div className="page people">
       <div className="head">
         <h1>People and roles</h1>
-        <p>{NOT_YET} A name stays here until the owner has decided how long.</p>
+        <p>
+          Roles decide who sees which tables, and who can do what. A name stays here until the owner has
+          decided how long.
+        </p>
       </div>
       {person ? (
         <>

@@ -55,6 +55,16 @@ export function ComesFrom({ table, column, tables }: Omit<Step, 'ref'> & { table
   );
 }
 
+/** What this person may not see is said, and not what it is. */
+export const Hidden = ({ table }: { table: Table }) =>
+  table.alsoFrom || table.alsoUsedBy ? (
+    <p className="notice">
+      {table.alsoFrom &&
+        'It is also made from something that you may not see. So its SQL is not here, and nothing warns you when that part is late. '}
+      {table.alsoUsedBy && 'It is also used by something that you may not see.'}
+    </p>
+  ) : null;
+
 /** Why there may be more columns than the page lists. */
 export const MoreColumns = ({ table }: { table: Table }) =>
   table.columnsUnknown ? (
@@ -118,6 +128,7 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
   );
   const unsure = mayUse(column, tables);
   const cards = cardsOf(column, tables);
+  const hidden = [splitRef(column)[0], ...changes].some((id) => tables.get(id)?.alsoUsedBy);
   const uses = changes.length + decides.length + cards.shows.length + cards.decides.length;
   return (
     <div className="notice" role="status">
@@ -165,7 +176,8 @@ export function ColumnAnswer({ column, tables }: { column: Ref; tables: Tables }
           .
         </p>
       )}
-      {unsure.length + uses + cards.unknown.length === 0 && <p>Nothing uses it after this.</p>}
+      {hidden && <p>Something that you may not see may use it too.</p>}
+      {!hidden && unsure.length + uses + cards.unknown.length === 0 && <p>Nothing uses it after this.</p>}
     </div>
   );
 }
