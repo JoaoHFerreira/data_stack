@@ -154,7 +154,8 @@ class Gate:
 
 async def _look(people: People, request: Request) -> Rights | Response:
     """In this order: nobody signed in or somebody who left (401), the database away (503), the role (403)."""
-    need = _need(request.method, request.url.path)
+    # Not request.url: that is made with the name of the host, which the one who asks can write.
+    need = _need(request.method, request.scope["path"])
     if need is Need.NOTHING:
         return NOBODY
     asker = people.sign_in.who(request)

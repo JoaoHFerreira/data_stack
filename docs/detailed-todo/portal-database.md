@@ -266,4 +266,4 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 | May everybody with a role see who has which role? ([question 47](../QUESTIONS.md#quick-yes-or-no)) | yes: only so an admin who gives themselves a role is seen. The smaller choice: only admins and approvers |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
-| How long is `activity` kept? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |
+| How long is `activity` kept, and may it be, with `request` and `table_access` ([question 49](../QUESTIONS.md#quick-yes-or-no))? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |
