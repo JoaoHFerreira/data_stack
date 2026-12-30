@@ -22,7 +22,6 @@ from .conftest import PIPELINE, ROOT
 from .test_gold import GOLD, SHOP, Tables, Values, arrow, changed_tables, differences
 
 INSTALLED = ROOT / "k8s/charts/metabase/files/dashboards"
-GOLD_TABLES = ("daily_sales", "product_sales", "delivery_performance")
 # Product 9 is not in silver yet, so its card has to show the number instead of the name.
 SOLD: Tables = {**SHOP, "order_items": {**SHOP["order_items"], "product_id": [7, 8, 7, 8, 9]}}
 Results = dict[str, Values]
@@ -47,7 +46,7 @@ def gold_of(silver: Tables) -> dict[str, pa.Table] | None:
         for name, columns in silver.items():
             table = {k: v if isinstance(v, pa.Array) else arrow(v, v) for k, v in columns.items()}
             cursor.register(name, pa.table(table))
-        queries = {name: (GOLD / f"{name}.sql").read_text() for name in GOLD_TABLES}
+        queries = {path.stem: path.read_text() for path in GOLD.glob("*.sql")}
         try:
             return {name: cursor.sql(query).to_arrow_table() for name, query in queries.items()}
         except duckdb.Error:

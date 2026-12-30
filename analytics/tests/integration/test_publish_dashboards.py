@@ -95,7 +95,7 @@ def gold_definitions():
 
 @pytest.fixture(scope="module")
 def gold(s3, bucket, trino_url, tmp_path_factory):
-    """The three gold tables with a few rows, registered in Trino. Gives the function that registers."""
+    """The gold tables, with the rows that `GOLD` has. Gives the function that registers them in Trino."""
 
     def register(definitions):
         lake = {"TRINO_URL": trino_url, "LAKE_GOLD_URI": f"s3://{bucket}/gold"}
@@ -105,7 +105,7 @@ def gold(s3, bucket, trino_url, tmp_path_factory):
     for path, table in gold_definitions().items():
         schema = pa.schema({column["name"]: ARROW[column["type"]] for column in table["columns"]})
         written = datetime(2026, 6, 4, tzinfo=UTC)
-        rows = [{**row, "_gold_processed_at": written} for row in GOLD[path.rsplit("/", 1)[1]]]
+        rows = [{**row, "_gold_processed_at": written} for row in GOLD.get(path.rsplit("/", 1)[1], [])]
         body = io.BytesIO()
         pq.write_table(pa.Table.from_pylist(rows, schema), body)
         s3.put_object(Bucket=bucket, Key=f"{path}/part-00000.parquet", Body=body.getvalue())
