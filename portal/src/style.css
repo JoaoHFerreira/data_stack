@@ -309,7 +309,16 @@ main > .notice {
   margin: 0;
   font-size: 14px;
 }
-.who span {
+.people > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+}
+.who small {
+  color: var(--soft);
+}
+.who span,
+.who a[href="#people"] {
   max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1159,6 +1168,12 @@ button.node.api:hover:not(:disabled) {
   }
 }
 @media (max-width: 760px) {
+  .who {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    order: 4;
+  }
   .graph {
     display: none;
   }

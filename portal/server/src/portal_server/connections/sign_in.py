@@ -1,4 +1,4 @@
-"""Signing in: who is there. It gives no rights yet, so nothing is protected by it.
+"""Signing in: who is there. Only the addresses of people.py ask for a role: nothing else is protected.
 
     PORTAL_SIGN_IN_ADDRESS   the address of this portal in the browser, such as http://localhost:8100. The
                              provider must know <address>/api/sign_in/return: it sends people back there.
@@ -8,9 +8,12 @@ the server does not start: nobody should think that signing in works when it doe
 
 - A session is in the memory of this server, and the browser has only its random name in a cookie. A restart
   ends them all. Kept is the id and the name of the person; the tokens of the provider are dropped at once.
+- With a database (people.py) a person is written down there first. The session has their number and no role:
+  name and roles are read again at each question, and somebody who left has no session any more.
 - Browsers send the cookies of `localhost` to every port, so another program of this computer sees the cookie
   when somebody opens the same path there.
-- Every handler here is `async` and the store is used without waiting in between, so it needs no lock.
+- Every handler here is `async`, so the sessions need no lock. After waiting for the provider or the database,
+  a handler looks for its session again: it can have ended in between.
 """
 
 from __future__ import annotations
@@ -28,11 +31,13 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from portal_server import connectors
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connectors import Person, SignInError
+from portal_server.people_store import LEFT, Known, LeftError, PeopleStore
 
 PREFIX = "PORTAL_SIGN_IN_"
 ADDRESS = f"{PREFIX}ADDRESS"
 PATH = "/api/sign_in"
 COOKIE = "portal_session"
+COOKIE_PATH = "/api"
 STARTED_SECONDS = 10 * 60
 SIGNED_IN_SECONDS = 8 * 60 * 60
 MOST = 1000
@@ -45,11 +50,18 @@ NAMELESS = "Signed in"
 Connect = Callable[[Mapping[str, str]], connectors.SignIn | None]
 
 
-def connect(settings: Mapping[str, str], tools: Sequence[Connect], known: Sequence[str]) -> SignIn | None:
+def connect(
+    settings: Mapping[str, str],
+    tools: Sequence[Connect],
+    known: Sequence[str],
+    people: PeopleStore | None = None,
+) -> SignIn | None:
     given = {name for name, value in settings.items() if name.startswith(PREFIX) and value}
     if unknown := given - {*known, ADDRESS}:
         raise ValueError(f"unknown setting {', '.join(sorted(unknown))}")
     if not given:
+        if people:
+            raise ValueError("PORTAL_DATABASE has the roles of people, so it needs a sign-in too")
         return None
     if ADDRESS not in given:
         raise ValueError(f"signing in needs {ADDRESS} too")
@@ -57,7 +69,7 @@ def connect(settings: Mapping[str, str], tools: Sequence[Connect], known: Sequen
     if tool is None:
         raise ValueError(f"signing in needs {' and '.join(known)} too")
     names = (settings.get("PORTAL_NAMES") or "localhost,127.0.0.1").split(",")
-    return SignIn(tool, _own_address(settings[ADDRESS], names))
+    return SignIn(tool, _own_address(settings[ADDRESS], names), people)
 
 
 def _own_address(address: str, names: Sequence[str]) -> str:
@@ -72,7 +84,7 @@ def _own_address(address: str, names: Sequence[str]) -> str:
     ):
         raise ValueError(f"{ADDRESS} must look like http://localhost:8100")
     if parts.hostname not in THIS_COMPUTER:
-        raise ValueError(f"{ADDRESS} must be this computer: nobody's role is checked yet")
+        raise ValueError(f"{ADDRESS} must be this computer: roles are not checked everywhere yet")
     if parts.hostname not in names:
         raise ValueError(f"the name in {ADDRESS} must be in PORTAL_NAMES")
     host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
@@ -86,6 +98,8 @@ class Session:
     started: dict[str, Any] = field(default_factory=dict)
     """What the connector must find again when the person comes back."""
     person: Person | None = None
+    known: Known | None = None
+    """Only with a database."""
     problem: str = ""
 
 
@@ -100,14 +114,16 @@ class Sessions:
         session = self._all.get(name or "")
         return session if session and session.ends > time.time() else None
 
-    def add(self, person: Person | None = None) -> tuple[str, Session]:
+    def add(self, person: Person | None = None, known: Known | None = None) -> tuple[str, Session]:
         now = time.time()
         self._all = {name: session for name, session in self._all.items() if session.ends > now}
         same = [name for name, session in self._all.items() if bool(session.person) == bool(person)]
         for name in same[: max(len(same) - MOST + 1, 0)]:
             del self._all[name]
         name = secrets.token_urlsafe(32)
-        session = Session(now + (SIGNED_IN_SECONDS if person else STARTED_SECONDS), person=person)
+        session = Session(
+            now + (SIGNED_IN_SECONDS if person else STARTED_SECONDS), person=person, known=known
+        )
         self._all[name] = session
         return name, session
 
@@ -118,10 +134,19 @@ class Sessions:
 class SignIn:
     kind = "sign_in"
 
-    def __init__(self, tool: connectors.SignIn, address: str) -> None:
+    def __init__(self, tool: connectors.SignIn, address: str, people: PeopleStore | None = None) -> None:
         self.tool, self.title = tool, tool.title
         self._address = address
+        self._people = people
         self._sessions = Sessions()
+
+    def who(self, request: Request) -> Known | None:
+        """Who asks. What they may do is for the database to say."""
+        session = self._sessions.find(request.cookies.get(COOKIE))
+        return session.known if session else None
+
+    def forget(self, request: Request) -> None:
+        self._sessions.end(request.cookies.get(COOKIE))
 
     def read(self, tables: Sequence[Json]) -> Additions:
         return Additions()
@@ -155,28 +180,46 @@ class SignIn:
         request.scope["session"] = session.started
         try:
             person = await self.tool.finish(request)
+            known = await self._people.ask(self._people.arrive, person) if self._people else None
         except (AwayError, SignInError) as error:
             session.problem = str(error)
+        except LeftError:
+            session.problem = LEFT
         else:
             # A new name: whoever knew the old one is not signed in.
             self._sessions.end(name)
-            name, session = self._sessions.add(person)
+            name, session = self._sessions.add(person, known)
         answer = self._home()
         self._remember(answer, name, session)
         return answer
 
     async def _me(self, request: Request) -> Response:
-        session = self._sessions.find(request.cookies.get(COOKIE))
-        person = session.person if session else None
-        content: Json = {"person": {"name": person.name or NAMELESS} if person else None}
+        name = request.cookies.get(COOKIE)
+        session = self._sessions.find(name)
+        content: Json = {"person": None}
+        try:
+            if session and session.person:
+                content["person"] = await self._about(session.person, session.known)
+        except AwayError as error:
+            return JSONResponse({"error": str(error)}, 503)
+        except LeftError:
+            self._sessions.end(name)
+            return JSONResponse({**content, "problem": LEFT})
+        if self._sessions.find(name) is not session:
+            return JSONResponse({"person": None})
         if session and session.problem:
             content["problem"], session.problem = session.problem, ""
         return JSONResponse(content)
 
+    async def _about(self, person: Person, known: Known | None) -> Json:
+        if self._people and known:
+            return await self._people.ask(self._people.about, known)
+        return {"name": person.name or NAMELESS}
+
     async def _end(self, request: Request) -> Response:
         self._sessions.end(request.cookies.get(COOKIE))
         answer = JSONResponse({"person": None})
-        answer.delete_cookie(COOKIE, path=PATH, httponly=True, samesite="lax")
+        answer.delete_cookie(COOKIE, path=COOKIE_PATH, httponly=True, samesite="lax")
         return answer
 
     def _session(self, request: Request) -> tuple[str, Session]:
@@ -193,7 +236,7 @@ class SignIn:
             COOKIE,
             name,
             max_age=max(int(session.ends - time.time()), 0),
-            path=PATH,
+            path=COOKIE_PATH,
             secure=self._address.startswith("https:"),
             httponly=True,
             samesite="lax",

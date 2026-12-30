@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { askServer } from '../connection';
+import type { Person } from '../types';
 
 interface Me {
-  person: { name: string } | null;
+  person: Person | null;
   /** Why signing in did not work, once. The server wrote it, and never the provider. */
   problem?: string;
 }
@@ -24,34 +25,49 @@ export function useMe(connected: boolean) {
   useEffect(() => {
     if (connected) ask('api/sign_in/me');
   }, [connected, ask]);
-  return { me, problem, signOut: () => ask('api/sign_in/end', '{}') };
+  return {
+    me,
+    problem,
+    again: useCallback(() => ask('api/sign_in/me'), [ask]),
+    signOut: () => ask('api/sign_in/end', '{}'),
+  };
 }
 
-export function Who({ me, signOut }: Pick<ReturnType<typeof useMe>, 'me' | 'signOut'>) {
+export const NOT_YET =
+  'Roles are not checked everywhere yet: everybody who can open this portal sees the same tables.';
+
+type WhoProps = Pick<ReturnType<typeof useMe>, 'me' | 'signOut'> & {
+  /** Whether the portal writes down who signs in. */
+  keeps: boolean;
+};
+export function Who({ me, signOut, keeps }: WhoProps) {
   if (!me) return null;
   return (
     <p className="who">
       {me.person ? (
         <>
-          <span>{me.person.name}</span>
+          {me.person.roles ? <a href="#people">{me.person.name}</a> : <span>{me.person.name}</span>}
           <button type="button" className="link" onClick={signOut}>
             Sign out
           </button>
         </>
       ) : (
         // A page of the server, not of this portal: it sends the browser to the provider.
-        <a href="api/sign_in/start">Sign in</a>
+        <>
+          <a href="api/sign_in/start">Sign in</a>
+          {keeps && <small>The portal keeps your id and your name.</small>}
+        </>
       )}
     </p>
   );
 }
 
 /** What nobody may think: that signing in keeps others out. */
-export function SignInMeaning({ me }: Pick<ReturnType<typeof useMe>, 'me'>) {
+export function SignInMeaning({ me, keeps }: Pick<ReturnType<typeof useMe>, 'me'> & { keeps: boolean }) {
   if (!me) return null;
   return (
     <p>
-      Signing in shows your name. It does not protect anything yet.
+      {keeps ? NOT_YET : 'Signing in shows your name. It does not protect anything yet.'}
       {me.person &&
         ' Signing out here does not sign you out where you signed in: the next time you may come in without a password.'}
     </p>

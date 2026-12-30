@@ -1,6 +1,6 @@
 # The portal's own tables
 
-**Status: the tables for people and roles are built, in [portal/database/](../../portal/database/README.md), and the server does not use them yet.** The rest is a design. The sign-in itself [is built](../../portal/README.md#signing-in), and stores nothing. This page is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
+**Status: the tables for people and roles are built, in [portal/database/](../../portal/database/README.md), and an admin gives and takes roles on a page of the portal ([how](../../portal/README.md#people-and-roles)).** They do not decide yet who sees which table. The rest is a design. This page is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
 The SQL below was run once on PostgreSQL 16, with the cases that it must refuse. What the [owner decided](#what-the-owner-decides), and what is open, is at the end.
 
 **In short.** Today the [portal](../../portal/README.md) has no database, and needs none: one person uses it, on one computer. When other
@@ -138,7 +138,7 @@ What else to know about it:
 | `reader` | see the tables, ask numbers, see rows without personal columns |
 | `builder` | the same, and preview, try and send a request |
 | `approver` | the same as a reader, and answer who may see a closed table (13c) |
-| `admin` | give and take roles, and say that somebody left. **Not** read data: that takes a role of its own |
+| `admin`, always in every domain | give and take roles, and say that somebody left. **Not** read data: that takes a role of its own |
 
 Somebody without a role sees their name, their id and "You have no role yet", and nothing else.
 
@@ -209,8 +209,6 @@ The catalog is more than tables: every tool adds to it. Somebody who may read on
 not remove things from the whole. Today there is only the domain `commerce`, so the test invents a second one that uses the same tables,
 and looks for its names in the whole answer.
 
-The cookie of the session is now sent to `/api/sign_in` only, so step 3 widens it to `/api`.
-
 **A page that hides a button protects nothing.** The page reads the roles only to show what somebody can do.
 
 ## The database
@@ -262,10 +260,10 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 | Question | Recommended |
 |---|---|
 | ✅ May the portal keep who signed in? | yes (2026-12-30), the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
-| When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
+| When somebody leaves: how long is their name kept? ([question 48](../QUESTIONS.md#quick-yes-or-no)) | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
 | May the name of who asked be in the pull request? | no: this repository is public. The name only in the portal, and a number in the pull request |
 | What does somebody see who signs in and has no role? | nothing, until an admin gives one |
-| May everybody with a role see who has which role? | yes: only so an admin who gives themselves a role is seen. The smaller choice: only admins and approvers |
+| May everybody with a role see who has which role? ([question 47](../QUESTIONS.md#quick-yes-or-no)) | yes: only so an admin who gives themselves a role is seen. The smaller choice: only admins and approvers |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
 | How long is `activity` kept? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |

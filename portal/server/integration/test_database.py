@@ -9,79 +9,26 @@ import os
 import re
 import secrets
 import subprocess
-import sys
-import time
-from pathlib import Path
 
-import psycopg
 import pytest
 from psycopg import errors
 
 from conftest import docker
+from portal_database import APP, COMMAND, FOLDER, OWNER, Server
 from portal_server.database import ChangeError, bring_up_to_date, read_changes
 
-FOLDER = Path(__file__).resolve().parents[2] / "database"
-COMMAND = [sys.executable, "-m", "portal_server.database"]
-OWNER, APP = "portal_owner", "portal_app"
+ALL = [change.name for change in read_changes()]
 GIVE = """
 INSERT INTO portal.role_grant (person_id, role, domain, granted_by) VALUES (%s, %s, %s, %s) RETURNING grant_id
 """
 TAKE = "UPDATE portal.role_grant SET taken_by = %s, taken_at = now() WHERE grant_id = %s"
 
 
-class Server:
-    """A PostgreSQL in a container, with the database and the users of users.sql."""
-
-    def __init__(self, start_tool) -> None:
-        self.passwords = {name: secrets.token_urlsafe() for name in ("postgres", OWNER, APP)}
-        self.address = start_tool(
-            "postgres:16", 5432, env={"POSTGRES_PASSWORD": self.passwords["postgres"]}, memory="512m"
-        )
-        self.container = docker("ps", "--quiet", "--filter", f"publish={self.address.split(':')[1]}")
-        self._wait()
-        docker("cp", str(FOLDER), f"{self.container}:/database")
-        self.run("psql --username postgres --file /database/users.sql", "postgres")
-
-    def _wait(self, seconds: int = 60) -> None:
-        end = time.monotonic() + seconds
-        while True:
-            try:
-                self.connect("postgres", "postgres").close()
-            except psycopg.Error:
-                assert time.monotonic() < end, f"PostgreSQL did not start in {seconds} s"
-                time.sleep(0.5)
-            else:
-                return
-
-    def connect(self, user, database="portal"):
-        address = f"postgresql://{self.address}/{database}"
-        return psycopg.connect(address, user=user, password=self.passwords[user], autocommit=True)
-
-    def run(self, command, user):
-        variables = {
-            "PGPASSWORD": self.passwords[user],
-            "PORTAL_OWNER_PASSWORD": self.passwords[OWNER],
-            "PORTAL_DATABASE_PASSWORD": self.passwords[APP],
-        }
-        options = [part for name, value in variables.items() for part in ("--env", f"{name}={value}")]
-        return docker("exec", *options, self.container, "sh", "-c", command)
-
-    def change(self):
-        """The command as a person runs it."""
-        settings = {
-            "PORTAL_DATABASE": f"postgresql://{self.address}/portal",
-            "PORTAL_OWNER_PASSWORD": self.passwords[OWNER],
-        }
-        done = subprocess.run(COMMAND, env=os.environ | settings, capture_output=True, text=True, check=False)
-        assert not any(password in done.stdout + done.stderr for password in self.passwords.values())
-        return done
-
-
 @pytest.fixture(scope="module")
 def server(start_tool):
     server = Server(start_tool)
     done = server.change()
-    assert (done.returncode, done.stdout) == (0, "portal-database: 0001_people_and_roles.sql\n"), done.stderr
+    assert (done.returncode, done.stdout) == (0, f"portal-database: {', '.join(ALL)}\n"), done.stderr
     return server
 
 
@@ -149,7 +96,7 @@ def test_an_ended_role_never_changes_whoever_asks(server, app, user):
         "CREATE TABLE public.other (a int)",
         "CREATE TEMPORARY TABLE other (a int)",
         "CREATE SCHEMA other",
-        "SELECT * FROM portal.schema_change",
+        "DELETE FROM portal.schema_change",
         "SET ROLE portal_owner",
         "SET session_replication_role = replica",
     ],
@@ -167,7 +114,13 @@ def test_the_user_of_the_server_can_do_its_work(app):
 
 @pytest.mark.parametrize(
     ("role", "domain", "values"),
-    [("owner", "*", ""), ("reader", "", ""), ("reader", "*", ", taken_at = now()"), ("reader", "*", None)],
+    [
+        ("owner", "*", ""),
+        ("reader", "", ""),
+        ("reader", "*", ", taken_at = now()"),
+        ("reader", "*", None),
+        ("admin", "commerce", ""),
+    ],
 )
 def test_what_makes_no_sense_is_refused(owner, app, role, domain, values):
     ana = person(app)
@@ -189,10 +142,11 @@ def test_a_file_runs_once(server):
 
 
 def changes(folder, *texts):
-    for name, text in zip(("0002_more.sql", "0003_broken.sql"), texts, strict=False):
-        (folder / name).write_text(text)
-    first = FOLDER / "changes/0001_people_and_roles.sql"
-    (folder / first.name).write_text(first.read_text())
+    """The files of the repository, and these after them."""
+    for number, text in enumerate(texts, len(ALL) + 1):
+        (folder / f"{number:04}_new.sql").write_text(text)
+    for name in ALL:
+        (folder / name).write_text((FOLDER / "changes" / name).read_text())
     return read_changes(folder)
 
 
@@ -215,9 +169,9 @@ def test_a_file_that_fails_halfway_leaves_nothing_behind_and_the_ones_before_it_
             bring_up_to_date(owner, changes(tmp_path, "CREATE TABLE portal.more (a int);", broken))
         assert tables(owner) == before | {"more"}
         repaired = changes(tmp_path, "CREATE TABLE portal.more (a int);", broken.replace("1 / 0", "1"))
-        assert bring_up_to_date(owner, repaired) == ["0003_broken.sql"]
+        assert bring_up_to_date(owner, repaired) == [repaired[-1].name]
         assert tables(owner) == before | {"more", "half"}
-        for wrong in (repaired[:1], changes(tmp_path, "SELECT 1;")):
+        for wrong in (repaired[: len(ALL)], changes(tmp_path, "SELECT 1;")):
             with pytest.raises(ChangeError, match="was changed or is gone"):
                 bring_up_to_date(owner, wrong)
 
@@ -233,7 +187,7 @@ def test_two_programs_at_the_same_time_run_each_file_once(other):
     ]
     said = sorted(each.communicate(timeout=60)[0] for each in running)
     nothing = "portal-database: nothing to do\n"
-    assert said == ["portal-database: 0001_people_and_roles.sql\n", nothing, nothing]
+    assert said == [f"portal-database: {', '.join(ALL)}\n", nothing, nothing]
 
 
 ROWS = {

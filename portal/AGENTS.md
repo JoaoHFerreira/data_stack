@@ -18,7 +18,7 @@ portal/
 ├── src/pages/                   # one file per screen
 ├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog), one per tool
 ├── integration/                 # starts the server on this repository and opens every real table
-├── database/                    # people and roles: users, numbered changes, backup and restore; not used by the server yet
+├── database/                    # people and roles: users, numbered changes, backup and restore
 └── server/                      # Python: the page and GET /api/catalog
     ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
     │   ├── connectors/          # one module per tool (airflow, trino, duckdb ...); __init__.py: what each kind must answer
@@ -63,10 +63,13 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
   another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
 - **The tables** (`database/`, `portal_server/database.py`): a file that has run is never edited; a change is the next number. The user of the server
-  deletes nothing, writes only the columns that `0001_people_and_roles.sql` grants, and cannot change an ended role. A new table needs its rights in the
+  deletes nothing, writes only the columns that these files grant, and cannot change an ended role. A new table needs its rights in the
   same file, and a line in `server/integration/test_database.py`. Tests invent every person.
-- **Signing in gives no right** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`), and the page says so. Do not read
-  the person anywhere else before the check of the role is on every address. Authlib does the flow and checks the token;
+- **Roles count only at `/api/people`** (`connections/people.py`, `people_store.py`, `src/pages/People.tsx`), and the page says so. The other addresses do not read
+  the person before the check of the role is on every one of them. A role is read from the database at each request, never kept in the session. Every
+  change is in `PeopleStore._change`: one after the other, and it looks again whether the one who asks is an admin. A new address there goes
+  through `_for_admin` and into `ADDRESSES` of `server/integration/test_people.py`. The log has numbers of people, never a name or an id.
+- **Signing in** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`): Authlib does the flow and checks the token;
   the top of the connector lists what it leaves open. After an update of `authlib`, `joserfc` or `httpx2` run
   `server/tests/test_sign_in.py`: each refusal is a test there, against a provider that lies (`tests/fake_provider.py`). Before
   roles depend on it, look again for known weaknesses of these three.

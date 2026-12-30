@@ -323,7 +323,15 @@ export type Kind =
   | 'dataviz'
   | 'query_engine'
   | 'code_host'
-  | 'sign_in';
+  | 'sign_in'
+  | 'people';
+/** The one who is signed in. With people and roles (`people`) also the id and the roles. */
+export interface Person {
+  name: string;
+  number?: number;
+  id?: string;
+  roles?: { role: string; domain: string }[];
+}
 export interface Connection {
   kind: Kind;
   /** The name of the tool, such as Airflow. */

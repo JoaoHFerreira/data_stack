@@ -49,6 +49,8 @@ module-name = "portal_server"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The tests with a real tool use the stand-ins of the others, such as fake_provider.py.
+pythonpath = ["tests"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]

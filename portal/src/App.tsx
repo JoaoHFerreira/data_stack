@@ -8,6 +8,7 @@ import { Data } from './pages/Data';
 import { Help } from './pages/Help';
 import { Home } from './pages/Home';
 import { Lineage } from './pages/Lineage';
+import { People } from './pages/People';
 import { RequestGold } from './pages/RequestGold';
 import { RealRequests, Requests } from './pages/Requests';
 import { TablePage } from './pages/TablePage';
@@ -28,6 +29,7 @@ const PAGES: [route: string, page: (rest: string) => ReactNode][] = [
   ['table', (rest) => <TablePage key={rest} id={rest} />],
   ['data', () => <Data />],
   ['help', () => <Help />],
+  ['people', () => <Home />],
   ['home', () => <Home />],
 ];
 /** These have no connection yet: next to the real catalog they still work with the sample. */
@@ -54,7 +56,8 @@ export function App() {
   const route = useRoute();
   const { role, setRole, catalog, tables, has, away } = usePortal();
   const { requests, tables: sampleTables, apis: sampleApis } = useSample();
-  const { me, problem, signOut } = useMe(catalog !== null && has('sign_in'));
+  const { me, problem, again, signOut } = useMe(catalog !== null && has('sign_in'));
+  const keeps = catalog !== null && has('people');
   const main = useRef<HTMLElement>(null);
   const [name, page] = PAGES.find(([start]) => route === start || route.startsWith(`${start}-`)) ?? [
     'home',
@@ -112,7 +115,7 @@ export function App() {
             <option value="scientist">Data scientist</option>
           </select>
         </label>
-        <Who me={me} signOut={signOut} />
+        <Who me={me} signOut={signOut} keeps={keeps} />
       </header>
       <main ref={main} tabIndex={-1}>
         {problem && (
@@ -120,7 +123,9 @@ export function App() {
             {problem}
           </p>
         )}
-        {sample ? (
+        {keeps && name === 'people' ? (
+          <People person={me?.person ?? null} changed={again} />
+        ) : sample ? (
           <>
             <p className="sample" role="note">
               <strong>Sample.</strong> {whySample} The data is invented, and nobody receives what you send.{' '}
@@ -133,7 +138,7 @@ export function App() {
         )}
       </main>
       <footer>
-        <SignInMeaning me={me} />
+        <SignInMeaning me={me} keeps={keeps} />
         {catalog
           ? `The tables come from the files of the platform${catalog.version ? ` (version ${catalog.version})` : ''}. What is not connected yet says so. `
           : 'Preview with sample data. Requests stay in this browser and nobody receives them. '}

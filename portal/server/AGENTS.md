@@ -30,8 +30,10 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `connectors/__init__.py` | what each kind of tool must answer |
 | `connectors/<tool>.py` | one tool: `airflow`, `metabase`, `prometheus`, `trino`, `duckdb`, `postgres`, `mysql`. It says at its top which settings it reads |
 | `connectors/git.py` | the local copy of the repository as a code host: a proposal is a branch |
-| `database.py` | the command `portal-database`: runs the numbered files of `portal/database/changes`. The server does not use the tables yet |
-| `connections/sign_in.py` | who is there: the sessions, the cookie and the four routes. It gives no rights |
+| `database.py` | the command `portal-database`: runs the numbered files of `portal/database/changes`. The server only checks that they have all run |
+| `people_store.py` | every question to these tables, away from the loop that answers the pages |
+| `connections/people.py` | who has which role: the settings, the addresses and the order in which they refuse |
+| `connections/sign_in.py` | who is there: the sessions, the cookie and the four routes. With a database it writes the person down first |
 | `connectors/openid_connect.py` | the way to the provider and back, and which answers count |
 | `connectors/airflow_files.py` | a pipeline as the YAML of our Airflow. It asks no server and has no settings |
 | `connectors/object_store.py`, `names.py` | the files of the lake; what the databases have in common |
@@ -67,7 +69,8 @@ A connector imports nothing of this package except `connectors`: `tests/test_con
 | `POST /api/query_engine/ask`, `POST /api/query_engine/explain`, `GET /api/query_engine/values/<table>/<column>` | numbers of a gold table, the rows behind one, the values of a filter (`connections/query_engine.py`) |
 | `POST /api/code_host/preview`, `POST /api/code_host/propose` | the files of a request and what is wrong with them; the same, sent as a proposal (`connections/code_host.py`). 422: it cannot be built, with a sentence |
 | `GET /api/sign_in/start`, `GET /api/sign_in/return` | to the provider and back; both always end at `/`, and take no address from a link |
-| `GET /api/sign_in/me`, `POST /api/sign_in/end` | the name of the person and, once, why signing in failed; ends the session on the server |
+| `GET /api/sign_in/me`, `POST /api/sign_in/end` | the name of the person and, once, why signing in failed; ends the session on the server. With a database the first also gives the id and the open roles |
+| `GET /api/people/roles`, `GET /api/people/without_role`, `POST /api/people/give`, `/take`, `/left` | only for an admin: the roles, who waits for one, and the changes. 401 nobody, 503 no database, 403 no admin, 422 it cannot be done |
 
 A route of a connection exists only when its tool is connected.
 

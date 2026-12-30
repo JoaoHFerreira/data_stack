@@ -8,7 +8,7 @@ from pathlib import Path
 from portal_server import connectors
 from portal_server.bring_in import plan as bring_in
 from portal_server.build_gold import plan as build_gold
-from portal_server.connections import Connection, lake, lineage, oltp, quality, sign_in
+from portal_server.connections import Connection, lake, lineage, oltp, people, quality, sign_in
 from portal_server.connections.code_host import CodeHost, Planner
 from portal_server.connections.dataviz import Dataviz
 from portal_server.connections.monitoring import Monitoring
@@ -51,6 +51,8 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
     engine = query_engine(settings)
     host = _one([lambda each, connect=connect: connect(each, repository) for connect in CODE_HOSTS], settings)
     databases = oltp.connect(settings)
+    store = people.connect(settings)
+    signing_in = sign_in.connect(settings, SIGN_INS, openid_connect.SETTINGS, store)
     found: list[Connection | None] = [
         databases,
         Orchestrator(orchestrator) if orchestrator else None,
@@ -61,7 +63,8 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
         Dataviz(dataviz) if dataviz else None,
         QueryEngine(engine, repository) if engine else None,
         CodeHost(host, WRITER, PLANS, databases) if host else None,
-        sign_in.connect(settings, SIGN_INS, openid_connect.SETTINGS),
+        signing_in,
+        people.People(store, signing_in, repository) if store and signing_in else None,
     ]
     return [connection for connection in found if connection]
 
