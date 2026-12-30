@@ -25,8 +25,8 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 3. Tables come from `analytics/tables`: gold, and silver without a personal column, because everybody who reaches Trino reads all
    its tables. Never a live table. `templates/register.yaml` leaves the others out and the Job refuses them: keep both. A column that is marked
    personal later takes its table out at the next upgrade. The Job drops a table that is not defined there, also one made by hand.
-4. The user `portal` reads gold and silver only, and its limits come from Trino (`resource-groups.json`, `session-property-config.json`);
-   the portal cannot raise them. Every other user has the limits Trino has by itself: a selector without a match would refuse
+4. The user `portal` reads gold and silver only, `data-api` gold only, and their limits come from Trino (`resource-groups.json`, `session-property-config.json`);
+   neither can raise them. Every other user has the limits Trino has by itself: a selector without a match would refuse
    the query, so the group `everybody` stays last. Tested in `analytics/tests/integration/test_portal_user.py`.
 5. Nothing is installed on AWS, and Terraform installs it only when `releases.trino` is true.
 
@@ -35,7 +35,7 @@ make -C analytics test-integration    # after any change in files/etc or of the 
 - Silver kept by CDC (`silver/sales`, `silver/operations`) is Delta. Registered as Parquet, it would show deleted and old rows too, without an
   error. Its definitions have `live: true`, which keeps them out, also without a personal column. To open them, Trino needs a catalog for Delta first ([design](../../../docs/detailed-todo/query-engine.md)).
 - In `access-control.json` the first rule that fits decides. A rule for a user with no privileges still shows the names of the
-  schemas; leaving the user out of the general rule (`(?!portal$).*`) hides them too.
+  schemas; leaving the user out of the general rule (`(?!(portal|data-api)$).*`) hides them too.
 - `/v1/info` answers 200 while Trino is still starting. The startup and readiness probes use the image's
   `health-check`, which reads the answer.
 - `UseG1GC` is set by hand: with this little memory Java would choose a collector that stops all queries while it cleans.

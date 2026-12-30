@@ -4,6 +4,7 @@ PORTAL_TRINO_URL   address of Trino, such as http://localhost:8080. Without it, 
 
 The portal asks as the user `portal`. k8s/charts/trino/files/etc says what it may do there: read gold and
 clean tables, nothing else, with a limit on time, bytes and queries at the same time that it cannot raise.
+The program of api/ has a user of its own. The user is no setting: that could give the portal more rights.
 """
 
 from __future__ import annotations
@@ -59,8 +60,8 @@ _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 class Query:
     """One statement in Trino's protocol: post it, then follow `nextUri` until there is none."""
 
-    def __init__(self, url: str, sql: str) -> None:
-        self._url, self.sql = url, sql
+    def __init__(self, url: str, sql: str, user: str = USER) -> None:
+        self._url, self.sql, self._user = url, sql, user
         self._kinds: list[str] = []
         self._next: str | None = None
         self.rows: list[list[Any]] = []
@@ -84,7 +85,7 @@ class Query:
                 log.warning("a query could not be cancelled; Trino stops it by itself")
 
     def _send(self, path: str, method: str, body: bytes | None = None) -> Json | None:
-        headers = {"X-Trino-User": USER, "X-Trino-Source": "portal"}
+        headers = {"X-Trino-User": self._user, "X-Trino-Source": self._user}
         request = urllib.request.Request(self._url + path, body, headers, method=method)  # noqa: S310
         try:
             with _open(request, timeout=REQUEST_TIMEOUT) as answer:
@@ -122,14 +123,17 @@ def _value(kind: str, value: Any) -> Any:
 class Trino:
     title = "Trino"
 
-    def __init__(self, url: str) -> None:
-        self._url = url.rstrip("/")
+    def __init__(self, url: str, user: str = USER) -> None:
+        self._url, self._user = url.rstrip("/"), user
+
+    def asking_as(self, user: str) -> Trino:
+        return Trino(self._url, user)
 
     def registered(self) -> Query:
-        return Query(self._url, REGISTERED)
+        return Query(self._url, REGISTERED, self._user)
 
     def start(self, sql: str) -> Query:
-        return Query(self._url, sql)
+        return Query(self._url, sql, self._user)
 
 
 def connect(settings: Mapping[str, str]) -> Trino | None:

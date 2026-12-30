@@ -28,14 +28,15 @@ tests:
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "catalog-register", "catalog": "lake", "allow": "all"'}
       - matchRegex: {path: 'data["access-control.json"]', pattern: '"allow": "read-only"'}
       - notMatchRegex: {path: 'data["access-control.json"]', pattern: 'INSERT|DELETE|UPDATE'}
-  - it: the portal reads the tables of gold and silver and nothing else, and cannot raise its own limits
+  - it: the portal reads gold and silver, the data API only gold, and neither can raise its limits
     template: templates/trino.yaml
     documentSelector: {path: kind, value: ConfigMap}
     asserts:
-      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "allow": "read-only"\},\s+\{"user": "portal", "allow": "none"\}'}
-      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "schema": "\(gold\|silver\)_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "\(\?!portal\$\)\.\*"'}
-      - matchRegex: {path: 'data["access-control.json"]', pattern: '"system_session_properties": \[\s+\{"user": "portal", "allow": false\}'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal\|data-api", "catalog": "lake", "allow": "read-only"\},\s+\{"user": "portal\|data-api", "allow": "none"\}'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"user": "portal", "catalog": "lake", "schema": "\(gold\|silver\)_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "data-api", "catalog": "lake", "schema": "gold_\.\*", "privileges": \["SELECT"\]\},\s+\{"user": "\(\?!\(portal\|data-api\)\$\)\.\*"'}
+      - matchRegex: {path: 'data["access-control.json"]', pattern: '"system_session_properties": \[\s+\{"user": "portal\|data-api", "allow": false\}'}
       - matchRegex: {path: 'data["resource-groups.json"]', pattern: '"name": "portal".*"hardConcurrencyLimit": 3, "maxQueued": 10'}
+      - matchRegex: {path: 'data["resource-groups.json"]', pattern: '"name": "data-api".*"hardConcurrencyLimit": 1, "maxQueued": 5'}
       - matchRegex: {path: 'data["session-property-config.json"]', pattern: '"query_max_run_time": "30s"'}
       - matchRegex: {path: 'data["session-property-config.json"]', pattern: '"query_max_scan_physical_bytes": "100MB"'}
   - it: no key in the configuration; the lake settings and keys are those of the namespace
