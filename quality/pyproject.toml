@@ -10,7 +10,7 @@ dependencies = [
     "deltalake>=1.7,<2",
     # The versions of duckdb-silver: one DuckDB reads and writes the lake.
     "duckdb==2.0.1",
-    "pyarrow==26.0.1",
+    "pyarrow==27.0.0",
 ]
 
 [dependency-groups]
