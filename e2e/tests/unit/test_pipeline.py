@@ -2,12 +2,17 @@
 
 import json
 import re
+from pathlib import Path
 
+import duckdb
 import pytest
+import yaml
 
 from pipeline_e2e.datasets import DATASETS
 from pipeline_e2e.gold_check import GOLD_TABLES
 from pipeline_e2e.pipeline import pipeline_tasks, registry_components, required_images
+
+CLEAN_TABLES = Path(__file__).resolve().parents[3] / "analytics/tables/silver/commerce"
 
 
 def gold_jobs():
@@ -75,6 +80,18 @@ def test_kept_in_silver_names_the_columns_of_every_rejecting_rule(dataset):
     columns = {column for rule in rejecting for column in rule_columns(rule)}
     assert {column for column in columns if column not in dataset.kept_in_silver} == set()
     assert bool(columns) == (dataset.kept_in_silver != "TRUE")
+
+
+@pytest.mark.parametrize("dataset", DATASETS, ids=lambda dataset: dataset.name)
+def test_every_rule_can_be_asked_of_the_described_table(dataset):
+    """Without this a wrong column name in a rule is only found when the job runs in a cluster."""
+    described = yaml.safe_load((CLEAN_TABLES / f"{dataset.name}.yaml").read_text())
+    columns = [f"{column['name']} {column['type']}" for column in described["columns"]]
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE clean ({', '.join(columns)})")
+        for rule in jobs("silver")[dataset.name]["quality"]["rules"]:
+            asked = rule.get("expression") or ", ".join(rule_columns(rule))
+            con.execute(f"SELECT {asked} FROM clean")
 
 
 @pytest.mark.parametrize("table", GOLD_TABLES, ids=lambda table: table.name)

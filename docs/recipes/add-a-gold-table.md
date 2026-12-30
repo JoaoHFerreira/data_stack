@@ -51,4 +51,5 @@ offers your table first. If it is the better answer, change the expected table t
 the table on a real cluster and compares each number with file 5.
 
 **Next, if somebody needs it:** a [shared number](../../analytics/README.md#metrics-one-definition-for-each-number) for a sum that people will
-ask for, and a [card on a dashboard](../../analytics/README.md#dashboards). Both are for another pull request.
+ask for, and a [card on a dashboard](../../analytics/README.md#dashboards), which needs rows of the table in `GOLD` of
+`analytics/tests/integration/test_publish_dashboards.py`, or it is tested on an empty table. Both are for another pull request.
