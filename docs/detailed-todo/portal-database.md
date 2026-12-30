@@ -1,7 +1,7 @@
 # The portal's own tables
 
-**Status: a design, not built.** The sign-in itself [is built](../../portal/README.md#signing-in), and stores nothing. This page is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
-The SQL below was run once on PostgreSQL 16, with the cases that it must refuse. The [owner decides](#what-the-owner-decides) first.
+**Status: the tables for people and roles are built, in [portal/database/](../../portal/database/README.md), and the server does not use them yet.** The rest is a design. The sign-in itself [is built](../../portal/README.md#signing-in), and stores nothing. This page is part of step 13, *Sign-in and roles*, of the [portal's list](portal-connections.md#last-needs-a-design-or-does-not-exist-yet).
+The SQL below was run once on PostgreSQL 16, with the cases that it must refuse. What the [owner decided](#what-the-owner-decides), and what is open, is at the end.
 
 **In short.** Today the [portal](../../portal/README.md) has no database, and needs none: one person uses it, on one computer. When other
 people sign in, it must remember who they are, what they may do and who asked for what. Nothing else in the platform knows that.
@@ -45,30 +45,10 @@ erDiagram
 
 Codes such as A2 are items of [self-service.md](self-service.md#everything-that-is-missing).
 
+**`person` and `role_grant` are built**, in [portal/database/](../../portal/database/README.md): the file there is the only copy of their SQL, and
+a table `schema_change` remembers which numbered files have run. The others are still a design:
+
 ```sql
-CREATE SCHEMA portal;
-
-CREATE TABLE portal.person (
-  person_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  subject     text NOT NULL UNIQUE,          -- the id that the sign-in gives; a name can change
-  name        text NOT NULL,                 -- read again at each sign-in
-  first_seen  timestamptz NOT NULL DEFAULT now(),
-  left_at     timestamptz                    -- set: may not come in. The row stays for the history
-);
-
-CREATE TABLE portal.role_grant (
-  person_id   bigint NOT NULL REFERENCES portal.person,
-  role        text NOT NULL CHECK (role IN ('reader', 'builder', 'approver', 'admin')),
-  domain      text NOT NULL DEFAULT '*',     -- a folder of analytics/tables; '*' is every domain
-  granted_by  bigint REFERENCES portal.person,  -- empty: the first admin, from the settings
-  granted_at  timestamptz NOT NULL DEFAULT now(),
-  taken_by    bigint REFERENCES portal.person,
-  taken_at    timestamptz,                   -- set: does not count any more. The row stays for the history
-  grant_id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  CHECK (num_nulls(taken_by, taken_at) IN (0, 2))
-);
-CREATE UNIQUE INDEX one_open_grant ON portal.role_grant (person_id, role, domain) WHERE taken_at IS NULL;
-
 CREATE TABLE portal.request (
   request_id  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   proposal_id text NOT NULL,                 -- the id at the code host. Not unique: a refused one can be sent again
@@ -114,11 +94,8 @@ CREATE INDEX ON portal.activity (at);
 CREATE INDEX ON portal.activity (table_path, at);
 
 -- The server connects as portal_app, which owns nothing.
-CREATE ROLE portal_app LOGIN;
-GRANT USAGE ON SCHEMA portal TO portal_app;
-GRANT SELECT, INSERT, UPDATE ON portal.person, portal.table_access TO portal_app;
+GRANT SELECT, INSERT, UPDATE ON portal.table_access TO portal_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON portal.draft TO portal_app;
-GRANT SELECT, INSERT, UPDATE (taken_by, taken_at) ON portal.role_grant TO portal_app;  -- taken away, never deleted
 GRANT SELECT, INSERT ON portal.request, portal.activity TO portal_app;  -- history: added to, never changed
 ```
 
@@ -146,7 +123,7 @@ Two versions. **The smaller one is enough for everything that is planned:**
 | When it leaks | who works with data | the same, and where to reach them |
 
 **Recommended: id and name.** An address can be added later with one column, and people fill it by signing in again. The other way
-round, copies stay in the backups. An id is personal data as well, also without the name, so none is stored before the owner says yes.
+round, copies stay in the backups. An id is personal data as well, also without the name. The owner said yes to both on 30 December 2026.
 
 What else to know about it:
 
@@ -175,7 +152,7 @@ the page after signing in. The rules:
 - It never works for a person who has left.
 - The last admin cannot take that role from themselves, and cannot set their own `left_at`.
 - **The way back**, when the last admin is gone and nobody could say so in the portal: whoever holds the password of the owner of the
-  tables sets `left_at` on that person with one line of SQL. Then the setting works again. The build writes it down as a runbook.
+  tables sets `left_at` on that person with one line of SQL ([runbook](../../portal/database/README.md#when-the-last-admin-is-gone)). Then the setting works again.
 
 **Losing access:**
 
@@ -284,7 +261,7 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 
 | Question | Recommended |
 |---|---|
-| May the portal keep who signed in? | yes, the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
+| ✅ May the portal keep who signed in? | yes (2026-12-30), the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
 | When somebody leaves: how long is their name kept? | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
 | May the name of who asked be in the pull request? | no: this repository is public. The name only in the portal, and a number in the pull request |
 | What does somebody see who signs in and has no role? | nothing, until an admin gives one |

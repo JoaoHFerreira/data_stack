@@ -30,6 +30,7 @@ tool are in [../AGENTS.md](../AGENTS.md); settings, rights and screens are in [.
 | `connectors/__init__.py` | what each kind of tool must answer |
 | `connectors/<tool>.py` | one tool: `airflow`, `metabase`, `prometheus`, `trino`, `duckdb`, `postgres`, `mysql`. It says at its top which settings it reads |
 | `connectors/git.py` | the local copy of the repository as a code host: a proposal is a branch |
+| `database.py` | the command `portal-database`: runs the numbered files of `portal/database/changes`. The server does not use the tables yet |
 | `connections/sign_in.py` | who is there: the sessions, the cookie and the four routes. It gives no rights |
 | `connectors/openid_connect.py` | the way to the provider and back, and which answers count |
 | `connectors/airflow_files.py` | a pipeline as the YAML of our Airflow. It asks no server and has no settings |

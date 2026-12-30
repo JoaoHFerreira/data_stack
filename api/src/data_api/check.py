@@ -22,7 +22,9 @@ def main(arguments: list[str] | None = None, root: Path = ROOT) -> int:
     parser.add_argument("--since", metavar="COMMIT", help="compare with it, such as origin/main")
     since = parser.parse_args(arguments).since
     apis, mistakes = read_apis(root)
-    if since and not mistakes:
+    # A file with a mistake has no form that could be compared.
+    compared = f", compared with {since}" if since and not mistakes else ""
+    if compared:
         try:
             mistakes = list(broken(of_commit(root, since), of_files(root), datetime.now(UTC).date()))
         except CompareError as error:
@@ -31,7 +33,7 @@ def main(arguments: list[str] | None = None, root: Path = ROOT) -> int:
     if not apis and not mistakes:
         print("check-apis: there is no API in analytics/apis", file=sys.stderr)
         return 2
-    print(*mistakes, f"check-apis: {len(mistakes)} mistake(s) in {len(apis)} API(s)", sep="\n")
+    print(*mistakes, f"check-apis: {len(mistakes)} mistake(s) in {len(apis)} API(s){compared}", sep="\n")
     return 1 if mistakes else 0
 
 

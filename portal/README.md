@@ -460,6 +460,8 @@ is no sign-in; with some of them, or an unknown name that starts with `PORTAL_SI
 
 It was tried with Keycloak only, which plays the company in the test. Keycloak is not part of the platform.
 
+The [tables for people and roles](database/README.md) are ready for the next step. The server does not use them yet, so nobody is stored.
+
 ### What a request cannot do yet
 
 A request cannot hide a part of a value (no engine can mask), send a CSV file, or bring in a table of a database

@@ -189,6 +189,7 @@ def test_a_promise_whose_unit_nobody_knows_is_never_no_mistake(released):
 
 def test_the_command_says_what_is_wrong(released, capsys):
     assert main(["--since", "HEAD"], released) == 0
+    assert "0 mistake(s) in 1 API(s), compared with HEAD\n" in capsys.readouterr().out
     change(released, version={"numbers": ["net_sales", "order_value"]})
     assert main(["--since", "HEAD"], released) == 1
     assert "number_of_orders is gone" in capsys.readouterr().out
