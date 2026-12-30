@@ -1,4 +1,4 @@
-"""portal-database: brings the tables of the portal to the newest form. The server does not use them yet.
+"""portal-database: brings the tables of the portal to the newest form. The server only compares.
 
 Each file of portal/database/changes runs once, in the order of its number, and a file that fails leaves
 nothing behind. A file that has run is never edited: a change is a new file.
@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 
 CHANGES = Path(__file__).resolve().parents[3] / "database/changes"
 NAME = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
@@ -25,6 +26,8 @@ ENDS_EARLY = re.compile(r"^\s*(BEGIN|START|COMMIT|END|ROLLBACK|ABORT)\b[^;]*;", 
 """A file with one of these would not be all or nothing any more. In the body of a function they are right."""
 BODY = re.compile(r"\$\$.*?\$\$", re.S)
 OWNER = "portal_owner"
+THIS_COMPUTER = {"localhost", "127.0.0.1", "::1"}
+IN_AN_ADDRESS = {"host", "port", "dbname", "sslmode", "sslrootcert"}
 ONE_AT_A_TIME = 7_016_116
 """Any number, as long as every program that changes these tables takes the same lock."""
 REMEMBERED = """
@@ -91,11 +94,28 @@ def bring_up_to_date(connection: psycopg.Connection, changes: list[Change]) -> l
     return [change.name for change in new]
 
 
+def read_address(address: str) -> str:
+    """Only what is right, and never with the address in the error: a password can be in it."""
+    try:
+        parts = conninfo_to_dict(address)
+    except psycopg.Error:
+        parts = {}
+    if not {"host", "dbname"} <= set(parts):
+        raise ChangeError("PORTAL_DATABASE must look like postgresql://localhost:5432/portal")
+    if more := set(parts) - IN_AN_ADDRESS:
+        raise ChangeError(f"PORTAL_DATABASE must not have {', '.join(sorted(more))} in it")
+    if parts["host"] not in THIS_COMPUTER and parts.get("sslmode") != "verify-full":
+        raise ChangeError("a PORTAL_DATABASE on another computer needs sslmode=verify-full")
+    return address
+
+
 def connect(settings: Mapping[str, str]) -> psycopg.Connection:
     address, password = settings.get("PORTAL_DATABASE"), settings.get("PORTAL_OWNER_PASSWORD")
     if not address or not password:
         raise ChangeError("PORTAL_DATABASE and PORTAL_OWNER_PASSWORD are needed")
-    return psycopg.connect(address, user=OWNER, password=password, connect_timeout=10, autocommit=True)
+    return psycopg.connect(
+        read_address(address), user=OWNER, password=password, connect_timeout=10, autocommit=True
+    )
 
 
 def main() -> None:

@@ -25,6 +25,8 @@ this page.
 | 31 | Will you read questions that arrive as public GitHub issues? | yes, if you look at GitHub each week; else wait for portal step 10 | T3 of the [plan](self-service-plan.md#t3-a-question-that-reaches-a-person): two forms in plain words | |
 | 39 | May the branches that are already merged be deleted, and may GitHub delete each new one after its merge? About ninety are left over | yes: nothing is lost, their changes are in `main` | a clear list of what is really open | |
 | 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | the real numbers for memory and time in that page | |
+| 47 | In the portal, may everybody who has a role see who has which role? Until you answer, only an admin sees it | yes: then somebody notices an admin who gives themselves a role | other people may sign in to a portal with [roles](../portal/README.md#people-and-roles); needs 48 too | |
+| 48 | When somebody leaves, may the portal remove their name after 90 days, and from the backups at most 30 days later? Until you answer, a name stays | yes | the same; needs 47 too | |
 
 ## Needs some thought
 

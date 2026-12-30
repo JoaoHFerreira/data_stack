@@ -121,7 +121,7 @@ def test_the_cookie_is_for_this_server_only_and_ends(browser, provider):
     back = provider.approve(answer.headers["location"])
     done = browser.get(back).headers["set-cookie"].lower()
     for cookie in (started, done):
-        assert {"httponly", "samesite=lax", "path=/api/sign_in"} <= set(cookie.split("; "))
+        assert {"httponly", "samesite=lax", "path=/api"} <= set(cookie.split("; "))
         assert "secure" not in cookie, "localhost has no https"
     assert started.split(";")[0] != done.split(";")[0], "a new name for the one who signed in"
     assert "max-age=600" in started or "max-age=599" in started

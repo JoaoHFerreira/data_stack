@@ -1,16 +1,16 @@
 # portal/database: people and roles
 
-The portal's own tables: who signed in, and which role they have. **The server does not use them yet**; that is the next
-[step](../../docs/detailed-todo/numbers-access-api.md#2-sign-in-and-roles). Why they look like this:
-[the design](../../docs/detailed-todo/portal-database.md).
+The portal's own tables: who signed in, and which role they have. The page *People and roles* uses them
+([how to switch it on](../README.md#people-and-roles)). Why they look like this: [the design](../../docs/detailed-todo/portal-database.md).
 
-Only the id and the name of a person are kept, no e-mail address. **Nobody's name goes in before the portal uses it**: the tests invent
-every person.
+Only the id and the name of a person are kept, no e-mail address. **Until the owner has decided how long a name stays and who
+sees the list of roles, nobody except the owner signs in to a portal with this database.** The tests invent every person.
 
 | File | What |
 |---|---|
 | `users.sql` | makes the database `portal` and its two users |
 | `changes/0001_....sql` | the tables, in numbered files. Each runs once. A file that has run is never edited: a change is a new file |
+| `changes/0002_....sql` | an admin is always admin of every domain; the server may read which files have run |
 | `backup.sh`, `restore.sh` | everything in one file, and back |
 
 | User | May |
@@ -34,7 +34,8 @@ PORTAL_DATABASE=postgresql://localhost:5432/portal uv run --directory portal/ser
 ```
 
 The last command also brings an older database up to date, and can run again at any time. A file that fails leaves nothing behind. It
-stops when a file that has run was edited, or when the database is newer than the files.
+stops when a file that has run was edited, or when the database is newer than the files. An address with a password in it is refused, and so is
+a database on another computer without `sslmode=verify-full`.
 
 ## Make a backup
 
@@ -71,7 +72,8 @@ PGPASSWORD="$PORTAL_OWNER_PASSWORD" psql --username portal_owner --dbname portal
 UPDATE portal.person SET left_at = now() WHERE person_id = 1;
 ```
 
-Somebody who left does not count as admin. In the next step the setting for the first admin then works again.
+Somebody who left does not count as admin. Now `PORTAL_FIRST_ADMIN` works again: put the id of the new admin there, start the portal, and let
+them sign in.
 
 ## When somebody was marked as left by mistake
 
@@ -81,4 +83,10 @@ The same way, as `portal_owner`:
 UPDATE portal.person SET left_at = NULL WHERE person_id = 1;
 ```
 
-Their roles stay ended. An admin gives them again.
+Roles that the portal ended stay ended, and an admin gives them again. A role that was still open, as after the line of the chapter before, counts
+again.
+
+## Stop using it
+
+Start the portal without the settings `PORTAL_DATABASE`, `PORTAL_DATABASE_PASSWORD` and `PORTAL_FIRST_ADMIN`. **The names stay in the database**
+and in the backups until somebody deletes both.

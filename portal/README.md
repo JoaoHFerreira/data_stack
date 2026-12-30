@@ -20,7 +20,8 @@ data" are always a sample. A sample says so on top of the page, and nobody recei
 | [Trino](#trino), or [DuckDB](#duckdb) | numbers of a gold table, and the rows behind one | `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB` |
 | [Airflow](#airflow) | the last run, and which pipelines failed, run or are late | `PORTAL_AIRFLOW_URL` |
 | [Git on this computer](#requests-as-branches), or [GitHub](#requests-as-pull-requests-on-github) | requests become branches or pull requests, and which of them were merged | `PORTAL_GIT`, or `PORTAL_GITHUB_REPOSITORY` |
-| [OpenID Connect](#signing-in) | the name of the person who signed in; **no rights yet** | `PORTAL_SIGN_IN_ISSUER` and three more |
+| [OpenID Connect](#signing-in) | the name of the person who signed in | `PORTAL_SIGN_IN_ISSUER` and three more |
+| [A database of the portal](#people-and-roles) | who has which role. **It does not decide yet who sees which table** | `PORTAL_DATABASE` and two more |
 
 The portal asks for a kind of tool, such as *an orchestrator*, and one module per tool knows the rest
 ([connectors](../docs/detailed-todo/connectors.md), also how to add one). One tool of each kind, and any number of databases.
@@ -437,9 +438,9 @@ the first real request is [checkpoint 6](../docs/detailed-todo/portal-connection
 ### Signing in
 
 With [OpenID Connect](https://openid.net/developers/how-connect-works/), the standard that Google, Microsoft, Keycloak and most
-others speak, a person signs in at the provider and the portal shows their name. **It protects nothing yet:** "I am a" stays a free
-choice, everybody sees the same, and the server still answers only on its own computer. The page says so too. Roles are the next
-[steps](../docs/detailed-todo/numbers-access-api.md#2-sign-in-and-roles).
+others speak, a person signs in at the provider and the portal shows their name. **It protects no table yet:** "I am a" stays a free
+choice, everybody sees the same, and the server still answers only on its own computer. The page says so too. With a database there are
+[roles](#people-and-roles); checking them everywhere is the next [step](../docs/detailed-todo/numbers-access-api.md#2-sign-in-and-roles).
 
 | Setting | |
 |---|---|
@@ -451,16 +452,38 @@ choice, everybody sees the same, and the server still answers only on its own co
 Register `<PORTAL_SIGN_IN_ADDRESS>/api/sign_in/return` with the provider as the only address to return to. Without these settings there
 is no sign-in; with some of them, or an unknown name that starts with `PORTAL_SIGN_IN_`, the server does not start.
 
-- **What is kept:** the id and the name of the person, in the memory of the server, for at most eight hours. No e-mail address is asked
+- **What is kept:** the id and the name of the person, in the memory of the server, for at most eight hours; with a [database](#people-and-roles) also there. No e-mail address is asked
   for, and the tokens of the provider are dropped at once. A restart signs everybody out.
 - **Signing out** ends the session of the portal, not the one at the provider: the next time a person may come in without a password.
 - **When the provider is away,** signing in fails with a sentence, and the rest of the portal works.
 - **Not solved:** browsers send the cookies of `localhost` to every port. Another program on the same computer sees the cookie of the
-  portal when somebody opens the path `/api/sign_in` there.
+  portal when somebody opens a path below `/api` there.
 
 It was tried with Keycloak only, which plays the company in the test. Keycloak is not part of the platform.
 
-The [tables for people and roles](database/README.md) are ready for the next step. The server does not use them yet, so nobody is stored.
+### People and roles
+
+With a database of its own, the portal remembers who signed in and which role they have. A click on the own name opens the page: the own id
+and roles for everybody, and for an admin also who has which role, who waits for one, and the buttons to give a role, take it away and say that
+somebody left. **Roles are not checked everywhere yet:** they decide who may change roles, and everybody still sees the same tables. So the server
+still answers only on its own computer.
+
+**Until the owner has decided how long a name stays and who sees the list of roles
+([questions 47 and 48](../docs/QUESTIONS.md#quick-yes-or-no)), nobody except the owner signs in to a portal with a database.**
+
+| Setting | |
+|---|---|
+| `PORTAL_DATABASE` | address without a password, such as `postgresql://localhost:5432/portal`. On another computer it needs `sslmode=verify-full`. [How to make it](database/README.md#make-the-database) |
+| `PORTAL_DATABASE_PASSWORD` | the password of `portal_app`. The one of `portal_owner` is not for the server |
+| `PORTAL_FIRST_ADMIN` | the id of one person, who reads it on that page. They become admin when they sign in while nobody is admin; later the setting does nothing |
+
+It needs the sign-in too: without it, or with half of the settings, the server does not start.
+
+- **What is kept:** the id and the name, also after a restart. No e-mail address. The page says so before somebody signs in.
+- **A role that is taken away** does not count at the next request. Somebody who left is out at once, and cannot sign in again.
+- **A role is ended, never deleted**, so an admin who gives themselves a role stays visible. The last admin cannot end their own.
+- **When the database is away**, signing in and this page fail with a sentence, and the rest of the portal works. When its tables are older or
+  newer than the portal, the server does not start.
 
 ### What a request cannot do yet
 
