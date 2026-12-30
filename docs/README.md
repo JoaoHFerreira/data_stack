@@ -18,6 +18,7 @@ that every link in this index and in the others works.
 | What is the short version for a machine that reads only one file? | [llms.txt](../llms.txt) |
 | What do the numbers mean: a sale, a refund, a day? | [business-rules.md](business-rules.md) (decided by the owner; every gold table and dashboard follows it) |
 | Which gold tables and dashboards exist, and what is in each column? | [analytics/README.md](../analytics/README.md) |
+| How does the work move into a project in Claude? | [HANDOVER.md](HANDOVER.md) (temporary: what only the old conversation knew) |
 | **What does the owner still have to answer?** | [QUESTIONS.md](QUESTIONS.md) |
 | Who decides while the owner is away, and what may it never decide? | [the delegate](../.claude/agents/owner-delegate.md) (an agent; it reports to the owner once a week) |
 | **What would make the platform easier for people and for assistants, and what do I decide?** | [self-service-plan.md](self-service-plan.md) (one card per task, to follow from top to bottom) |
