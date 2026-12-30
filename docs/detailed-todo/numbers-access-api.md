@@ -113,7 +113,7 @@ shows an example call, but is not connected to it.
 |---|---|---|
 | 1 ✅ | [The design](data-api.md): the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
 | 2 ✅ | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
-| 3 | Keys: one per application, with an end date | without a key, or with an old one, there is no data |
+| 3 | Keys: one per application, with an end date. [First three things that need no key](data-api.md#in-which-order) | without a key, or with an old one, there is no data |
 | 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
 | 5 | The APIs in the portal: find one and ask for access | a request from *Give data to an app* ends in an answer |
 | 6 | The owner sees who uses an API, and how much | calls of two applications are counted apart |

@@ -88,16 +88,20 @@ web pages of other addresses: a key in a page would be public.
 - The owner of the API sees which applications still use the old version, and who answers for them.
 - [An API as a whole ends](../../api/README.md#the-end-of-an-api) in the same way, when its newest version does. Its file stays for good, so an address never
   means something else later.
-- **Still open, for the design of the keys:** stop one API at once, and tell its applications.
+- [One API is stopped at once](#stopping-one-api-at-once) with one line in its file.
 
 ## Keys
+
+**Nothing of this is built, and today it should not be.** Nobody else can reach the API, and a key needs two people: nobody gives one to
+themselves. Three things are useful before that, without a key and without a word about people:
+[steps 3a to 3c](#in-which-order).
 
 A key is made from 32 random bytes, and looks like `dsk_<number>_<secret>`.
 
 | What | How |
 |---|---|
 | For whom | one application and one API. A second API is a second key |
-| Shown | once, to the person who asked. Lost means a new one |
+| Shown | once, to the person who asked, and not to the one who said yes. Lost means a new one |
 | Kept | the number, and a fingerprint (SHA-256) of the secret. Nobody gets the key back from it, also not from a backup |
 | Compared | in a time that does not depend on how much of it is right |
 | Ends | always, after at most one year. Two keys may work at the same time, so that an application can change without a stop |
@@ -107,6 +111,10 @@ A key is made from 32 random bytes, and looks like `dsk_<number>_<secret>`.
 A slow fingerprint, as for passwords, is not needed: a password can be guessed and 32 random bytes cannot. `dsk_` lets a scanner find a key
 that somebody puts in Git by mistake.
 
+**How somebody gets one.** They ask in the portal: which API, for which application, and why. An approver of the domain of the table says yes
+or no. After a yes the person who asked presses *Make the key*; only then it exists, and the page shows it once. So the approver never
+sees it, and no secret waits anywhere.
+
 The [rule of the portal's database](portal-database.md#what-goes-in-and-what-does-not) stays true: it never holds a key.
 
 ```sql
@@ -114,16 +122,26 @@ CREATE TABLE portal.api_key (
   key_id       bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   api          text NOT NULL,                 -- commerce/sales: a file in Git, so the server checks it
   application  text NOT NULL CHECK (application <> ''),
-  person_id    bigint NOT NULL REFERENCES portal.person,  -- who answers for the application
-  given_by     bigint NOT NULL REFERENCES portal.person,
-  fingerprint  bytea NOT NULL UNIQUE CHECK (length(fingerprint) = 32),
-  given_at     timestamptz NOT NULL DEFAULT now(),
-  ends_on      date NOT NULL,
+  reason       text NOT NULL CHECK (reason <> ''),
+  person_id    bigint NOT NULL REFERENCES portal.person,  -- asked, and answers for the application
+  asked_at     timestamptz NOT NULL DEFAULT now(),
+  allowed      boolean,                       -- empty: nobody has answered yet
+  decided_by   bigint REFERENCES portal.person,
+  decided_at   timestamptz,
+  fingerprint  bytea UNIQUE CHECK (length(fingerprint) = 32),  -- empty until the key is made
+  made_at      timestamptz,
+  ends_on      date,
   taken_at     timestamptz,                   -- set: does not work any more
-  CHECK (given_by <> person_id),              -- nobody gives a key to themselves
-  CHECK (ends_on > (given_at AT TIME ZONE 'UTC')::date),
-  CHECK (ends_on <= (given_at AT TIME ZONE 'UTC')::date + 366)
+  CHECK (num_nulls(allowed, decided_by, decided_at) IN (0, 3)),
+  CHECK (num_nulls(fingerprint, made_at, ends_on) IN (0, 3)),
+  CHECK (fingerprint IS NULL OR allowed IS TRUE),
+  CHECK (decided_by <> person_id),            -- nobody says yes to themselves
+  CHECK (ends_on > (made_at AT TIME ZONE 'UTC')::date),
+  CHECK (ends_on <= (made_at AT TIME ZONE 'UTC')::date + 366)
 );
+
+-- The API connects as a user of its own, which writes nothing and can read no person.
+GRANT SELECT (key_id, api, fingerprint, ends_on, taken_at) ON portal.api_key TO data_api;
 ```
 
 **When the person who answers for an application leaves,** the key does not stop that day: it would break the application of others.
@@ -131,8 +149,41 @@ Somebody else takes it over within 90 days, which an admin writes down, or it en
 "nobody answers for it", with its last day. After those 90 days the [name of the person](portal-database.md#what-is-kept-about-a-person) is
 gone too, so no key lives longer than the name behind it.
 
-**A second person is needed.** Nobody gives a key to themselves, so with one maintainer no key can be given, as also no access to a
-closed table.
+### When the database is away
+
+The API looks the key up **at each question** and keeps none in its memory. So:
+
+- A key that was taken away stops at the next question. An answer that is already on its way still arrives.
+- No database, no data: 503 for everybody, also for a key that worked a second ago. The numbers of every application then depend on that
+  small database. That is the price. The other choice, to remember a key for some minutes, would keep a stolen key working for just as long.
+- The pages of the portal and the pipelines do not depend on the API.
+
+### Stopping one API at once
+
+For example because it gives a wrong number. Today that means stopping the program, and with it every API. Better is one line in its file:
+
+```yaml
+stopped: The refunds of June are missing. The data team repairs it.
+```
+
+- Every question then gets 503 with this sentence. That is how **every** application hears it, also one that nobody knows. The others go on.
+- The line needs no 90 days and may go again at any time: `check-apis` lets it through, because the promise itself stays.
+- It is a change in Git, so everybody sees who stopped it and why. It works after a restart of the program, which reads the files once.
+- With keys, the portal shows the owner of the API who answers for each application. **It sends no message:** it keeps no address, so the owner
+  of the API writes to them.
+
+### Its own user in the query engine
+
+Today the API asks Trino as the user `portal`, which can also read silver and has only three places for all pages. It gets the user `data-api`:
+only gold, one question at a time, 30 seconds and 100 MB. **This stops mistakes and no attacker:** our Trino has no login and
+[believes the name](../../k8s/charts/trino/README.md#who-may-do-what). What protects it is that only its own namespace can reach it, and that must stay
+so when the API is opened. DuckDB on a computer has no users; there only the files of the APIs say what can be asked.
+
+### What is kept about people
+
+More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. The questions of an
+application are counted per key, not per person. [Question 49](../QUESTIONS.md#quick-yes-or-no) does not cover it: that one is about tables and
+requests. So it is a question of its own, [number 50](../QUESTIONS.md#quick-yes-or-no).
 
 ## Why not something else
 
@@ -144,16 +195,29 @@ closed table.
 
 ## In which order
 
-The [steps](numbers-access-api.md#3-api-as-a-product) stay. What each one needs first:
+One pull request for each. The numbers are those of the [steps](numbers-access-api.md#3-api-as-a-product).
 
-- **Step 2, one API,** needs only the semantic layer. It answers on its own computer only, because there are no keys yet.
-- **Step 3, keys,** needs the portal's database, so also the [answer about people](portal-database.md#what-is-kept-about-a-person).
-- **Listening for others** needs keys, limits and HTTPS.
+| Step | What | The proof |
+|---|---|---|
+| 3a | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
+| 3b | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
+| 3c | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
+| | **From here on it waits for the owner:** questions 47 to 51, and a second person | |
+| 3d | the table of the keys, and its two users | the API's user can read no name and write nothing; the backup is read back |
+| 3e | ask for a key, say yes or no, make it, take it away | nobody says yes to themselves; the secret is in one answer, and in no log and no row |
+| 3f | the API asks for a key | no key, an unknown one and an old one get the same words; taken away, it stops at the next question; without the database there is no data |
+| 4 | limits for each key | above it there is no data, and the answer says when to try again |
+| 6 | the owner sees which applications ask, and which version | two applications are counted apart |
+| | **Opening it to other computers** needs 3a, 3d to 4, HTTPS, a chart, and the yes of the owner for exactly that | |
+
+Step 5, ask for access in the portal, is in 3c and 3e.
 
 ## What the owner decides
 
 | Question | Recommended |
 |---|---|
-| Who says yes to a key? | an [approver](portal-database.md#roles) of the domain, never the person who asks |
+| May the portal keep who asked for a key, and who said yes ([question 50](../QUESTIONS.md#quick-yes-or-no))? | yes |
+| Who says yes to a key, and how long does it live at most ([question 51](../QUESTIONS.md#quick-yes-or-no))? | an [approver](portal-database.md#roles) of the domain, never the person who asks; one year |
 | May an API give everything that the shared numbers of a gold table give? | yes. Gold has no personal columns. A split so fine that a row is one person's order is refused when the API is reviewed |
-| How long does a key live at most, and an old version after the new one? | one year, and 90 days |
+| How long does an old version live after the new one? | at least 90 days |
+| May other computers reach the API? | not asked yet: only when the steps before it are done |
