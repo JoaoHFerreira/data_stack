@@ -104,6 +104,8 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - A shared number (`shared_numbers.py`): the page sends its name, and the formula comes from `analytics/metrics`. The rules for a formula are only in
   `analytics/tools/check_metrics.py`; do not write one here. When it allows a new part, `_value` must be able to calculate it.
   `integration/test_query_engine.py` compares the answer with the card of the dashboard, in the same Trino.
+- `line.py` holds the places, the time limits and the stop when nobody waits. [api/](../api/AGENTS.md) uses it, `questions.py`, `shared_numbers.py` and the connectors
+  as a library: a change there runs its tests too (`ci/components.toml`).
 - `POST /api/query_engine/try` (`try_gold.py`, page: `ui/FirstRows.tsx`) gives the first rows of a gold table that nobody asked for yet. It is the query of
   `build_gold.py` with other table names: change `gold_query.py`, never the text here. A table with a personal column is not read at all,
   not even its other columns (the owner decided it). DuckDB does not know which columns are personal, so this check is the only one there.
@@ -186,7 +188,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   settings are locked before the query. It gets the SQL of Trino, translated by sqlglot. That a translated query runs does
   not prove that it means the same (`date_trunc` gave a time, not a date; the day of a time followed the computer's zone): `integration/test_query_engine.py` compares both.
 - `integration/test_query_engine.py` runs the gold processor, the job of `analytics/` and the files of the trino chart. Its few sales
-  are in `write_gold.py`; the expected numbers follow from them.
+  are in `write_gold.py`, and `gold_lake.py` makes the lake, also for the tests of `api/`; the expected numbers follow from them.
 - A new template of Airflow in a pipeline, such as `ts_nodash`, needs a value in `RUN` in `pipelines.py`. Without it
   the tables of that pipeline are missing; `tests/test_repository.py` finds it.
 - `madeBy.task` (`pipelines.py`) is the step of the pipeline that writes the table. The newest run is the one with the

@@ -42,6 +42,7 @@ updates:
       - "/e2e/cdc"
       - "/e2e/observability"
       - "/portal/server"
+      - "/api"
       - "/lineage"
       - "/quality"
     schedule: {interval: weekly, day: monday}

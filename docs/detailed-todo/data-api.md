@@ -1,7 +1,7 @@
 # An API as a product
 
-**Status: a design, not built.** It is step 1 of [API as a product](numbers-access-api.md#3-api-as-a-product). The
-[owner reads it](#what-the-owner-decides) before anything is built. No tool was tried for it, and no speed was measured.
+**Status: one API is built, in [api/](../../api/README.md), only for its own computer.** Keys, limits and the page in the portal are still a design:
+the [steps](numbers-access-api.md#3-api-as-a-product). No speed was measured.
 
 **In short.** An application asks one address and gets the same numbers as the dashboard and the portal. Each API is one file in Git
 with an owner, a version and a promise. A key belongs to one application, ends by itself, and is never stored.
@@ -18,7 +18,8 @@ versions:
   - version: 1
     numbers: [net_sales, number_of_orders, order_value]   # only shared numbers of that table
     split_by: [day, currency, channel]                    # each one allowed for all these numbers
-    # last_day: 2027-09-30             # only when a newer version is there
+    # old_since: 2027-07-01            # both only when a newer version is there
+    # last_day: 2027-09-30
 ```
 
 - **Only [shared numbers](../../analytics/README.md#metrics-one-definition-for-each-number)**, so nobody writes a formula for an API. No
@@ -46,10 +47,11 @@ Authorization: Bearer <key>
 
 | Rule | Because |
 |---|---|
-| Money is a text, with all its digits | many languages read `1234.50` as a number that is a little different |
+| Money is a text with two decimals, rounded half up as in gold | many languages read `1234.50` as a number that is a little different, and Trino and DuckDB divide differently |
 | No value is `null`, never 0 | a month without orders has no average |
 | Money needs one currency, or a split by it. Otherwise 400 | two currencies are never added up |
-| `data_from` is when the table was written | an application can see that data is old |
+| `data_from` is when the table was written, `null` when that is not known | an application can see that data is old |
+| What the file does not name is a 400, also a name given twice | a misspelled filter would otherwise give the number of everything |
 | At most 1000 rows, and `more` says that there were others | an API is for numbers. Somebody who needs all rows needs another product |
 | Only `GET`, and nothing can be changed | a stolen key can read, and nothing else |
 
@@ -80,9 +82,10 @@ web pages of other addresses: a key in a page would be public.
 
 - A check in CI compares the file with `main`: something that disappears from a version, or a version that disappears before its last
   day, stops the pull request.
-- Two versions run next to each other. The old one gets a `last_day`, **at least 90 days** later. Until then each of its answers says
+- Two versions run next to each other. The old one gets `old_since` and a `last_day`, **at least 90 days** away. Until then each of its answers says
   so in the headers `Deprecation` and `Sunset`. After it: 410, and not another version without a word.
 - The owner of the API sees which applications still use the old version, and who answers for them.
+- An API as a whole cannot end yet: its newest version has no last day. Nobody uses one today.
 
 ## Keys
 

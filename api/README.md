@@ -1,0 +1,105 @@
+# api/: numbers for applications
+
+An application asks one address and gets the same numbers as the [portal](../portal/README.md) and the
+[dashboard](../analytics/README.md#dashboards). Each API is one file in Git, with an owner and a version. Why it works this way:
+[the design](../docs/detailed-todo/data-api.md).
+
+**It answers only on its own computer.** There are no keys yet, so every program on this computer can ask, and nobody can tell which one
+did. It refuses to listen on another address.
+
+## Start it
+
+It needs a query engine, with the [settings of the portal](../portal/README.md): `PORTAL_TRINO_URL`, or `PORTAL_DUCKDB=yes` with
+`PORTAL_LAKE_...`. For example with the Trino of a local cluster:
+
+```bash
+kubectl -n bi port-forward svc/trino 8080 &
+PORTAL_TRINO_URL=http://localhost:8080 make -C api serve
+curl 'http://localhost:8200/data/commerce/sales/v1?numbers=net_sales,order_value&split=day:month&currency=BRL'
+```
+
+```json
+{"api": "commerce/sales", "version": 1, "data_from": "2026-06-30T02:31:00Z",
+ "rows": [{"day": "2026-06", "net_sales": "1234.50", "order_value": "61.73"}], "more": false}
+```
+
+| Setting | Meaning |
+|---|---|
+| `DATA_API_PORT` | default 8200 |
+| `DATA_API_HOST` | `127.0.0.1` (default), `localhost` or `::1`; another one stops the start |
+| `DATA_API_REPOSITORY` | the copy of this repository to read; default: this one |
+
+The files are read once, at the start. After a change, start it again. A mistake in a file stops the start and is named.
+
+## Ask
+
+| In the address | Meaning |
+|---|---|
+| `numbers=net_sales,order_value` | one or more numbers of the file |
+| `split=day:month,channel` | optional. A date can be by `day`, `week` (its Monday) or `month` |
+| `currency=BRL`, `channel=web` | optional: only this value of a name in `split_by` |
+| `from=2026-01-01`, `to=2026-06-30` | optional: only these days, both included |
+
+- **Money** is a text with two decimals, rounded half up as in the gold tables. A count is a whole number, a share a decimal number.
+- **Nothing is `null`**, never 0: a day with only a refund has no average order value.
+- **Money needs one currency**, by a filter or a split. Two currencies are never added up.
+- **`data_from`** is when the table was written, in UTC. It is `null` when that is not known.
+- **At most 1000 rows**, the newest days first. `more` says that there were others.
+
+| Answer | Means |
+|---|---|
+| 400 | the question is wrong; `error` says what, with the names that are allowed |
+| 403 | a web page asked. Only programs may |
+| 404 | there is no such API or version |
+| 405 | only `GET` is there |
+| 410 | this version has ended; `error` has the address of the newest one |
+| 503 | the query engine is away or busy. Try again later |
+
+## An API is one file
+
+[analytics/apis/commerce/sales.yaml](../analytics/apis/commerce/sales.yaml) is the first one. The address follows from its place.
+
+```yaml
+title: Sales
+description: What was sold, for each day, currency and channel.
+owner: data-team
+table: gold/commerce/daily_sales                         # one gold table
+versions:
+  - version: 1
+    numbers: [net_sales, number_of_orders, order_value]  # shared numbers of that table (analytics/metrics)
+    split_by: [day, currency, channel]                   # each one allowed for all these numbers
+    # old_since: 2027-07-01                              # both only for an older version:
+    # last_day: 2027-09-30                               # answers have the headers Deprecation and Sunset
+```
+
+`make -C api check-apis` names each mistake, in seconds; the program uses the same check at its start. **No check sees a split so fine that
+one row is one order.** Whoever reviews a file must look for that.
+
+### A version is a promise
+
+What is in a version stays there, with the same name and type. `check-apis` compares the files with `main` and refuses:
+
+- a number, a split or a version that is gone, before the last day of the version;
+- another table, another unit of a number, or another type of a split;
+- a `last_day` less than 90 days away, or one that comes earlier than it was.
+
+Adding a number or a split is fine. Everything else is a new version beside the old one. When it cannot read `main`, it stops with an
+error: `git fetch origin main` helps, or `SINCE=<commit>`.
+
+An API as a whole cannot end yet, because its newest version has no last day.
+
+## Tests
+
+```bash
+make -C api lint test-unit        # no Docker
+make -C api test-integration      # Docker: Trino and MinIO as in their charts, about 3 GB of memory
+```
+
+The integration test writes a small lake with the gold processor. The API, the portal and the card of the dashboard must give the same
+numbers there, on Trino and on DuckDB.
+
+## Deployment requirements
+
+None: it is not deployed, and has no image and no chart. Before anybody else can reach it, it needs
+[keys, limits and HTTPS](../docs/detailed-todo/data-api.md#in-which-order), and a user of its own in Trino that reads only gold. Today it asks as
+the user `portal`, one question at a time, so that two of that user's three places stay free for the pages.

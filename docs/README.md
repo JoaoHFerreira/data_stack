@@ -36,7 +36,7 @@ that every link in this index and in the others works.
 | In which order is the data portal connected to the tools? | [detailed-todo/portal-connections.md](detailed-todo/portal-connections.md) (the list, with its status) |
 | What will the portal remember in a database of its own, and why only that? | [detailed-todo/portal-database.md](detailed-todo/portal-database.md) (a design, not built) |
 | How do a semantic layer, access by role and APIs as products fit in the plan? | [detailed-todo/numbers-access-api.md](detailed-todo/numbers-access-api.md) (the order is decided; the semantic layer and the sign-in are built) |
-| How will an application get data, and how does a key end? | [detailed-todo/data-api.md](detailed-todo/data-api.md) (a design, not built) |
+| How does an application get data, and how will a key end? | [api/](../api/README.md) (one API, only on its own computer), and [detailed-todo/data-api.md](detailed-todo/data-api.md) (the design; keys are not built) |
 | Which assistant instructions does the repository carry? | [CLAUDE.md](../CLAUDE.md) (pointers to the two files above) |
 | How will we notice that the platform is broken, and what is left to build for it? | [detailed-todo/observability.md](detailed-todo/observability.md) |
 
@@ -80,6 +80,7 @@ invariants and gotchas. The rules every component follows are in
 | Airflow tests | Where are the tests of the DAG factory, and how do I run them? | [README](../tests/README.md), [AGENTS](../tests/AGENTS.md) |
 | Table definitions | How is a silver or gold table described, what checks the description, and how does Trino get it? How is a dashboard made? Which columns has nobody described? | [README](../analytics/README.md), [AGENTS](../analytics/AGENTS.md) |
 | Checks on finished tables | What is checked after a table was written, how do I run it, and what did the trial of dbt show? | [README](../quality/README.md), [AGENTS](../quality/AGENTS.md) |
+| Numbers for applications | How do I ask the API, describe one, or make a new version? | [README](../api/README.md), [AGENTS](../api/AGENTS.md) |
 | Metabase (Compose) | How do I run Metabase without Kubernetes? | [README](../metabase/README.md), [AGENTS](../metabase/AGENTS.md) |
 | End-to-end test | What proves that the batch pipeline works in a cluster? | [README](../e2e/README.md), [AGENTS](../e2e/AGENTS.md) |
 | Scripts | How do I start the test databases, or save a checkpoint? | [README](../scripts/README.md), [AGENTS](../scripts/AGENTS.md) |

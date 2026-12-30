@@ -92,7 +92,7 @@ cd portal/server && uv run pytest integration/test_lake.py             # one too
 
 - `tests/` runs on a small copy of a repository (`repository` in `tests/conftest.py`) that a test can break, and with
   copies of the answers of the tools. `tests/test_repository.py` is the exception: it reads this repository.
-- `integration/` starts the real tools with `start_tool` (`integration/conftest.py`): containers named `portal-test-…`, with
+- `integration/` starts the real tools with `start_tool` (`integration/containers.py`): containers named `portal-test-…`, with
   a memory limit and a port on 127.0.0.1 only. They are removed at the end; after a test run that was killed, look for that name.
 - Metabase, Trino, Prometheus, and the MinIO of the Trino test have the version of their chart. The others are named
   in the test: after a new version of Airflow or of a source database, change it there too.

@@ -139,6 +139,8 @@ no total over all currencies.
 Limits: a `decimal` column of a table with a currency is taken for money, and a `double` never is a total. Both are true for
 the gold tables of today. A whole number that is a measure but not in the formula, such as `shipments`, is accepted as a split.
 
+Applications get these numbers from an [API](../api/README.md), which is one file in [apis/](apis/).
+
 A metric never decides what a number means. That is in [business-rules.md](../docs/business-rules.md), and `rule` links to the
 heading there. A new metric, or another meaning of one, needs the owner.
 

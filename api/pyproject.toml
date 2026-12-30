@@ -1,0 +1,65 @@
+[project]
+name = "data-api"
+version = "0.1.0"
+description = "Gives applications the shared numbers of the gold tables, as analytics/apis describes them."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.32,<1",
+    "pyyaml>=6.0.2,<7",
+    # The calculation, the query engines and the check of the numbers: the same code as in the portal.
+    "portal-server",
+]
+
+[tool.uv.sources]
+portal-server = { path = "../portal/server", editable = true }
+stack-lineage = { path = "../lineage", editable = true }
+
+[project.scripts]
+data-api = "data_api.__main__:main"
+check-apis = "data_api.check:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "mypy>=1.18",
+    "types-pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "data_api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The small lake with every gold table, and the containers, are those of the portal.
+pythonpath = ["../portal/server/integration"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# docs/code-style.md
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C90", "RET", "BLE", "PL", "ERA", "PIE", "TRY"]
+ignore = ["TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 3
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+ignore_missing_imports = true

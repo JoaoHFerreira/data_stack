@@ -1,0 +1,9 @@
+# Numbers for applications, at /data/commerce/sales/v1. Format: api/README.md.
+title: Sales
+description: What was sold, for each day, currency and channel.
+owner: data-team
+table: gold/commerce/daily_sales
+versions:
+  - version: 1
+    numbers: [net_sales, number_of_orders, order_value]
+    split_by: [day, currency, channel]

@@ -1,0 +1,211 @@
+"""What an application sees: the rows, the words of each refusal, and who may ask at all."""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from portal_server import line
+from portal_server.connectors import AwayError
+
+from data_api import app as app_module
+from data_api.app import create_app
+from data_api.files import Version
+
+SALES = "/data/commerce/sales/v1"
+NUMBERS = ["net_sales", "number_of_orders", "order_value"]
+
+
+def test_an_answer_has_exact_money_whole_counts_and_nothing_as_null(client, engine):
+    engine.rows = [
+        ["2026-06-01", "web", Decimal("1234.50"), 3, 3.6666666666666665],
+        ["2026-05-01", None, None, 0, None],
+    ]
+    answer = client.get(f"{SALES}?numbers={','.join(NUMBERS)}&split=day:month,channel&currency=BRL")
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "api": "commerce/sales",
+        "version": 1,
+        "data_from": "2026-06-30T02:31:00Z",
+        "rows": [
+            {
+                "day": "2026-06",
+                "channel": "web",
+                "net_sales": "1234.50",
+                "number_of_orders": 3,
+                "order_value": "3.67",
+            },
+            {
+                "day": "2026-05",
+                "channel": None,
+                "net_sales": None,
+                "number_of_orders": 0,
+                "order_value": None,
+            },
+        ],
+        "more": False,
+    }
+    assert not {"deprecation", "sunset"} & set(answer.headers)
+    assert answer.headers["cache-control"] == "no-store"
+    assert "access-control-allow-origin" not in answer.headers
+
+
+def test_the_choice_becomes_the_sql_of_the_portal(client, engine):
+    question = (
+        "numbers=net_sales&split=day:month,channel&currency=BRL&channel=x'y&from=2026-01-01&to=2026-06-30"
+    )
+    assert client.get(f"{SALES}?{question}").status_code == 200
+    _, sql = engine.asked
+    assert sql == (
+        'SELECT\n  date_trunc(\'month\', "day") AS "day_month",\n  "channel" AS "channel",\n'
+        '  (sum(net_amount)) AS "net_sales"\nFROM "lake"."gold_commerce"."daily_sales"\n'
+        "WHERE \"currency\" = 'BRL'\n  AND \"channel\" = 'x''y'\n  AND \"day\" >= DATE '2026-01-01'\n"
+        "  AND \"day\" <= DATE '2026-06-30'\nGROUP BY 1, 2\nORDER BY 1 DESC, 2\nLIMIT 1001"
+    )
+
+
+def test_only_the_first_thousand_rows_and_it_says_that_there_are_more(client, engine):
+    engine.rows = [[str(number), 1] for number in range(1001)]
+    answer = client.get(f"{SALES}?numbers=number_of_orders&split=channel").json()
+    assert (len(answer["rows"]), answer["more"]) == (1000, True)
+
+
+@pytest.mark.parametrize(
+    ("question", "why"),
+    [
+        ("", "numbers is missing: net_sales, number_of_orders, order_value"),
+        ("numbers=net_amount&currency=BRL", "'net_amount' is not known. Allowed: net_sales, number"),
+        ("numbers=net_sales,&currency=BRL", "'' is not known"),
+        ("numbers=net_sales,net_sales&currency=BRL", "'net_sales' is twice in numbers"),
+        ("numbers=net_sales", "money in two currencies cannot be added up"),
+        ("numbers=net_sales&split=day", "money in two currencies cannot be added up"),
+        ("numbers=number_of_orders&split=country", "'country' is not known. Allowed: day, currency, channel"),
+        ("numbers=number_of_orders&country=BR", "Allowed: numbers, split, from, to, currency, channel"),
+        ("numbers=number_of_orders&day=2026-01-01", "'day' is not known here"),
+        ("numbers=number_of_orders&split=day,day:month", "'day' is twice in split"),
+        ("numbers=number_of_orders&split=day:year", "'year' is not known. Allowed: day, week, month"),
+        ("numbers=number_of_orders&split=day:", "'' is not known. Allowed: day, week, month"),
+        ("numbers=number_of_orders&split=channel:month", "channel is not a date"),
+        ("numbers=number_of_orders&channel=web&channel=app", "'channel' is twice in the address"),
+        ("numbers=number_of_orders&channel=", "channel needs a value"),
+        ("numbers=number_of_orders&channel=a%00b", "channel needs a value"),
+        (f"numbers=number_of_orders&channel={'x' * 201}", "channel needs a value"),
+        ("numbers=number_of_orders&from=20260101", "year-month-day"),
+        ("numbers=number_of_orders&to=2026-02-30", "year-month-day"),
+        ("numbers=number_of_orders&from=2026-02-02&to=2026-02-01", "from is after to"),
+        ("numbers=number_of_orders&sql=SELECT+1", "'sql' is not known here"),
+        ("numbers=number_of_orders)+FROM+x--", "is not known"),
+    ],
+)
+def test_a_wrong_question_is_a_400_that_says_why_and_never_reaches_the_engine(client, engine, question, why):
+    answer = client.get(f"{SALES}?{question}")
+    assert answer.status_code == 400
+    assert why in answer.json()["error"]
+    assert engine.asked == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/data/commerce/sales/v2",
+        "/data/commerce/sales/v01",
+        "/data/commerce/other/v1",
+        "/data/commerce/sales",
+        "/",
+    ]
+    + [f"/data/commerce/sales/v{'9' * 5000}", "/data/commerce/sales/v1/", "/docs", "/openapi.json"],
+)
+def test_another_address_is_a_404(client, path):
+    answer = client.get(f"{path}?numbers=number_of_orders")
+    assert answer.status_code == 404
+    assert set(answer.json()) == {"error"}
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+def test_only_get(client, engine, method):
+    assert client.request(method, f"{SALES}?numbers=number_of_orders").status_code == 405
+    assert engine.asked == []
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({"Origin": "http://localhost:8200"}, 403),
+        ({"Sec-Fetch-Site": "cross-site"}, 403),
+        ({"Sec-Fetch-Site": "same-site"}, 403),
+        ({"Host": "other.example"}, 400),
+        ({"Sec-Fetch-Site": "none"}, 200),
+    ],
+)
+def test_no_other_web_page_and_no_other_name(client, engine, headers, status):
+    engine.rows = [[1]]
+    assert client.get(f"{SALES}?numbers=number_of_orders", headers=headers).status_code == status
+    assert bool(engine.asked) == (status == 200)
+
+
+def test_an_engine_that_is_away_is_a_503_and_never_an_empty_answer(client, engine):
+    engine.error = AwayError("The query engine does not answer.")
+    answer = client.get(f"{SALES}?numbers=number_of_orders")
+    assert (answer.status_code, answer.json()) == (503, {"error": "The query engine does not answer."})
+
+
+@pytest.mark.parametrize("written", [None, "2026-06-30T02:31:00", "2026-06-30T04:31:00+02:00"])
+def test_when_the_table_was_written(client, engine, written):
+    engine.written = written
+    answer = client.get(f"{SALES}?numbers=number_of_orders").json()
+    assert answer["data_from"] == (written and "2026-06-30T02:31:00Z")
+
+
+@pytest.fixture
+def two_versions(apis, engine):
+    sales = apis["commerce/sales"]
+    (first,) = sales.file.versions
+    old = first.model_copy(update={"old_since": date(2026, 7, 1), "last_day": date(2026, 9, 30)})
+    new = Version(version=2, numbers=("number_of_orders",), split_by=("day",))
+    changed = sales.file.model_copy(update={"versions": (old, new)})
+    found = {"commerce/sales": type(sales)(sales.name, changed, sales.table, sales.tells_when)}
+    return TestClient(create_app(found, engine), base_url="http://localhost")
+
+
+def test_an_old_version_says_so_until_its_last_day_and_then_names_the_new_one(
+    two_versions, engine, monkeypatch
+):
+    engine.rows = [[1]]
+    monkeypatch.setattr(app_module, "_today", lambda: date(2026, 9, 30))
+    answer = two_versions.get(f"{SALES}?numbers=number_of_orders")
+    assert answer.status_code == 200
+    # 1782864000 is 2026-07-01T00:00:00Z.
+    assert answer.headers["deprecation"] == "@1782864000"
+    assert answer.headers["sunset"] == "Thu, 01 Oct 2026 00:00:00 GMT"
+    monkeypatch.setattr(app_module, "_today", lambda: date(2026, 10, 1))
+    answer = two_versions.get(f"{SALES}?numbers=number_of_orders")
+    assert answer.status_code == 410
+    assert "/data/commerce/sales/v2" in answer.json()["error"]
+    new = two_versions.get("/data/commerce/sales/v2?numbers=number_of_orders")
+    assert (new.status_code, new.json()["version"]) == (200, 2)
+    assert two_versions.get("/data/commerce/sales/v2?numbers=net_sales&currency=BRL").status_code == 400
+
+
+def test_a_second_question_waits_and_the_pages_of_the_portal_keep_their_places(client, engine, monkeypatch):
+    monkeypatch.setattr(line, "IN_LINE_SECONDS", 0.3)
+    engine.rows = [[1]]
+    arrived, go_on = threading.Event(), threading.Event()
+    start = engine.start
+
+    def slow(sql):
+        arrived.set()
+        assert go_on.wait(10)
+        return start(sql)
+
+    monkeypatch.setattr(engine, "start", slow)
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(client.get, f"{SALES}?numbers=number_of_orders")
+        assert arrived.wait(10)
+        second = client.get(f"{SALES}?numbers=number_of_orders")
+        go_on.set()
+        assert first.result().status_code == 200
+    assert second.status_code == 503

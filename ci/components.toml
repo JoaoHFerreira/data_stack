@@ -298,6 +298,7 @@ paths = [
   "portal/server/src/portal_server/build_gold.py",
   "portal/server/src/portal_server/clean_tables.py",
   "portal/server/src/portal_server/gold_query.py",
+  "portal/server/src/portal_server/line.py",
   "portal/server/src/portal_server/requests.py",
   "portal/server/src/portal_server/silver_types.py",
 ]
@@ -399,6 +400,38 @@ paths = [
     "airflow/dags/dag_factory/**",
     "analytics/tools/**",
     "processors/duckdb/bronze/src/**",
+]
+
+[components.data-api]
+path = "api"
+description = "Numbers of the gold tables for applications: one file in analytics/apis per API"
+toolchains = ["python"]
+services = []
+images = []
+paths = [
+    # The files it checks and answers from.
+    "airflow/dags/domains/**",
+    "analytics/apis/**",
+    "analytics/dashboards/**",
+    "analytics/jobs/publish_dashboards.py",
+    "analytics/jobs/register_tables.py",
+    "analytics/metrics/**",
+    "analytics/tables/**",
+    "analytics/tools/**",
+    "docs/business-rules.md",
+    # It calculates with the code of the portal, and its integration test runs on the portal's small lake.
+    "lineage/pyproject.toml",
+    "lineage/src/**",
+    "portal/server/integration/containers.py",
+    "portal/server/integration/gold_lake.py",
+    "portal/server/integration/write_gold.py",
+    "portal/server/pyproject.toml",
+    "portal/server/src/**",
+    "k8s/charts/minio/values.yaml",
+    "k8s/charts/trino/files/etc/**",
+    "k8s/charts/trino/values.yaml",
+    "processors/duckdb/gold/src/**",
+    "processors/duckdb/gold/tests/commerce.py",
 ]
 
 [components.ci]

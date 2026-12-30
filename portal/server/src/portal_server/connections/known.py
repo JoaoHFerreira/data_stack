@@ -48,7 +48,7 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
     orchestrator = _one(ORCHESTRATORS, settings)
     monitoring = _one(MONITORING, settings)
     dataviz = _one(DATAVIZ, settings)
-    engine = _one(QUERY_ENGINES, settings)
+    engine = query_engine(settings)
     host = _one([lambda each, connect=connect: connect(each, repository) for connect in CODE_HOSTS], settings)
     databases = oltp.connect(settings)
     found: list[Connection | None] = [
@@ -64,6 +64,10 @@ def connections(settings: Settings, repository: Path) -> list[Connection]:
         sign_in.connect(settings, SIGN_INS, openid_connect.SETTINGS),
     ]
     return [connection for connection in found if connection]
+
+
+def query_engine(settings: Settings) -> connectors.QueryEngine | None:
+    return _one(QUERY_ENGINES, settings)
 
 
 def _one[T: connectors.Tool](tools: Sequence[Callable[[Settings], T | None]], settings: Settings) -> T | None:
