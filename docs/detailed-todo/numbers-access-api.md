@@ -83,8 +83,8 @@ designed: *reader*, *builder*, *approver* and *admin*, each for one domain or fo
 | Step | What | The proof, without an account |
 |---|---|---|
 | 1 ✅ | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
-| 2 | The portal's first database, with people and roles (13a), its password and its backup | a role given to somebody is there after a restart; the backup is read back |
-| 3 | The check of the role on **every** address of the server | a test goes through all addresses, with each role and with nobody signed in |
+| 2 | The portal's first database, with people and roles (13a), its password and its backup: [the design](portal-database.md#what-is-kept-about-a-person). It waits for the owner's yes to keeping who signed in | a role given to somebody is there after a restart; the backup is read back |
+| 3 | The check of the role on **every** address of the server: [the list](portal-database.md#every-address-and-its-role) | a test goes through all addresses, with each role and with nobody signed in |
 | 4 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |
 | 5 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; on the day after the end the table is closed |
 
