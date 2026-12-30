@@ -34,7 +34,13 @@ def main(arguments: list[str] | None = None, root: Path = ROOT) -> int:
     if not apis and not mistakes:
         print("check-apis: there is no API in analytics/apis", file=sys.stderr)
         return 2
-    print(*mistakes, f"check-apis: {len(mistakes)} mistake(s) in {len(apis)} API(s){compared}", sep="\n")
+    stopped = [
+        f"{name} is stopped: {api.file.stopped}"
+        for name, api in apis.items()
+        if api.file.stopped and api.file.alive(today)
+    ]
+    result = f"check-apis: {len(mistakes)} mistake(s) in {len(apis)} API(s){compared}"
+    print(*mistakes, *stopped, result, sep="\n")
     return 1 if mistakes else 0
 
 

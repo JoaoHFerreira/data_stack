@@ -351,3 +351,26 @@ def test_the_command_says_what_is_wrong(released, capsys):
     (released / SALES).unlink()
     assert main(["--since", "HEAD"], released) == 1
     assert main([], released) == 2
+
+
+def test_an_api_may_be_stopped_and_go_on_at_any_time(released, capsys):
+    before = (released / SALES).read_text()
+    change(released, stopped="The refunds of June are missing.")
+    assert main(["--since", "HEAD"], released) == 0
+    assert "commerce/sales is stopped: The refunds of June are missing.\n" in capsys.readouterr().out
+    git(released, "commit", "--quiet", "--all", "--message", "stopped")
+    # While it is stopped it still may lose nothing.
+    change(released, version={"numbers": ["net_sales", "order_value"]})
+    assert main(["--since", "HEAD"], released) == 1
+    capsys.readouterr()
+    (released / SALES).write_text(before)
+    assert main(["--since", "HEAD"], released) == 0
+    assert "is stopped" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("line", ["stopped:", "stopped: ''", "stopped: true", f"stopped: {'x' * 301}"])
+def test_a_stop_without_a_reason_is_a_mistake_and_not_an_api_that_goes_on(real, line):
+    file = real / SALES
+    file.write_text(f"{file.read_text()}{line}\n")
+    (mistake,) = read_apis(real, TODAY)[1]
+    assert "stopped" in mistake

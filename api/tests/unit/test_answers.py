@@ -191,6 +191,28 @@ def test_an_old_version_says_so_until_its_last_day_and_then_names_the_new_one(
     assert two_versions.get("/data/commerce/sales/v2?numbers=net_sales&currency=BRL").status_code == 400
 
 
+def test_a_stopped_api_says_why_and_the_others_go_on(apis, engine, monkeypatch):
+    engine.rows = [[1]]
+    sales = apis["commerce/sales"]
+    (first,) = sales.file.versions
+    old = first.model_copy(update={"old_since": date(2026, 7, 1), "last_day": date(2026, 9, 30)})
+    new = first.model_copy(update={"version": 2})
+    file = sales.file.model_copy(update={"versions": (old, new), "stopped": "The refunds are missing."})
+    found = {sales.name: replace(sales, file=file), "commerce/orders": replace(sales, name="commerce/orders")}
+    client = TestClient(create_app(found, engine), base_url="http://localhost")
+    why = "This API is stopped for now. Its owner is data-team. Why: The refunds are missing."
+    monkeypatch.setattr(app_module, "_today", lambda: date(2026, 9, 30))
+    for address in (f"{SALES}?numbers=number_of_orders", f"{SALES}?wrong=1", "/data/commerce/sales/v2"):
+        answer = client.get(address)
+        assert (answer.status_code, answer.json()) == (503, {"error": why})
+    assert "sunset" in client.get(SALES).headers, "the end that was announced still counts"
+    assert engine.asked == []
+    assert client.get("/data/commerce/orders/v1?numbers=number_of_orders").status_code == 200
+    monkeypatch.setattr(app_module, "_today", lambda: date(2026, 10, 1))
+    assert client.get(SALES).status_code == 410
+    assert client.get("/data/commerce/sales/v2").status_code == 503
+
+
 def test_a_second_question_waits_and_the_pages_of_the_portal_keep_their_places(client, engine, monkeypatch):
     monkeypatch.setattr(line, "IN_LINE_SECONDS", 0.3)
     engine.rows = [[1]]

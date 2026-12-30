@@ -53,7 +53,7 @@ The files are read once, at the start. After a change, start it again. A mistake
 | 404 | there is no such API or version |
 | 405 | only `GET` is there |
 | 410 | this version has ended; or the whole API; `error` says what comes next |
-| 503 | the query engine is away or busy. Try again later |
+| 503 | the query engine is away or busy, or this API is stopped for now; `error` says which. Try again later |
 
 ## An API is one file
 
@@ -65,6 +65,7 @@ description: What was sold, for each day, currency and channel.
 owner: data-team
 table: gold/commerce/daily_sales                         # one gold table
 # instead: commerce/orders                               # only when the whole API ends: another API
+# stopped: The refunds of June are missing.               # only while it must give no data: why
 versions:
   - version: 1
     numbers: [net_sales, number_of_orders, order_value]  # shared numbers of that table (analytics/metrics)
@@ -102,7 +103,23 @@ another API: one that exists, and at that moment goes on for longer. An announce
 - **The file stays for good.** Its table and numbers may go then: nothing looks for them any more. The title, description, owner and
   `instead` may still change.
 - **To begin again,** add a new version and take `instead` out. The old versions keep saying 410, and name the new one.
-- **To stop an API at once,** for example because it gives a wrong number, stop the program. That stops every API: there is no other way yet.
+
+### Stop an API at once
+
+For example because it gives a wrong number. Write in its file why, and start the program again:
+
+```yaml
+stopped: The refunds of June are missing. The data team repairs it.
+```
+
+- Every question to this API gets 503: "This API is stopped for now. Its owner is data-team. Why: The refunds of
+  June are missing. ..." The other APIs go on. A version that has ended keeps saying 410.
+- **The sentence is public:** never the name of a person or a customer.
+- **When a pull request takes too long:** write the line in the copy that the program reads (`DATA_API_REPOSITORY`) and start it again. Then
+  open the pull request with the same line: without it, the next update of that copy starts the API again.
+- Take the line out when it is repaired, and start the program again. Both ways need no 90 days. `check-apis` names each API that is
+  stopped, so that nobody forgets it.
+- **It is for repairs.** An API that will not come back gets a [last day](#the-end-of-an-api).
 
 ## Tests
 

@@ -61,7 +61,16 @@ class ApiFile(_Part):
     table: Text
     instead: Text | None = None
     """What to use when the whole API ends: the name of another one."""
+    stopped: Annotated[Text, Field(max_length=300)] | None = None
+    """Why it gives no data for now. Each application gets this sentence."""
     versions: Annotated[tuple[Version, ...], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _says_why(self) -> Self:
+        # `stopped:` with nothing behind it would leave the API on.
+        if "stopped" in self.model_fields_set and self.stopped is None:
+            raise ValueError("stopped must say why, for the people who use the API")
+        return self
 
     @property
     def newest(self) -> Version:
