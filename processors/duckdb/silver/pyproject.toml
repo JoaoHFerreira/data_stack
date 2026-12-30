@@ -8,7 +8,7 @@ dependencies = [
     # DuckDB is compute only (no extensions): all I/O goes through pyarrow.fs.
     "duckdb==2.0.1",
     # Parquet read/write and the S3 client (AWS default credential chain, IRSA included).
-    "pyarrow==26.0.1",
+    "pyarrow==27.0.0",
     "pyyaml>=6.0.2,<7",
 ]
 
