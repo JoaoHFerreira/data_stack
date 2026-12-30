@@ -29,6 +29,7 @@ stack-lineage = { path = "../../lineage", editable = true }
 
 [project.scripts]
 portal-server = "portal_server.__main__:main"
+portal-database = "portal_server.database:main"
 
 [dependency-groups]
 dev = [

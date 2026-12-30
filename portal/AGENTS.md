@@ -18,6 +18,7 @@ portal/
 ├── src/pages/                   # one file per screen
 ├── tests/                       # logic, flows (a person clicks through the sample), connected (with a catalog), one per tool
 ├── integration/                 # starts the server on this repository and opens every real table
+├── database/                    # people and roles: users, numbered changes, backup and restore; not used by the server yet
 └── server/                      # Python: the page and GET /api/catalog
     ├── src/portal_server/       # pipelines.py reads jobs, catalog.py adds the meaning, dashboards.py the dashboards, words.py, app.py
     │   ├── connectors/          # one module per tool (airflow, trino, duckdb ...); __init__.py: what each kind must answer
@@ -61,6 +62,9 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - The server only answers to its own name on this computer, until it checks roles on every address. It changes one thing: with `PORTAL_GIT` it adds a
   branch `portal/<id>` (`connectors/git.py`), only with new files. It never touches the working tree, the index or
   another branch, and never pushes; `tests/test_git.py` compares all of them before and after.
+- **The tables** (`database/`, `portal_server/database.py`): a file that has run is never edited; a change is the next number. The user of the server
+  deletes nothing, writes only the columns that `0001_people_and_roles.sql` grants, and cannot change an ended role. A new table needs its rights in the
+  same file, and a line in `server/integration/test_database.py`. Tests invent every person.
 - **Signing in gives no right** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`), and the page says so. Do not read
   the person anywhere else before the check of the role is on every address. Authlib does the flow and checks the token;
   the top of the connector lists what it leaves open. After an update of `authlib`, `joserfc` or `httpx2` run

@@ -43,8 +43,8 @@ make -C api test-integration           # Docker
 
 - The lake and the containers of the integration test are the portal's: `gold_lake.py`, `write_gold.py` and `containers.py` in
   `portal/server/integration` (`pythonpath` in `pyproject.toml`).
-- `uv.lock` started as a copy of the portal's, so that both programs calculate with the same packages. After a change of the portal's
-  dependencies run `uv lock` here too.
+- `uv.lock` started as a copy of the portal's, so that both programs calculate with the same packages. **Update both together, in one pull
+  request**, also when Dependabot opens one for a single folder.
 - Trino keeps six decimals of a division and DuckDB about fifteen. After rounding to cents they differ only when the third
   to sixth decimals are 5000 or 4999 and the rest decides.
 - A push of several commits straight to `main` compares only with the last one. Pull requests compare with all of `main`.
