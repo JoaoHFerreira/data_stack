@@ -19,11 +19,11 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from portal_server.api_checks import read_apis
 from portal_server.connections.known import query_engine
 from portal_server.connectors.trino import Trino
 
 from data_api.app import create_app
-from data_api.files import read_apis
 
 ROOT = Path(__file__).resolve().parents[3]
 USER = "data-api"

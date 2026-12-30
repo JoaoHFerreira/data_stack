@@ -24,7 +24,7 @@ const CHOICES = [
     'create-api',
     'api',
     'Give data to an app',
-    'A program needs the data. Choose fields and get an address.',
+    'A program needs the data. Choose exactly what it can ask.',
     'Data API',
   ],
   [
@@ -37,7 +37,7 @@ const CHOICES = [
 ] as const;
 
 /** What a tool that receives requests can build. The others go to the sample, also next to the real tables. */
-const REAL = ['create-pipeline', 'create-gold'];
+const REAL = ['create-pipeline', 'create-gold', 'create-api'];
 
 export function Create() {
   const { catalog } = usePortal();

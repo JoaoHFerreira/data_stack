@@ -11,6 +11,7 @@ import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,16 +19,16 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field, TypeAdapter, ValidationError
 
-from portal_server import checks, connectors
+from portal_server import api_checks, checks, connectors
 from portal_server.access import NotAllowedError, Rights, rights_of
 from portal_server.catalog import read_catalog
 from portal_server.connections import Additions, AwayError, Json
 from portal_server.connections.oltp import Oltp
 from portal_server.connectors import Change, ProposalError
-from portal_server.requests import BringIn, BuildGold, Plan, Platform, RequestError
+from portal_server.requests import BringIn, BuildGold, GiveData, Plan, Platform, RequestError
 from portal_server.visible import without_hidden_names
 
-Asked = BringIn | BuildGold
+Asked = BringIn | BuildGold | GiveData
 Planner = Callable[[Any, Platform], Plan]
 REQUEST: TypeAdapter[Asked] = TypeAdapter(Annotated[Asked, Field(discriminator="kind")])
 NO_DATABASES = "The company systems are not connected, so nobody can see what this table looks like."
@@ -75,7 +76,8 @@ class CodeHost:
     def _preview(self, body: Any, rights: Rights) -> Json:
         made = self._make(_read(body), rights)
         files = [file.model_dump() for file in made.plan.files]
-        return {"title": made.plan.title, "files": files, "problems": made.problems}
+        answer: Json = {"title": made.plan.title, "files": files, "problems": made.problems}
+        return answer | ({"warnings": list(made.plan.warnings)} if made.plan.warnings else {})
 
     def _propose(self, body: Any, rights: Rights) -> Json:
         asked = _read(body)
@@ -106,7 +108,8 @@ class CodeHost:
             )
             plan = self._plans[asked.kind](asked, platform)
             problems = checks.problems(copy, plan.files, catalog["problems"])
-            return _Made(plan, without_hidden_names(problems, catalog["tables"], rights), base)
+            problems = problems or api_checks.mistakes_in(copy, [file.path for file in plan.files], _today())
+            return _Made(plan, without_hidden_names(problems, catalog, rights), base)
 
     def _source_tables(self, asked: Asked) -> Sequence[Json]:
         if self._databases is None:
@@ -116,6 +119,10 @@ class CodeHost:
         if away and isinstance(asked, BringIn) and all(table["id"] != asked.source for table in found):
             raise AwayError(" ".join(away.values()))
         return found
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
 
 
 def _read(body: Any) -> Asked:

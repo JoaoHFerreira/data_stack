@@ -113,7 +113,7 @@ def app(tmp_path_factory):
     found = known.connections({"PORTAL_LAKE_URI": tmp_path_factory.mktemp("lake").as_uri()}, ROOT)
     found += [
         QueryEngine(Engine(), ROOT),
-        CodeHost(Host(), None, {"build-gold": plan, "bring-in": plan}, None),
+        CodeHost(Host(), None, {"build-gold": plan, "bring-in": plan, "give-data": plan}, None),
         People(someone, someone, ROOT),
     ]
     return create_app(ROOT, ROOT / "README.md", ["localhost"], found)
@@ -492,9 +492,39 @@ def test_every_part_says_that_something_is_missing_and_not_what():
 
 def test_a_sentence_about_a_request_names_no_hidden_table():
     found = ["silver/mine/seen is there twice", "silver_other.hidden is there twice"]
-    after = part.without_hidden_names(found, SMALL["tables"], rights("builder mine"))
+    after = part.without_hidden_names(found, SMALL, rights("builder mine"))
     assert after == [found[0], part.NOT_SHOWN]
-    assert part.without_hidden_names(found, SMALL["tables"], EVERYTHING) == found
+    assert part.without_hidden_names(found, SMALL, EVERYTHING) == found
+    apis = ["other/new is an API", "analytics/apis/other/new.yaml: a mistake", "mine/seen is an API"]
+    assert part.without_hidden_names(apis, SMALL, rights("builder mine")) == [part.NOT_SHOWN] * 2 + apis[2:]
+
+
+GIVE = {
+    **NEW,
+    "kind": "give-data",
+    "table": GOLD,
+    "title": "New",
+    "purpose": "To try",
+    "numbers": ["number_of_orders"],
+    "splitBy": ["day"],
+}
+
+
+@pytest.mark.parametrize("path", ["/api/code_host/preview", "/api/code_host/propose"])
+def test_only_a_builder_of_its_domain_can_ask_for_an_api(ask, path):
+    for roles in (
+        "reader commerce",
+        "approver commerce",
+        "admin *",
+        "builder sales",
+        "builder sales,reader *",
+    ):
+        assert ask(roles, "POST", path, GIVE).status_code == 403, roles
+    # Under a domain of their own the plan does not know the table, so it says that there is no such table.
+    elsewhere = ask("builder sales", "POST", path, {**GIVE, "domain": "sales"})
+    assert (elsewhere.status_code, GOLD in elsewhere.json()["error"]) == (422, False)
+    here = ask("builder commerce", "POST", path, GIVE)
+    assert (here.status_code, GOLD in here.json()["error"]) == (422, True)
 
 
 def test_a_mistake_in_the_files_of_a_request_names_no_hidden_table(monkeypatch):

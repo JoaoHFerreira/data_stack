@@ -69,7 +69,7 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   `rights_of(request).tables(...)` or `.builds(domain)`, because only it knows the table. The gate reads
   `scope["path"]`, as the router does, never `request.url`, which contains the `Host` header. `tests/test_access.py` compares the list with the server
   and asks every address with every role.
-- `apis.py` shows the APIs, and does not check them: `check-apis` in [api/](../api/AGENTS.md) does. What a file may say is in `api_files.py`, for both. The example
+- `apis.py` shows the APIs, and does not check them: `api_checks.py` does, for `check-apis` in [api/](../api/AGENTS.md) and before a new one is sent. What a file may say is in `api_files.py`. The example
   that `apis.py` writes must work: `api/` asks it, also on Trino and DuckDB. Whoever may see the table of an API sees the API.
 - **`visible.py` builds the catalog from lists of keys.** A new key in `types.ts` fails a test until it is in one: ask first whether it can name
   another table. Something left out must be said on the page (`alsoFrom`, `alsoUsedBy`, `onlyYours`), or "nothing" would be wrong.

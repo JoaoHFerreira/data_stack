@@ -28,6 +28,9 @@ const CHECKS: Record<NonNullable<Proposal['checks']>, [state: string, next: stri
     'It cannot go on like this. Ask somebody of the data team to look at it: they repair it, or close it.',
   ],
 };
+/** An API has no pipeline. */
+const GIVEN = 'A person merged it. The API has a page under Data, and answers where somebody starts it.';
+const isApi = ({ files }: Proposal) => files.every((file) => file.startsWith('analytics/apis/'));
 const stateOf = ({ state, checks }: Proposal) =>
   state === 'waiting' && checks ? CHECKS[checks] : STATES[state];
 
@@ -43,7 +46,7 @@ function Item({ proposal, first }: { proposal: Proposal; first: boolean }) {
           <small>Sent {showTime(proposal.sent)}</small>
         </summary>
         <ul className="summary">
-          <li>{next}</li>
+          <li>{proposal.state === 'accepted' && isApi(proposal) ? GIVEN : next}</li>
           <li>
             Branch <code>{proposal.where}</code>
           </li>

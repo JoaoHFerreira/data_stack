@@ -221,6 +221,7 @@ Built, in [requests.py](../../portal/server/src/portal_server/requests.py). It n
 - It names **every** column. One that the database has and the request does not was never looked at, so it is refused.
 - What cannot be built is refused with a sentence: masking (F6), a rule that does not fit the type, a table without a key.
 - `build-gold` has the same head, and the `Recipe` that "Ask this table" uses too.
+- `give-data` has the same head too, and only names: a gold table, its shared numbers, and by what they may be split.
 
 ### 4. From a request to files
 

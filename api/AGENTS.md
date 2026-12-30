@@ -11,9 +11,8 @@ src/data_api/
 ├── app.py        # GET /data/<domain>/<name>/v<version>; each refusal; the order of the checks
 ├── asked.py      # the address -> a `Recipe` of the portal; everything that the file does not name is refused
 ├── values.py     # money as text, whole counts, times in UTC
-├── files.py      # reads and checks analytics/apis; what a file may say is in portal_server/api_files.py
 ├── promise.py    # what an application would lose, against another commit
-└── check.py      # the command check-apis: files.py, then promise.py
+└── check.py      # the command check-apis: portal_server/api_checks.py, then promise.py
 tests/unit/       # an engine that remembers the SQL, and a copy of the files that a test can break
 tests/integration/  # the same numbers as the portal and the card, on Trino and DuckDB
 ```
@@ -29,7 +28,7 @@ make -C api test-integration           # Docker
 ## Invariants
 
 1. **No calculation here.** The SQL comes from `portal_server/questions.py`, the formulas from `analytics/metrics`, the engines from
-   `portal_server/connectors`. The portal's server is a dependency by path; `ci/components.toml` runs these tests when it changes.
+   `portal_server/connectors`. `portal_server/api_checks.py` reads and checks the files, because the portal asks it too before it proposes a new one. The portal's server is a dependency by path; `ci/components.toml` runs these tests when it changes.
 2. **Only this computer** until there are keys (step 3 of the design). `ONLY_HERE`, `HOSTS` and `NoWebPage` belong together.
 3. What a file does not name is a 400, also a parameter given twice, and never reaches the engine. An answer has no SQL, no
    formula and no message of the engine.

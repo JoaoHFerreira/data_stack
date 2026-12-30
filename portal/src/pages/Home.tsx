@@ -80,7 +80,11 @@ export function Home() {
           <a key={task} href={`#${task}`}>
             <strong>{TASKS[task][0]}</strong>
             <span>
-              {catalog && task === 'create-api' ? 'A sample: nobody can ask for one yet' : TASKS[task][1]}
+              {catalog && task === 'create-api'
+                ? has('code_host')
+                  ? 'Choose the numbers, and a person reviews it'
+                  : 'A sample: nobody can ask for one yet'
+                : TASKS[task][1]}
             </span>
           </a>
         ))}

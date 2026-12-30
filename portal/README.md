@@ -4,8 +4,8 @@ The front door of the platform: a page where people find a table, bring data in,
 follow lineage and give data to an app, without knowing this repository or Kubernetes.
 
 **Status: it reads, and it can propose new tables on your own computer.** Home, Data, One table, Lineage and Help show the
-real tables of the platform. With [a copy in Git](#requests-as-branches), "Bring data in" and "Combine tables" write a real pipeline and put it
-on a new branch, which a person reviews. Without it both work with a sample. A CSV file, "Give data to an app" and "Ask for missing
+real tables of the platform. With [a copy in Git](#requests-as-branches), "Bring data in" and "Combine tables" write a real pipeline, and "Give data
+to an app" the file of an API. They put it on a new branch, which a person reviews. Without it all three work with a sample. A CSV file and "Ask for missing
 data" are always a sample. A sample says so on top of the page, and nobody receives it.
 
 | Connection | What it shows | Switched on by |
@@ -221,8 +221,8 @@ dashboards in Git are known, not what people make in Metabase itself. A card tha
 
 **APIs for programs.** Each file of [analytics/apis](../api/README.md#an-api-is-one-file) has a page: what it gives, its owner, its versions, whether it is
 stopped or ends, and an example to copy. Home, the search and the page of its table lead to it, and lineage names the APIs that need a
-column. Somebody sees an API when they may see its table. The portal does not ask the API whether it runs. *Give data to an app* stays a sample
-until there are [keys](../docs/detailed-todo/data-api.md#keys).
+column. Somebody sees an API when they may see its table. The portal does not ask the API whether it runs. With [a copy in Git](#requests-as-branches),
+*Give data to an app* asks for a new one. Nobody can ask for access: there are no [keys](../docs/detailed-todo/data-api.md#keys).
 
 **Numbers with one meaning.** The page of a gold table lists its [shared numbers](../analytics/README.md#metrics-one-definition-for-each-number):
 what each one means, its unit, its owner, the columns to split it by, and the text of the rule behind it. They come from
@@ -378,7 +378,7 @@ make -C portal serve
 
 ### Requests as branches
 
-With this connection two forms are real. A person chooses, sees the exact files that will be made, and sends them:
+With this connection three forms are real. A person chooses, sees the exact files that will be made, and sends them:
 
 ```mermaid
 flowchart LR
@@ -392,6 +392,7 @@ flowchart LR
 |---|---|
 | Bring data in | a pipeline with a raw and a clean step, and the description of the clean table |
 | Combine tables | a pipeline with one gold step, which runs when all its clean tables are new, and its description. The [business rules](../docs/business-rules.md) are not in it, and the reviewer is told so |
+| Give data to an app | the [file of an API](../api/README.md#an-api-is-one-file), version 1, with shared numbers of one gold table. The domain is that of the table. It says to the person and to the reviewer when an answer can be as fine as one order |
 
 | Setting | |
 |---|---|
@@ -412,7 +413,8 @@ What it does and does not do:
 - **It starts from the last commit** of the branch that is checked out. What is not committed is not in it.
 - **Nothing is sent with a mistake.** The same checkers as in CI look at the files first. They judge the form; whether the
   table is a good idea is for the person who reviews. The text of the commit says what to look at.
-- **After the merge somebody switches the new pipeline on**, once: on the cluster a new pipeline is paused.
+- **After the merge somebody switches the new pipeline on**, once: on the cluster a new pipeline is paused. An API has no pipeline: it answers
+  when somebody starts [its program](../api/README.md), only on that computer.
 - **Deleting the branch takes the request back.** The same table can be asked for again after that. A request counts as accepted when its files
   are on the main branch.
 - **Only from this computer.** Everybody who reaches the portal can make a branch. So with a `PORTAL_HOST` that others reach
@@ -504,7 +506,8 @@ It needs the sign-in too: without it, or with half of the settings, the server d
 ### What a request cannot do yet
 
 A request cannot hide a part of a value (no engine can mask), send a CSV file, or bring in a table of a database
-that no pipeline reads yet, because the portal takes the way to a database from a pipeline that uses it.
+that no pipeline reads yet, because the portal takes the way to a database from a pipeline that uses it. It cannot change an API that is there:
+a second version, a last day or a stop is [a change by hand](../api/README.md).
 
 ## The screens
 

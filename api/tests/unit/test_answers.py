@@ -13,12 +13,15 @@ import pytest
 from conftest import REPOSITORY
 from fastapi.testclient import TestClient
 from portal_server import line
+from portal_server.api_checks import read_apis
+from portal_server.api_files import Version
 from portal_server.catalog import read_catalog
 from portal_server.connectors import AwayError
+from portal_server.give_data import plan
+from portal_server.requests import GiveData, Platform
 
 from data_api import app as app_module
 from data_api.app import create_app
-from data_api.files import Version
 
 SALES = "/data/commerce/sales/v1"
 NUMBERS = ["net_sales", "number_of_orders", "order_value"]
@@ -311,3 +314,35 @@ def test_the_example_on_the_page_of_the_portal_works(client, engine):
         for address in (api["example"], f"{place}?{urlencode(parse_qsl(question))}"):
             answer = client.get(address)
             assert (answer.status_code, answer.json()["rows"]) == (200, []), address
+
+
+def test_an_api_that_somebody_asks_for_in_the_portal_answers(real, engine):
+    """portal_server/give_data.py writes the file, and this program answers the example of its page."""
+    asked = GiveData.model_validate(
+        {
+            "version": 1,
+            "kind": "give-data",
+            "domain": "commerce",
+            "name": "sales_per_country",
+            "title": "Sales: per country",
+            "meaning": "What was sold.",
+            "owner": "data-team",
+            "table": "gold-commerce-daily-sales",
+            "numbers": ["net_sales", "order_value"],
+            "splitBy": ["day", "currency", "country"],
+            "purpose": "To try",
+        }
+    )
+    known = read_catalog(real)
+    (file,) = plan(
+        asked, Platform(real, known["tables"], known["owners"], known["domains"], list, None)
+    ).files
+    (real / file.path).write_text(file.content)
+    apis, mistakes = read_apis(real, date(2027, 1, 4))
+    assert mistakes == []
+    program = TestClient(create_app(apis, engine), base_url="http://localhost")
+    (shown,) = [api for api in read_catalog(real)["apis"] if api["name"] == "commerce/sales_per_country"]
+    engine.rows = [["2026-06-01", "EUR", "10.00", "5.00"]]
+    answer = program.get(shown["example"])
+    assert (answer.status_code, len(answer.json()["rows"])) == (200, 1), answer.text
+    assert program.get("/data/commerce/sales_per_country/v1?numbers=number_of_orders").status_code == 400

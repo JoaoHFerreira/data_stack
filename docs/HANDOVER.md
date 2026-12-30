@@ -12,11 +12,11 @@ only that conversation knew. **It is temporary:** the [last step](#steps) remove
 | 3 | owner | writes in the old conversation: "The project works, switch off the old scheduled tasks" |
 | 4 | old conversation | switches its three off, says so, and starts nothing new |
 | 5 | owner | writes in the project: "The old tasks are off, go on" |
-| 6 | project | makes its own [three scheduled tasks](#scheduled-tasks), and goes on with the [next task](#not-finished) where the old conversation left it |
+| 6 | project | makes its own [three scheduled tasks](#scheduled-tasks), and asks the delegate for the [next task](#not-finished) |
 | 7 | project | moves what is still open here to where it belongs, and removes this page |
 
 **Only one of the two has scheduled tasks at any time,** or both do the same work and merge at the same moment. Until step 4 the old conversation goes on: it
-still writes the weekly report on a Monday, and works on the [task that it started](#not-finished).
+still writes the weekly report on a Monday, and starts no new task.
 
 ### The first message
 
@@ -72,13 +72,7 @@ The lock files of `api/` and `portal/server/` change together.
 
 ## Not finished
 
-- **The next task, already started in the old conversation** before the move. Look at its pull request or branch first, and do not
-  begin it again. Chosen by the delegate: *Give data to an app* in the portal writes a file of an API on a new branch, as *Combine tables* does for
-  a table. It starts with half a page of design for the delegate, who asks for this:
-  - only a builder of the domain may send it, and only for a gold table that they may see;
-  - the file passes the same check as in CI before it is sent, and no message names a hidden table;
-  - the page says that a person reviews the file, that the API answers only on that computer, and that keys do not exist;
-  - when a split is so fine that one row is one order, the page warns, and the reviewer looks at it.
+- **The next task is not chosen:** ask the delegate. *Give data to an app*, which it chose before, is built.
 - **Only the owner signs in to a portal with a database** until the questions 47 and 48 are answered.
 - **Opening the portal or an API to other computers** was not asked yet. No answer to 47 to 51 allows it.
 - **Keys of an API, and steps 4 and 5 of the sign-in,** wait for the questions 47 to 51.

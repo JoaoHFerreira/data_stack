@@ -15,9 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from portal_server.api_files import APIS, ApiFile, Version, parse
 from portal_server.numbers import METRICS
-
-from data_api.files import APIS, ApiFile, Version, parse
 
 DAYS = 90
 """So long an old version goes on after somebody has announced its end."""
