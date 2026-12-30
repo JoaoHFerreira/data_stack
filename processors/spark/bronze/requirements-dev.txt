@@ -6,7 +6,7 @@ ruff==0.17.8
 mypy==2.5.0
 types-PyYAML==6.0.12.20261220
 # integration tests only: check the Parquet output, prepare databases, run a local S3
-pyarrow==26.0.1
+pyarrow==27.0.0
 psycopg[binary]==3.3.10
 PyMySQL==1.2.4
 boto3==1.45.5
