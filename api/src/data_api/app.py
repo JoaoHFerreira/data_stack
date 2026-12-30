@@ -27,7 +27,7 @@ from data_api.files import WRITTEN, Api, Version
 
 HOSTS = ["localhost", "127.0.0.1"]
 AT_THE_SAME_TIME = 1
-"""Trino gives the user of the portal three places. The pages keep two of them."""
+"""Trino gives the user `data-api` one place. A second question waits here, and not there."""
 LEFT = 499
 Json = dict[str, Any]
 

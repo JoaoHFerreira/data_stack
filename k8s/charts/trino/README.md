@@ -45,6 +45,7 @@ Trino keeps its list in the lake, below `_catalog/`, so it survives a restart. L
 |---|---|
 | `catalog-register` (the Job) | create and drop tables; not write rows |
 | `portal` (the [data portal](../../../portal/README.md#trino)) | read the tables of gold and silver that are registered. No other layer or catalog, and not what other people ask. At most 3 queries at the same time (10 wait), 30 seconds and 100 MB each, and it cannot raise these limits |
+| `data-api` (the [numbers for applications](../../../api/README.md)) | the same limits, and only gold. One query at a time (5 wait) |
 | anybody else | read, without a limit |
 
 **There is no login.** Trino believes the user name it is given, so this stops mistakes, not people. What protects it is

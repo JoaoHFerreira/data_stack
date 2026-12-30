@@ -20,11 +20,14 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from portal_server.connections.known import query_engine
+from portal_server.connectors.trino import Trino
 
 from data_api.app import create_app
 from data_api.files import read_apis
 
 ROOT = Path(__file__).resolve().parents[3]
+USER = "data-api"
+"""In Trino: it reads only gold, one question at a time (k8s/charts/trino)."""
 ONLY_HERE = ("127.0.0.1", "localhost", "::1")
 
 
@@ -37,6 +40,8 @@ def prepared(settings: Mapping[str, str]) -> tuple[FastAPI, str, int]:
     tool = query_engine(settings)
     if tool is None:
         raise SystemExit("There is no query engine: set PORTAL_TRINO_URL, or PORTAL_DUCKDB=yes with the lake")
+    if isinstance(tool, Trino):
+        tool = tool.asking_as(USER)
     apis, mistakes = read_apis(Path(settings.get("DATA_API_REPOSITORY") or ROOT), datetime.now(UTC).date())
     if mistakes or not apis:
         raise SystemExit("\n".join(mistakes or ["there is no API in analytics/apis"]))

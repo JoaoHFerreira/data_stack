@@ -1,8 +1,8 @@
 {
   "catalogs": [
     {"user": "catalog-register", "catalog": "lake", "allow": "all"},
-    {"user": "portal", "catalog": "lake", "allow": "read-only"},
-    {"user": "portal", "allow": "none"},
+    {"user": "portal|data-api", "catalog": "lake", "allow": "read-only"},
+    {"user": "portal|data-api", "allow": "none"},
     {"catalog": "lake|system", "allow": "read-only"}
   ],
   "schemas": [
@@ -11,19 +11,21 @@
   "tables": [
     {"user": "catalog-register", "catalog": "lake", "privileges": ["SELECT", "OWNERSHIP"]},
     {"user": "portal", "catalog": "lake", "schema": "(gold|silver)_.*", "privileges": ["SELECT"]},
-    {"user": "(?!portal$).*", "privileges": ["SELECT"]}
+    {"user": "data-api", "catalog": "lake", "schema": "gold_.*", "privileges": ["SELECT"]},
+    {"user": "(?!(portal|data-api)$).*", "privileges": ["SELECT"]}
   ],
   "queries": [
     {"user": "portal", "queryOwner": "portal", "allow": ["view", "kill"]},
-    {"user": "portal", "allow": ["execute"]},
+    {"user": "data-api", "queryOwner": "data-api", "allow": ["view", "kill"]},
+    {"user": "portal|data-api", "allow": ["execute"]},
     {"allow": ["execute", "view", "kill"]}
   ],
   "system_session_properties": [
-    {"user": "portal", "allow": false},
+    {"user": "portal|data-api", "allow": false},
     {"allow": true}
   ],
   "catalog_session_properties": [
-    {"user": "portal", "allow": false},
+    {"user": "portal|data-api", "allow": false},
     {"allow": true}
   ]
 }

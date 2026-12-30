@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 from datetime import date, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import yaml
@@ -109,6 +111,31 @@ def test_it_needs_a_query_engine():
         prepared({})
     app, host, port = prepared(TRINO)
     assert (app.title, host, port) == ("Data API", "127.0.0.1", 8200)
+
+
+def test_it_asks_trino_with_a_user_of_its_own():
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            asked.append(self.headers["X-Trino-User"])
+            self.send_error(500)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        app, *_ = prepared({"PORTAL_TRINO_URL": f"http://127.0.0.1:{server.server_port}"})
+        answer = TestClient(app, base_url="http://localhost").get(
+            "/data/commerce/sales/v1?numbers=net_sales&currency=BRL"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert answer.status_code == 503
+    assert set(asked) == {"data-api"}
 
 
 # ------------------------------------------------------------------ promises

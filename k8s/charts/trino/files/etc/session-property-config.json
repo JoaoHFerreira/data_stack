@@ -1,6 +1,6 @@
 [
   {
-    "user": "portal",
+    "user": "portal|data-api",
     "sessionProperties": {
       "query_max_run_time": "30s",
       "query_max_scan_physical_bytes": "100MB"

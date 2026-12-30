@@ -92,7 +92,7 @@ web pages of other addresses: a key in a page would be public.
 
 ## Keys
 
-**Nothing of this is built, and today it should not be.** Nobody else can reach the API, and a key needs two people: nobody gives one to
+**No key is built, and today none should be.** Nobody else can reach the API, and a key needs two people: nobody gives one to
 themselves. Three things are useful before that, without a key and without a word about people:
 [steps 3a to 3c](#in-which-order).
 
@@ -113,7 +113,7 @@ that somebody puts in Git by mistake.
 
 **How somebody gets one.** They ask in the portal: which API, for which application, and why. An approver of the domain of the table says yes
 or no. After a yes the person who asked presses *Make the key*; only then it exists, and the page shows it once. So the approver never
-sees it, and no secret waits anywhere.
+sees it, and no secret waits anywhere. A yes that nobody uses ends after 30 days.
 
 The [rule of the portal's database](portal-database.md#what-goes-in-and-what-does-not) stays true: it never holds a key.
 
@@ -128,16 +128,20 @@ CREATE TABLE portal.api_key (
   allowed      boolean,                       -- empty: nobody has answered yet
   decided_by   bigint REFERENCES portal.person,
   decided_at   timestamptz,
+  allowed_until date,                         -- set by the approver: no key of this yes works longer
   fingerprint  bytea UNIQUE CHECK (length(fingerprint) = 32),  -- empty until the key is made
   made_at      timestamptz,
   ends_on      date,
   taken_at     timestamptz,                   -- set: does not work any more
   CHECK (num_nulls(allowed, decided_by, decided_at) IN (0, 3)),
+  CHECK ((allowed_until IS NOT NULL) = (allowed IS TRUE)),
+  CHECK (allowed_until <= (decided_at AT TIME ZONE 'UTC')::date + 366),
   CHECK (num_nulls(fingerprint, made_at, ends_on) IN (0, 3)),
   CHECK (fingerprint IS NULL OR allowed IS TRUE),
+  CHECK (made_at <= decided_at + interval '30 days'),  -- a yes that nobody uses ends
   CHECK (decided_by <> person_id),            -- nobody says yes to themselves
-  CHECK (ends_on > (made_at AT TIME ZONE 'UTC')::date),
-  CHECK (ends_on <= (made_at AT TIME ZONE 'UTC')::date + 366)
+  CHECK (ends_on >= (made_at AT TIME ZONE 'UTC')::date),
+  CHECK (ends_on <= allowed_until)
 );
 
 -- The API connects as a user of its own, which writes nothing and can read no person.
@@ -145,8 +149,11 @@ GRANT SELECT (key_id, api, fingerprint, ends_on, taken_at) ON portal.api_key TO 
 ```
 
 **When the person who answers for an application leaves,** the key does not stop that day: it would break the application of others.
-Somebody else takes it over within 90 days, which an admin writes down, or it ends then. From the first day the portal shows the key as
-"nobody answers for it", with its last day. After those 90 days the [name of the person](portal-database.md#what-is-kept-about-a-person) is
+But the API cannot see that somebody left, because its user reads no person. So the step that sets `left_at` also moves the last day of
+their keys to at most 90 days later, and ends a yes that is not used yet. From that day the portal shows the key as "nobody answers for it".
+Somebody else may take it over, which an admin writes down: then it works again until the day that the first yes allowed, and no longer.
+Whoever said that yes cannot take it over, because the table refuses the same person twice. They ask for a new key, and another approver
+answers. After those 90 days the [name of the person](portal-database.md#what-is-kept-about-a-person) is
 gone too, so no key lives longer than the name behind it.
 
 ### When the database is away
@@ -167,6 +174,9 @@ stopped: The refunds of June are missing. The data team repairs it.
 ```
 
 - Every question then gets 503 with this sentence. That is how **every** application hears it, also one that nobody knows. The others go on.
+- The sentence is public, as this repository is: **never the name of a person or a customer** in it.
+- A version that has ended keeps saying 410, also while the API is stopped.
+- It is for repairs, and no way around the 90 days: an API that will not come back gets a `last_day`.
 - The line needs no 90 days and may go again at any time: `check-apis` lets it through, because the promise itself stays.
 - It is a change in Git, so everybody sees who stopped it and why. It works after a restart of the program, which reads the files once.
 - With keys, the portal shows the owner of the API who answers for each application. **It sends no message:** it keeps no address, so the owner
@@ -174,14 +184,16 @@ stopped: The refunds of June are missing. The data team repairs it.
 
 ### Its own user in the query engine
 
-Today the API asks Trino as the user `portal`, which can also read silver and has only three places for all pages. It gets the user `data-api`:
+The API asks Trino as the user `data-api`, and not as `portal`, which can also read silver and has only three places for all pages. It reads
 only gold, one question at a time, 30 seconds and 100 MB. **This stops mistakes and no attacker:** our Trino has no login and
 [believes the name](../../k8s/charts/trino/README.md#who-may-do-what). What protects it is that only its own namespace can reach it, and that must stay
 so when the API is opened. DuckDB on a computer has no users; there only the files of the APIs say what can be asked.
 
 ### What is kept about people
 
-More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. The questions of an
+More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. **For how long:**
+as long as the key works, and one year after it ended, was refused or was never made. Then the row is deleted. When somebody leaves,
+[question 48](../QUESTIONS.md#quick-yes-or-no) decides when their name goes. The questions of an
 application are counted per key, not per person. [Question 49](../QUESTIONS.md#quick-yes-or-no) does not cover it: that one is about tables and
 requests. So it is a question of its own, [number 50](../QUESTIONS.md#quick-yes-or-no).
 
@@ -199,7 +211,7 @@ One pull request for each. The numbers are those of the [steps](numbers-access-a
 
 | Step | What | The proof |
 |---|---|---|
-| 3a | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
+| 3a ✅ | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
 | 3b | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
 | 3c | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
 | | **From here on it waits for the owner:** questions 47 to 51, and a second person | |

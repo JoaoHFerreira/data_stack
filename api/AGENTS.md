@@ -35,7 +35,7 @@ make -C api test-integration           # Docker
    formula and no message of the engine.
 4. Money is text, rounded here: Trino and DuckDB divide differently. Do not send the numbers of the portal's own answer: they are floats.
 5. `data_from` comes from `_gold_processed_at` of the table, never from the clock, and is asked before the numbers.
-6. One question at a time (`AT_THE_SAME_TIME`), because the pages of the portal ask as the same user.
+6. One question at a time (`AT_THE_SAME_TIME`), as the user `data-api` (`USER` in `__main__.py`), which reads only gold. The user is no setting, here and in the portal.
 7. `check-apis` never passes when it could not compare: a commit that cannot be read, or a name whose unit or type is not known, is exit code 2.
    In CI the parent of the merge commit is `main`; `_component.yml` fetches two commits for it.
 8. **Time makes no mistake.** A file that nobody touched must stay right: one mistake stops the program, and with it every API. So a version that

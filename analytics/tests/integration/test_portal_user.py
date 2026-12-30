@@ -1,4 +1,4 @@
-"""What the user `portal` may do in Trino, and how much. The data portal asks its questions with this name."""
+"""What the users `portal` and `data-api` (the program of api/) may do in Trino, and how much."""
 
 from __future__ import annotations
 
@@ -51,6 +51,27 @@ def portal(lake, trino_url, monkeypatch):
     return Trino(trino_url).query
 
 
+@pytest.fixture
+def data_api(lake, trino_url, monkeypatch):
+    monkeypatch.setattr(register_tables, "USER", "data-api")
+    return Trino(trino_url).query
+
+
+@pytest.fixture(params=["portal", "data_api"])
+def either(request):
+    return request.getfixturevalue(request.param)
+
+
+def test_the_data_api_reads_gold_and_no_clean_table(data_api):
+    assert data_api(f"SELECT sum(units) FROM {SALES}") == [[5]]
+    assert data_api("SHOW CATALOGS") == [["lake"]]
+    assert data_api("SHOW SCHEMAS FROM lake") == [["gold_shop"]]
+    names = "SELECT DISTINCT table_schema FROM lake.information_schema.columns WHERE column_name = 'units'"
+    assert data_api(names) == [["gold_shop"]]
+    with pytest.raises(TrinoError, match="Access Denied"):
+        data_api("SELECT units FROM lake.silver_shop.items")
+
+
 def test_it_reads_gold_and_clean_tables(portal):
     assert portal(f"SELECT sum(units) FROM {SALES}") == [[5]]
     assert portal("SELECT units FROM lake.silver_shop.items") == [[7]]
@@ -81,23 +102,23 @@ def test_it_reads_gold_and_clean_tables(portal):
         "SET SESSION query_max_scan_physical_bytes = '1TB'",
     ],
 )
-def test_it_may_do_nothing_else(portal, statement):
+def test_it_may_do_nothing_else(either, statement):
     with pytest.raises(TrinoError, match="Access Denied"):
-        portal(statement)
+        either(statement)
 
 
-def test_a_query_that_reads_too_much_is_stopped(portal):
+def test_a_query_that_reads_too_much_is_stopped(either):
     """Trino looks about once a second, so the query has to last longer than the reading does."""
     with pytest.raises(TrinoError, match="limit of 100MB"):
-        portal(f"SELECT max(units) FROM lake.gold_shop.big UNION ALL {ENDLESS}")
+        either(f"SELECT max(units) FROM lake.gold_shop.big UNION ALL {ENDLESS}")
 
 
-def test_a_query_that_takes_too_long_is_stopped(portal):
+def test_a_query_that_takes_too_long_is_stopped(either):
     with pytest.raises(TrinoError, match="maximum time limit of 30.00s"):
-        portal(ENDLESS)
+        either(ENDLESS)
 
 
-def test_the_limits_are_only_for_the_portal(lake, trino_url, monkeypatch):
+def test_the_limits_are_not_for_other_people(lake, trino_url, monkeypatch):
     monkeypatch.setattr(register_tables, "USER", "metabase")
     assert Trino(trino_url).query("SELECT count(units) FROM lake.gold_shop.big") == [[15_000_000]]
 
@@ -108,20 +129,25 @@ def _send(url, user, method="GET", body=None):
         return json.loads(answer.read() or "null")
 
 
-def test_only_three_run_at_the_same_time_and_those_of_others_are_not_seen(lake, trino_url):
-    other = _send(f"{trino_url}/v1/statement", "somebody", "POST", ENDLESS.encode())
-    sent = [_send(f"{trino_url}/v1/statement", "portal", "POST", ENDLESS.encode()) for _ in range(4)]
+@pytest.mark.parametrize(("user", "places"), [("portal", 3), ("data-api", 1)])
+def test_the_rest_waits_and_those_of_others_are_not_seen(lake, trino_url, user, places):
+    """The other one runs at the same time: a program that asks too much takes no place of the pages."""
+    other = "data-api" if user == "portal" else "portal"
+    askers = [other, *[user] * (places + 1)]
+    sent = [(asker, _send(f"{trino_url}/v1/statement", asker, "POST", ENDLESS.encode())) for asker in askers]
     states = {}
     try:
         # A query starts when somebody asks for its result.
-        for answer in [other, *sent]:
-            _send(answer["nextUri"], "somebody" if answer is other else "portal")
+        for asker, answer in sent:
+            _send(answer["nextUri"], asker)
         deadline = time.monotonic() + 20
-        while list(states.values()).count("RUNNING") < 3 and time.monotonic() < deadline:
-            states = {query["queryId"]: query["state"] for query in _send(f"{trino_url}/v1/query", "portal")}
-        assert sorted(states[answer["id"]] for answer in sent) == ["QUEUED", *["RUNNING"] * 3]
-        assert other["id"] not in states
+        while list(states.values()).count("RUNNING") < places and time.monotonic() < deadline:
+            states = {query["queryId"]: query["state"] for query in _send(f"{trino_url}/v1/query", user)}
+        (_, first), *mine = sent
+        assert sorted(states[answer["id"]] for _, answer in mine) == ["QUEUED", *["RUNNING"] * places]
+        assert first["id"] not in states
+        (state,) = [q["state"] for q in _send(f"{trino_url}/v1/query", other) if q["queryId"] == first["id"]]
+        assert state == "RUNNING"
     finally:
-        for answer in [other, *sent]:
-            user = "somebody" if answer is other else "portal"
-            _send(f"{trino_url}/v1/query/{answer['id']}", user, "DELETE")
+        for asker, answer in sent:
+            _send(f"{trino_url}/v1/query/{answer['id']}", asker, "DELETE")

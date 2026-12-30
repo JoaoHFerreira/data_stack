@@ -117,5 +117,5 @@ numbers there, on Trino and on DuckDB.
 ## Deployment requirements
 
 None: it is not deployed, and has no image and no chart. Before anybody else can reach it, it needs
-[keys, limits and HTTPS](../docs/detailed-todo/data-api.md#in-which-order), and a user of its own in Trino that reads only gold. Today it asks as
-the user `portal`, one question at a time, so that two of that user's three places stay free for the pages.
+[keys, limits and HTTPS](../docs/detailed-todo/data-api.md#in-which-order). In Trino it is
+the user `data-api`, which [reads only gold](../k8s/charts/trino/README.md#who-may-do-what), one question at a time.

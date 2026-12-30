@@ -13,6 +13,7 @@ from portal_server.connections.query_engine import QueryEngine
 from portal_server.connectors import duckdb, trino
 from portal_server.connectors.trino import Query
 
+from data_api.__main__ import USER
 from data_api.app import create_app as create_api
 from data_api.files import read_apis
 
@@ -22,7 +23,7 @@ NUMBERS = {"net_sales": "amount", "number_of_orders": "count", "order_value": "a
 
 @pytest.fixture(scope="module")
 def in_trino(url):
-    return trino.connect({"PORTAL_TRINO_URL": url})
+    return trino.connect({"PORTAL_TRINO_URL": url}).asking_as(USER)
 
 
 @pytest.fixture(scope="module")
