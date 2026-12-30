@@ -27,6 +27,7 @@ this page.
 | 32 | Can you run the [demo](demo.md) once on a computer with Docker, or give Claude such a computer? | yes | the real numbers for memory and time in that page | |
 | 47 | In the portal, may everybody who has a role see who has which role? Until you answer, only an admin sees it | yes: then somebody notices an admin who gives themselves a role | other people may sign in to a portal with [roles](../portal/README.md#people-and-roles); needs 48 too | |
 | 48 | When somebody leaves, may the portal remove their name after 90 days, and from the backups at most 30 days later? Until you answer, a name stays | yes | the same; needs 47 too | |
+| 49 | May the portal keep three more things about people: who sent which request, who asked to see a table with their reason and the answer, and who looked at which table? Never a row or a value. The last one for 90 days, then only a count per table without names | yes to all three. A smaller choice: only the first two | [steps 4 and 5](detailed-todo/numbers-access-api.md#2-sign-in-and-roles): names on Requests, and access that ends by itself | |
 
 ## Needs some thought
 

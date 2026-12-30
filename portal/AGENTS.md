@@ -66,7 +66,8 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
   deletes nothing, writes only the columns that these files grant, and cannot change an ended role. A new table needs its rights in the
   same file, and a line in `server/integration/test_database.py`. Tests invent every person.
 - **Every address has a line in `ACCESS`** (`access.py`), or it is closed. The gate there checks the role; an address about a table also asks
-  `rights_of(request).tables(...)` or `.builds(domain)`, because only it knows the table. `tests/test_access.py` compares the list with the server
+  `rights_of(request).tables(...)` or `.builds(domain)`, because only it knows the table. The gate reads
+  `scope["path"]`, as the router does, never `request.url`, which contains the `Host` header. `tests/test_access.py` compares the list with the server
   and asks every address with every role.
 - **`visible.py` builds the catalog from lists of keys.** A new key in `types.ts` fails a test until it is in one: ask first whether it can name
   another table. Something left out must be said on the page (`alsoFrom`, `alsoUsedBy`, `onlyYours`), or "nothing" would be wrong.

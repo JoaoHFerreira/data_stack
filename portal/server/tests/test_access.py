@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlglot import parse_one
+from starlette.datastructures import URL
+from starlette.requests import Request
 
 from portal_server import checks
 from portal_server import visible as part
@@ -229,6 +231,12 @@ def test_a_plan_only_knows_the_tables_that_the_builder_may_see(ask):
 def test_an_address_that_is_not_in_the_list_is_closed_for_everybody(ask, path):
     assert ask(None, "GET", path).status_code == 401
     assert ask("admin *,builder *", "GET", path).status_code == 403
+
+
+def test_the_gate_reads_the_same_path_as_the_router(ask, monkeypatch):
+    """The library makes `request.url` with the name of the host. This version refuses a false name."""
+    monkeypatch.setattr(Request, "url", URL("http://localhost/api/health?x=/api/catalog"))
+    assert ask(None, "GET", "/api/catalog").status_code == 401
 
 
 def test_what_needs_no_role_is_open(ask):
