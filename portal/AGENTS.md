@@ -76,6 +76,8 @@ cd portal && npx vitest run tests/logic.test.ts     # one file of the page's tes
 - **People and roles** (`connections/people.py`, `people_store.py`, `src/pages/People.tsx`): a role is read from the database at each request, never kept in the session. Every
   change is in `PeopleStore._change`: one after the other, and it looks again whether the one who asks is an admin. A new address there goes
   through `_for_admin`, into `ACCESS` and into `ADDRESSES` of `server/integration/test_people.py`. The log has numbers of people, never a name or an id.
+  Decided and not built ([decisions](../docs/CHECKLIST.md#decisions)): everybody with a role sees the roles; a name goes 90 days after somebody left; who
+  sent a request, asked for a table or a key, or looked at a table is shown only to an admin; keys of an API are behind a switch that is off.
 - **Signing in** (`connections/sign_in.py`, `connectors/openid_connect.py`, `src/ui/SignIn.tsx`): Authlib does the flow and checks the token;
   the top of the connector lists what it leaves open. After an update of `authlib`, `joserfc` or `httpx2` run
   `server/tests/test_sign_in.py`: each refusal is a test there, against a provider that lies (`tests/fake_provider.py`). Roles
