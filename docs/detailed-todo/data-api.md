@@ -85,7 +85,7 @@ web pages of other addresses: a key in a page would be public.
   does a version that disappears, also after its last day.
 - Two versions run next to each other. The old one gets `old_since` and a `last_day`, **at least 90 days** away. Until then each of its answers says
   so in the headers `Deprecation` and `Sunset`. After it: 410, and not another version without a word.
-- The owner of the API sees which applications still use the old version, and who answers for them.
+- The owner of the API sees which applications still use the old version. Who answers for them, only an admin sees.
 - [An API as a whole ends](../../api/README.md#the-end-of-an-api) in the same way, when its newest version does. Its file stays for good, so an address never
   means something else later.
 - [One API is stopped at once](#stopping-one-api-at-once) with one line in its file.
@@ -156,6 +156,18 @@ Whoever said that yes cannot take it over, because the table refuses the same pe
 answers. After those 90 days the [name of the person](portal-database.md#what-is-kept-about-a-person) is
 gone too, so no key lives longer than the name behind it.
 
+### The switch
+
+The owner wants keys later, when the data is more mature, and easy to turn on and off
+([decision](../CHECKLIST.md#decisions) of 31 December 2026). So one setting of the server decides, and **without it keys are off**:
+
+| | Off, as now | On, after a yes to [question 53](../QUESTIONS.md#direction) |
+|---|---|---|
+| Ask for a key, say yes, make one | the portal does not offer it, and the server refuses it | as described above |
+| A key that exists | does not work: the API gives no data for it | works until its last day |
+
+Switching it off deletes nothing, so switching it on again brings the keys back that have not ended. The switch is a design, as the keys are.
+
 ### When the database is away
 
 The API looks the key up **at each question** and keeps none in its memory. So:
@@ -179,8 +191,8 @@ stopped: The refunds of June are missing. The data team repairs it.
 - It is for repairs, and no way around the 90 days: an API that will not come back gets a `last_day`.
 - The line needs no 90 days and may go again at any time: `check-apis` lets it through, because the promise itself stays.
 - It is a change in Git, so everybody sees who stopped it and why. It works after a restart of the program, which reads the files once.
-- With keys, the portal shows the owner of the API who answers for each application. **It sends no message:** it keeps no address, so the owner
-  of the API writes to them.
+- With keys, the portal shows an admin, and nobody else, who answers for each application. **It sends no message:** it keeps no address, so the
+  owner of the API asks an admin whom to write to.
 
 ### Its own user in the query engine
 
@@ -191,11 +203,10 @@ so when the API is opened. DuckDB on a computer has no users; there only the fil
 
 ### What is kept about people
 
-More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. **For how long:**
+**Only an admin sees it**, as the owner [decided](../CHECKLIST.md#decisions). More than the id, the name and the roles: who asked for a key, for which application and why, who said yes or no, and when. **For how long:**
 as long as the key works, and one year after it ended, was refused or was never made. Then the [Job for old rows](portal-database.md#what-the-owner-decides) deletes the row; the server itself may delete nothing. When somebody leaves,
-[question 48](../QUESTIONS.md#quick-yes-or-no) decides when their name goes. The questions of an
-application are counted per key, not per person. [Question 49](../QUESTIONS.md#quick-yes-or-no) does not cover it: that one is about tables and
-requests. So it is a question of its own, [number 50](../QUESTIONS.md#quick-yes-or-no).
+their name goes [after 90 days](portal-database.md#what-is-kept-about-a-person). The questions of an
+application are counted per key, not per person.
 
 ## Why not something else
 
@@ -214,7 +225,7 @@ One pull request for each. The numbers are those of the [steps](numbers-access-a
 | 3a ✅ | the user `data-api` in Trino | on a real Trino it reads gold and is refused silver; a page of the portal does not wait for the API |
 | 3b ✅ | `stopped` in the file of an API | that API says why, another one still answers, and `check-apis` allows the line to come and to go |
 | 3c ✅ | the APIs in the portal: what each gives, its owner, its versions with their last day, and an example that works | a person sees only the APIs of tables that they may see; the example gives an answer |
-| | **From here on it waits for the owner:** questions 47 to 51, and a second person | |
+| | **From here on it waits:** for the owner's yes to [question 53](../QUESTIONS.md#direction), and a second person | |
 | 3d | the table of the keys, and its two users | the API's user can read no name and write nothing; the backup is read back |
 | 3e | ask for a key, say yes or no, make it, take it away | nobody says yes to themselves; the secret is in one answer, and in no log and no row |
 | 3f | the API asks for a key | no key, an unknown one and an old one get the same words; taken away, it stops at the next question; without the database there is no data |
@@ -228,8 +239,8 @@ Step 5, ask for access in the portal, is in 3c and 3e.
 
 | Question | Recommended |
 |---|---|
-| May the portal keep who asked for a key, and who said yes ([question 50](../QUESTIONS.md#quick-yes-or-no))? | yes |
-| Who says yes to a key, and how long does it live at most ([question 51](../QUESTIONS.md#quick-yes-or-no))? | an [approver](portal-database.md#roles) of the domain, never the person who asks; one year |
+| ✅ May the portal keep who asked for a key, and who said yes? | yes (2026-12-31), and only an admin sees it |
+| Who says yes to a key, and how long does it live at most? | for now nobody (2026-12-31): keys stay [off](#the-switch). Later ([question 53](../QUESTIONS.md#direction)) an [approver](portal-database.md#roles) of the domain, never the person who asks; one year |
 | May an API give everything that the shared numbers of a gold table give? | yes. Gold has no personal columns. A split so fine that a row is one person's order is refused when the API is reviewed |
 | How long does an old version live after the new one? | at least 90 days |
 | May other computers reach the API? | not asked yet: only when the steps before it are done |

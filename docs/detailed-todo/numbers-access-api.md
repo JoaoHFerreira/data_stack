@@ -85,11 +85,12 @@ Roles decide who sees which table. The portal still listens only to its own comp
 | 1 ✅ | A sign-in connector for OpenID Connect, a standard that Google, Microsoft and most others speak | against a stand-in on kind. A wrong, old or foreign token is refused |
 | 2 ✅ | The portal's first database, with people and roles (13a), its password and its [backup](../../portal/database/README.md), and [the page](../../portal/README.md#people-and-roles) where an admin gives and takes them | a role given to somebody is there after a restart; the backup is read back |
 | 3 ✅ | The check of the role on **every** address of the server: [the list](portal-database.md#every-address-and-its-role) | a test goes through all addresses, with each role and with nobody signed in |
-| 4 | Who asked for what, and who looked at what (13b) | the name in *Requests*. No row and no value is kept |
-| 5 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; on the day after the end the table is closed |
+| 4 | Who asked for what, and who looked at what (13b) | an admin sees the name in *Requests*, and nobody else does. No row and no value is kept |
+| 5 | Ask for a table, answer, and let it end (13c) | nobody says yes to themselves; only an admin sees who asked ([question 52](../QUESTIONS.md#needs-some-thought): the approver too?); on the day after the end the table is closed |
 
-Saving a half-filled form (13d) comes later. **The server answers only on its own computer** until the owner has
-answered [questions 47 and 48](../QUESTIONS.md#quick-yes-or-no) and allows others.
+Saving a half-filled form (13d) comes later. **The server answers only on its own computer** until the owner allows
+others. Before that, two [decisions](../CHECKLIST.md#decisions) must be built: everybody with a role sees the roles, and the name of
+somebody who left goes after 90 days.
 
 **The stand-in is not a choice of product** (the owner agreed on 29 December 2026). The advice stays to use the [sign-in that the company has](self-service.md#what-the-owner-decides)
 and not to run our own. Keycloak, a free sign-in server, may play that company in the tests on kind, and nowhere else.
@@ -113,10 +114,10 @@ access for one application, and get a key with an end date and a limit. The owne
 |---|---|---|
 | 1 ✅ | [The design](data-api.md): the address, versions, how a key is kept, and what happens to the old version | the owner reads it; no code |
 | 2 ✅ | One API, only reading: the numbers of the semantic layer. Published by a file in Git, with owner and version | the API, the portal and the dashboard give the same number |
-| 3 | Keys: one per application, with an end date. [First three things that need no key](data-api.md#in-which-order) | without a key, or with an old one, there is no data |
+| 3 | Keys: one per application, with an end date, behind [a switch that is off](data-api.md#the-switch). [First three things that need no key](data-api.md#in-which-order) | without a key, or with an old one, there is no data |
 | 4 | Limits per key | above the limit there is no data, and the answer says when to try again |
 | 5 | The APIs in the portal: [find one](../../portal/README.md) ✅, and ask for access | a request from *Give data to an app* ends in an answer |
-| 6 | The owner sees who uses an API, and how much | calls of two applications are counted apart |
+| 6 | The owner sees which applications use an API, and how much; only an admin sees the people | calls of two applications are counted apart |
 | 7 | A second version next to the first, with a last day for the old one | an application on the old version goes on until that day |
 
 **The API answers only on its own computer** until applications have keys: before that it cannot know who asks.

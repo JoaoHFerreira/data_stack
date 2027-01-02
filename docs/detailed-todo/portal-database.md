@@ -128,7 +128,7 @@ round, copies stay in the backups. An id is personal data as well, also without 
 What else to know about it:
 
 - The name comes from the provider at each sign-in, and nobody types it here. A provider that gives no name: the page shows the id.
-- **A person who leaves** gets `left_at`. After a time that the owner chooses, the name becomes "Somebody who left" and the id a random
+- **A person who leaves** gets `left_at`. After 90 days the name becomes "Somebody who left" and the id a random
   text. Their requests and answers stay, without saying whose they were. If they come back, they are a new person.
 
 ## Roles
@@ -176,7 +176,7 @@ One table in the code ([access.py](../../portal/server/src/portal_server/access.
 | `GET /api/lake/rows/<table>` | `reader` in the domain of the table |
 | `POST /api/query_engine/ask`, `/explain`, `GET /api/query_engine/values/<table>/<column>` | `reader` in the domain of the table |
 | `POST /api/query_engine/try`, `POST /api/code_host/preview`, `/propose` | `builder` in the domain of the new table, and `reader` in that of each table that it uses |
-| `GET /api/people/roles` | `admin`; any role when the owner says yes to [question 47](../QUESTIONS.md#quick-yes-or-no) |
+| `GET /api/people/roles` | `admin`. Any role when [that decision](#what-the-owner-decides) is built |
 | `POST /api/people/give`, `/take`, `/left`, `GET /api/people/without_role` | `admin` |
 
 `builder` and `approver` count as `reader` in the same domain.
@@ -249,8 +249,8 @@ real tables and with invented ones that have every kind of link.
 | Part | What | People see |
 |---|---|---|
 | 13a | the sign-in ✅, `person`, `role_grant` | their name in place of "I am a"; only builders can send |
-| 13b | `request`, `activity` | who asked, on Requests. The pull request has only the number of the request |
-| 13c | `table_access` | ask for a table, get a yes or a no, and an end date |
+| 13b | `request`, `activity` | an admin sees who asked, on Requests. The pull request has only the number of the request |
+| 13c | `table_access` | ask for a table, get a yes or a no, and an end date. Only an admin sees who asked; whether the approver does too is [question 52](../QUESTIONS.md#needs-some-thought) |
 | 13d | `draft` | a form goes on where they left it |
 
 Not before the sign-in: without it every row would belong to the same unknown person.
@@ -260,10 +260,10 @@ Not before the sign-in: without it every row would belong to the same unknown pe
 | Question | Recommended |
 |---|---|
 | ✅ May the portal keep who signed in? | yes (2026-12-30), the [id and the name](#what-is-kept-about-a-person), without the e-mail address |
-| When somebody leaves: how long is their name kept? ([question 48](../QUESTIONS.md#quick-yes-or-no)) | 90 days, then only "Somebody who left". In the backups at most 30 days longer |
+| ✅ When somebody leaves: how long is their name kept? | (2026-12-31, not built) 90 days, then only "Somebody who left". In the backups at most 30 days longer |
 | May the name of who asked be in the pull request? | no: this repository is public. The name only in the portal, and a number in the pull request |
 | What does somebody see who signs in and has no role? | nothing, until an admin gives one |
-| May everybody with a role see who has which role? ([question 47](../QUESTIONS.md#quick-yes-or-no)) | yes: only so an admin who gives themselves a role is seen. The smaller choice: only admins and approvers |
+| ✅ May everybody with a role see who has which role? | yes (2026-12-31, not built): only so an admin who gives themselves a role is seen |
 | Which sign-in ([question 8](../QUESTIONS.md#needs-some-thought))? | the one that the company already has |
 | Who gives a role: an admin in the portal, or the groups of that sign-in? | the portal first: it works with any sign-in. Groups when there are more than about 20 people |
-| How long is `activity` kept, and may it be, with `request` and `table_access` ([question 49](../QUESTIONS.md#quick-yes-or-no))? | 90 days, then only counts per table, without names. Ask whoever answers for privacy. A Job deletes the old rows: the server may not |
+| ✅ How long is `activity` kept, and may it be, with `request` and `table_access`? | yes (2026-12-31, not built), **and only an admin sees who**. `activity` for 90 days, then only counts per table, without names. A Job deletes the old rows: the server may not |

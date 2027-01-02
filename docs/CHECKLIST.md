@@ -31,6 +31,11 @@ Every open question, with a recommendation and a place for the answer: [QUESTION
 
 | Date | Decision |
 |---|---|
+| 2026-12-31 | In the portal, everybody who has a role may see who has which role ("47. Yes"). Not built: today only an admin sees it |
+| 2026-12-31 | When somebody leaves, the portal removes their name after 90 days, and from the backups at most 30 days later ("48 yes"). Not built |
+| 2026-12-31 | The portal may keep who sent which request, who asked to see a table with the reason and the answer, and who looked at which table, the last one for 90 days and then only a count per table. Only admins see it: "49, yes makes sense but visible only for admins right?". Not built |
+| 2026-12-31 | The portal may keep who asked for a key of an API, for which application and why, and who answered, until one year after the key ended or was refused. Only admins see it: "50, yes but again only for admins". Not built |
+| 2026-12-31 | An approver does not give keys for APIs yet: "51 in the future yes, but for now no, but this must be right to remember later, will be in the future because we need more mature in data , thinking this this could should be a feature flag to enable and disable easily". So keys get [a switch](detailed-todo/data-api.md#the-switch) that is off, and question 53 of [QUESTIONS.md](QUESTIONS.md#direction) keeps it in view |
 | 2026-12-30 | Delegate: "Give data to an app" writes the file of an API. Only a builder of the domain of the table may send it. A very fine split is a warning and no refusal, because a person reviews it. To take it back, revert its pull request |
 | 2026-12-30 | Delegate: the next task is that *Give data to an app* writes a file of an API on a new branch, for a person to review. It starts before the move into the project in Claude, after the owner said "Start". To take it back, choose another |
 | 2026-12-30 | Delegate: whoever may see a table sees its APIs in the portal, and for everybody else they are nowhere in the answer. To take it back, revert #200 |

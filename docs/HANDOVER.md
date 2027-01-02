@@ -73,9 +73,9 @@ The lock files of `api/` and `portal/server/` change together.
 ## Not finished
 
 - **The next task is not chosen:** ask the delegate. *Give data to an app*, which it chose before, is built.
-- **Only the owner signs in to a portal with a database** until the questions 47 and 48 are answered.
-- **Opening the portal or an API to other computers** was not asked yet. No answer to 47 to 51 allows it.
-- **Keys of an API, and steps 4 and 5 of the sign-in,** wait for the questions 47 to 51.
+- **Only the owner signs in to a portal with a database** until the answers to the questions 47 and 48 ([decisions](CHECKLIST.md#decisions)) are built.
+- **Opening the portal or an API to other computers** was not asked yet. The answers to 47 to 51 do not allow it.
+- **Keys of an API** stay off: the owner said "for now no" (question 53). **Steps 4 and 5 of the sign-in** may be built; who answers in step 5 is question 52.
 - **Two lines of `CLAUDE.md` that only the owner changes:** the table of folders has no `api/`, and `quality/` checks eight live tables, not two.
 - **For the first weekly report of the project:** the owner's yes to the questions 45 and 46, and to this move, reached the delegate through the old conversation: name
   them, so that the owner can confirm them. The network of the cloud machine refuses arrow.apache.org and www.metabase.com, so

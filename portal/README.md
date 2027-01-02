@@ -474,8 +474,8 @@ With a database of its own, the portal remembers who signed in and which role th
 and roles for everybody, and for an admin also who has which role, who waits for one, and the buttons to give a role, take it away and say that
 somebody left. The server still answers only on its own computer.
 
-**Until the owner has decided how long a name stays and who sees the list of roles
-([questions 47 and 48](../docs/QUESTIONS.md#quick-yes-or-no)), nobody except the owner signs in to a portal with a database.**
+**Nobody except the owner signs in to a portal with a database until two [decisions](../docs/CHECKLIST.md#decisions) are built:** everybody
+with a role sees who has which role, and the name of somebody who left goes after 90 days.
 
 | Setting | |
 |---|---|

@@ -3,8 +3,8 @@
 The portal's own tables: who signed in, and which role they have. The page *People and roles* uses them
 ([how to switch it on](../README.md#people-and-roles)). Why they look like this: [the design](../../docs/detailed-todo/portal-database.md).
 
-Only the id and the name of a person are kept, no e-mail address. **Until the owner has decided how long a name stays and who
-sees the list of roles, nobody except the owner signs in to a portal with this database.** The tests invent every person.
+Only the id and the name of a person are kept, no e-mail address. **Nobody except the owner signs in to a portal with this
+database until two [decisions](../../docs/CHECKLIST.md#decisions) are built:** who sees the list of roles, and when a name goes. The tests invent every person.
 
 | File | What |
 |---|---|
