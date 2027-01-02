@@ -135,19 +135,25 @@ def test_the_rest_waits_and_those_of_others_are_not_seen(lake, trino_url, user, 
     other = "data-api" if user == "portal" else "portal"
     askers = [other, *[user] * (places + 1)]
     sent = [(asker, _send(f"{trino_url}/v1/statement", asker, "POST", ENDLESS.encode())) for asker in askers]
-    states = {}
+    (_, first), *mine = sent
+
+    def states_for(who):
+        return {query["queryId"]: query["state"] for query in _send(f"{trino_url}/v1/query", who)}
+
+    states = others = {}
     try:
         # A query starts when somebody asks for its result.
         for asker, answer in sent:
             _send(answer["nextUri"], asker)
         deadline = time.monotonic() + 20
-        while list(states.values()).count("RUNNING") < places and time.monotonic() < deadline:
-            states = {query["queryId"]: query["state"] for query in _send(f"{trino_url}/v1/query", user)}
-        (_, first), *mine = sent
+        # Each one starts in its own time, so wait for the other one too.
+        while time.monotonic() < deadline and (
+            list(states.values()).count("RUNNING") < places or others.get(first["id"]) != "RUNNING"
+        ):
+            states, others = states_for(user), states_for(other)
         assert sorted(states[answer["id"]] for _, answer in mine) == ["QUEUED", *["RUNNING"] * places]
         assert first["id"] not in states
-        (state,) = [q["state"] for q in _send(f"{trino_url}/v1/query", other) if q["queryId"] == first["id"]]
-        assert state == "RUNNING"
+        assert others[first["id"]] == "RUNNING"
     finally:
         for asker, answer in sent:
             _send(f"{trino_url}/v1/query/{answer['id']}", asker, "DELETE")
