@@ -136,3 +136,4 @@ make -C e2e test-unit                       # the comparison that the end-to-end
   itself there too: left alone it can pick the address of another container's network, and hangs when that one is removed.
 - `tests/integration/test_portal_user.py` is here because this folder starts Trino with the files of the chart: it proves the
   rights and the limits of the users `portal` and `data-api`. The portal tests its own part in `portal/server/integration/test_trino.py`.
+  Two queries start at their own speed: wait for both before you compare their states. Waiting for one made two nightly runs red.
